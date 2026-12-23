@@ -38,6 +38,7 @@ serde_json = { workspace = true }
 tangram_sandbox = { workspace = true }
 
 [dependencies]
+derive_more = { workspace = true }
 usage-rs = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }

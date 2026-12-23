@@ -3,20 +3,33 @@ use {self::client::Client, std::time::Duration, tangram_client::prelude::*, tang
 mod client;
 mod object;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Config {
 	pub access_key: String,
+
 	pub bucket: String,
+
 	pub connect_timeout: Duration,
+
 	pub endpoint: Uri,
+
 	pub express: bool,
+
 	pub path_style: bool,
+
 	pub pool: tangram_pool::Options,
+
 	pub reconnect: tangram_futures::retry::Options,
+
 	pub region: String,
+
 	pub request_timeout: Duration,
+
 	pub retry: tangram_futures::retry::Options,
+
+	#[debug(skip)]
 	pub secret_key: String,
+
 	pub session_refresh_buffer: Duration,
 }
 

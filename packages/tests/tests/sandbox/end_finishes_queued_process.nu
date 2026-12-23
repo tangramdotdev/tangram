@@ -13,8 +13,8 @@ for command in [stop destroy] {
 	}
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $'runner-($command)' --config {
-		remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
-		runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	}
 
 	let path = artifact {

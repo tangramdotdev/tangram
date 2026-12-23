@@ -14,12 +14,12 @@ def main [
 		{
 			advanced: { disable_version_check: true },
 			remotes: {
-				default: { token: $created.token.token, url: 'http://127.0.0.1:8476' },
+				default: { token: $created.token.string, url: 'http://127.0.0.1:8476' },
 			},
 			runner: {
 				id: $created.data.id,
 				remote: 'default',
-				token: $created.token.token,
+				token: $created.token.string,
 			},
 			vfs: false,
 		} | to json | save $config_path

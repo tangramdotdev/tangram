@@ -293,39 +293,36 @@ impl Component {
 }
 
 impl Component {
-	pub fn create_process_authentication_token(
+	pub fn create_process_token_string(
 		&self,
 		server: &Server,
 		id: tg::process::Id,
 	) -> tg::Result<String> {
-		Self::create_authentication_token(server, tg::Principal::Process(id))
+		Self::create_token_string(server, tg::Principal::Process(id))
 	}
 
-	pub fn create_sandbox_authentication_token(
+	pub fn create_sandbox_token_string(
 		&self,
 		server: &Server,
 		id: tg::sandbox::Id,
 	) -> tg::Result<String> {
-		Self::create_authentication_token(server, tg::Principal::Sandbox(id))
+		Self::create_token_string(server, tg::Principal::Sandbox(id))
 	}
 
-	fn create_authentication_token(
-		server: &Server,
-		principal: tg::Principal,
-	) -> tg::Result<String> {
+	fn create_token_string(server: &Server, principal: tg::Principal) -> tg::Result<String> {
 		let now = server.clock.unix_timestamp();
 		let time_to_live =
 			i64::try_from(server.config.authentication.tokens.time_to_live.as_secs())
-				.map_err(|_| tg::error!("invalid authentication token ttl"))?;
+				.map_err(|_| tg::error!("invalid token string ttl"))?;
 		let expires_at = now
 			.checked_add(time_to_live)
-			.ok_or_else(|| tg::error!("invalid authentication token expiration"))?;
+			.ok_or_else(|| tg::error!("invalid token string expiration"))?;
 		let secret = server
-			.authentication_tokens
+			.authentication_secrets
 			.secret
 			.as_ref()
-			.ok_or_else(|| tg::error!("missing the authentication token signing secret"))?;
-		let token = tg::authentication::Token::sign(principal, expires_at, secret)?;
+			.ok_or_else(|| tg::error!("missing the authentication secret"))?;
+		let token = tg::token::String::sign(principal, expires_at, secret)?;
 
 		Ok(token.to_string())
 	}
@@ -427,9 +424,9 @@ impl Component {
 		}
 
 		// Authenticate the token according to its kind.
-		let token = value.and_then(|value| value.parse::<tg::authentication::Token>().ok());
+		let token = value.and_then(|value| value.parse::<tg::token::String>().ok());
 		match value.zip(token) {
-			Some((value, signed @ tg::authentication::Token::Signed { .. })) => {
+			Some((value, signed @ tg::token::String::Signed { .. })) => {
 				let principal = Self::authenticate_signed_token(server, value, &signed)
 					.unwrap_or(tg::Principal::Anonymous);
 				return Ok(Entry {
@@ -437,11 +434,11 @@ impl Component {
 					principal,
 				});
 			},
-			Some((value, tg::authentication::Token::Secret(_))) => {
+			Some((value, tg::token::String::Secret(secret))) => {
 				if let Some(entry) = Self::authenticate_runner_process_token(server, value).await? {
 					return Ok(entry);
 				}
-				if let Some(entry) = self.authenticate_token_cached(server, value).await? {
+				if let Some(entry) = self.authenticate_token_cached(server, &secret).await? {
 					return Ok(entry);
 				}
 			},
@@ -532,10 +529,10 @@ impl Component {
 	fn authenticate_signed_token(
 		server: &Server,
 		value: &str,
-		token: &tg::authentication::Token,
+		token: &tg::token::String,
 	) -> Option<tg::Principal> {
 		let now = server.clock.unix_timestamp();
-		let tg::authentication::Token::Signed {
+		let tg::token::String::Signed {
 			expires_at,
 			principal,
 			secret,
@@ -591,7 +588,7 @@ impl Component {
 		if matches {
 			return Some(principal);
 		}
-		let secret = server.authentication_tokens.verification_secret(*secret)?;
+		let secret = server.authentication_secrets.verification_secret(*secret)?;
 		token.verify_at(secret, now).ok()?;
 
 		Some(principal)
@@ -600,9 +597,9 @@ impl Component {
 	async fn authenticate_token_cached(
 		&self,
 		server: &Server,
-		token: &str,
+		secret: &tg::token::Secret,
 	) -> tg::Result<Option<Entry>> {
-		let hash = token::hash(token);
+		let hash = secret.hash().to_string();
 		if let Some(entry) = self.cache.get(&hash).await {
 			return Ok(Some(entry));
 		}

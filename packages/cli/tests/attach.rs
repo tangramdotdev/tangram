@@ -191,7 +191,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let remote = Server::start(tangram, config).await?;
 	let remote_url = remote.client()?.url().to_string();
 	let created = remote.create_runner(root_token, None).await?;
-	let runner_token = created.token.token.clone();
+	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
@@ -395,7 +395,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let remote = Server::start(tangram, config).await?;
 	let remote_url = remote.client()?.url().to_string();
 	let created = remote.create_runner(remote_root, None).await?;
-	let runner_token = created.token.token.clone();
+	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },

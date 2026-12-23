@@ -355,7 +355,7 @@ impl Component {
 			.server
 			.components
 			.authentication
-			.create_sandbox_authentication_token(&session.server, id.clone())?;
+			.create_sandbox_token_string(&session.server, id.clone())?;
 
 		// Get the sandbox's scheduler, which is the scheduler that first queued the sandbox, or for a sandbox that its runner's server created on the shortcut path, the scheduler of its runner, because a sandbox and a runner each belong to one scheduler for their whole lives.
 		// Require the sandbox with host mounts to start on this server's runner.

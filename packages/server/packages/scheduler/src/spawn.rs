@@ -349,7 +349,7 @@ async fn get_spawns(server: &Server, scheduler: &tg::scheduler::Id) -> tg::Resul
 		let token = server
 			.components
 			.authentication
-			.create_process_authentication_token(server, entry.id)?;
+			.create_process_token_string(server, entry.id)?;
 		spawn.arg.process.token = Some(token);
 		spawns.push(spawn);
 	}

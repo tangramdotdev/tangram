@@ -13,51 +13,95 @@ mod validate;
 
 pub use tangram_sandbox::ip::Range as IpRange;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Config {
 	pub access: tg::server::Access,
+
 	pub advanced: Advanced,
+
 	pub archive: Option<Archive>,
+
 	pub authentication: Authentication,
+
 	pub authorization: Authorization,
+
 	pub billing: Option<Billing>,
+
 	pub cache: Cache,
+
 	pub checkin: Checkin,
+
 	pub checkout: Checkout,
+
 	pub checkouts: bool,
+
 	pub control: Control,
+
 	pub database: Database,
+
 	pub directory: Option<PathBuf>,
+
 	pub http: Http,
+
 	pub index: Index,
+
 	pub indexer: Indexer,
+
 	pub instance: Option<String>,
+
 	pub manager: Option<tg::server::Manager>,
+
 	pub messenger: Messenger,
+
 	pub object: Object,
+
 	pub pagination: Pagination,
+
 	pub primary_region: Option<String>,
+
 	pub process: Process,
+
 	pub progress: Progress,
+
 	pub read: Read,
+
 	pub region: Option<String>,
+
 	pub region_client: Client,
+
+	#[debug(skip)]
 	pub region_secret: Option<String>,
+
 	pub regions: Option<Vec<Region>>,
+
 	pub remote_cache: RemoteCache,
+
 	pub remote_client: Client,
+
 	pub remotes: Option<BTreeMap<String, Remote>>,
+
 	pub roles: BTreeSet<Role>,
+
 	pub runner: Runner,
+
 	pub scheduler: Scheduler,
+
 	pub sandbox: Sandbox,
+
 	pub secrets: Secrets,
+
 	pub sync: Sync,
+
 	pub usage: Usage,
+
 	pub verification: Verification,
+
 	pub version: Option<String>,
+
 	pub vfs: Option<Vfs>,
+
 	pub watch: Option<Watch>,
+
 	pub write: Write,
 }
 
@@ -66,20 +110,33 @@ pub enum Archive {
 	S3(S3Archive),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct S3Archive {
 	pub access_key: String,
+
 	pub bucket: String,
+
 	pub connect_timeout: Duration,
+
 	pub endpoint: Uri,
+
 	pub express: bool,
+
 	pub path_style: bool,
+
 	pub pool: ArchivePool,
+
 	pub reconnect: Reconnect,
+
 	pub region: String,
+
 	pub request_timeout: Duration,
+
 	pub retry: Retry,
+
+	#[debug(skip)]
 	pub secret_key: String,
+
 	pub session_refresh_buffer: Duration,
 }
 
@@ -148,7 +205,7 @@ pub struct Authentication {
 	pub anonymous_ownership: Option<bool>,
 	pub cache: AuthenticationCache,
 	pub root: RootAuthentication,
-	pub tokens: AuthenticationTokens,
+	pub tokens: TokenStrings,
 	pub users: Option<UserAuthentication>,
 }
 
@@ -158,14 +215,15 @@ pub struct AuthenticationCache {
 	pub time_to_live: Duration,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq, derive_more::Debug)]
 pub struct RootAuthentication {
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct AuthenticationTokens {
-	pub secrets: TokenSecrets,
+pub struct TokenStrings {
+	pub secrets: AuthenticationSecrets,
 	pub time_to_live: Duration,
 }
 
@@ -186,12 +244,17 @@ pub struct AuthenticationProviders {
 #[derive(Clone, Debug, Default)]
 pub struct Insecure {}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Github {
 	pub auth_url: String,
+
 	pub client_id: String,
+
+	#[debug(skip)]
 	pub client_secret: String,
+
 	pub redirect_url: String,
+
 	pub token_url: String,
 }
 
@@ -273,20 +336,20 @@ pub struct PermissionSubtree {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenSecrets {
-	pub previous_secrets: Vec<TokenPreviousSecret>,
-	pub secret: Option<TokenSecret>,
+pub struct AuthenticationSecrets {
+	pub previous_secrets: Vec<PreviousAuthenticationSecret>,
+	pub secret: Option<AuthenticationSecret>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenSecret {
+pub struct AuthenticationSecret {
 	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
 	pub path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TokenPreviousSecret {
+pub struct PreviousAuthenticationSecret {
 	pub algorithm: tg::authentication::Algorithm,
 	pub id: u64,
 	pub path: PathBuf,
@@ -730,11 +793,15 @@ pub struct MemoryMessenger {
 	pub subscription_capacity: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct NatsMessenger {
 	pub credentials: Option<PathBuf>,
+
+	#[debug(skip)]
 	pub password: Option<String>,
+
 	pub url: Uri,
+
 	pub username: Option<String>,
 }
 
@@ -816,18 +883,29 @@ pub struct RocksdbCache {
 	pub write_channel_capacity: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct ScyllaCache {
 	pub addr: String,
+
 	pub capacity: Option<ScyllaCacheCapacity>,
+
 	pub connections: Option<usize>,
+
 	pub get_by_positions_batch_size: usize,
+
 	pub keepalive: bool,
+
 	pub keyspace: String,
+
 	pub object_concurrency: usize,
+
 	pub partition_offset: u64,
+
+	#[debug(skip)]
 	pub password: Option<String>,
+
 	pub speculative_execution: Option<ScyllaCacheSpeculativeExecution>,
+
 	pub username: Option<String>,
 }
 
@@ -960,10 +1038,13 @@ pub struct Retry {
 	pub max_retries: u64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Remote {
+	#[debug(skip)]
 	pub token: Option<String>,
+
 	pub trusted: bool,
+
 	pub url: Uri,
 }
 
@@ -978,7 +1059,7 @@ pub struct RemoteCache {
 	pub time_to_live: Duration,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Runner {
 	pub backend: RunnerBackend,
 
@@ -1055,6 +1136,7 @@ pub struct Runner {
 
 	pub storage: Option<u64>,
 
+	#[debug(skip)]
 	pub token: Option<String>,
 }
 
@@ -1963,11 +2045,11 @@ impl Default for AuthenticationCache {
 	}
 }
 
-impl Default for AuthenticationTokens {
+impl Default for TokenStrings {
 	fn default() -> Self {
 		Self {
-			secrets: TokenSecrets::default(),
-			time_to_live: default_authentication_token_time_to_live(),
+			secrets: AuthenticationSecrets::default(),
+			time_to_live: default_token_string_time_to_live(),
 		}
 	}
 }
@@ -2032,16 +2114,16 @@ impl Default for VerificationPermissions {
 	}
 }
 
-impl Default for TokenSecrets {
+impl Default for AuthenticationSecrets {
 	fn default() -> Self {
 		Self {
 			previous_secrets: Vec::new(),
-			secret: Some(TokenSecret::default()),
+			secret: Some(AuthenticationSecret::default()),
 		}
 	}
 }
 
-impl Default for TokenSecret {
+impl Default for AuthenticationSecret {
 	fn default() -> Self {
 		Self {
 			algorithm: tg::authentication::Algorithm::Blake3,
@@ -3449,7 +3531,7 @@ fn default_login_time_to_live() -> Duration {
 	Duration::from_mins(15)
 }
 
-fn default_authentication_token_time_to_live() -> Duration {
+fn default_token_string_time_to_live() -> Duration {
 	Duration::from_hours(24)
 }
 

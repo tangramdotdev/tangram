@@ -63,24 +63,20 @@ impl Component {
 			.await?;
 		let created_at = session.server.clock.unix_timestamp();
 		let runner = tg::runner::Id::new();
-		let (token_id, token) = tangram_server_authentication_common::token::create();
-		let token_hash = tangram_server_authentication_common::token::hash(&token);
-		session
+		let token = session
 			.server
 			.database
 			.run(|transaction| {
 				let owner_id = owner_id.clone();
 				let runner = runner.clone();
-				let token_hash = token_hash.clone();
-				let token_id = token_id.clone();
+				let session = session.clone();
 				async move {
 					Self::create_runner_with_transaction(
+						&session,
 						transaction,
 						created_at,
 						&runner,
 						owner_id.as_ref(),
-						&token_id,
-						&token_hash,
 					)
 					.await
 				}
@@ -91,16 +87,6 @@ impl Component {
 			created_at,
 			id: runner,
 			owner,
-		};
-		let token_data = tg::token::Data {
-			created_at,
-			id: token_id,
-			principal: tg::Principal::Runner(data.id.clone()),
-		};
-
-		let token = tg::token::create::Output {
-			data: token_data,
-			token,
 		};
 		Ok(tg::runner::create::Output { data, token })
 	}
@@ -122,13 +108,13 @@ impl Component {
 	}
 
 	async fn create_runner_with_transaction(
+		session: &Session,
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		created_at: i64,
 		runner: &tg::runner::Id,
 		owner: Option<&tg::Id>,
-		token: &tg::token::Id,
-		token_hash: &str,
-	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
+	) -> tg::Result<ControlFlow<tg::token::create::Output, tangram_server_core::database::Error>>
+	{
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
@@ -147,26 +133,20 @@ impl Component {
 			)
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
-		let statement = formatdoc!(
-			"
-				insert into tokens (created_at, id, principal, hash)
-				values ({p}1, {p}2, {p}3, {p}4);
-			"
-		);
-		let result = transaction
-			.execute(
-				statement.into(),
-				db::params![
-					created_at,
-					token.to_string(),
-					runner.to_string(),
-					token_hash
-				],
-			)
-			.await;
-		tangram_server_core::database::retry!(result, "failed to execute the statement");
 
-		Ok(ControlFlow::Break(()))
+		let principal = tg::Principal::Runner(runner.clone());
+		let token = match session
+			.server
+			.components
+			.token
+			.create_token_with_transaction(transaction, created_at, principal)
+			.await?
+		{
+			ControlFlow::Break(token) => token,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
+
+		Ok(ControlFlow::Break(token))
 	}
 
 	pub(crate) async fn create_runner_request(

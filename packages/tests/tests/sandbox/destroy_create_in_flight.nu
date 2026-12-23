@@ -13,8 +13,8 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
-	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 wait_for_log $runner 'the runner is ready to accept work'
 

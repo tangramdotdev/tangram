@@ -5,7 +5,7 @@ use {
 		database::Database,
 		http::Listener,
 		index::Index,
-		load_token_secrets,
+		load_authentication_secrets,
 		messenger::Messenger,
 	},
 	dashmap::{DashMap, DashSet},
@@ -348,8 +348,8 @@ impl Server {
 			.clone()
 			.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
 
-		// Load or create the token secrets.
-		let authentication_tokens = load_token_secrets(
+		// Load or create the authentication secrets.
+		let authentication_secrets = load_authentication_secrets(
 			Some(&config.authentication.tokens.secrets),
 			&path.join("authentication.key"),
 		)
@@ -370,7 +370,7 @@ impl Server {
 		// Create the state.
 		let state = State {
 			archive,
-			authentication_tokens,
+			authentication_secrets,
 			cache,
 			checkpoints,
 			clock,

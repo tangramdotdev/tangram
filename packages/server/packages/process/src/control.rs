@@ -134,7 +134,7 @@ impl Component {
 					.server
 					.components
 					.authentication
-					.create_process_authentication_token(&session.server, id.clone())?;
+					.create_process_token_string(&session.server, id.clone())?;
 				(true, Some(runner.clone()), Some(token))
 			},
 			(tg::Principal::Root, None) => {
@@ -142,7 +142,7 @@ impl Component {
 					.server
 					.components
 					.authentication
-					.create_process_authentication_token(&session.server, id.clone())?;
+					.create_process_token_string(&session.server, id.clone())?;
 				(shortcut_start, None, Some(token))
 			},
 			_ => {

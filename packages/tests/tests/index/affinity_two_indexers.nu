@@ -11,8 +11,8 @@ let a = server spawn --instance $instance --name a --config { roles: [api indexe
 let b = server spawn --instance $instance --name b --config { roles: [api indexer] }
 let created = tg --url $a.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, trusted: true, url: $a.url } },
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $a.url } },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 
 let path = artifact {

@@ -178,10 +178,10 @@ impl Config {
 		if let Some(secret) = &secrets.secret
 			&& let Some(path) = &secret.path
 		{
-			paths.push(("token secret", path));
+			paths.push(("authentication secret", path));
 		}
 		for secret in &secrets.previous_secrets {
-			paths.push(("previous token secret", &secret.path));
+			paths.push(("previous authentication secret", &secret.path));
 		}
 		for listener in &self.http.listeners {
 			if let Some(tls) = &listener.tls {

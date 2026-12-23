@@ -288,7 +288,7 @@ impl Record for tg::runner::create::Output {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		fields.insert("id", Cell::id(&self.data.id));
-		fields.insert("token", Cell::text(&self.token.token));
+		fields.insert("token", Cell::text(&self.token.string));
 		fields.insert("token_id", Cell::id(&self.token.data.id));
 		Ok(fields)
 	}
@@ -297,7 +297,7 @@ impl Record for tg::runner::create::Output {
 impl Record for tg::token::create::Output {
 	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
 		let mut fields = self.data.fields(pretty)?;
-		fields.insert("token", Cell::text(&self.token));
+		fields.insert("string", Cell::text(&self.string));
 		Ok(fields)
 	}
 }

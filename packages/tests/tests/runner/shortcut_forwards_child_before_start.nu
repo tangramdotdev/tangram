@@ -22,10 +22,10 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 # Give the runner room for one sandbox, so the second concurrent grandchild must be forwarded and borrow the shortcut process's lease through the scheduler.
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
 	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
-	runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, token: $created.token.string },
 }
 
 # Hold Start on the server while the shortcut process runs on the runner.

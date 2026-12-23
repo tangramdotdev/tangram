@@ -15,7 +15,7 @@ let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let finish_watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default async () => { await tg.build(child); }; export function child() { return "child"; }' }

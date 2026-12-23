@@ -1251,7 +1251,7 @@ export def normalize [value?: string, --normalize-ids] {
 	$output | normalize_tokens
 }
 
-# Normalize authentication tokens for snapshots.
+# Normalize token strings for snapshots.
 export def normalize_tokens [value?: string] {
 	let input = $in
 	mut output = ($value | default $input)

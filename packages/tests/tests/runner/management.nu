@@ -51,7 +51,7 @@ let created_token = tg --token $alice.token token create --principal $alice_runn
 # Getting a runner token returns its ID without its secret.
 let got = tg --token $alice.token token get $created_token.data.id | from json
 assert equal $got.id $created_token.data.id
-assert not ("token" in ($got | columns)) "getting a runner token should not return its secret"
+assert not ("string" in ($got | columns)) "getting a runner token should not return its string"
 failure (tg --token $bob.token token get $created_token.data.id | complete) "a non-admin should not get the runner token"
 assert equal (tg --token $alice.token get $alice_runner.data.id --fields id --json | from json | get id) $alice_runner.data.id
 assert equal (tg --token $alice.token get $created_token.data.id --raw | from json | get value.data) $got

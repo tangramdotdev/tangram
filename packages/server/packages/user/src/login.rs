@@ -239,22 +239,20 @@ impl Component {
 				.await;
 			tangram_server_core::database::retry!(result, "failed to execute the statement");
 		}
-		let (token_id, token) = tangram_server_authentication_common::token::create();
-		let token_hash = tangram_server_authentication_common::token::hash(&token);
+
+		// Create the user's token and finish the login.
+		let principal = tg::Principal::User(user.id.clone());
+		let token = match session
+			.server
+			.components
+			.token
+			.create_token_with_transaction(transaction, now, principal)
+			.await?
+		{
+			ControlFlow::Break(token) => token,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
 		let p = transaction.p();
-		let statement = formatdoc!(
-			r"
-				insert into tokens (created_at, id, hash, principal)
-				values ({p}1, {p}2, {p}3, {p}4);
-			"
-		);
-		let result = transaction
-			.execute(
-				statement.into(),
-				db::params![now, token_id.to_string(), token_hash, user.id.to_string()],
-			)
-			.await;
-		tangram_server_core::database::retry!(result, "failed to execute the statement");
 		let statement = formatdoc!(
 			r#"
 				update logins
@@ -265,7 +263,7 @@ impl Component {
 		let result = transaction
 			.execute(
 				statement.into(),
-				db::params![user.id.to_string(), token, now, arg.code.clone()],
+				db::params![user.id.to_string(), token.string, now, arg.code.clone()],
 			)
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");

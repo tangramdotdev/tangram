@@ -9,9 +9,9 @@ let remote_alpha = server spawn --cloud --name remote-alpha --config {
 let remote_zeta = server spawn --cloud --name remote-zeta
 let created = tg --url $remote_alpha.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote_alpha.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote_alpha.url } },
 	roles: [indexer runner],
-	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
+	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let local = server spawn --name local --config {
 	remotes: {

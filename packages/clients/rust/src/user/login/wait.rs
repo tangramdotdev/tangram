@@ -4,20 +4,23 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	#[debug(skip)]
 	pub code: String,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
+	#[debug(skip)]
 	pub token: String,
+
 	pub user: tg::user::Data,
 }
 
@@ -52,5 +55,31 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the response"))?;
 		Ok(output)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn debug_omits_the_token_string() {
+		let output = Output {
+			location: None,
+			token: "test-token".into(),
+			user: tg::user::Data {
+				emails: Vec::new(),
+				id: tg::user::Id::new(),
+				name: "test".into(),
+				specifier: "test".parse().unwrap(),
+			},
+		};
+		let debug = format!("{output:#?}");
+		assert!(debug.contains(&output.user.id.to_string()));
+		assert!(!debug.contains(&output.token));
+		assert_eq!(
+			serde_json::to_value(&output).unwrap()["token"],
+			output.token
+		);
 	}
 }

@@ -21,8 +21,8 @@ let first = tg --url $gateway.url --token $root runner create | from json
 let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $first.data.id }
 let runner = server spawn --name first --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $first.token.token, trusted: true, url: $gateway.url } },
-	runner: { id: $first.data.id, remote: default, token: $first.token.token },
+	remotes: { default: { token: $first.token.string, trusted: true, url: $gateway.url } },
+	runner: { id: $first.data.id, remote: default, token: $first.token.string },
 }
 checkpoint pass $added | ignore
 checkpoint unwatch $added
@@ -56,8 +56,8 @@ let gateway = server start $gateway
 let second = tg --url $gateway.url --token $root runner create | from json
 let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $second.data.id }
 let other = server spawn --name second --config {
-	remotes: { default: { token: $second.token.token, trusted: true, url: $gateway.url } },
-	runner: { id: $second.data.id, remote: default, token: $second.token.token },
+	remotes: { default: { token: $second.token.string, trusted: true, url: $gateway.url } },
+	runner: { id: $second.data.id, remote: default, token: $second.token.string },
 }
 checkpoint pass $added | ignore
 checkpoint unwatch $added

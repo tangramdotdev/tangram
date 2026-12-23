@@ -10,9 +10,9 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
 let finished = tg --url $runner.url checkpoint watch runner.process.control.finish.succeeded | from json | get watch

@@ -12,7 +12,7 @@ let runner = server spawn --name runner --config {
 	authentication: { root: { token: $root_token } },
 	remotes: { default: { token: $root_token, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand

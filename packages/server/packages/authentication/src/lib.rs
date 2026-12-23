@@ -159,20 +159,20 @@ impl tangram_server_core::authentication::Component for Component {
 			.boxed()
 	}
 
-	fn create_process_authentication_token<'a>(
+	fn create_process_token_string<'a>(
 		&'a self,
 		server: &'a tangram_server_core::Server,
 		id: tg::process::Id,
 	) -> tg::Result<String> {
-		self.create_process_authentication_token(server, id)
+		self.create_process_token_string(server, id)
 	}
 
-	fn create_sandbox_authentication_token<'a>(
+	fn create_sandbox_token_string<'a>(
 		&'a self,
 		server: &'a tangram_server_core::Server,
 		id: tg::sandbox::Id,
 	) -> tg::Result<String> {
-		self.create_sandbox_authentication_token(server, id)
+		self.create_sandbox_token_string(server, id)
 	}
 
 	fn invalidate_authentication<'a>(

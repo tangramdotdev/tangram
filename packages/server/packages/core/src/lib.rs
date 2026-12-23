@@ -110,7 +110,7 @@ pub struct Server(Arc<State>);
 
 pub struct State {
 	pub archive: Option<Archive>,
-	pub authentication_tokens: Tokens,
+	pub authentication_secrets: AuthenticationSecrets,
 	pub cache: Cache,
 	pub checkpoints: Option<Arc<checkpoint::State>>,
 	pub clock: Clock,
@@ -186,7 +186,7 @@ pub enum Shutdown {
 	Terminate,
 }
 
-pub struct Tokens {
+pub struct AuthenticationSecrets {
 	pub previous_secrets: BTreeMap<u64, tg::authentication::Secret>,
 	pub secret: Option<tg::authentication::Secret>,
 }
@@ -348,8 +348,8 @@ impl Server {
 	}
 }
 
-impl Tokens {
-	/// Get the secret with the given ID that verifies tokens, which is either the signing secret or one of the previous secrets.
+impl AuthenticationSecrets {
+	/// Get the secret with the given ID that verifies token strings, which is either the signing secret or one of the previous secrets.
 	#[must_use]
 	pub fn verification_secret(&self, id: u64) -> Option<&tg::authentication::Secret> {
 		self.secret
@@ -400,10 +400,10 @@ impl Deref for Server {
 	}
 }
 
-async fn load_token_secrets(
-	config: Option<&config::TokenSecrets>,
+async fn load_authentication_secrets(
+	config: Option<&config::AuthenticationSecrets>,
 	path: &Path,
-) -> tg::Result<Tokens> {
+) -> tg::Result<AuthenticationSecrets> {
 	// Load the signing secret.
 	let secret = match config.and_then(|config| config.secret.as_ref()) {
 		Some(config) => {
@@ -411,7 +411,7 @@ async fn load_token_secrets(
 				Some(path) => tokio::fs::read(path).await.map_err(
 					|error| tg::error!(!error, path = %path.display(), "failed to read the signing secret"),
 				)?,
-				None => load_or_create_token_secret(config, path).await?,
+				None => load_or_create_authentication_secret(config, path).await?,
 			};
 			let secret =
 				tg::authentication::Secret::from_slice(config.id, config.algorithm, &bytes)?;
@@ -439,15 +439,15 @@ async fn load_token_secrets(
 		}
 	}
 
-	let tokens = Tokens {
+	let secrets = AuthenticationSecrets {
 		previous_secrets,
 		secret,
 	};
-	Ok(tokens)
+	Ok(secrets)
 }
 
-async fn load_or_create_token_secret(
-	config: &config::TokenSecret,
+async fn load_or_create_authentication_secret(
+	config: &config::AuthenticationSecret,
 	path: &Path,
 ) -> tg::Result<Vec<u8>> {
 	// Reuse the signing secret for the lifetime of the server directory.

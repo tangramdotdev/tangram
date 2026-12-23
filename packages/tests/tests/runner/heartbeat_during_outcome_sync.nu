@@ -17,9 +17,9 @@ let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	cache: { map_size: 268_435_456 },
 	index: { map_size: 268_435_456 },
-	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
+	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, token: $created.token.token },
+	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {

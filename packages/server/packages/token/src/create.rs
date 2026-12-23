@@ -55,35 +55,18 @@ impl Component {
 			return self.create_token_primary_region(session, arg).await;
 		}
 		let principal = Self::token_principal(session, arg.principal).await?;
-		let (id, token) = tangram_server_authentication_common::token::create();
 		let created_at = session.server.clock.unix_timestamp();
-		let token_hash = tangram_server_authentication_common::token::hash(&token);
-		session
+		let output = session
 			.server
 			.database
 			.run(|transaction| {
-				let id = id.clone();
-				let token_hash = token_hash.clone();
 				let principal = principal.clone();
 				async move {
-					Self::create_token_with_transaction(
-						transaction,
-						created_at,
-						&id,
-						&token_hash,
-						&principal,
-					)
-					.await
+					Self::create_token_with_transaction(transaction, created_at, principal).await
 				}
 				.boxed()
 			})
 			.await?;
-		let data = tg::token::Data {
-			created_at,
-			id,
-			principal,
-		};
-		let output = tg::token::create::Output { data, token };
 
 		Ok(output)
 	}
@@ -104,13 +87,15 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn create_token_with_transaction(
+	pub(crate) async fn create_token_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		created_at: i64,
-		id: &tg::token::Id,
-		token_hash: &str,
-		principal: &tg::Principal,
-	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
+		principal: tg::Principal,
+	) -> tg::Result<ControlFlow<tg::token::create::Output, tangram_server_core::database::Error>>
+	{
+		let id = tg::token::Id::new();
+		let secret = tg::token::Secret::generate();
+		let hash = secret.hash().to_string();
 		let p = transaction.p();
 		let statement = formatdoc!(
 			r"
@@ -121,17 +106,19 @@ impl Component {
 		let result = transaction
 			.execute(
 				statement.into(),
-				db::params![
-					created_at,
-					id.to_string(),
-					token_hash,
-					principal.to_string()
-				],
+				db::params![created_at, id.to_string(), hash, principal.to_string()],
 			)
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
 
-		Ok(ControlFlow::Break(()))
+		let data = tg::token::Data {
+			created_at,
+			id,
+			principal,
+		};
+		let string = tg::token::String::Secret(secret).to_string();
+		let output = tg::token::create::Output { data, string };
+		Ok(ControlFlow::Break(output))
 	}
 
 	pub(crate) async fn create_token_request(
