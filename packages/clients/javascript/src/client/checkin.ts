@@ -47,25 +47,20 @@ export namespace Checkin {
 				options.solve = arg.options.solve;
 			}
 			if (
-				option(arg.options, "sourceDependencies", "localDependencies") === false
+				arg.options.localDependencies !== undefined &&
+				!arg.options.localDependencies
 			) {
-				options.source_dependencies = false;
+				options.source_dependencies = arg.options.localDependencies;
 			}
-			let tagTimeToLive = option(
-				arg.options,
-				"tagTimeToLive",
-				"tagTtl",
-				"timeToLive",
-				"ttl",
-			);
-			if (tagTimeToLive !== undefined) {
+			let { timeToLive } = tg.Sandbox.Arg.normalizeTimeToLive(arg.options);
+			if (timeToLive !== undefined) {
 				options.tag_time_to_live =
-					tagTimeToLive === null ? "infinite" : `${tagTimeToLive}s`;
+					timeToLive === null ? "infinite" : `${timeToLive}s`;
 			}
 			if (arg.options.unsolvedDependencies) {
 				options.unsolved_dependencies = arg.options.unsolvedDependencies;
 			}
-			if (arg.options.watch !== undefined && arg.options.watch !== null) {
+			if (arg.options.watch !== undefined) {
 				options.watch = arg.options.watch;
 			}
 			let output: { [key: string]: unknown } = {
@@ -99,25 +94,11 @@ export namespace Checkin {
 		public?: boolean;
 		root?: boolean;
 		solve?: boolean;
-		sourceDependencies?: boolean;
-		tagTimeToLive?: number | null;
-		tagTtl?: number | null;
 		timeToLive?: number | null;
 		ttl?: number | null;
 		unsolvedDependencies?: boolean;
-		watch?: boolean | null;
+		watch?: boolean;
 	};
-}
-
-function option<K extends keyof Checkin.Options>(
-	options: Checkin.Options,
-	...names: Array<K>
-): Checkin.Options[K] | undefined {
-	let [first, second] = names.filter((name) => options[name] !== undefined);
-	if (second !== undefined) {
-		throw new Error(`${first} and ${second} may not both be set`);
-	}
-	return first === undefined ? undefined : options[first];
 }
 
 export async function checkin(

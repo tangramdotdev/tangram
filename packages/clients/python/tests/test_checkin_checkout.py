@@ -32,11 +32,7 @@ class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
         stream = response('event: output\ndata: {"paths":["/b","/a"]}\n\n')
         with patch.object(client, "send_with_retry", return_value=stream) as send:
             paths = await tg.checkout(
-                {
-                    "nodes": [artifact, tg.Referent(ROOT)],
-                    "extension": None,
-                    "path": None,
-                },
+                {"nodes": [artifact, tg.Referent(ROOT)]},
                 client=client,
             )
         self.assertEqual(paths, ["/b", "/a"])
@@ -67,22 +63,3 @@ class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(tg.client, "send_with_retry", return_value=stream):
             with self.assertRaisesRegex(tg.Error, "checkout failed"):
                 await tg.checkout(CHECKOUT)
-
-    def test_checkin_source_dependencies(self):
-        for name in ("source_dependencies", "local_dependencies", "localDependencies"):
-            self.assertEqual(
-                tg.Checkin.Arg.to_json(
-                    {**CHECKIN, "options": {name: False, "watch": None}}
-                ),
-                {"options": {"source_dependencies": False}, "path": "/source"},
-            )
-        with self.assertRaisesRegex(ValueError, "may not both be set"):
-            tg.Checkin.Arg.to_json(
-                {
-                    **CHECKIN,
-                    "options": {
-                        "source_dependencies": True,
-                        "local_dependencies": False,
-                    },
-                }
-            )

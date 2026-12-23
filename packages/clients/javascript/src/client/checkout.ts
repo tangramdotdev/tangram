@@ -20,7 +20,7 @@ export namespace Checkout {
 			if (arg.dependencies !== undefined && !arg.dependencies) {
 				output.dependencies = arg.dependencies;
 			}
-			if (arg.extension !== undefined && arg.extension !== null) {
+			if (arg.extension !== undefined) {
 				output.extension = arg.extension;
 			}
 			if (arg.force) {
@@ -33,7 +33,7 @@ export namespace Checkout {
 					output.lock = arg.lock;
 				}
 			}
-			if (arg.path !== undefined && arg.path !== null) {
+			if (arg.path !== undefined) {
 				output.path = arg.path;
 			}
 			return output;

@@ -10,7 +10,7 @@ from tangram.config import validate_pool_options
 class TimeToLiveTests(unittest.TestCase):
     def test_checkin_aliases(self):
         for value in (0, 1.5, None):
-            for name in ("tag_time_to_live", "tag_ttl", "time_to_live", "ttl"):
+            for name in ("time_to_live", "ttl"):
                 self.assertEqual(
                     Arg.to_json(
                         {"options": {name: value}, "path": "/source", "updates": []}
@@ -24,19 +24,14 @@ class TimeToLiveTests(unittest.TestCase):
                         "path": "/source",
                     },
                 )
-        for name, alias in (
-            ("time_to_live", "ttl"),
-            ("tag_time_to_live", "tag_ttl"),
-            ("tag_time_to_live", "time_to_live"),
-        ):
-            with self.assertRaisesRegex(ValueError, "may not both be set"):
-                Arg.to_json(
-                    {
-                        "options": {name: 1, alias: 2},
-                        "path": "/source",
-                        "updates": [],
-                    }
-                )
+        with self.assertRaisesRegex(ValueError, "may not both be set"):
+            Arg.to_json(
+                {
+                    "options": {"time_to_live": 1, "ttl": 2},
+                    "path": "/source",
+                    "updates": [],
+                }
+            )
 
     def test_pool_aliases(self):
         for name in ("time_to_live", "ttl"):

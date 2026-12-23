@@ -1,7 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import * as tg from "../src/index.ts";
-import { Checkout } from "../src/client/checkout.ts";
 
 const source = { path: "/source", options: {}, updates: [] };
 const artifact = { node: "fil_a", options: { id: "dir_b", path: "file" } };
@@ -51,11 +50,4 @@ test("checkout propagates stream errors even after an output", async () => {
 	}
 	client.checkout = async () => fail();
 	await assert.rejects(tg.checkout({ nodes }, client), /checkout failed/);
-});
-
-test("checkout omits absent paths and extensions and preserves an explicit null lock", () => {
-	assert.deepEqual(
-		Checkout.Arg.toJson({ nodes, extension: null, path: null, lock: null }),
-		{ nodes: ["fil_a?id=dir_b&path=file", "dir_b"], lock: null },
-	);
 });
