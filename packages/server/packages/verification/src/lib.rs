@@ -261,18 +261,19 @@ impl Component {
 
 	async fn verify_index(
 		&self,
-		session: &Session,
+		lookup: &cache::Lookup<'_>,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 		search: bool,
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
+		let session = lookup.session;
 		if !search || items.iter().all(Item::proven) {
 			return Ok(());
 		}
 
 		let positions = Self::unproven(items);
-		Self::verify_initial(session, items, subject, &positions, delegations).await?;
+		Self::verify_initial(lookup, items, subject, &positions, delegations).await?;
 		if items.iter().all(Item::proven) {
 			return Ok(());
 		}
@@ -292,19 +293,20 @@ impl Component {
 				.await?;
 			Self::read_index(session, items, subject, delegations).await?;
 		}
-		self.verify_final(session, items, subject, delegations)
+		self.verify_final(lookup, items, subject, delegations)
 			.await?;
 
 		Ok(())
 	}
 
 	async fn verify_initial(
-		session: &Session,
+		lookup: &cache::Lookup<'_>,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 		positions: &[usize],
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
+		let session = lookup.session;
 		if positions.is_empty() {
 			return Ok(());
 		}
@@ -323,9 +325,9 @@ impl Component {
 		let config = tangram_server_core::config::verification_search_config(
 			&session.server.config.verification.permissions.initial,
 		);
-		delegation::search_index(session, items, delegations, config).await?;
+		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, positions, subject);
-		let outputs = Self::search(session, args, config).await?;
+		let outputs = batch::search(lookup, args, config).await?;
 		Self::apply_search(items, &search_positions, outputs);
 		Self::read_storage(session, items).await?;
 
@@ -334,11 +336,12 @@ impl Component {
 
 	async fn verify_final(
 		&self,
-		session: &Session,
+		lookup: &cache::Lookup<'_>,
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
+		let session = lookup.session;
 		let positions = Self::unproven(items);
 		if positions.is_empty() {
 			return Ok(());
@@ -347,15 +350,15 @@ impl Component {
 		let config = tangram_server_core::config::verification_search_config(
 			&verification.permissions.final_,
 		);
-		delegation::search_index(session, items, delegations, config).await?;
+		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
-		let outputs = Self::search(session, args, config).await?;
+		let outputs = batch::search(lookup, args, config).await?;
 		Self::apply_search(items, &search_positions, outputs);
 		Self::read_storage(session, items).await?;
 
 		// Prove the permissions of processes that the index has not recorded through their parents.
 		for position in Self::unproven(items) {
-			self.verify_process_parent(session, &mut items[position], config, subject)
+			self.verify_process_parent(lookup, &mut items[position], config, subject)
 				.await?;
 		}
 
@@ -389,17 +392,6 @@ impl Component {
 			search_positions.push(*position);
 		}
 		(search_positions, args)
-	}
-
-	async fn search(
-		session: &Session,
-		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
-		config: tangram_index::verify::Config,
-	) -> tg::Result<Vec<tangram_index::verify::Output>> {
-		if args.is_empty() {
-			return Ok(Vec::new());
-		}
-		crate::verify_batch_with_principals(&session.server.index, args, config).await
 	}
 
 	fn apply_search(
@@ -556,11 +548,12 @@ impl Component {
 	/// Grant the permissions on a process that the index has not recorded whose subtree forms the process's parent grants, finding the parent in the runner's state or the process's control service.
 	async fn verify_process_parent(
 		&self,
-		session: &Session,
+		lookup: &cache::Lookup<'_>,
 		item: &mut Item,
 		config: tangram_index::verify::Config,
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
+		let session = lookup.session;
 		// Skip every item other than one of missing process permissions without storage.
 		let tg::Selector::Id(resource) = &item.resource else {
 			return Ok(());
@@ -601,7 +594,7 @@ impl Component {
 			subject: subject.cloned(),
 			grants: item.grants.clone(),
 		};
-		let output = crate::verify_batch(&session.server.index, &[arg], config, &item.principal)
+		let output = batch::search(lookup, vec![(item.principal.clone(), arg)], config)
 			.await?
 			.pop()
 			.ok_or_else(|| tg::error!("expected a parent verification outcome"))?;

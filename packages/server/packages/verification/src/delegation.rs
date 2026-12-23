@@ -44,17 +44,17 @@ struct SyncVerification<'a> {
 	requests: FuturesUnordered<BoxFuture<'a, Option<Answer<'a>>>>,
 }
 
-#[expect(clippy::too_many_arguments)]
 pub(super) async fn verify(
-	component: &Component,
-	session: &Session,
+	lookup: &crate::cache::Lookup<'_>,
 	items: &mut [Item],
 	delegations: &[Delegation],
-	current_sync: Option<&tg::sync::Key>,
 	search: bool,
 	subject: Option<&Subject>,
 	start: tokio::time::Instant,
 ) -> tg::Result<()> {
+	let session = lookup.session;
+	let component = lookup.component;
+
 	// Resolve the caller's and the sync subjects' direct permissions in one batch.
 	let all = delegations.iter().collect::<Vec<_>>();
 	let mut error = direct(session, items, subject, &all).await.err();
@@ -70,7 +70,10 @@ pub(super) async fn verify(
 	let candidates = remaining
 		.iter()
 		.copied()
-		.filter(|d| Some(&d.sync) != current_sync)
+		.filter(|d| {
+			Some(&d.sync) != lookup.current_sync
+				&& !lookup.pending.contains(&(&d.sync, &d.subject, &d.target))
+		})
 		.collect::<Vec<_>>();
 	let ack = tokio::sync::Notify::new();
 	let clock = &session.server.clock;
@@ -89,7 +92,7 @@ pub(super) async fn verify(
 
 	if candidates.is_empty() {
 		component
-			.verify_index(session, items, subject, search, &remaining)
+			.verify_index(lookup, items, subject, search, &remaining)
 			.await?;
 		if let Some(error) = error
 			&& !items.iter().all(Item::proven)
@@ -98,6 +101,15 @@ pub(super) async fn verify(
 		}
 		return Ok(());
 	}
+
+	// Keep the index search from waiting on the same live requests that it races.
+	let lookup = &crate::cache::Lookup {
+		pending: candidates
+			.iter()
+			.map(|d| (&d.sync, &d.subject, &d.target))
+			.collect(),
+		..*lookup
+	};
 
 	// Search immediately for items without a live request while the sync answers the others.
 	let (immediate, mut delayed): (Vec<_>, Vec<_>) = Component::unproven(items)
@@ -112,7 +124,7 @@ pub(super) async fn verify(
 				.filter(|d| immediate.binary_search(&d.position).is_ok())
 				.collect::<Vec<_>>();
 			if search {
-				Component::verify_initial(session, items, subject, &immediate, &group).await?;
+				Component::verify_initial(lookup, items, subject, &immediate, &group).await?;
 			}
 			Ok(())
 		};
@@ -137,7 +149,7 @@ pub(super) async fn verify(
 			.copied()
 			.filter(|d| delayed.binary_search(&d.position).is_ok())
 			.collect::<Vec<_>>();
-		let initial = Component::verify_initial(session, items, subject, &delayed, &group);
+		let initial = Component::verify_initial(lookup, items, subject, &delayed, &group);
 		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
@@ -163,7 +175,7 @@ pub(super) async fn verify(
 			return Ok(());
 		}
 		if search {
-			let final_ = component.verify_final(session, items, subject, &remaining);
+			let final_ = component.verify_final(lookup, items, subject, &remaining);
 			if let Err(source) = verification.race(clock, final_).await {
 				error = Some(source);
 			}
@@ -795,11 +807,13 @@ fn stored_permissions(storage: tg::storage::Set) -> Vec<Permission> {
 }
 
 pub(super) async fn search_index(
-	session: &Session,
+	lookup: &crate::cache::Lookup<'_>,
 	items: &mut [Item],
 	group: &[&Delegation],
 	config: tangram_index::verify::Config,
 ) -> tg::Result<()> {
+	let session = lookup.session;
+
 	// Prove the subject's permissions on the signed resource independently of the caller.
 	let mut roots = Vec::new();
 	let mut searches = Vec::new();
@@ -832,13 +846,11 @@ pub(super) async fn search_index(
 	let mut sources = Vec::new();
 	if !searches.is_empty() {
 		let (delegations, args): (Vec<_>, Vec<_>) = searches.into_iter().unzip();
-		let outputs = crate::verify_batch(
-			&session.server.index,
-			&args,
-			config,
-			&tg::Principal::Anonymous,
-		)
-		.await?;
+		let args = args
+			.into_iter()
+			.map(|arg| (tg::Principal::Anonymous, arg))
+			.collect();
+		let outputs = crate::batch::search(lookup, args, config).await?;
 		let now = session.server.clock.unix_timestamp();
 		for (d, output) in delegations.into_iter().zip(outputs) {
 			let permissions = output.permissions.iter().collect::<Vec<_>>();
@@ -888,13 +900,11 @@ pub(super) async fn search_index(
 		paths.push((d, expires_at));
 	}
 	if !args.is_empty() {
-		let outputs = crate::verify_batch(
-			&session.server.index,
-			&args,
-			config,
-			&tg::Principal::Anonymous,
-		)
-		.await?;
+		let args = args
+			.into_iter()
+			.map(|arg| (tg::Principal::Anonymous, arg))
+			.collect();
+		let outputs = crate::batch::search(lookup, args, config).await?;
 		let now = session.server.clock.unix_timestamp();
 		for ((d, end), output) in paths.into_iter().zip(outputs) {
 			let expiry = output.expires_at.map_or(end, |expiry| expiry.min(end));

@@ -282,7 +282,11 @@ impl Search {
 						Outcome::Pending => {},
 					}
 					if self.node_checks_started.insert(key.clone()) {
-						self.queue_node_checks(depth, &key)?;
+						if state.check_cache {
+							reads.push(Read::AncestorCache { depth, key });
+						} else {
+							self.queue_node_checks(depth, &key)?;
+						}
 						continue;
 					}
 					match state.ancestor_or_descendant(&key) {
@@ -390,6 +394,16 @@ impl Search {
 		output: ReadOutput,
 	) -> tg::Result<()> {
 		match read {
+			Read::AncestorCache { depth, key } => {
+				let ReadOutput::Cached(expires_at) = output else {
+					return Err(tg::error!("expected a cached permission"));
+				};
+				if let Some(expires_at) = expires_at {
+					state.verify_with_expiration(key, expires_at);
+				} else if !state.is_verified(&key) {
+					self.queue_node_checks(depth, &key)?;
+				}
+			},
 			Read::AncestorChecks(checks) => {
 				let values = output.into_bools()?;
 				self.apply_checks(state, checks, values);
