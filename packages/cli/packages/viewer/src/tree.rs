@@ -18,7 +18,7 @@ use {
 		rc::{Rc, Weak},
 		sync::{
 			Arc,
-			atomic::{AtomicBool, AtomicU32, Ordering},
+			atomic::{AtomicU32, Ordering},
 		},
 	},
 	tangram_cli_core::print::{Cell as Field, Table},
@@ -51,7 +51,7 @@ pub struct Tree {
 pub(super) enum SelectionUpdate {
 	Clear,
 	Data(Contents),
-	Log(Log),
+	Log(LogSource),
 }
 
 struct Root {
@@ -72,8 +72,7 @@ struct Node {
 	indicator: Option<Indicator>,
 	item: Option<tg::Named<Item>>,
 	label: Option<String>,
-	log: Option<String>,
-	log_task: Option<Task<()>>,
+	log: Option<Rc<LogSource>>,
 	options: Rc<Options>,
 	parent: Option<Weak<RefCell<Self>>>,
 	started_at: Option<i64>,
@@ -83,10 +82,20 @@ struct Node {
 	update_task: Option<Task<()>>,
 }
 
+pub(super) struct LogSource {
+	process: tg::Process,
+	streams: Vec<tg::process::stdio::Stream>,
+}
+
 #[derive(Default)]
-struct ProcessLogUpdates {
-	line: std::sync::Mutex<Option<String>>,
-	queued: AtomicBool,
+pub(super) struct Inline {
+	logs: BTreeMap<tg::process::Id, InlineLog>,
+	rows: Vec<Row>,
+}
+
+struct InlineLog {
+	line: Rc<RefCell<Option<String>>>,
+	_task: Task<()>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -113,27 +122,31 @@ enum Indicator {
 	Succeeded,
 }
 
-pub struct Display {
+struct Display {
 	children: Vec<Self>,
-	log: Option<String>,
+	log: Option<Rc<LogSource>>,
 	priority: u8,
 	title: Line<'static>,
 }
 
+struct Row {
+	line: Line<'static>,
+	log: Option<Rc<LogSource>>,
+	priority: u8,
+}
+
 impl Indicator {
-	fn finished(exit: Option<u8>, has_error: bool, error_code: Option<tg::error::Code>) -> Self {
-		if matches!(error_code, Some(tg::error::Code::Cancellation)) {
+	fn finished(data: &tg::process::Data) -> Self {
+		if let Some(error) = &data.error
+			&& let tg::Either::Left(error) = error
+			&& matches!(error.code, Some(tg::error::Code::Cancellation))
+		{
 			Self::Canceled
-		} else if has_error || exit.is_some_and(|code| code != 0) {
+		} else if data.error.is_some() || data.exit.is_some_and(|code| code != 0) {
 			Self::Failed
 		} else {
 			Self::Succeeded
 		}
-	}
-
-	/// Whether the process is over and the tree does not show its log.
-	fn hides_log(self) -> bool {
-		matches!(self, Self::Canceled | Self::Succeeded)
 	}
 
 	fn span(self, now: u128) -> Span<'static> {
@@ -177,23 +190,6 @@ impl Node {
 			self.item.as_ref().map(|item| &item.node),
 			Some(Item::Process(_))
 		)
-	}
-
-	fn set_indicator(&mut self, indicator: Indicator) {
-		self.indicator = Some(indicator);
-
-		// Stop following the log once the tree does not show it.
-		if indicator.hides_log() {
-			self.log_task.take();
-		}
-	}
-
-	fn set_log_task(&mut self, task: Task<()>) {
-		// Drop the task, which aborts it, if the process ended before the task was stored.
-		if self.indicator.is_some_and(Indicator::hides_log) {
-			return;
-		}
-		self.log_task.replace(task);
 	}
 
 	fn compact_title(&self, width: usize) -> String {
@@ -294,20 +290,142 @@ impl Node {
 	}
 }
 
-impl ProcessLogUpdates {
-	fn push(&self, line: String) -> bool {
-		let mut latest = self.line.lock().unwrap();
-		latest.replace(line);
+impl LogSource {
+	pub(super) fn new(
+		process: &tg::Process,
+		stderr: &tg::process::Stdio,
+		stdout: &tg::process::Stdio,
+	) -> Option<Self> {
+		// Leave piped and tty streams to their single reader.
+		let streams: Vec<_> = [
+			(tg::process::stdio::Stream::Stderr, stderr),
+			(tg::process::stdio::Stream::Stdout, stdout),
+		]
+		.into_iter()
+		.filter_map(|(stream, stdio)| stdio.is_log().then_some(stream))
+		.collect();
+		if streams.is_empty() {
+			return None;
+		}
+		let process = process.clone();
+		Some(Self { process, streams })
+	}
+}
 
-		!self.queued.swap(true, Ordering::AcqRel)
+impl Inline {
+	pub(super) fn update(&mut self, tree: &Tree, columns: usize, rows: usize) {
+		// Lay out the frame before opening any log streams.
+		self.rows = tree.display().rows(columns, rows);
+
+		// Keep the views that survived the redraw and drop the rest with their reads.
+		let mut previous = std::mem::take(&mut self.logs);
+		for row in &self.rows {
+			let Some(source) = &row.log else { continue };
+			let id = source.process.id().unwrap_right();
+			self.logs.entry(id.clone()).or_insert_with(|| {
+				previous
+					.remove(id)
+					.unwrap_or_else(|| InlineLog::new(tree, source))
+			});
+		}
 	}
 
-	fn take(&self) -> Option<String> {
-		let mut latest = self.line.lock().unwrap();
-		let line = latest.take();
-		self.queued.store(false, Ordering::Release);
+	pub(super) fn render(&self, columns: usize) -> String {
+		let mut output = String::new();
+		for row in &self.rows {
+			let mut line;
+			let line = if let Some(source) = &row.log {
+				let log = &self.logs[source.process.id().unwrap_right()];
+				let Some(text) = log.line.borrow().clone() else {
+					continue;
+				};
+				line = row.line.clone();
+				line.push_span(text.dim());
+				&line
+			} else {
+				&row.line
+			};
+			if !output.is_empty() {
+				output.push('\n');
+			}
+			write_line(&mut output, line, columns);
+		}
 
-		line
+		output
+	}
+}
+
+impl InlineLog {
+	fn new(tree: &Tree, source: &LogSource) -> Self {
+		let line = Rc::new(RefCell::new(None));
+		let client = tree.client.clone();
+		let limit = tree.selected.borrow().options.config.process_log_line_limit;
+		let guard = tree.counter.guard();
+		let process = source.process.clone();
+		let streams = source.streams.clone();
+		let latest = line.clone();
+		let task = Task::spawn_local(move |_| async move {
+			let _guard = guard;
+			Self::read(&client, &process, streams, limit, &latest)
+				.await
+				.ok();
+		});
+		Self { line, _task: task }
+	}
+
+	async fn read(
+		client: &tg::Client,
+		process: &tg::Process,
+		streams: Vec<tg::process::stdio::Stream>,
+		line_limit: usize,
+		output: &RefCell<Option<String>>,
+	) -> tg::Result<()> {
+		// Include the line ending when opening or reopening a view on a long log.
+		let offset = line_limit.saturating_add(2).to_i64().unwrap_or(i64::MAX);
+		let options = tg::process::stdio::read::Options {
+			position: Some(std::io::SeekFrom::End(-offset)),
+			streams,
+			..Default::default()
+		};
+		let mut log = process
+			.try_read_stdio_with_instance(client, options)
+			.await?
+			.ok_or_else(|| tg::error!("failed to get the process log"))?;
+
+		// Retain only the latest line between frames.
+		let mut line = Vec::new();
+		while let Some(chunk) = log.try_next().await? {
+			// Preserve a partial line across chunk boundaries and retain only the latest line.
+			let mut latest = Vec::new();
+			let mut updated = false;
+			for segment in chunk.bytes.split_inclusive(|byte| *byte == b'\n') {
+				let complete = segment.ends_with(b"\n");
+				let segment = if complete {
+					&segment[..segment.len() - 1]
+				} else {
+					segment
+				};
+				extend_process_log_line(&mut line, segment, line_limit);
+				if complete {
+					if line.last() == Some(&b'\r') {
+						line.pop();
+					}
+					std::mem::swap(&mut latest, &mut line);
+					line.clear();
+				} else {
+					latest.clear();
+					latest.extend_from_slice(&line);
+				}
+				updated = true;
+			}
+			if !updated {
+				continue;
+			}
+			let line = String::from_utf8_lossy_owned(latest);
+			output.replace(Some(line.replace(char::is_control, " ")));
+		}
+
+		Ok(())
 	}
 }
 
@@ -514,7 +632,6 @@ impl Tree {
 			item,
 			label,
 			log: None,
-			log_task: None,
 			options,
 			parent: Some(parent),
 			started_at: None,
@@ -560,7 +677,7 @@ impl Tree {
 		Some(task)
 	}
 
-	pub fn display(&self) -> Display {
+	fn display(&self) -> Display {
 		let now = std::time::SystemTime::now()
 			.duration_since(std::time::UNIX_EPOCH)
 			.unwrap()
@@ -628,9 +745,15 @@ impl Tree {
 		{
 			title.push_span(format!(" {duration}").dim());
 		}
-		let log = matches!(node.indicator, Some(Indicator::Started | Indicator::Failed))
-			.then(|| node.log.clone())
-			.flatten();
+		let log = if node.options.inline
+			&& !node.options.graph
+			&& node.expanded == Some(true)
+			&& matches!(node.indicator, Some(Indicator::Started | Indicator::Failed))
+		{
+			node.log.clone()
+		} else {
+			None
+		};
 		Some(Display {
 			children,
 			log,
@@ -1764,38 +1887,6 @@ impl Tree {
 		options: &Options,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
-		// Create the log task only if the tree can show the process's log and its stdio is logged, because a piped or tty stream has a single reader, which is the process or client that spawned it.
-		let line_limit = options.config.process_log_line_limit;
-		if options.inline && !options.graph {
-			let streams = process.load_with_instance(client).await.map_or_else(
-				|_| Vec::new(),
-				|state| Self::process_latest_log_streams(&state),
-			);
-			if !streams.is_empty() {
-				let log_task = Task::spawn_local({
-					let process = process.clone();
-					let client = client.clone();
-					let guard = counter.guard();
-					let update_sender = update_sender.clone();
-					move |_| async move {
-						Self::process_log_task(
-							&client,
-							process,
-							streams,
-							line_limit,
-							update_sender,
-						)
-						.await
-						.ok();
-						drop(guard);
-					}
-				});
-				let update = move |node: Rc<RefCell<Node>>| {
-					node.borrow_mut().set_log_task(log_task);
-				};
-				update_sender.send(Box::new(update)).ok();
-			}
-		}
 		if options.graph {
 			let command = process.command_with_instance(client).await?;
 			let value = match command {
@@ -2400,7 +2491,6 @@ impl Tree {
 			item: Some(item),
 			label,
 			log: None,
-			log_task: None,
 			options: options.clone(),
 			parent: None,
 			started_at: None,
@@ -2619,93 +2709,6 @@ impl Tree {
 		}
 	}
 
-	async fn process_log_task(
-		client: &tg::Client,
-		process: tg::Process,
-		streams: Vec<tg::process::stdio::Stream>,
-		line_limit: usize,
-		update_sender: NodeUpdateSender,
-	) -> tg::Result<()> {
-		let options = tg::process::stdio::read::Options {
-			streams,
-			..Default::default()
-		};
-		let mut log = process
-			.try_read_stdio_with_instance(client, options)
-			.await?
-			.ok_or_else(|| tg::error!("failed to get the process log"))?;
-		let mut line = Vec::new();
-		let updates = Arc::new(ProcessLogUpdates::default());
-		while let Some(chunk) = log.try_next().await? {
-			// Preserve a partial line across chunk boundaries and retain only the latest line.
-			let mut latest = Vec::new();
-			let mut updated = false;
-			for segment in chunk.bytes.split_inclusive(|byte| *byte == b'\n') {
-				let complete = segment.ends_with(b"\n");
-				let segment = if complete {
-					&segment[..segment.len() - 1]
-				} else {
-					segment
-				};
-				extend_process_log_line(&mut line, segment, line_limit);
-				if complete {
-					if line.last() == Some(&b'\r') {
-						line.pop();
-					}
-					std::mem::swap(&mut latest, &mut line);
-					line.clear();
-				} else {
-					latest.clear();
-					latest.extend_from_slice(&line);
-				}
-				updated = true;
-			}
-			if !updated {
-				continue;
-			}
-			let line = String::from_utf8_lossy_owned(latest);
-			if !updates.push(line) {
-				continue;
-			}
-			let updates = updates.clone();
-			let update = move |node: Rc<RefCell<Node>>| {
-				let Some(line) = updates.take() else {
-					return;
-				};
-
-				node.borrow_mut().log = Some(line.replace(char::is_control, " "));
-			};
-			if update_sender.send(Box::new(update)).is_err() {
-				break;
-			}
-		}
-		Ok(())
-	}
-
-	/// Get the streams to follow for the latest log line in the inline tree.
-	fn process_latest_log_streams(state: &tg::process::State) -> Vec<tg::process::stdio::Stream> {
-		if state.status.is_finished() {
-			let error_code = state.error.as_ref().and_then(tg::Error::code);
-			if Indicator::finished(state.exit, state.error.is_some(), error_code).hides_log() {
-				return Vec::new();
-			}
-		}
-		Self::process_log_streams(&state.stderr, &state.stdout)
-	}
-
-	fn process_log_streams(
-		stderr: &tg::process::Stdio,
-		stdout: &tg::process::Stdio,
-	) -> Vec<tg::process::stdio::Stream> {
-		[
-			(tg::process::stdio::Stream::Stderr, stderr),
-			(tg::process::stdio::Stream::Stdout, stdout),
-		]
-		.into_iter()
-		.filter_map(|(stream, stdio)| stdio.is_log().then_some(stream))
-		.collect()
-	}
-
 	async fn process_update_task(
 		client: &tg::Client,
 		counter: UpdateCounter,
@@ -2719,13 +2722,15 @@ impl Tree {
 			let guard = counter.guard();
 			let mut start = None;
 			let mut end = None;
+			let mut log = None;
 			let indicator = match status {
 				tg::process::Status::Queued => Indicator::Queued,
 				tg::process::Status::Started => {
-					start = process
-						.load_with_instance(client)
-						.await
-						.ok()
+					let state = process.load_with_instance(client).await.ok();
+					if let Some(state) = &state {
+						log = LogSource::new(process, &state.stderr, &state.stdout);
+					}
+					start = state
 						.and_then(|state| state.started_at)
 						.or_else(|| Some(seconds()));
 					Indicator::Started
@@ -2738,16 +2743,17 @@ impl Tree {
 					let data = output.data;
 					start = data.started_at;
 					end = data.finished_at;
-					let error_code = data
-						.error
-						.as_ref()
-						.and_then(|error| error.as_ref().left()?.code);
-					Indicator::finished(data.exit, data.error.is_some(), error_code)
+					let indicator = Indicator::finished(&data);
+					if indicator == Indicator::Failed {
+						log = LogSource::new(process, &data.stderr, &data.stdout);
+					}
+					indicator
 				},
 			};
 			let update = move |node: Rc<RefCell<Node>>| {
 				let mut node = node.borrow_mut();
-				node.set_indicator(indicator);
+				node.indicator = Some(indicator);
+				node.log = log.map(Rc::new);
 				node.started_at = start;
 				node.finished_at = end;
 				node.guard.replace(guard);
@@ -2944,14 +2950,12 @@ impl Tree {
 		refresh: &Notify,
 		sender: &std::sync::mpsc::Sender<SelectionUpdate>,
 	) {
-		// Open the log once for the lifetime of the selection.
+		// Make the selected process's logged streams available to the log pane.
 		let process = if let Item::Process(process) = &item {
 			if let Ok(state) = process.load_with_instance(client).await
-				&& let streams = Self::process_log_streams(&state.stderr, &state.stdout)
-				&& !streams.is_empty()
+				&& let Some(source) = LogSource::new(process, &state.stderr, &state.stdout)
 			{
-				let log = Log::new(client, process, streams, config.log_page_size);
-				sender.send(SelectionUpdate::Log(log)).ok();
+				sender.send(SelectionUpdate::Log(source)).ok();
 			}
 			Some(process.clone())
 		} else {
@@ -2980,6 +2984,16 @@ impl Tree {
 				sender.send(SelectionUpdate::Data(contents)).ok();
 			}
 		}
+	}
+
+	pub(super) fn open_log(&self, source: &LogSource) -> Log {
+		let page_size = self.selected.borrow().options.config.log_page_size;
+		Log::new(
+			&self.client,
+			&source.process,
+			source.streams.clone(),
+			page_size,
+		)
 	}
 
 	pub fn next_selection_update(&self) -> Option<SelectionUpdate> {
@@ -3142,9 +3156,6 @@ impl Drop for Node {
 		if let Some(task) = self.expand_task.take() {
 			task.abort();
 		}
-		if let Some(task) = self.log_task.take() {
-			task.abort();
-		}
 		if let Some(task) = self.update_task.take() {
 			task.abort();
 		}
@@ -3152,53 +3163,72 @@ impl Drop for Node {
 }
 
 impl Display {
-	pub fn render(&self, columns: usize, rows: usize) -> String {
-		if rows == 0 {
-			return String::new();
+	fn rows(&self, columns: usize, rows: usize) -> Vec<Row> {
+		if columns == 0 || rows == 0 {
+			return Vec::new();
 		}
 		let mut lines = Vec::new();
-		self.flatten(&mut lines, String::new(), "");
+		self.flatten(&mut lines, String::new(), "", columns);
+		if lines.len() <= rows {
+			return lines;
+		}
+
+		// Keep the highest priority rows in tree order, reserving the last row for the overflow count.
 		let mut indices = (0..lines.len()).collect::<Vec<_>>();
-		let overflow = lines.len() > rows;
-		if overflow {
-			indices.sort_by_key(|index| std::cmp::Reverse(lines[*index].0));
-			indices.truncate(rows.saturating_sub(1).max(1));
-			indices.sort_unstable();
+		indices.sort_by_key(|index| std::cmp::Reverse(lines[*index].priority));
+		indices.truncate(rows.saturating_sub(1).max(1));
+		indices.sort_unstable();
+		let omitted = lines.len() - indices.len();
+		let mut indices = indices.into_iter().peekable();
+		let mut lines = lines
+			.into_iter()
+			.enumerate()
+			.filter_map(|(index, row)| indices.next_if_eq(&index).map(|_| row))
+			.collect::<Vec<_>>();
+		if rows > 1 {
+			let line = Line::from(format!("… {omitted} more lines").dim());
+			let row = Row {
+				line,
+				log: None,
+				priority: 0,
+			};
+			lines.push(row);
 		}
-		let mut output = String::new();
-		for index in &indices {
-			if !output.is_empty() {
-				output.push('\n');
-			}
-			write_line(&mut output, &lines[*index].1, columns);
-		}
-		if overflow && rows > 1 {
-			output.push('\n');
-			write_line(
-				&mut output,
-				&Line::from(format!("… {} more lines", lines.len() - indices.len()).dim()),
-				columns,
-			);
-		}
-		output
+
+		lines
 	}
 
-	fn flatten(&self, lines: &mut Vec<(u8, Line<'static>)>, prefix: String, branch: &str) {
+	fn flatten(&self, lines: &mut Vec<Row>, prefix: String, branch: &str, columns: usize) {
 		let mut line = Line::from(format!("{prefix}{branch}").dim());
 		line.spans.extend(self.title.spans.clone());
-		lines.push((self.priority, line));
+		let row = Row {
+			line,
+			log: None,
+			priority: self.priority,
+		};
+		lines.push(row);
 		let prefix = match branch {
 			"├╴" => format!("{prefix}│ "),
 			"└╴" => format!("{prefix}  "),
 			_ => prefix,
 		};
-		if let Some(log) = &self.log {
+
+		// Reserve a row for a log only when the terminal can show its text.
+		if let Some(log) = &self.log
+			&& prefix.width() + 2 < columns
+		{
 			let guide = if self.children.is_empty() {
 				"  "
 			} else {
 				"│ "
 			};
-			lines.push((0, Line::from(format!("{prefix}{guide}{log}").dim())));
+			let line = Line::from(format!("{prefix}{guide}").dim());
+			let row = Row {
+				line,
+				log: Some(log.clone()),
+				priority: 0,
+			};
+			lines.push(row);
 		}
 		for (index, child) in self.children.iter().enumerate() {
 			let branch = if index + 1 == self.children.len() {
@@ -3206,7 +3236,7 @@ impl Display {
 			} else {
 				"├╴"
 			};
-			child.flatten(lines, prefix.clone(), branch);
+			child.flatten(lines, prefix.clone(), branch, columns);
 		}
 	}
 }
@@ -3522,7 +3552,7 @@ fn subtree_to_value(subtree: &tg::object::metadata::Subtree) -> tg::Value {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Display, Indicator, ProcessLogUpdates, Tree, extend_process_log_line},
+		super::{Display, Indicator, Inline, LogSource, Tree, extend_process_log_line},
 		ratatui::prelude::*,
 		tangram_client::prelude::*,
 		tg::process::{
@@ -3671,7 +3701,11 @@ mod tests {
 			priority: 1,
 			title: Line::from(vec![Indicator::Failed.span(0), " 界x".bold()]),
 		};
-		assert_eq!(line.render(4, 1), "\x1b[31m✗\x1b[0m\x1b[1m 界\x1b[0m");
+		let frame = Inline {
+			rows: line.rows(4, 1),
+			..Default::default()
+		};
+		assert_eq!(frame.render(4), "\x1b[31m✗\x1b[0m\x1b[1m 界\x1b[0m");
 	}
 
 	#[test]
@@ -3683,98 +3717,87 @@ mod tests {
 				priority,
 				title: Line::raw(title),
 			});
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let log = LogSource::new(&process, &Stdio::Log, &Stdio::Log).map(std::rc::Rc::new);
 		let root = Display {
 			children: children.into(),
-			log: Some("log".to_owned()),
+			log,
 			priority: 3,
 			title: Line::raw("root"),
 		};
-		let frame = root.render(32, 4);
+		let frame = Inline {
+			rows: root.rows(32, 4),
+			..Default::default()
+		};
+		let frame = frame.render(32);
 		assert_eq!(frame.lines().count(), 4);
 		assert!(frame.contains("root") && frame.contains("active") && frame.contains("failed"));
 		assert!(frame.contains("2 more lines"));
 		assert!(!frame.contains("done") && !frame.contains("log"));
 	}
 
-	#[test]
-	fn process_log_updates_coalesce_pending_lines() {
-		let updates = ProcessLogUpdates::default();
-		assert!(updates.push("first".to_owned()));
-		assert!(!updates.push("second".to_owned()));
-		assert_eq!(updates.take().as_deref(), Some("second"));
-		assert!(updates.push("third".to_owned()));
-		assert_eq!(updates.take().as_deref(), Some("third"));
-	}
-
-	#[test]
-	fn process_latest_log_streams_excludes_processes_whose_log_is_hidden() {
-		let streams = |status: &str, exit: Option<u8>, error: Option<serde_json::Value>| {
-			let data = serde_json::json!({
-				"command": tg::command::Id::new(b"command"),
-				"created_at": 0,
-				"error": error,
-				"exit": exit,
-				"host": "builtin",
-				"id": tg::process::Id::new(),
-				"status": status,
-				"stderr": "log",
-				"stdout": "log",
-			});
-			let data = serde_json::from_value(data).unwrap();
-			let state = tg::process::State::try_from_data(data).unwrap();
-			Tree::process_latest_log_streams(&state)
-		};
-
-		// Follow a queued, running, or failed process, including a failure known only by its error ID.
-		assert_eq!(streams("queued", None, None), vec![Stderr, Stdout]);
-		assert_eq!(streams("started", None, None), vec![Stderr, Stdout]);
-		assert_eq!(streams("finished", Some(1), None), vec![Stderr, Stdout]);
-		let error = serde_json::json!({ "message": "failed" });
-		assert_eq!(streams("finished", None, Some(error)), vec![Stderr, Stdout]);
-		let error = serde_json::json!(tg::error::Id::new(b"error"));
-		assert_eq!(streams("finished", None, Some(error)), vec![Stderr, Stdout]);
-
-		// Skip a successful or canceled process.
-		assert_eq!(streams("finished", Some(0), None), vec![]);
-		let error = serde_json::json!({ "code": "cancellation" });
-		assert_eq!(streams("finished", None, Some(error)), vec![]);
-	}
-
 	#[tokio::test]
-	async fn process_log_task_stops_when_the_process_succeeds() {
+	async fn inline_log_views_follow_visible_rows() {
 		let local = tokio::task::LocalSet::new();
 		let _guard = local.enter();
 		let client = tg::Client::new(tg::Arg::default()).unwrap();
-		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
-		let item = tg::Named::with_node(super::Item::Process(process));
-		let tree = Tree::new(&client, item, super::Options::default());
-		let mut node = tree.selected.borrow_mut();
-		let task = || super::Task::spawn_local(|_| std::future::pending::<()>());
+		let id = tg::process::Id::new();
+		let process = tg::Process::new(id.clone(), tg::process::Options::default());
+		let item = tg::Named::with_node(super::Item::Process(process.clone()));
+		let options = super::Options {
+			expand_processes: true,
+			inline: true,
+			..Default::default()
+		};
+		let tree = Tree::new(&client, item, options);
+		let mut frame = Inline::default();
+		tree.selected.borrow_mut().log =
+			LogSource::new(&process, &Stdio::Log, &Stdio::Log).map(std::rc::Rc::new);
 
-		// Follow the log while the process runs and after it fails.
-		node.set_indicator(Indicator::Started);
-		node.set_log_task(task());
-		assert!(node.log_task.is_some());
-		node.set_indicator(Indicator::Failed);
-		assert!(node.log_task.is_some());
+		// Skip ineligible processes and lines clipped by the terminal.
+		for indicator in [
+			Indicator::Queued,
+			Indicator::Succeeded,
+			Indicator::Canceled,
+			Indicator::Error,
+		] {
+			tree.selected.borrow_mut().indicator = Some(indicator);
+			frame.update(&tree, 80, 24);
+			assert!(frame.logs.is_empty());
+		}
+		tree.selected.borrow_mut().indicator = Some(Indicator::Started);
+		for (columns, rows) in [(80, 0), (80, 1), (2, 24)] {
+			frame.update(&tree, columns, rows);
+			assert!(frame.logs.is_empty());
+		}
 
-		// Stop once it succeeds, including when the task arrives late.
-		node.set_indicator(Indicator::Succeeded);
-		assert!(node.log_task.is_none());
-		node.set_log_task(task());
-		assert!(node.log_task.is_none());
+		// Preserve the same read across redraws and a transition to failure.
+		frame.update(&tree, 80, 2);
+		frame.logs[&id].line.replace(Some("message".to_owned()));
+		tree.selected.borrow_mut().indicator = Some(Indicator::Failed);
+		frame.update(&tree, 80, 24);
+		assert!(frame.render(80).contains("message"));
+
+		// Drop the view when its row disappears and open a new one when it returns.
+		frame.update(&tree, 80, 1);
+		assert!(frame.logs.is_empty());
+		frame.update(&tree, 80, 24);
+		assert!(frame.logs.contains_key(&id));
+		assert!(!frame.render(80).contains("message"));
+		tree.selected.borrow_mut().indicator = Some(Indicator::Succeeded);
+		frame.update(&tree, 80, 24);
+		assert!(frame.logs.is_empty());
 	}
 
 	#[test]
-	fn process_log_streams_excludes_piped_streams_when_a_log_exists() {
-		assert_eq!(
-			Tree::process_log_streams(&Stdio::Log, &Stdio::Pipe),
-			vec![Stderr]
-		);
-		assert_eq!(
-			Tree::process_log_streams(&Stdio::Pipe, &Stdio::Log),
-			vec![Stdout]
-		);
+	fn only_logged_streams_are_read() {
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let streams = |stderr, stdout| {
+			LogSource::new(&process, &stderr, &stdout).map(|source| source.streams)
+		};
+		assert_eq!(streams(Stdio::Log, Stdio::Pipe), Some(vec![Stderr]));
+		assert_eq!(streams(Stdio::Pipe, Stdio::Log), Some(vec![Stdout]));
+		assert_eq!(streams(Stdio::Pipe, Stdio::Tty), None);
 	}
 
 	#[test]

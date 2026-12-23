@@ -7,13 +7,17 @@ let path = artifact {
 		export default async function () {
 			await tg.run(success).sandbox().named("prepare");
 			try {
-				await tg.run(failure).sandbox().named("validate");
+				await tg.run(failure).sandbox().stdout("log").named("validate");
 			} catch {
 				return "recovered";
 			}
 		}
 		export function success() { return true; }
-		export function failure() { throw new Error("invalid manifest"); }
+		export function failure() {
+			console.log("validating");
+			console.log("missing name");
+			throw new Error("invalid manifest");
+		}
 	'
 }
 
@@ -31,6 +35,7 @@ snapshot --normalize-ids $tree '
 	✓ pcs_0000000000000000000000000000
 	├╴✓ prepare
 	└╴✗ validate
+	    missing name
 '
 
 let view = tg view --tree=processes --mode=inline --expand-processes $id | normalize
@@ -40,4 +45,5 @@ let collapsed = tg view --mode=inline --expand-processes --collapse-process-chil
 snapshot --normalize-ids $collapsed '
 	✓ pcs_0000000000000000000000000000
 	└╴✗ validate
+	    missing name
 '

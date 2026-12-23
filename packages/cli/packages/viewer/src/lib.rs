@@ -5,7 +5,7 @@ use {
 		log::Log,
 		panes::{Pane, Panes},
 		search::Search,
-		tree::{SelectionUpdate, Tree},
+		tree::{Inline, LogSource, SelectionUpdate, Tree},
 	},
 	anstream::println,
 	crossterm::{
@@ -39,6 +39,7 @@ pub struct Viewer {
 	exited: bool,
 	help: Help,
 	log: Option<Log>,
+	log_source: Option<LogSource>,
 	message: String,
 	panes: Panes,
 	quit: bool,
@@ -123,6 +124,7 @@ impl Viewer {
 			exited: false,
 			help: Help::default(),
 			log: None,
+			log_source: None,
 			message: String::new(),
 			panes: Panes::new(layout),
 			quit: false,
@@ -143,9 +145,6 @@ impl Viewer {
 		alternate_screen: bool,
 		config_path: Option<&Path>,
 	) -> tg::Result<Outcome> {
-		// Select the root.
-		self.tree.ensure_root_selected();
-
 		// Create the terminal.
 		let Some(tty) = tangram_util::tty::open_controlling_tty() else {
 			return self.run_inline(stopper, true).await;
@@ -155,8 +154,9 @@ impl Viewer {
 			return self.run_inline(stopper, true).await;
 		}
 
-		// Set up the terminal session.
+		// Set up the terminal session and select the root.
 		let mut terminal = TerminalSession::new(tty, alternate_screen)?;
+		self.tree.ensure_root_selected();
 
 		// Create the event stream.
 		let mut events = ct::event::EventStream::new();
@@ -214,6 +214,7 @@ impl Viewer {
 		};
 
 		// Restore the terminal before reporting the outcome.
+		self.log = None;
 		drop(terminal);
 		let settings = self.panes.settings();
 		if settings != layout
@@ -252,32 +253,39 @@ impl Viewer {
 		};
 
 		// Run the render loop.
+		let mut frame = Inline::default();
+		let mut printing = false;
 		let outcome = loop {
-			// Apply pending updates.
 			self.update();
-
-			// Finish when requested or when the tree is complete.
-			if stopper.stopped() || self.tree.is_finished() {
+			if stopper.stopped() {
 				break Outcome::Finished;
 			}
 
-			// Render to the terminal or clear the display guards.
-			if self.tree.has_process()
-				&& let Some(tty) = tty.as_mut()
-			{
-				// Render the tree.
-				let tree = self.tree.display();
-				let tty_fd = tty.as_raw_fd();
+			// Open any failed logs that become visible only in the final, unbounded tree.
+			if self.tree.is_finished() {
+				if !print_final || printing {
+					break Outcome::Finished;
+				}
+				printing = true;
+				frame.update(&self.tree, usize::MAX, usize::MAX);
+				if self.tree.is_finished() {
+					break Outcome::Finished;
+				}
+			}
 
-				// Render within the terminal bounds.
-				if let Some(size) = tangram_util::tty::get_tty_size(tty_fd) {
-					let tree = tree.render(usize::from(size.cols), usize::from(size.rows));
-					render_inline_frame(tty, &tree)?;
+			// Keep log views only for rows that fit in the current terminal.
+			if !printing {
+				if self.tree.has_process()
+					&& let Some(tty) = tty.as_mut()
+					&& let Some(size) = tangram_util::tty::get_tty_size(tty.as_raw_fd())
+				{
+					let columns = usize::from(size.cols);
+					frame.update(&self.tree, columns, usize::from(size.rows));
+					render_inline_frame(tty, &frame.render(columns))?;
 				} else {
+					frame = Inline::default();
 					self.tree.clear_guards();
 				}
-			} else {
-				self.tree.clear_guards();
 			}
 
 			// Wait for the task to be stopped, a change, or a timeout.
@@ -312,7 +320,7 @@ impl Viewer {
 
 		// Render the tree one more time if necessary.
 		if print_final {
-			println!("{}", self.tree.display().render(usize::MAX, usize::MAX));
+			println!("{}", frame.render(usize::MAX));
 		}
 
 		Ok(outcome)
@@ -320,6 +328,7 @@ impl Viewer {
 
 	pub fn render(&mut self, area: Rect, buffer: &mut tui::buffer::Buffer) {
 		if self.show_help {
+			self.log = None;
 			self.help.render(area, buffer);
 			return;
 		}
@@ -338,7 +347,16 @@ impl Viewer {
 				render_block_and_get_area(&title, self.panes.focus == Pane::Data, area, buffer);
 			self.data.render(area, buffer);
 		}
-		if let Some(area) = self.panes.area(Pane::Log) {
+		let log_area = self
+			.panes
+			.area(Pane::Log)
+			.filter(|area| area.width > 2 && area.height > 2);
+		if let Some(area) = log_area {
+			if self.log.is_none()
+				&& let Some(source) = &self.log_source
+			{
+				self.log = Some(self.tree.open_log(source));
+			}
 			let title = self.log.as_ref().map_or("Log (none)", |log| {
 				log.title(self.tree.selected_process_finished())
 			});
@@ -348,6 +366,8 @@ impl Viewer {
 			if let Some(log) = &self.log {
 				log.render(area, buffer);
 			}
+		} else {
+			self.log = None;
 		}
 		self.footer(usize::from(footer.width))
 			.render(footer, buffer);
@@ -603,9 +623,10 @@ impl Viewer {
 				SelectionUpdate::Clear => {
 					self.data.set_contents(Contents::default());
 					self.log = None;
+					self.log_source = None;
 				},
 				SelectionUpdate::Data(contents) => self.data.update_contents(contents),
-				SelectionUpdate::Log(log) => self.log = Some(log),
+				SelectionUpdate::Log(source) => self.log_source = Some(source),
 			}
 			changed = true;
 		}
@@ -798,7 +819,45 @@ fn render_block_and_get_area(title: &str, focused: bool, area: Rect, buffer: &mu
 
 #[cfg(test)]
 mod tests {
-	use super::render_inline_frame;
+	use {
+		super::{Item, LogSource, Options, Pane, Viewer, render_inline_frame},
+		ratatui::prelude::{Buffer, Rect},
+		tangram_client::prelude::*,
+		tg::process::Stdio,
+	};
+
+	#[tokio::test]
+	async fn fullscreen_log_exists_only_while_the_pane_is_visible() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let item = tg::Named::with_node(Item::Process(process.clone()));
+		let (_sender, receiver) = tokio::sync::oneshot::channel();
+		let mut viewer = Viewer::new(&client, item, receiver, Options::default()).unwrap();
+		viewer.log_source = LogSource::new(&process, &Stdio::Log, &Stdio::Log);
+		let area = Rect::new(0, 0, 80, 24);
+		let mut buffer = Buffer::empty(area);
+
+		// Open the log only when the pane becomes visible.
+		viewer.panes.toggle(Pane::Log, true);
+		viewer.render(area, &mut buffer);
+		assert!(viewer.log.is_none());
+		viewer.panes.toggle(Pane::Log, true);
+		viewer.render(area, &mut buffer);
+		assert!(viewer.log.is_some());
+
+		// Close the log when another pane fills the screen.
+		viewer.panes.zoom();
+		viewer.render(area, &mut buffer);
+		assert!(viewer.log.is_none());
+		viewer.panes.zoom();
+		viewer.render(area, &mut buffer);
+		assert!(viewer.log.is_some());
+		viewer.show_help = true;
+		viewer.render(area, &mut buffer);
+		assert!(viewer.log.is_none());
+	}
 
 	#[test]
 	fn inline_frames_grow_from_the_bottom_and_redraw_in_place() {

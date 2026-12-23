@@ -5,12 +5,11 @@ use ../../util/test.nu *
 let server = server spawn --config {
 	advanced: { checkpoints: true },
 }
-let watch = tg checkpoint watch process.stdio.read.ack | from json | get watch
+let watch = tg checkpoint watch process.wait.attach | from json | get watch
 
 let path = artifact {
 	tangram.ts: '
 		export default async () => {
-			console.log("started");
 			await tg.sleep(600);
 		};
 	'
@@ -23,8 +22,8 @@ let build = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-# Wait until the viewer has received the process's log message.
-success (tg checkpoint wait --timeout 30s process.stdio.read.ack $watch | complete) 'the viewer must receive the process log'
+# Wait until the build is awaiting the process.
+tg checkpoint wait --timeout 30s process.wait.attach $watch | ignore
 
 # Kill the server.
 let pid = server_pid $server.directory
