@@ -25,7 +25,7 @@ impl State {
 		&self,
 		root: &tg::sync::PutRootMessage,
 		subject: Option<tg::authorization::Subject>,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 	) -> tg::Result<()> {
 		let id = tg::Id::from(root.id.clone());
 

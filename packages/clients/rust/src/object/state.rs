@@ -29,7 +29,7 @@ struct Inner {
 }
 
 pub struct Ancestor {
-	id: tg::object::Id,
+	id: tg::Id,
 	parent: Option<Arc<Ancestor>>,
 }
 
@@ -47,21 +47,22 @@ pub(crate) enum StoreTaskStatus {
 
 impl Ancestor {
 	#[must_use]
-	pub fn new(id: tg::object::Id, parent: Option<Arc<Self>>) -> Arc<Self> {
+	pub fn new(id: tg::Id, parent: Option<Arc<Self>>) -> Arc<Self> {
 		Arc::new(Self { id, parent })
 	}
 
 	#[must_use]
-	pub fn from_ids(ids: &[tg::object::Id]) -> Option<Arc<Self>> {
+	pub fn from_ids(ids: &[tg::Id]) -> Option<Arc<Self>> {
 		ids.iter()
 			.fold(None, |parent, id| Some(Self::new(id.clone(), parent)))
 	}
 
 	#[must_use]
 	pub fn find(self: &Arc<Self>, id: &tg::object::Id) -> Option<Arc<Self>> {
+		let id = tg::Id::from(id.clone());
 		let mut node = Some(self);
 		while let Some(ancestor) = node {
-			if &ancestor.id == id {
+			if ancestor.id == id {
 				return Some(ancestor.clone());
 			}
 			node = ancestor.parent.as_ref();
@@ -70,7 +71,7 @@ impl Ancestor {
 	}
 
 	#[must_use]
-	pub fn ids(&self) -> Vec<tg::object::Id> {
+	pub fn ids(&self) -> Vec<tg::Id> {
 		let mut node = Some(self);
 		let mut ids = Vec::new();
 		while let Some(ancestor) = node {
@@ -140,7 +141,7 @@ impl State {
 	}
 
 	#[must_use]
-	pub fn ancestors(&self) -> Vec<tg::object::Id> {
+	pub fn ancestors(&self) -> Vec<tg::Id> {
 		self.ancestor()
 			.as_deref()
 			.map_or_else(Vec::new, Ancestor::ids)
@@ -431,7 +432,7 @@ impl State {
 
 	pub fn decode(&self, data: tg::object::Data) -> tg::Result<tg::object::Object> {
 		let object = tg::object::Object::try_from_data(data)?;
-		let ancestor = Ancestor::new(self.id(), self.ancestor());
+		let ancestor = Ancestor::new(self.id().into(), self.ancestor());
 		for child in object.children() {
 			child.state().set_ancestor(Some(ancestor.clone()));
 		}

@@ -3,9 +3,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 /// Revoke permissions from the grant to a subject on a resource.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	/// Supply an object ancestor for verification. Repeat in order from the root to the resource's parent.
+	/// Supply an ancestor for verification. Repeat in order from the root to the resource's parent.
 	#[usage(long = "ancestor", value_name = "ID")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[usage(index = 2)]
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,

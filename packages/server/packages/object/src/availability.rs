@@ -97,7 +97,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		node: Option<tg::object::storage::Set>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Availability>> {
@@ -119,7 +119,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		storage: tg::object::storage::Set,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::Availability>> {
@@ -170,7 +170,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		regions: &[String],
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let mut futures = regions
@@ -197,7 +197,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		region: &str,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let client = session.get_region_session(region).await.map_err(
@@ -219,7 +219,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let mut futures = remotes
@@ -246,7 +246,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let client = session

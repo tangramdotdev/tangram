@@ -11,7 +11,7 @@ export namespace Reference {
 	};
 
 	export type Options = {
-		ancestors?: Array<tg.Object.Id>;
+		ancestors?: Array<string>;
 		get?: string | null;
 		id?: tg.Object.Id | null;
 		location?: tg.Location.Arg | null;

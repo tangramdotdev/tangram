@@ -22,7 +22,7 @@ impl Command {
 	}
 
 	#[must_use]
-	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::object::Id]) -> Self {
+	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::Id]) -> Self {
 		let ancestor = tg::object::Ancestor::from_ids(ancestors);
 		Self::with_state(tg::object::State::with_id_and_ancestor(id, ancestor))
 	}

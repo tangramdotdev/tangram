@@ -231,7 +231,7 @@ impl Builder {
 			.collect()
 	}
 
-	pub(crate) fn object_paths(&self) -> BTreeMap<tg::object::Id, Vec<tg::object::Id>> {
+	pub(crate) fn object_paths(&self) -> BTreeMap<tg::object::Id, Vec<tg::Id>> {
 		let mut paths = BTreeMap::new();
 		for object in self.objects() {
 			let path = object.state().ancestors();

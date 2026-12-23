@@ -39,7 +39,7 @@ struct Authorization {
 
 #[derive(Clone)]
 struct Item {
-	ancestors: Vec<tg::object::Id>,
+	ancestors: Vec<tg::Id>,
 	entries: Vec<Entry>,
 	error: Option<tg::Error>,
 	exhausted: bool,
@@ -926,13 +926,17 @@ impl tangram_server_core::verify::Component for Component {
 		server: &tangram_server_core::Server,
 		principal: &tg::Principal,
 		id: &tg::object::Id,
-	) -> Vec<tg::object::Id> {
-		self.cache.object_ancestors(
-			principal,
-			id,
-			server.config.verification.permissions.max_ancestors,
-			server.clock.unix_timestamp(),
-		)
+	) -> Vec<tg::Id> {
+		self.cache
+			.object_ancestors(
+				principal,
+				id,
+				server.config.verification.permissions.max_ancestors,
+				server.clock.unix_timestamp(),
+			)
+			.into_iter()
+			.map(Into::into)
+			.collect()
 	}
 	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()> {
 		self.cache.evict_principal(principal).boxed()

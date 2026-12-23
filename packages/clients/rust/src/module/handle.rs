@@ -178,10 +178,7 @@ mod tests {
 		let handle = tg::Module::try_from_data(parsed).unwrap();
 		assert_eq!(handle.children()[0].state().ancestors(), ancestors);
 		let stored = data.clone().without_location();
-		assert_eq!(
-			stored.referent.options.ancestors,
-			Vec::<tg::object::Id>::new()
-		);
+		assert_eq!(stored.referent.options.ancestors, Vec::<tg::Id>::new());
 		assert!(stored.has_same_identity(&data));
 	}
 }

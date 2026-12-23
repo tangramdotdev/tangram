@@ -8,7 +8,7 @@ pub trait CommandExt {
 	fn objects(&self) -> Vec<tg::object::Id>;
 	fn object_args(
 		&self,
-		ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+		ancestors: &BTreeMap<tg::object::Id, Vec<tg::Id>>,
 	) -> Vec<tg::node::Arg<tg::object::Id>> {
 		self.objects()
 			.into_iter()

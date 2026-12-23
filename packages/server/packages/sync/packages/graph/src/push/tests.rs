@@ -88,7 +88,7 @@ fn shared_edges_do_not_share_a_subjects_subtree_permission() {
 	let data = file_data(&blob);
 	let blob = Id::from(blob);
 	let first = root(&file, &alice, 0, true);
-	let parent = Id::from(tg::directory::Id::new(b"parent"));
+	let parent = tg::Id::from(tg::directory::Id::new(b"parent"));
 	graph.retain_push(&first, &alice, std::slice::from_ref(&parent));
 	let second = root(&file, &bob, 1, true);
 	graph.retain_push(&second, &bob, &[]);

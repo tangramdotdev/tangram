@@ -22,7 +22,7 @@ pub struct Ancestry(Mutex<HashMap<tg::object::Id, Arc<tg::object::Ancestor>, tg:
 
 impl Ancestry {
 	#[must_use]
-	pub fn ancestors(&self, module: &tg::module::Data) -> Vec<tg::object::Id> {
+	pub fn ancestors(&self, module: &tg::module::Data) -> Vec<tg::Id> {
 		self.ancestor(&module.referent.node)
 			.map_or_else(Vec::new, |ancestor| ancestor.ids())
 	}
@@ -42,7 +42,7 @@ impl Ancestry {
 		self.insert(module, &ancestors);
 	}
 
-	pub fn insert(&self, module: &tg::module::Data, ancestors: &[tg::object::Id]) {
+	pub fn insert(&self, module: &tg::module::Data, ancestors: &[tg::Id]) {
 		if let Some(id) = Self::id(&module.referent.node)
 			&& let Some(ancestor) = tg::object::Ancestor::from_ids(ancestors)
 		{

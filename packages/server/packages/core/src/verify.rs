@@ -18,7 +18,7 @@ mod tests;
 
 #[derive(Clone, Debug)]
 pub struct Arg {
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 	pub current_sync: Option<tg::sync::Key>,
 	pub ignore_sync_errors: bool,
 	pub optional: Option<Set>,
@@ -62,7 +62,7 @@ pub trait Component: crate::Component {
 		server: &Server,
 		principal: &tg::Principal,
 		id: &tg::object::Id,
-	) -> Vec<tg::object::Id>;
+	) -> Vec<tg::Id>;
 	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()>;
 	fn verify_batch<'a>(
 		&'a self,
@@ -118,7 +118,7 @@ impl Arg {
 	}
 
 	#[must_use]
-	pub fn ancestors(mut self, ancestors: Vec<tg::object::Id>) -> Self {
+	pub fn ancestors(mut self, ancestors: Vec<tg::Id>) -> Self {
 		self.ancestors = ancestors;
 		self
 	}

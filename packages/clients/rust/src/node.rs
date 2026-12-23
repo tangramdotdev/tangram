@@ -18,7 +18,7 @@ pub struct Arg<T = tg::Id> {
 	/// The path from the root, excluding the target.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[tangram_serialize(id = 0)]
 	pub node: T,
@@ -38,7 +38,7 @@ enum Input<T> {
 struct Fields<T> {
 	#[serde(default)]
 	#[tangram_serialize(default, id = 1)]
-	ancestors: Vec<tg::object::Id>,
+	ancestors: Vec<tg::Id>,
 
 	#[tangram_serialize(id = 0)]
 	node: T,
@@ -85,7 +85,7 @@ pub enum AncestorsPull {
 
 impl<T> Arg<T> {
 	#[must_use]
-	pub fn new(node: T, ancestors: Vec<tg::object::Id>) -> Self {
+	pub fn new(node: T, ancestors: Vec<tg::Id>) -> Self {
 		Self { ancestors, node }
 	}
 

@@ -17,14 +17,8 @@ fn decoded_children_share_ancestors() {
 
 	let object = left.decode(data(leaf.clone())).unwrap();
 	let child = object.children()[0].state();
-	assert_eq!(
-		child.ancestors(),
-		vec![tg::object::Id::from(root), branch.into()]
-	);
-	assert_eq!(
-		State::with_id(leaf).ancestors(),
-		Vec::<tg::object::Id>::new()
-	);
+	assert_eq!(child.ancestors(), vec![tg::Id::from(root), branch.into()]);
+	assert_eq!(State::with_id(leaf).ancestors(), Vec::<tg::Id>::new());
 }
 
 fn data(blob: tg::blob::Id) -> tg::object::Data {

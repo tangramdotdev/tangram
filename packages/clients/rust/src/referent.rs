@@ -42,7 +42,7 @@ pub struct Options {
 	/// The path hint from the root, excluding this node.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]

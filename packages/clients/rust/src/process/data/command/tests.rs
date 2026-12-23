@@ -103,12 +103,12 @@ fn inline_command_paths_survive_rebuilding_and_only_cover_inputs() {
 	let id = data.id().unwrap();
 	let file = tg::object::Id::from(tg::file::Id::new(b"file"));
 	let stdin = tg::object::Id::from(tg::blob::Id::new(b"stdin"));
-	let directory = tg::object::Id::from(tg::directory::Id::new(b"dir"));
+	let directory = tg::Id::from(tg::directory::Id::new(b"dir"));
 	let unrelated = tg::object::Id::from(tg::file::Id::new(b"unrelated"));
 	let mut command = data.to_spawn_arg();
 	command.ancestors = BTreeMap::from([
 		(file.clone(), vec![directory.clone()]),
-		(stdin.clone(), vec![file.clone()]),
+		(stdin.clone(), vec![file.clone().into()]),
 		(unrelated, vec![directory.clone()]),
 	]);
 
@@ -128,7 +128,7 @@ fn inline_command_paths_survive_rebuilding_and_only_cover_inputs() {
 		.unwrap();
 	assert_eq!(
 		rebuilt.ancestors,
-		BTreeMap::from([(file.clone(), vec![directory]), (stdin, vec![file]),])
+		BTreeMap::from([(file.clone(), vec![directory]), (stdin, vec![file.into()]),])
 	);
 }
 

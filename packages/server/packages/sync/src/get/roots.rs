@@ -86,7 +86,7 @@ pub(crate) enum Event {
 	Enqueued(tg::Result<Vec<PutRootMessage>>),
 	Indexed(tg::Result<Vec<Id>>),
 	Missing(Key, bool, bool),
-	MissingObject(Key, Vec<Id>),
+	MissingObject(Key, Vec<tg::Id>),
 	Root(PutRootMessage, tg::Result<()>),
 	Stored(Key, Set),
 	Submission(Option<Submission>),
@@ -117,7 +117,7 @@ struct Roots {
 }
 
 struct RequestState {
-	ancestors: Vec<Id>,
+	ancestors: Vec<tg::Id>,
 	child: bool,
 	order: Order,
 	requested: bool,
@@ -1053,7 +1053,7 @@ async fn verify_missing(
 	session: &Session,
 	sync: &tg::sync::Key,
 	key: Key,
-	ancestors: Vec<Id>,
+	ancestors: Vec<tg::Id>,
 	subtree: bool,
 ) -> (Key, bool, bool) {
 	let result: tg::Result<bool> = async {

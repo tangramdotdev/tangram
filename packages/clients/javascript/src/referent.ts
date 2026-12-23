@@ -7,7 +7,7 @@ export type Referent<T> = {
 
 export namespace Referent {
 	export type Options = {
-		ancestors?: Array<tg.Object.Id>;
+		ancestors?: Array<string>;
 		id?: tg.Object.Id | null;
 		location?: tg.Location | null;
 		name?: string | null;

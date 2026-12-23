@@ -65,7 +65,7 @@ pub enum Node {
 pub struct Options {
 	/// The path from the root to the starting object, excluding that object.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]

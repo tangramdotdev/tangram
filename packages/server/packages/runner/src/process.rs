@@ -194,7 +194,7 @@ struct Outcome {
 
 struct RunProcessArg {
 	command: tg::command::Data,
-	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 	guest_url: tangram_uri::Uri,
 	id: tg::process::Id,
 	process_stopper: Stopper,
@@ -2536,7 +2536,7 @@ impl Component {
 		&self,
 		session: &Session,
 		command: &tg::command::Data,
-		command_ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+		command_ancestors: &BTreeMap<tg::object::Id, Vec<tg::Id>>,
 		sandbox: &tg::sandbox::Id,
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stderr: &tg::process::Stdio,

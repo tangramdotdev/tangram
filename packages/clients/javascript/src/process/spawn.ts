@@ -744,7 +744,7 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 async function checkoutArtifacts(
 	command: tg.Command.Object,
 ): Promise<Map<tg.Artifact.Id, string>> {
-	let artifacts = new Map<tg.Artifact.Id, Array<tg.Object.Id>>();
+	let artifacts = new Map<tg.Artifact.Id, Array<string>>();
 	for (let object of tg.Command.Object.children(command)) {
 		if (!tg.Artifact.is(object)) continue;
 		let ancestors = object.state.ancestors;

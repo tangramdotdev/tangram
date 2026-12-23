@@ -7,9 +7,9 @@ pub struct Args {
 	#[usage(long)]
 	pub all: bool,
 
-	/// Supply an object ancestor for verification. Repeat in order from the root to the resource's parent.
+	/// Supply an ancestor for verification. Repeat in order from the root to the resource's parent.
 	#[usage(long = "ancestor", requires = "--resource", value_name = "ID")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[usage(flatten)]
 	pub columns: Columns,

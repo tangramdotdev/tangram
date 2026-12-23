@@ -261,7 +261,7 @@ pub struct Shortcut {
 	/// The paths supplied for the command roots.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "BTreeMap::is_empty")]
-	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 
 	#[tangram_serialize(id = 0)]
 	pub parent: Parent,

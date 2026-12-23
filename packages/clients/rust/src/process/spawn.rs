@@ -107,7 +107,7 @@ pub struct CommandArg {
 	/// Paths for the objects referenced by this command, excluding each target.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "BTreeMap::is_empty")]
-	pub ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	pub ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
@@ -1019,7 +1019,7 @@ impl tg::Session {
 async fn checkout_artifacts<I>(
 	instance: &I,
 	command: &tg::command::Data,
-	ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	ancestors: &BTreeMap<tg::object::Id, Vec<tg::Id>>,
 ) -> tg::Result<BTreeMap<tg::artifact::Id, PathBuf>>
 where
 	I: tg::Instance,

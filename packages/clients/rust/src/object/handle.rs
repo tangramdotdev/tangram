@@ -40,7 +40,7 @@ impl Object {
 	}
 
 	#[must_use]
-	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::object::Id]) -> Self {
+	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::Id]) -> Self {
 		let handle = Self::with_id(id);
 		handle
 			.state()

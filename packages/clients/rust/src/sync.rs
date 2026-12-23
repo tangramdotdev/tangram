@@ -748,7 +748,7 @@ pub struct PutMissingMessage {
 	/// The ancestors of the missing object in order from the root, excluding the object.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,

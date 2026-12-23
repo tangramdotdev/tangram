@@ -22,7 +22,7 @@ pub use nodes::Nodes;
 
 /// The graph settles local proofs and derived metadata before each update returns; it publishes derived metadata only after the complete dependency set and the required facts are known.
 pub struct Graph {
-	ancestors: BTreeMap<tg::Id, Vec<tg::object::Id>>,
+	ancestors: BTreeMap<tg::Id, Vec<tg::Id>>,
 	changed: Option<tokio::sync::mpsc::WeakUnboundedSender<Vec<tg::Id>>>,
 	checkout_contained_blobs: HashSet<tg::blob::Id, tg::id::BuildHasher>,
 	checkout_files: BTreeMap<tg::blob::Id, Vec<CheckoutFile>>,
@@ -278,7 +278,7 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn ancestors(&self, id: &tg::Id) -> &[tg::object::Id] {
+	pub fn ancestors(&self, id: &tg::Id) -> &[tg::Id] {
 		self.ancestors.get(id).map_or(&[], Vec::as_slice)
 	}
 

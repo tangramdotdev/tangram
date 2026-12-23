@@ -1,12 +1,19 @@
 use {
 	crate::{
-		Item,
+		Item, batch,
 		cache::{Lookup, cached_expiration},
 		delegation::Delegation,
 	},
-	std::collections::BTreeMap,
+	std::{
+		collections::{BTreeMap, BTreeSet},
+		ops::Range,
+	},
 	tangram_client::{
-		authorization::{Permission, Subject, permission::object::Permission as Object},
+		authorization::{
+			Permission, Subject,
+			permission::{Set, object::Permission as Object},
+		},
+		id::Kind,
 		prelude::*,
 	},
 	tangram_index::{
@@ -14,6 +21,13 @@ use {
 		verify::facts::{Output, Request},
 	},
 };
+
+struct Candidate {
+	indexed: bool,
+	key: batch::search::Key,
+	position: usize,
+	target: Permission,
+}
 
 impl Lookup<'_> {
 	pub(super) async fn verify_ancestors(
@@ -29,9 +43,10 @@ impl Lookup<'_> {
 		let mut requests = Vec::new();
 		for (position, item) in items.iter().enumerate() {
 			let start = requests.len();
-			item.append_ancestor_edges(limit, &mut requests);
-			if requests.len() > start {
-				paths.push((position, start..requests.len()));
+			if let Some(path) = item.append_ancestor_edges(limit, &mut requests) {
+				paths.push((position, path));
+			} else {
+				requests.truncate(start);
 			}
 		}
 		if requests.is_empty() {
@@ -39,40 +54,43 @@ impl Lookup<'_> {
 		}
 		let edges = server.index.read_verification_facts(requests).await?;
 
-		// A live sync can establish the path before the index records it.
+		// Walk each path backwards, retaining the target permission proved by each ancestor.
 		let mut groups = BTreeMap::new();
-		for (position, range) in paths {
-			let mut indexed = true;
+		for (position, path) in paths {
 			let item = &items[position];
 			let group = groups
 				.entry(item.principal.clone())
 				.or_insert_with(Vec::new);
-			for (ancestor, edge) in item.ancestors.iter().zip(&edges[range]).rev() {
-				indexed &= matches!(edge, Output::Bool(true));
-				if !indexed && !self.syncs {
-					break;
-				}
-				let key = (
-					tg::Id::from(ancestor.clone()),
-					Permission::Object(Object::Subtree),
-					subject.cloned(),
-				);
-				group.push((position, indexed, key));
-			}
+			item.append_candidates(position, &path, &edges, subject, self.syncs, group);
 		}
+
+		// Check the cached grants and live syncs for each principal.
 		for (principal, group) in groups {
-			let nodes = group.iter().map(|(_, _, key)| key).collect::<Vec<_>>();
+			let nodes = group
+				.iter()
+				.map(|candidate| &candidate.key)
+				.collect::<Vec<_>>();
 			let entries = self.read_entries(&principal, &nodes).await;
 			let now = server.clock.unix_timestamp();
-			for ((position, indexed, (resource, permission, _)), entries) in
-				group.into_iter().zip(entries)
+			for (
+				Candidate {
+					indexed,
+					key: (resource, permission, _),
+					position,
+					target,
+				},
+				entries,
+			) in group.into_iter().zip(entries)
 			{
 				let item = &mut items[position];
 				if indexed && let Some(expires_at) = cached_expiration(&entries, permission, now) {
-					item.insert_permissions(&[permission], Some(expires_at));
+					item.insert_permissions(&[target], Some(expires_at));
 					continue;
 				}
 
+				if !matches!(permission, Permission::Object(_)) {
+					continue;
+				}
 				for mut entry in entries {
 					if entry.expires_at <= now || !entry.authorizes(permission) {
 						continue;
@@ -101,30 +119,215 @@ impl Lookup<'_> {
 }
 
 impl Item {
-	fn append_ancestor_edges(&self, limit: usize, requests: &mut Vec<Request>) {
+	fn append_ancestor_edges(
+		&self,
+		limit: usize,
+		requests: &mut Vec<Request>,
+	) -> Option<Vec<Range<usize>>> {
+		let tg::Selector::Id(target) = &self.resource else {
+			return None;
+		};
 		if self.ancestors.is_empty()
 			|| self.ancestors.len() > limit
 			|| self.missing_permissions().is_empty()
-			|| !matches!(self.required, tg::authorization::permission::Set::Object(_))
+			|| tg::authorization::ResourceKind::from_id_kind(target.kind())
+				!= Some(self.required.kind())
 		{
-			return;
+			return None;
 		}
-		let tg::Selector::Id(resource) = &self.resource else {
-			return;
-		};
-		let Ok(target) = tg::object::Id::try_from(resource.clone()) else {
-			return;
-		};
-		if self.ancestors.contains(&target) {
-			return;
-		}
-		let children = self.ancestors.iter().skip(1).chain([&target]);
+		let mut seen = BTreeSet::from([target]);
+		let mut edges = Vec::new();
+
+		let children = self.ancestors.iter().skip(1).chain([target]);
 		for (parent, child) in self.ancestors.iter().zip(children) {
-			requests.push(Request::ObjectChild {
-				child: child.clone(),
-				parent: parent.clone(),
-			});
+			if tg::authorization::ResourceKind::from_id_kind(parent.kind()).is_none()
+				|| !seen.insert(parent)
+			{
+				return None;
+			}
+			let start = requests.len();
+			append_edge(parent, child, requests)?;
+			edges.push(start..requests.len());
 		}
+
+		Some(edges)
+	}
+
+	fn append_candidates(
+		&self,
+		position: usize,
+		path: &[Range<usize>],
+		edges: &[Output],
+		subject: Option<&Subject>,
+		syncs: bool,
+		candidates: &mut Vec<Candidate>,
+	) {
+		let mut missing = self.requested;
+		missing.remove(self.permissions());
+		// Every object child inherits the subtree permission, even when only a node read is required.
+		if matches!(missing, Set::Object(_))
+			&& path
+				.last()
+				.is_some_and(|range| matches!(&edges[range.clone()], [Output::Bool(_)]))
+		{
+			missing = Permission::Object(Object::Subtree).into();
+		}
+		for target in missing.iter() {
+			let mut permissions = Set::from(target);
+			let mut indexed = true;
+			for (parent, range) in self.ancestors.iter().zip(path).rev() {
+				let facts = &edges[range.clone()];
+
+				// Only a live object sync can establish an unindexed object edge.
+				if matches!(facts, [Output::Bool(false)]) && syncs {
+					indexed = false;
+					permissions = Permission::Object(Object::Subtree).into();
+				} else {
+					if !indexed && !matches!(facts, [Output::Bool(true)]) {
+						break;
+					}
+					permissions = parent_permissions(parent, permissions, facts);
+				}
+				if permissions.is_empty() {
+					break;
+				}
+				for permission in permissions.iter() {
+					let key = (parent.clone(), permission, subject.cloned());
+					candidates.push(Candidate {
+						indexed,
+						key,
+						position,
+						target,
+					});
+				}
+			}
+		}
+	}
+}
+
+fn append_edge(parent: &tg::Id, child: &tg::Id, requests: &mut Vec<Request>) -> Option<()> {
+	let request = match child.kind() {
+		Kind::Group => Request::Group {
+			group: child.clone().try_into().ok()?,
+		},
+		Kind::Process => {
+			let process = tg::process::Id::try_from(child.clone()).ok()?;
+			if let Ok(parent) = tg::process::Id::try_from(parent.clone()) {
+				requests.push(Request::ProcessChild {
+					parent,
+					child: process.clone(),
+				});
+			}
+			Request::Process { process }
+		},
+		Kind::Sandbox => Request::SandboxPrincipals {
+			sandbox: child.clone().try_into().ok()?,
+		},
+		Kind::Secret => Request::Secret {
+			secret: child.clone().try_into().ok()?,
+		},
+		Kind::Tag => Request::Tag {
+			tag: child.clone().try_into().ok()?,
+		},
+		_ => {
+			let object = tg::object::Id::try_from(child.clone()).ok()?;
+			if let Ok(process) = tg::process::Id::try_from(parent.clone()) {
+				requests.push(Request::ProcessObject {
+					object: object.clone(),
+					process: process.clone(),
+				});
+				for permission in [Object::Node, Object::Subtree] {
+					requests.push(Request::ProcessObjectPermission {
+						object: object.clone(),
+						process: process.clone(),
+						permission,
+					});
+				}
+				return Some(());
+			}
+			Request::ObjectChild {
+				child: object,
+				parent: parent.clone().try_into().ok()?,
+			}
+		},
+	};
+	requests.push(request);
+	Some(())
+}
+
+// Translate the required child permission through an indexed relationship.
+fn parent_permissions(parent: &tg::Id, required: Set, facts: &[Output]) -> Set {
+	let Some(kind) = tg::authorization::ResourceKind::from_id_kind(parent.kind()) else {
+		return required.empty_like();
+	};
+	let mut permissions = Set::empty_for_kind(kind);
+	for permission in required.iter() {
+		match (permission, facts) {
+			(Permission::Object(_), [Output::Bool(true)]) => {
+				permissions.insert(Permission::Object(Object::Subtree).into());
+			},
+			(
+				Permission::Object(required),
+				[
+					Output::ProcessObjectKinds(kinds),
+					Output::Bool(node),
+					Output::Bool(subtree),
+				],
+			) if *subtree || (*node && required == Object::Node) => {
+				for kind in kinds {
+					permissions.insert(
+						Permission::Process(batch::process_object_permission(*kind)).into(),
+					);
+				}
+			},
+			(Permission::Process(required), [prefix @ .., Output::Process(process)]) => {
+				if matches!(prefix, [Output::Bool(true)]) {
+					permissions.insert(Permission::Process(required.to_subtree()).into());
+				}
+				if let Some(process) = process {
+					add_principal(
+						parent,
+						permission,
+						&process.creator,
+						&process.owner,
+						&mut permissions,
+					);
+				}
+			},
+			(Permission::Sandbox(_), [Output::SandboxPrincipals(Some((creator, owner)))]) => {
+				add_principal(parent, permission, creator, owner, &mut permissions);
+			},
+			_ => {
+				let actual = match facts {
+					[Output::Group(Some(group))] => group.parent.as_ref(),
+					[Output::Secret(Some(secret))] => secret.parent.as_ref(),
+					[Output::Tag(Some(tag))] => tag.parent.as_ref(),
+					_ => None,
+				};
+				if actual == Some(parent)
+					&& let Ok(permission) = batch::permission_for_named_parent(parent, permission)
+				{
+					permissions.insert(permission.into());
+				}
+			},
+		}
+	}
+	permissions
+}
+
+fn add_principal(
+	parent: &tg::Id,
+	permission: Permission,
+	creator: &tg::Principal,
+	owner: &tg::Principal,
+	permissions: &mut Set,
+) {
+	if [creator, owner]
+		.iter()
+		.any(|principal| principal.to_id().as_ref() == Some(parent))
+		&& let Ok(permission) = batch::permission_for_principal(parent, permission)
+	{
+		permissions.insert(permission.into());
 	}
 }
 
@@ -138,13 +341,13 @@ mod tests {
 		let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
 		let target = tg::object::Id::from(tg::blob::Id::new(b"target"));
 		let arg = Arg::object_read(tg::Id::from(target.clone()))
-			.ancestors(vec![root.clone(), parent.clone()])
+			.ancestors(vec![root.clone().into(), parent.clone().into()])
 			.search(false);
 		let item = Item::new(arg, tg::Principal::Anonymous).unwrap();
 		let mut requests = Vec::new();
-		item.append_ancestor_edges(1, &mut requests);
+		assert!(item.append_ancestor_edges(1, &mut requests).is_none());
 		assert_eq!(requests, []);
-		item.append_ancestor_edges(2, &mut requests);
+		item.append_ancestor_edges(2, &mut requests).unwrap();
 		assert_eq!(
 			requests,
 			vec![
@@ -158,5 +361,87 @@ mod tests {
 				}
 			]
 		);
+	}
+
+	#[test]
+	fn process_object_paths_require_the_relationship_and_permission() {
+		use {
+			tangram_client::authorization::permission::process::Permission as Process,
+			tangram_index::process::object::Kind,
+		};
+		let parent = tg::Id::from(tg::process::Id::new());
+		let object = tg::Id::from(tg::file::Id::new(b"output"));
+		let mut requests = Vec::new();
+		append_edge(&parent, &object, &mut requests).unwrap();
+		assert!(matches!(
+			requests.as_slice(),
+			[
+				Request::ProcessObject { .. },
+				Request::ProcessObjectPermission {
+					permission: Object::Node,
+					..
+				},
+				Request::ProcessObjectPermission {
+					permission: Object::Subtree,
+					..
+				}
+			]
+		));
+		let node = Permission::Object(Object::Node).into();
+		let subtree = Permission::Object(Object::Subtree).into();
+		let mut facts = [
+			Output::ProcessObjectKinds(vec![Kind::Output]),
+			Output::Bool(false),
+			Output::Bool(false),
+		];
+		assert!(parent_permissions(&parent, node, &facts).is_empty());
+		facts[1] = Output::Bool(true);
+		assert!(parent_permissions(&parent, subtree, &facts).is_empty());
+		let permissions = parent_permissions(&parent, node, &facts);
+		assert_eq!(
+			permissions,
+			Permission::Process(Process::NodeOutputObjects).into()
+		);
+		facts[2] = Output::Bool(true);
+		assert_eq!(parent_permissions(&parent, subtree, &facts), permissions);
+		facts[0] = Output::ProcessObjectKinds(Vec::new());
+		assert!(parent_permissions(&parent, node, &facts).is_empty());
+
+		let root = tg::Id::from(tg::process::Id::new());
+		let facts = [Output::Bool(true), Output::Process(None)];
+		assert_eq!(
+			parent_permissions(&root, permissions, &facts),
+			Permission::Process(Process::SubtreeOutputObjects).into()
+		);
+	}
+
+	#[test]
+	fn sandbox_principals_require_the_corresponding_permission() {
+		use tangram_client::authorization::permission::{
+			organization::Permission as Organization, sandbox::Permission as Sandbox,
+			user::Permission as User,
+		};
+		let creator = tg::user::Id::new();
+		let owner = tg::organization::Id::new();
+		let facts = [Output::SandboxPrincipals(Some((
+			tg::Principal::User(creator.clone()),
+			tg::Principal::Organization(owner.clone()),
+		)))];
+		let node = Permission::Sandbox(Sandbox::Node).into();
+		let parent = Permission::Sandbox(Sandbox::Parent).into();
+		let owner = tg::Id::from(owner);
+		assert_eq!(
+			parent_permissions(&owner, node, &facts),
+			Permission::Organization(Organization::Read).into()
+		);
+		assert_eq!(
+			parent_permissions(&owner, parent, &facts),
+			Permission::Organization(Organization::Write).into()
+		);
+		assert_eq!(
+			parent_permissions(&creator.into(), node, &facts),
+			Permission::User(User::Write).into()
+		);
+		assert!(parent_permissions(&tg::user::Id::new().into(), node, &facts).is_empty());
 	}
 }
