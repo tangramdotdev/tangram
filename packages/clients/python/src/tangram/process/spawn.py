@@ -96,6 +96,7 @@ async def _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client):
         "env": {name: value.to_data() for name, value in env.items()},
         "executable": CommandExecutable.to_data(executable),
     }
+    _add_command_ancestors(data, objects)
     for key in ("cwd", "host", "user"):
         if command.get(key) is not None:
             data[key] = command[key]
@@ -193,8 +194,8 @@ async def spawn_sandboxed(arg, mode="spawn", *, client: Client | None = None):
     local_tty = tty is not None and any(foreground.values())
     if tty is not None and has_tty_stream:
         command_data = state["command"]
-        if isinstance(command_data, str):
-            command = Command.with_id(command_data)
+        if isinstance(command_data, str) or "node" in command_data:
+            command = _command_from_id(command_data)
             data = await command.object(client)
             command_env = dict(data["env"])
             changed = False
@@ -203,9 +204,10 @@ async def spawn_sandboxed(arg, mode="spawn", *, client: Client | None = None):
                     command_env[name] = command_value(env[name])
                     changed = True
             if changed:
-                command = Command.with_object({**data, "env": command_env})
-                command_id = await command.store(client)
-                state["command"] = command_id
+                updated = {**data, "env": command_env}
+                inline = Command.Object.to_data(updated)
+                _add_command_ancestors(inline, Command.Object.children(updated))
+                state["command"] = inline
         else:
             command_env = dict(command_data.get("env", {}))
             changed = False
@@ -658,6 +660,36 @@ async def wait_unsandboxed(
     return outcome
 
 
+def _add_command_ancestors(data, objects):
+    ancestors = {}
+    for object_ in objects:
+        if path := object_._ancestors():
+            if object_.id not in ancestors or len(path) < len(ancestors[object_.id]):
+                ancestors[object_.id] = path
+    if ancestors:
+        data["ancestors"] = ancestors
+
+
+def _command_from_id(arg):
+    if isinstance(arg, str):
+        return Command.with_id(arg)
+    return Command.with_id(arg["node"], ancestors=arg.get("ancestors"))
+
+
+def _command_from_arg(arg):
+    if isinstance(arg, str) or "node" in arg:
+        return _command_from_id(arg)
+    data = dict(arg)
+    data.setdefault("host", host.current)
+    ancestors = data.pop("ancestors", {})
+    command = Object.from_data({"kind": "command", "value": data})
+    if ancestors:
+        for child in command._children():
+            if path := ancestors.get(child.id):
+                child._set_ancestors(path)
+    return command
+
+
 async def prepare_unsandboxed_command(
     arg, output_path=None, *, client: Client | None = None
 ):
@@ -670,12 +702,7 @@ async def prepare_unsandboxed_command(
         raise ValueError("sandboxing is not supported for unsandboxed processes")
     if str(arg.get("stdin") or "inherit").startswith("blb_"):
         raise ValueError("blob stdin is not supported for unsandboxed processes")
-    command_data = arg["command"]
-    if isinstance(command_data, str):
-        command = Command.with_id(command_data)
-    else:
-        data = dict(command_data)
-        command = Object.from_data({"kind": "command", "value": data})
+    command = _command_from_arg(arg["command"])
     temp_path = await host.mkdtemp()
     output_path = output_path or os.path.join(temp_path, "output")
     executable, args, env, cwd = await prepare_local(command, client, output_path)

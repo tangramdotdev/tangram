@@ -50,6 +50,17 @@ impl Builder {
 			user: arg.user,
 		};
 
+		// Restore only the paths for objects that occur in the command.
+		if !arg.ancestors.is_empty() {
+			for object in builder.objects() {
+				if let Some(path) = arg.ancestors.get(&object.id()) {
+					object
+						.state()
+						.set_ancestor(tg::object::Ancestor::from_ids(path));
+				}
+			}
+		}
+
 		Ok(builder)
 	}
 
@@ -126,6 +137,10 @@ impl Builder {
 		self
 	}
 
+	pub(crate) fn take_env(&mut self) -> BTreeMap<String, tg::command::Value> {
+		std::mem::take(&mut self.env)
+	}
+
 	#[must_use]
 	pub fn executable(mut self, executable: impl Into<tg::command::Executable>) -> Self {
 		self.executable = Some(executable.into());
@@ -140,7 +155,16 @@ impl Builder {
 
 	#[must_use]
 	pub fn stdin(mut self, stdin: impl Into<Option<tg::Blob>>) -> Self {
-		self.stdin = stdin.into();
+		let stdin = stdin.into();
+		// Preserve the existing path when stdio repeats the command's stdin ID.
+		if let (Some(current), Some(next)) = (&self.stdin, &stdin)
+			&& current.state().ancestor().is_some()
+			&& next.state().ancestor().is_none()
+			&& current.id() == next.id()
+		{
+			return self;
+		}
+		self.stdin = stdin;
 		self
 	}
 
@@ -168,11 +192,17 @@ impl Builder {
 	}
 
 	pub fn build_spawn_arg(self) -> tg::Result<tg::process::spawn::CommandArg> {
+		let ancestors = self
+			.object_paths()
+			.into_iter()
+			.filter(|(_, path)| !path.is_empty())
+			.collect();
 		let executable = self
 			.executable
 			.ok_or_else(|| tg::error!("cannot create a command without an executable"))?;
 		let executable = executable.to_data();
 		Ok(tg::process::spawn::CommandArg {
+			ancestors,
 			args: self.args.iter().map(tg::command::Value::to_data).collect(),
 			cwd: self.cwd,
 			env: self
@@ -199,6 +229,18 @@ impl Builder {
 			.chain(self.env.values().flat_map(tg::command::Value::objects))
 			.chain(self.stdin.iter().cloned().map(Into::into))
 			.collect()
+	}
+
+	pub(crate) fn object_paths(&self) -> BTreeMap<tg::object::Id, Vec<tg::object::Id>> {
+		let mut paths = BTreeMap::new();
+		for object in self.objects() {
+			let path = object.state().ancestors();
+			let current: &mut Vec<_> = paths.entry(object.id()).or_default();
+			if current.is_empty() || (!path.is_empty() && path.len() < current.len()) {
+				*current = path;
+			}
+		}
+		paths
 	}
 
 	pub fn finish(self) -> tg::Result<tg::Command> {

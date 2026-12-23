@@ -164,6 +164,7 @@ let spawnArgFromResolvedWithSandbox = async (
 		),
 		executable: executableData,
 	};
+	addCommandAncestors(command, objects);
 	if (cwd !== null) {
 		command.cwd = cwd;
 	}
@@ -216,6 +217,30 @@ let spawnArgFromResolvedWithSandbox = async (
 	}
 
 	return spawnArg;
+};
+
+let addCommandAncestors = (
+	command: tg.Process.Spawn.CommandArg,
+	objects: Array<tg.Object>,
+) => {
+	for (let object of objects) {
+		let path = object.state.ancestors;
+		if (path.length === 0) continue;
+		let ancestors = (command.ancestors ??= {});
+		let previous = ancestors[object.id];
+		if (previous === undefined || path.length < previous.length) {
+			ancestors[object.id] = path;
+		}
+	}
+};
+
+let commandFromId = (arg: tg.Node.Arg<tg.Command.Id>): tg.Command => {
+	if (typeof arg === "string") {
+		return tg.Command.withId(arg);
+	}
+	let command = tg.Command.withId(arg.node);
+	tg.Object.State.applyAncestors([command], arg.ancestors);
+	return command;
 };
 
 let sandboxArgFromResolved = (
@@ -445,14 +470,22 @@ export let prepareUnsandboxedCommand = async (
 	}
 
 	let command: tg.Command.Object;
-	if (typeof arg.command === "string") {
-		command = await tg.Command.withId(arg.command).object();
+	if (typeof arg.command === "string" || "node" in arg.command) {
+		command = await commandFromId(arg.command).object();
 	} else {
 		let commandArg = arg.command;
 		command = tg.Command.Object.fromData({
 			...commandArg,
 			host: commandArg.host ?? tg.host.current,
 		});
+		if (commandArg.ancestors !== undefined) {
+			for (let object of tg.Command.Object.children(command)) {
+				tg.Object.State.applyAncestors(
+					[object],
+					commandArg.ancestors[object.id],
+				);
+			}
+		}
 	}
 	if (command.stdin !== null) {
 		throw new Error(
@@ -574,8 +607,8 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 		(tg.process.env.COLORTERM !== undefined ||
 			tg.process.env.TERM !== undefined)
 	) {
-		if (typeof arg.command === "string") {
-			let command = await tg.Command.withId(arg.command).object();
+		if (typeof arg.command === "string" || "node" in arg.command) {
+			let command = await commandFromId(arg.command).object();
 			let env = { ...command.env };
 			let changed = false;
 			for (let name of ["COLORTERM", "TERM"] as const) {
@@ -589,12 +622,10 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 				}
 			}
 			if (changed) {
-				let newCommand = tg.Command.withObject({
-					...command,
-					env,
-				});
-				let commandId = await newCommand.store();
-				arg.command = commandId;
+				let updated = { ...command, env };
+				let data = tg.Command.Object.toData(updated);
+				addCommandAncestors(data, tg.Command.Object.children(updated));
+				arg.command = data;
 			}
 		} else {
 			let env = { ...arg.command.env };

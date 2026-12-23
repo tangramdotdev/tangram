@@ -168,6 +168,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 		cacheable: data.cacheable,
 		checksum: data.checksum,
 		command: data.command,
+		command_ancestors: std::collections::BTreeMap::new(),
 		command_permissions: std::collections::BTreeMap::new(),
 		created_at: data.created_at,
 		creator: data.creator,

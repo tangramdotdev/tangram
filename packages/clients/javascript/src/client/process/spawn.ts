@@ -7,7 +7,7 @@ export namespace Spawn {
 		cached?: boolean;
 		cacheLocation?: tg.Location.Arg | null;
 		checksum?: tg.Checksum | null;
-		command: tg.Process.Spawn.CommandArg | tg.Command.Id;
+		command: tg.Process.Spawn.CommandArg | tg.Node.Arg<tg.Command.Id>;
 		debug?: tg.Process.Debug | null;
 		location?: tg.Location.Arg | null;
 		name?: tg.Name;
@@ -80,6 +80,7 @@ export namespace Spawn {
 	}
 
 	export type CommandArg = {
+		ancestors?: Record<tg.Object.Id, Array<tg.Object.Id>>;
 		args?: Array<tg.Command.Value.Data>;
 		cwd?: string | null;
 		env?: { [key: string]: tg.Command.Value.Data };

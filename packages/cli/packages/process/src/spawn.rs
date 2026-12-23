@@ -469,15 +469,7 @@ pub(crate) async fn spawn_inner(
 			let command = process.command_with_instance(&client).await?;
 			let command = match command {
 				tg::Either::Left(command) => {
-					let arg = tg::process::spawn::CommandArg {
-						args: command.args,
-						cwd: command.cwd,
-						env: command.env,
-						executable: command.executable,
-						host: Some(command.host),
-						stdin: command.stdin,
-						user: command.user,
-					};
+					let arg = command.to_spawn_arg();
 					tg::command::Builder::try_with_spawn_arg(arg)?.build()?
 				},
 				tg::Either::Right(command) => command,

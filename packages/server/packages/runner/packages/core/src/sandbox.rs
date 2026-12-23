@@ -865,6 +865,7 @@ mod tests {
 			cacheable: false,
 			checksum: tg::process::Checksum::default(),
 			command: tg::Either::Right(tg::command::Id::new(b"command")),
+			command_ancestors: std::collections::BTreeMap::new(),
 			command_permissions: std::collections::BTreeMap::new(),
 			created_at: 0,
 			creator: tg::Principal::Root,

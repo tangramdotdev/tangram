@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	futures::stream::BoxStream,
-	std::{ops::ControlFlow, time::Duration},
+	std::{collections::BTreeMap, ops::ControlFlow, time::Duration},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::is_default,
@@ -258,6 +258,11 @@ pub struct StartClientRequestArg {
 	tangram_serialize::Serialize,
 )]
 pub struct Shortcut {
+	/// The paths supplied for the command roots.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "BTreeMap::is_empty")]
+	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+
 	#[tangram_serialize(id = 0)]
 	pub parent: Parent,
 

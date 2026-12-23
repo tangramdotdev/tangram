@@ -46,6 +46,7 @@ async fn shortcut_start_requires_proof() -> tg::Result<()> {
 		.await?;
 	let lease = lease(&parent)?;
 	let shortcut = tg::process::control::Shortcut {
+		command_ancestors: std::collections::BTreeMap::new(),
 		parent: tg::process::control::Parent {
 			id: parent.clone(),
 			token: Some(mallory.token.clone()),
@@ -130,6 +131,7 @@ async fn shortcut_start_requires_proof() -> tg::Result<()> {
 
 	// The runner must not start a child of its own process in Alice's sandbox with a token that is not the sandbox's.
 	let shortcut = tg::process::control::Shortcut {
+		command_ancestors: std::collections::BTreeMap::new(),
 		parent: tg::process::control::Parent {
 			id: own.clone(),
 			token: Some(own_token.clone()),
@@ -204,6 +206,7 @@ async fn finished_parent_child() -> tg::Result<()> {
 	data.status = tg::process::Status::Started;
 	data.creator = tg::Principal::Process(parent.clone());
 	let shortcut = tg::process::control::Shortcut {
+		command_ancestors: std::collections::BTreeMap::new(),
 		parent: tg::process::control::Parent {
 			id: parent.clone(),
 			token: Some(String::new()),
@@ -272,6 +275,7 @@ async fn shortcut_start_requires_parent_creator() -> tg::Result<()> {
 	data.output = None;
 	data.status = tg::process::Status::Started;
 	let shortcut = tg::process::control::Shortcut {
+		command_ancestors: std::collections::BTreeMap::new(),
 		parent: tg::process::control::Parent {
 			id: parent.clone(),
 			token: Some(String::new()),

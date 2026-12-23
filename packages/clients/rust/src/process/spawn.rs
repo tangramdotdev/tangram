@@ -39,7 +39,7 @@ pub struct Arg {
 	pub checksum: Option<tg::Checksum>,
 
 	#[tangram_serialize(id = 3)]
-	pub command: tg::Either<CommandArg, tg::command::Id>,
+	pub command: tg::Either<CommandArg, tg::node::Arg<tg::command::Id>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
@@ -102,7 +102,13 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct CommandArg {
+	/// Paths for the objects referenced by this command, excluding each target.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[tangram_serialize(default, id = 7, skip_serializing_if = "BTreeMap::is_empty")]
+	pub ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub args: Vec<tg::command::data::Value>,
@@ -178,6 +184,23 @@ pub struct Options {
 	pub mode: tg::process::attach::Mode,
 }
 
+pub fn command_objects(
+	command: &tg::Either<CommandArg, tg::node::Arg<tg::command::Id>>,
+) -> tg::Result<Vec<tg::node::Arg<tg::object::Id>>> {
+	let objects = match command {
+		tg::Either::Left(command) => {
+			let builder = tg::command::Builder::try_with_spawn_arg(command.clone())?;
+			builder
+				.object_paths()
+				.into_iter()
+				.map(|(id, path)| tg::node::Arg::new(id, path))
+				.collect()
+		},
+		tg::Either::Right(command) => vec![command.clone().map(Into::into)],
+	};
+	Ok(objects)
+}
+
 pub async fn spawn(arg: tg::process::Arg, options: Options) -> tg::Result<tg::Process> {
 	let instance = tg::instance()?;
 	spawn_with_instance(instance, arg, options).await
@@ -218,26 +241,14 @@ where
 	let tty = arg.tty;
 
 	let mut command_has_cwd = false;
-	let mut env = BTreeMap::new();
 	let mut builder = match arg.command {
 		Some(tg::Either::Left(command)) => {
 			command_has_cwd = command.cwd.is_some();
-			env = command
-				.env
-				.iter()
-				.map(|(key, value)| {
-					Ok((
-						key.clone(),
-						tg::command::Value::try_from_data(value.clone())?,
-					))
-				})
-				.collect::<tg::Result<_>>()?;
 			tg::command::Builder::try_with_spawn_arg(command)?
 		},
 		Some(tg::Either::Right(command)) => {
 			let object = command.object_with_instance(instance).await?;
 			command_has_cwd = object.cwd.is_some();
-			env = object.env.clone();
 			tg::command::Builder::with_object(&object)
 		},
 		None => tg::Command::builder(),
@@ -254,6 +265,7 @@ where
 		builder = builder.cwd(cwd);
 	}
 
+	let mut env = builder.take_env();
 	if !sandboxed {
 		let mut inherited = tg::process::env()?
 			.into_iter()
@@ -515,7 +527,8 @@ impl<O: 'static> tg::Process<O> {
 					add_tty_env_data(&mut command.env);
 				},
 				tg::Either::Right(id) => {
-					let command = tg::Command::with_id(id.clone());
+					let command =
+						tg::Command::with_id_and_ancestors(id.node.clone(), &id.ancestors);
 					let mut object = command
 						.object_with_instance(&instance)
 						.await
@@ -523,11 +536,9 @@ impl<O: 'static> tg::Process<O> {
 						.as_ref()
 						.clone();
 					if add_tty_env(&mut object.env) {
-						let command = tg::Command::with_object(object);
-						*id = command
-							.store_with_instance(&instance)
-							.await
-							.map_err(|error| tg::error!(!error, "failed to store the command"))?;
+						let command =
+							tg::command::Builder::with_object(&object).build_spawn_arg()?;
+						arg.command = tg::Either::Left(command);
 					}
 				},
 			}
@@ -661,22 +672,23 @@ impl<O: 'static> tg::Process<O> {
 			));
 		}
 
-		let command = match &arg.command {
-			tg::Either::Left(command) => {
-				let host = command
-					.host
-					.clone()
-					.unwrap_or_else(|| tg::host::current().to_owned());
-				tg::command::Data::with_spawn_arg(command.clone(), host)
-			},
+		let mut command = match &arg.command {
+			tg::Either::Left(command) => command.clone(),
 			tg::Either::Right(id) => {
-				let command = tg::Command::with_id(id.clone());
-				command
-					.data_with_instance(instance)
+				let command = tg::Command::with_id_and_ancestors(id.node.clone(), &id.ancestors);
+				let object = command
+					.object_with_instance(instance)
 					.await
-					.map_err(|error| tg::error!(!error, "failed to load the command"))?
+					.map_err(|error| tg::error!(!error, "failed to load the command"))?;
+				tg::command::Builder::with_object(&object).build_spawn_arg()?
 			},
 		};
+		let ancestors = std::mem::take(&mut command.ancestors);
+		let host = command
+			.host
+			.take()
+			.unwrap_or_else(|| tg::host::current().to_owned());
+		let command = tg::command::Data::with_spawn_arg(command, host);
 		if command.stdin.is_some() {
 			return Err(tg::error!(
 				"command stdin blobs are not supported for unsandboxed processes"
@@ -694,7 +706,7 @@ impl<O: 'static> tg::Process<O> {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
 		let output_path = output_path.unwrap_or_else(|| temp.path().join("output"));
-		let artifacts = checkout_artifacts(instance, &command).await?;
+		let artifacts = checkout_artifacts(instance, &command, &ancestors).await?;
 		let secrets =
 			tg::secret::Values::read_with_instance(instance, command.rendered_secrets()).await?;
 		let mut env = render_env(instance, &command.env, &artifacts, &secrets, &output_path)?;
@@ -1007,6 +1019,7 @@ impl tg::Session {
 async fn checkout_artifacts<I>(
 	instance: &I,
 	command: &tg::command::Data,
+	ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
 ) -> tg::Result<BTreeMap<tg::artifact::Id, PathBuf>>
 where
 	I: tg::Instance,
@@ -1018,7 +1031,13 @@ where
 		.collect::<Vec<_>>();
 	let nodes = artifacts
 		.iter()
-		.map(|id| tg::node::Arg::with_node(id.clone().into()))
+		.map(|id| {
+			let path = ancestors
+				.get(&tg::object::Id::from(id.clone()))
+				.cloned()
+				.unwrap_or_default();
+			tg::node::Arg::new(id.clone().into(), path)
+		})
 		.collect();
 	let entry = tg::checkout::Arg {
 		dependencies: true,

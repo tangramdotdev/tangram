@@ -747,7 +747,7 @@ fn spawn_arg(
 		cache_location: None,
 		cached: None,
 		checksum: None,
-		command,
+		command: command.map_right(tg::node::Arg::with_node),
 		name: tg::Name::default(),
 		debug: None,
 		location: None,

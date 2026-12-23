@@ -8,7 +8,7 @@ if TYPE_CHECKING:
 from typing import Any, Literal, NotRequired, cast
 
 from ..http import Stream
-from ..node import NodeArg
+from ..node import NodeArg, node_to_json
 from ..object import Object
 from ..progress import Event
 
@@ -74,12 +74,3 @@ async def checkout(
         Arg.to_json(cast(ArgObject, arg)),
         lambda value: cast(Output, value),
     )
-
-
-def node_to_json(node: NodeArg | str | Object) -> NodeArg | str:
-    if isinstance(node, Object):
-        ancestors = node._ancestors()
-        if ancestors:
-            return {"ancestors": ancestors, "node": node.id}
-        return node.id
-    return node

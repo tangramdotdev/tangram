@@ -253,7 +253,10 @@ impl Component {
 
 	async fn spawn_process_runner_arg(session: &Session, output: &Output) -> tg::Result<RunnerArg> {
 		// Verify the command without waiting for its objects to arrive.
-		let objects = output.process.command.objects();
+		let objects = output
+			.process
+			.command
+			.object_args(&output.process.command_ancestors);
 		let args = objects.iter().map(|object| {
 			tangram_server_core::verify::Arg::object_read(object.clone())
 				.search(false)
@@ -261,7 +264,11 @@ impl Component {
 		});
 		let authorizations = session.verify_batch(args).boxed().await?;
 
-		let authorizations = std::iter::zip(objects, authorizations).collect::<Vec<_>>();
+		let authorizations = std::iter::zip(
+			objects.into_iter().map(|object| object.node),
+			authorizations,
+		)
+		.collect::<Vec<_>>();
 		let command_permissions = authorizations
 			.iter()
 			.filter_map(|(object, authorization)| {
