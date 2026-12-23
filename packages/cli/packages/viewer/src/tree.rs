@@ -121,13 +121,10 @@ pub struct Display {
 }
 
 impl Indicator {
-	fn finished(data: &tg::process::Data) -> Self {
-		if let Some(error) = &data.error
-			&& let tg::Either::Left(error) = error
-			&& matches!(error.code, Some(tg::error::Code::Cancellation))
-		{
+	fn finished(exit: Option<u8>, has_error: bool, error_code: Option<tg::error::Code>) -> Self {
+		if matches!(error_code, Some(tg::error::Code::Cancellation)) {
 			Self::Canceled
-		} else if data.error.is_some() || data.exit.is_some_and(|code| code != 0) {
+		} else if has_error || exit.is_some_and(|code| code != 0) {
 			Self::Failed
 		} else {
 			Self::Succeeded
@@ -1772,7 +1769,7 @@ impl Tree {
 		if options.inline && !options.graph {
 			let streams = process.load_with_instance(client).await.map_or_else(
 				|_| Vec::new(),
-				|state| Self::process_latest_log_streams(&state.to_data()),
+				|state| Self::process_latest_log_streams(&state),
 			);
 			if !streams.is_empty() {
 				let log_task = Task::spawn_local({
@@ -2685,12 +2682,15 @@ impl Tree {
 		Ok(())
 	}
 
-	/// Get the streams to follow for the latest log line, which are none if the process is over and the tree does not show its log.
-	fn process_latest_log_streams(data: &tg::process::Data) -> Vec<tg::process::stdio::Stream> {
-		if data.status.is_finished() && Indicator::finished(data).hides_log() {
-			return Vec::new();
+	/// Get the streams to follow for the latest log line in the inline tree.
+	fn process_latest_log_streams(state: &tg::process::State) -> Vec<tg::process::stdio::Stream> {
+		if state.status.is_finished() {
+			let error_code = state.error.as_ref().and_then(tg::Error::code);
+			if Indicator::finished(state.exit, state.error.is_some(), error_code).hides_log() {
+				return Vec::new();
+			}
 		}
-		Self::process_log_streams(&data.stderr, &data.stdout)
+		Self::process_log_streams(&state.stderr, &state.stdout)
 	}
 
 	fn process_log_streams(
@@ -2738,7 +2738,11 @@ impl Tree {
 					let data = output.data;
 					start = data.started_at;
 					end = data.finished_at;
-					Indicator::finished(&data)
+					let error_code = data
+						.error
+						.as_ref()
+						.and_then(|error| error.as_ref().left()?.code);
+					Indicator::finished(data.exit, data.error.is_some(), error_code)
 				},
 			};
 			let update = move |node: Rc<RefCell<Node>>| {
@@ -3704,43 +3708,36 @@ mod tests {
 
 	#[test]
 	fn process_latest_log_streams_excludes_processes_whose_log_is_hidden() {
-		let data = |status: &str, exit: Option<u8>, error: Option<serde_json::Value>| {
-			let mut data = serde_json::json!({
+		let streams = |status: &str, exit: Option<u8>, error: Option<serde_json::Value>| {
+			let data = serde_json::json!({
 				"command": tg::command::Id::new(b"command"),
 				"created_at": 0,
+				"error": error,
+				"exit": exit,
 				"host": "builtin",
 				"id": tg::process::Id::new(),
 				"status": status,
 				"stderr": "log",
 				"stdout": "log",
 			});
-			if let Some(exit) = exit {
-				data["exit"] = exit.into();
-			}
-			if let Some(error) = error {
-				data["error"] = error;
-			}
-			serde_json::from_value::<tg::process::Data>(data).unwrap()
+			let data = serde_json::from_value(data).unwrap();
+			let state = tg::process::State::try_from_data(data).unwrap();
+			Tree::process_latest_log_streams(&state)
 		};
-		let streams = |data| Tree::process_latest_log_streams(&data);
 
-		// A process that is not over, or that failed, has its log followed.
-		assert_eq!(streams(data("queued", None, None)), vec![Stderr, Stdout]);
-		assert_eq!(streams(data("started", None, None)), vec![Stderr, Stdout]);
-		assert_eq!(
-			streams(data("finished", Some(1), None)),
-			vec![Stderr, Stdout]
-		);
+		// Follow a queued, running, or failed process, including a failure known only by its error ID.
+		assert_eq!(streams("queued", None, None), vec![Stderr, Stdout]);
+		assert_eq!(streams("started", None, None), vec![Stderr, Stdout]);
+		assert_eq!(streams("finished", Some(1), None), vec![Stderr, Stdout]);
 		let error = serde_json::json!({ "message": "failed" });
-		assert_eq!(
-			streams(data("finished", None, Some(error))),
-			vec![Stderr, Stdout]
-		);
+		assert_eq!(streams("finished", None, Some(error)), vec![Stderr, Stdout]);
+		let error = serde_json::json!(tg::error::Id::new(b"error"));
+		assert_eq!(streams("finished", None, Some(error)), vec![Stderr, Stdout]);
 
-		// A process that succeeded or was canceled does not.
-		assert_eq!(streams(data("finished", Some(0), None)), vec![]);
+		// Skip a successful or canceled process.
+		assert_eq!(streams("finished", Some(0), None), vec![]);
 		let error = serde_json::json!({ "code": "cancellation" });
-		assert_eq!(streams(data("finished", None, Some(error))), vec![]);
+		assert_eq!(streams("finished", None, Some(error)), vec![]);
 	}
 
 	#[tokio::test]
