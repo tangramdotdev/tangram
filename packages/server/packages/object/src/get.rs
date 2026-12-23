@@ -248,7 +248,7 @@ impl Component {
 		for child in children {
 			if direct {
 				session
-					.cache_permissions(cache::Arg::new(child.clone(), [subtree]))
+					.cache_permissions(cache::Arg::new(child.clone(), [subtree]).parent(id))
 					.await;
 			} else {
 				for permission in &authorization.syncs {
@@ -260,6 +260,7 @@ impl Component {
 					session
 						.cache_permissions(
 							cache::Arg::new(child.clone(), [subtree])
+								.parent(id)
 								.sync(sync)
 								.expires_at(permission.expires_at),
 						)
@@ -445,8 +446,18 @@ impl Component {
 		location: tg::Location,
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
+		// Recover the path when the caller only has the object's ID.
+		let ancestors = if arg.ancestors.is_empty() {
+			session.server.components.verify.object_ancestors(
+				&session.server,
+				&session.context.principal,
+				id,
+			)
+		} else {
+			arg.ancestors.clone()
+		};
 		let key = crate::TaskKey {
-			ancestors: arg.ancestors.clone(),
+			ancestors,
 			availability: arg.availability,
 			id: id.clone(),
 			location,
@@ -603,7 +614,7 @@ impl Component {
 		);
 		for child in children {
 			session
-				.cache_permissions(cache::Arg::new(child, [subtree]))
+				.cache_permissions(cache::Arg::new(child, [subtree]).parent(id))
 				.await;
 		}
 
