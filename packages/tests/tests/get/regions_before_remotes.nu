@@ -31,6 +31,6 @@ let output = timeout 20s tg --url $region_a.url get --location='local(b),remote'
 assert equal $output.status finished
 assert equal $output.output 'done'
 tg --url $region_a.url index
-let output = timeout 20s tg --url $region_a.url get --location='local(b),remote' $sandbox | from json
+let output = timeout 20s tg --url $region_a.url get --raw --location='local(b),remote' $sandbox | from json | get value
 assert equal $output.data.id $sandbox
 assert equal $output.location 'local(b)'

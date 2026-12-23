@@ -7,8 +7,8 @@ let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Create two private inputs.
 let producer = artifact {
@@ -45,7 +45,7 @@ let server = server restart $local
 # Spawn inline commands directly so this authorization test does not depend on the Node.js client.
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for mode in [none stdin executable both] {
- let reader = tg login --verbose --name $mode | from json
+ let reader = tg login --raw --name $mode | from json
  if $mode in [executable both] {
   tg --token $root grant $reader.user.id object_subtree $executable_id
  }

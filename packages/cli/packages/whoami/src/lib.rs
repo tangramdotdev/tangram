@@ -7,7 +7,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::StringOptions,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -20,6 +20,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.whoami(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to get the principal"))?;
+	if args.print.raw {
+		return Cli::print_raw(&principal).await;
+	}
 	Cli::print_string(principal, &args.print)?;
 	Ok(())
 }

@@ -66,7 +66,7 @@ assert ($output.stderr | str contains 'the sandbox was destroyed')
 checkpoint unwatch $held.start_reserve
 checkpoint unwatch $held.destroy_reserve
 success (timeout 30s tg sandbox destroy --wait $sandbox | complete) "the sandbox should be destroyed"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 
 # The start is first, so the sandbox starts with its files, and the destroy then destroys it.
 let sandbox = stopped_sandbox $write
@@ -81,7 +81,7 @@ success (job recv --tag $held.destroy --timeout 30sec) "the destroy should succe
 checkpoint unwatch $held.start_reserve
 checkpoint unwatch $held.destroy_reserve
 success (timeout 30s tg sandbox destroy --wait $sandbox | complete) "the sandbox should be destroyed"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed
 
 # Release a start and a destroy together. Either the start fails because the destroy was first, or the start succeeds, and the sandbox is then destroyed.
 let sandbox = stopped_sandbox $write
@@ -94,4 +94,4 @@ if $output.exit_code != 0 {
 	assert ($output.stderr | str contains 'the sandbox was destroyed')
 }
 success (timeout 30s tg sandbox destroy --wait $sandbox | complete) "the sandbox should be destroyed"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed

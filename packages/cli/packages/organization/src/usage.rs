@@ -6,6 +6,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: tangram_cli_usage::Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	pub organization: tg::Referent<tg::organization::Selector>,
@@ -17,7 +20,9 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let mut arg = tg::usage::Arg::from(args.period);
 	arg.location = args.location.get_for_options(&args.organization);
@@ -25,10 +30,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.try_get_organization_usage(&args.organization.node, arg)
 		.await?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
-	cli.print_table(&usage, args.print, |usage| {
-		Ok(tangram_cli_usage::render(usage))
-	})
-	.await?;
+	cli.print_record(&usage, args.print).await?;
 
 	Ok(())
 }

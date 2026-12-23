@@ -28,4 +28,4 @@ wait_for_exit $pid "the zeta remote should stop"
 
 let output = tg --url $local.url get $sandbox | complete
 success $output
-assert equal ($output.stdout | from json | get data.id) $sandbox
+assert equal ($output.stdout | from json | get id) $sandbox

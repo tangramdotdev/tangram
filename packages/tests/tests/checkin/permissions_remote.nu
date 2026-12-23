@@ -23,7 +23,7 @@ let remote_trusted = server spawn --name remote-trusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: { default: { trusted: true, url: $remote.url } }
 }
-let eve = tg --url $remote_trusted.url login --verbose --name eve | from json
+let eve = tg --url $remote_trusted.url login --raw --name eve | from json
 tg --url $remote_trusted.url --token $root_token remote put --principal $eve.user.id default $remote.url --trusted
 let path = dependency_file $dependency trusted
 let reference = tg --url $remote_trusted.url --token $eve.token checkin --no-lock --root $path | str trim
@@ -37,7 +37,7 @@ let remote_untrusted = server spawn --name remote-untrusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: { default: { url: $remote.url } }
 }
-let eve = tg --url $remote_untrusted.url login --verbose --name eve | from json
+let eve = tg --url $remote_untrusted.url login --raw --name eve | from json
 tg --url $remote_untrusted.url --token $root_token remote put --principal $eve.user.id default $remote.url
 let path = dependency_file $dependency untrusted
 let reference = tg --url $remote_untrusted.url --token $eve.token checkin --no-lock --root $path | str trim

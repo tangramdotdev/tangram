@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
-let output = tg --token $alice.token grants list | complete
+let output = tg --token $alice.token grant list | complete
 failure $output "listing grants without a selector should fail"
 snapshot --normalize $output.stderr '
 	error an error occurred

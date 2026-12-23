@@ -3,9 +3,10 @@ use ../../util/test.nu *
 # A secret's value does not appear in the process, the command that it holds, or its log, unless the process prints it.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
-let checksum = "s3cr3t" | tg --token $alice.token secret create team/key | str trim
+"s3cr3t" | tg --token $alice.token secret create team/key | ignore
+let checksum = $"sha256:("s3cr3t" | hash sha256)"
 
 let path = artifact {
 	tangram.ts: ('
@@ -17,9 +18,9 @@ let path = artifact {
 	'),
 }
 
-let output = tg --token $alice.token build --detach --verbose $path | from json
+let output = tg --token $alice.token build --detach --raw $path | from json
 tg --token $alice.token wait $output.process | ignore
-let child = tg --token $alice.token process children $output.process | from json | where {|child| $child.name.custom? == 'child' } | get 0.id
+let child = tg --token $alice.token process children --all-columns $output.process | from json | where {|child| $child.name.custom? == 'child' } | get 0.id
 let process = tg --token $alice.token process get $child
 assert ($process !~ "s3cr3t") "the process should not contain the value"
 let command = $process | from json | get command | to json

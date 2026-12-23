@@ -24,7 +24,7 @@ let local = server spawn --name local --config {
 let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
-let spawned = tg --url $local.url spawn --remote --network --verbose $path | from json
+let spawned = tg --url $local.url spawn --remote --network --raw $path | from json
 let process = $spawned.process
 let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $process | str trim
 assert equal $log ready

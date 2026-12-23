@@ -1,15 +1,11 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a runner.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
@@ -19,7 +15,11 @@ pub struct Args {
 	pub runner: tg::Referent<tg::runner::Id>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::fields!(get tg::runner::get::Output; id, created_at, owner);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::runner::get::Arg {
 		location: args.location.get_for_options(&args.runner),
@@ -30,19 +30,5 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, %runner, "failed to get the runner"))?
 		.ok_or_else(|| tg::error!(%runner, "failed to find the runner"))?;
-	let tg::runner::get::Output { data, location } = output;
-	cli.print_info_location(location.as_ref())?;
-	cli.print_table(&data, args.print, |data| {
-		Ok(Table::record([
-			("ID", Cell::id(&data.id)),
-			("Created", Cell::timestamp(data.created_at)),
-			(
-				"Owner",
-				data.owner.as_ref().map_or_else(Cell::empty, Cell::text),
-			),
-		]))
-	})
-	.await?;
-
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

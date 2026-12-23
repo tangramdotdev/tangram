@@ -252,7 +252,7 @@ impl Node {
 		if let Some(Item::Process(process)) = self.referent.as_ref().map(tg::Referent::node)
 			&& process.cached() == Some(true)
 		{
-			line.push_span("✦ ".yellow());
+			line.push_span(tangram_cli_core::print::process::CACHE_HIT.yellow());
 		}
 		if let Some(label) = &self.label {
 			line.push_span(format!("{}: ", label.replace(char::is_control, " ")).dim());
@@ -1584,7 +1584,7 @@ impl Tree {
 
 		// Get the children of this group.
 		let mut children = output
-			.data
+			.items
 			.into_iter()
 			.filter_map(|item| {
 				let tg::list::Item {

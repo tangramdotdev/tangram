@@ -14,7 +14,7 @@ let server = server spawn --config {
 let path = artifact {
 	tangram.ts: 'export default async function () { console.log("started"); await tg.sleep(60); }'
 }
-let spawned = tg build --detach --verbose $path | from json
+let spawned = tg build --detach --raw $path | from json
 
 # Follow the log until the process reports that it is running.
 let output = timeout 30s tg log --no-timeout --length 8 $spawned.process | complete

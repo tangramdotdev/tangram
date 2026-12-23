@@ -1,15 +1,11 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get a remote.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(long)]
 	pub principal: Option<tg::principal::Selector>,
 
@@ -20,7 +16,11 @@ pub struct Args {
 	pub remote: tg::remote::Selector,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::fields!(get tg::remote::get::Output; id, name, principal, trusted, url);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::remote::get::Arg {
 		principal: args.principal,
@@ -30,15 +30,5 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, remote = %args.remote, "failed to get the remote"))?
 		.ok_or_else(|| tg::error!(remote = %args.remote, "failed to find the remote"))?;
-	cli.print_table(&output.data, args.print, |data| {
-		Ok(Table::record([
-			("ID", Cell::id(&data.id)),
-			("Name", Cell::text(&data.name)),
-			("URL", Cell::text(&data.url)),
-			("Principal", Cell::text(&data.principal)),
-			("Trusted", Cell::boolean(data.trusted)),
-		]))
-	})
-	.await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

@@ -24,7 +24,7 @@ let process = tg --url $local_source.url build --detach $path | referent node
 tg --url $local_source.url wait $process
 tg --url $local_source.url push --process-children $process
 tg --url $remote.url wait $process
-let remote_children = tg --url $remote.url process children --local $process | from json
+let remote_children = tg --url $remote.url process children --all-columns --local $process | from json
 assert equal ($remote_children | length) 1 "the remote process should have a child"
 
 # Pause a pull after storing the process data but before the sync finishes.
@@ -41,7 +41,7 @@ let pull = job spawn {
 tg checkpoint wait sync.get.store.process $watch | ignore
 
 # The direct children list is authoritative even though the child process was not pulled.
-let children = tg process children --local $process | from json
+let children = tg process children --all-columns --local $process | from json
 let child_id = $children.0.id
 assert equal $child_id $remote_children.0.id "the local children list should match the remote"
 assert equal $children.0.location? null "the indexed child has no routing hint"
@@ -52,5 +52,5 @@ success (tg process get $child_id | complete) "the child process should still be
 tg checkpoint continue sync.get.store.process $watch 0
 tg checkpoint unwatch sync.get.store.process $watch
 success (job recv --tag $pull --timeout 10sec)
-let local_children = tg process children --local $process | from json
+let local_children = tg process children --all-columns --local $process | from json
 assert equal ($local_children | get id) ($remote_children | get id) "the complete local children should be readable"

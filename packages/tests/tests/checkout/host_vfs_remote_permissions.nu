@@ -7,7 +7,7 @@ let remote = server spawn --name remote --config {
 	authentication: { users: { providers: { insecure: true } } }
 	verification: { permissions: { initial: false, final: false } }
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } }
 	vfs: true

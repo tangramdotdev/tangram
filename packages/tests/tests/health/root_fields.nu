@@ -10,7 +10,7 @@ let local = server spawn --config {
 let anonymous = tg health --fields version | from json
 assert equal $anonymous {} "anonymous callers should receive no health fields"
 
-let user = tg login --verbose --name alice | from json
+let user = tg login --raw --name alice | from json
 let health = tg --token $user.token health | from json
 assert equal $health {} "authenticated users should receive no health fields"
 

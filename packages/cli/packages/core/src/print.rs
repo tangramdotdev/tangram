@@ -1,7 +1,8 @@
 //! Use `print_string` for plain text, `print_referent` for references and `print_value` for Tangram values.
 //! Pass the original response and a command-specific renderer to `print_table` for structured results.
 //! Use `print_json` for documents that only support JSON.
-//! Use `Table::record` for one item, `Table::new` for lists and `print_stream` for incremental results.
+//! Use `print_record` for one item, `Table::new` for lists and `print_stream` for incremental results.
+//! Flatten a selection schema on table commands and apply it before contacting the server.
 //! Validate the selected format before a command makes changes. Keep diagnostics on stderr.
 
 use {
@@ -23,11 +24,109 @@ pub mod metadata;
 pub mod process;
 pub mod record;
 pub mod sandbox;
+pub mod selection;
+pub mod stream;
 
 const INDENTATION: &str = "  ";
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
+	/// Select the output format.
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
+	pub format: Option<Format>,
+
+	/// Print JSON.
+	#[usage(long, conflicts = "--table")]
+	pub json: bool,
+
+	#[usage(skip)]
+	pub pagination: Pagination,
+
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
+	pub raw: bool,
+
+	#[usage(skip)]
+	pub selection: selection::Selection,
+
+	#[usage(flatten)]
+	pub style: Style,
+
+	/// Print a human-readable table.
+	#[usage(long)]
+	pub table: bool,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct NodeOptions {
+	/// Select the output format.
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
+	pub format: Option<NodeFormat>,
+
+	/// Print JSON.
+	#[usage(long, conflicts = "--table")]
+	pub json: bool,
+
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
+	pub raw: bool,
+
+	#[usage(flatten)]
+	pub style: Style,
+
+	/// Print a human-readable table.
+	#[usage(long)]
+	pub table: bool,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct ReferentOptions {
+	/// Select the output format.
+	#[usage(
+		long = "print",
+		value_enum,
+		value_name = "FORMAT",
+		conflicts = "--json"
+	)]
+	pub format: Option<ReferentFormat>,
+
+	/// Print JSON.
+	#[usage(long)]
+	pub json: bool,
+
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	pub raw: bool,
+
+	#[usage(flatten)]
+	pub style: Style,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct StringOptions {
+	/// Select the output format.
+	#[usage(
+		long = "print",
+		value_enum,
+		value_name = "FORMAT",
+		conflicts = "--json"
+	)]
+	pub format: Option<StringFormat>,
+
+	/// Print JSON.
+	#[usage(long)]
+	pub json: bool,
+
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	pub raw: bool,
+
+	#[usage(flatten)]
+	pub style: Style,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct ValueOptions {
 	/// Whether to print blobs in the value.
 	#[usage(long = "blobs")]
 	pub blobs: bool,
@@ -37,19 +136,30 @@ pub struct Options {
 	pub depth: Option<Depth>,
 
 	/// Select the output format.
-	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
-	pub format: Option<Format>,
+	#[usage(
+		long = "print",
+		value_enum,
+		value_name = "FORMAT",
+		conflicts = "--json"
+	)]
+	pub format: Option<ValueFormat>,
 
 	/// Print JSON.
-	#[usage(long, conflicts = "--table")]
+	#[usage(long, conflicts = ["--blobs", "--depth"])]
 	pub json: bool,
+
+	/// Print the complete response as JSON, with one line per stream item.
+	#[usage(long, conflicts = ["--blobs", "--depth", "--compact", "--json", "--pretty", "--print"])]
+	pub raw: bool,
 
 	#[usage(flatten)]
 	pub style: Style,
+}
 
-	/// Print a human-readable table.
-	#[usage(long)]
-	pub table: bool,
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pagination {
+	pub next: bool,
+	pub previous: bool,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -66,6 +176,10 @@ pub struct JsonOptions {
 	/// Print JSON.
 	#[usage(long)]
 	pub json: bool,
+
+	/// Print the complete response as JSON.
+	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	pub raw: bool,
 
 	#[usage(flatten)]
 	pub style: Style,
@@ -87,13 +201,6 @@ pub enum JsonFormat {
 	Json,
 }
 
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct OutputOptions {
-	/// Print the complete operation output.
-	#[usage(long)]
-	pub verbose: bool,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Depth {
 	Finite(u64),
@@ -103,15 +210,39 @@ pub enum Depth {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
 pub enum Format {
 	Json,
-	String,
 	Table,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum NodeFormat {
+	Json,
+	Table,
+	Tgon,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum ReferentFormat {
+	Json,
+	Tgon,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum StringFormat {
+	Json,
+	String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum ValueFormat {
+	Json,
+	String,
 	Tgon,
 }
 
 impl Options {
 	#[must_use]
 	pub fn format(&self) -> Option<Format> {
-		if self.json {
+		if self.json || self.raw {
 			Some(Format::Json)
 		} else if self.table {
 			Some(Format::Table)
@@ -120,25 +251,13 @@ impl Options {
 		}
 	}
 
-	pub fn validate_table(&self) -> tg::Result<()> {
-		if matches!(self.format(), Some(Format::String | Format::Tgon)) {
-			return Err(tg::error!("expected --print=table or --print=json"));
-		}
+	async fn write_json<T: serde::Serialize + ?Sized>(&self, value: &T) -> tg::Result<()> {
+		write_json(value, !self.raw && self.style.pretty()).await?;
 		Ok(())
 	}
 
-	pub fn validate_referent(&self) -> tg::Result<()> {
-		if matches!(self.format(), Some(Format::String | Format::Table)) {
-			return Err(tg::error!("expected --print=tgon or --print=json"));
-		}
-		Ok(())
-	}
-
-	pub fn validate_string(&self) -> tg::Result<()> {
-		if matches!(self.format(), Some(Format::Table | Format::Tgon)) {
-			return Err(tg::error!("expected --print=string or --print=json"));
-		}
-		Ok(())
+	fn render(&self, table: Table) -> String {
+		table.render(color(), self.style.pretty, width(), self.pagination)
 	}
 
 	#[must_use]
@@ -153,27 +272,99 @@ impl Options {
 	}
 }
 
+impl NodeOptions {
+	pub fn table_options(&self) -> tg::Result<Options> {
+		let format = match self.format {
+			Some(NodeFormat::Json) => Some(Format::Json),
+			Some(NodeFormat::Table) => Some(Format::Table),
+			Some(NodeFormat::Tgon) => {
+				return Err(tg::error!("expected --print=table or --print=json"));
+			},
+			None => None,
+		};
+		Ok(Options {
+			format,
+			json: self.json,
+			raw: self.raw,
+			style: self.style.clone(),
+			table: self.table,
+			..Default::default()
+		})
+	}
+
+	pub fn referent_options(&self) -> tg::Result<ReferentOptions> {
+		if self.table || self.format == Some(NodeFormat::Table) {
+			return Err(tg::error!("expected --print=tgon or --print=json"));
+		}
+		Ok(ReferentOptions {
+			json: self.json || self.format == Some(NodeFormat::Json),
+			raw: self.raw,
+			style: self.style.clone(),
+			..Default::default()
+		})
+	}
+}
+
+impl ValueOptions {
+	#[must_use]
+	pub fn format(&self) -> Option<ValueFormat> {
+		if self.json || self.raw {
+			Some(ValueFormat::Json)
+		} else {
+			self.format
+		}
+	}
+
+	pub fn validate(&self) -> tg::Result<()> {
+		if (self.blobs || self.depth.is_some())
+			&& matches!(self.format(), Some(ValueFormat::Json | ValueFormat::String))
+		{
+			return Err(tg::error!("--blobs and --depth require TGON output"));
+		}
+		Ok(())
+	}
+
+	pub fn referent_options(&self) -> tg::Result<ReferentOptions> {
+		if self.blobs || self.depth.is_some() || self.format == Some(ValueFormat::String) {
+			return Err(tg::error!(
+				"a detached process only supports a referent or --raw, without --depth or --blobs"
+			));
+		}
+		Ok(ReferentOptions {
+			json: self.json || self.format == Some(ValueFormat::Json),
+			raw: self.raw,
+			style: self.style.clone(),
+			..Default::default()
+		})
+	}
+}
+
 impl Style {
+	#[must_use]
+	pub fn pretty_table(&self) -> bool {
+		self.pretty
+	}
+
 	fn pretty(&self) -> bool {
 		self.pretty || (!self.compact && std::io::stdout().is_terminal())
 	}
 }
 
 impl Cli {
-	pub fn print_string(value: impl std::fmt::Display, options: &Options) -> tg::Result<()> {
-		match options.format().unwrap_or(Format::String) {
-			Format::Json => println!("{}", json(&value.to_string(), options.style.pretty())?),
-			Format::String => println!("{value}"),
-			_ => return Err(tg::error!("expected --print=string or --print=json")),
+	pub fn print_string(value: impl std::fmt::Display, options: &StringOptions) -> tg::Result<()> {
+		if options.json || options.format == Some(StringFormat::Json) {
+			println!("{}", json(&value.to_string(), options.style.pretty())?);
+		} else {
+			println!("{value}");
 		}
 		Ok(())
 	}
 
 	pub fn print_strings(
 		values: impl Iterator<Item = impl std::fmt::Display>,
-		options: &Options,
+		options: &StringOptions,
 	) -> tg::Result<()> {
-		if options.format().unwrap_or(Format::String) == Format::Json {
+		if options.json || options.format == Some(StringFormat::Json) {
 			let strings = values.map(|value| value.to_string()).collect::<Vec<_>>();
 			if let [value] = strings.as_slice() {
 				Self::print_string(value, options)?;
@@ -193,21 +384,144 @@ impl Cli {
 		value: &T,
 		options: JsonOptions,
 	) -> tg::Result<()> {
-		write_json(value, options.style.pretty()).await?;
+		write_json(value, !options.raw && options.style.pretty()).await?;
 		Ok(())
 	}
 
-	/// Render a command's table only for human output. Serialize the original value for JSON.
+	pub async fn print_raw<T: serde::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
+		write_json(value, false).await?;
+		Ok(())
+	}
+
+	pub async fn print_raw_stream<T: serde::Serialize>(
+		stream: impl Stream<Item = tg::Result<T>>,
+	) -> tg::Result<()> {
+		let mut stream = pin!(stream);
+		while let Some(item) = stream.try_next().await? {
+			Self::print_raw(&item).await?;
+		}
+		Ok(())
+	}
+
+	pub async fn print_record<T: record::Record + serde::Serialize>(
+		&self,
+		value: &T,
+		options: Options,
+	) -> tg::Result<()> {
+		let selection = &options.selection;
+		match options.table_format() {
+			Format::Json => {
+				if let Some(names) = selection.names() {
+					let fields = selection.properties(value, names)?;
+					options.write_json(&fields).await?;
+				} else {
+					options.write_json(value).await?;
+				}
+			},
+			Format::Table => {
+				let fields = value.fields(options.style.pretty)?;
+
+				let mut table = Table::from_fields(fields, selection.names());
+				if selection.names().is_none() {
+					table.sort();
+				}
+				write_output(&options.render(table)).await?;
+			},
+		}
+		Ok(())
+	}
+
+	pub async fn print_resources<T: record::Record + serde::Serialize>(
+		&self,
+		items: &[T],
+		options: Options,
+		defaults: &[&'static str],
+	) -> tg::Result<()> {
+		if options.table_format() == Format::Json {
+			let names = options.selection.table_names().unwrap_or(defaults);
+			let rows = options.selection.project(items, names)?;
+			options.write_json(&rows).await?;
+			return Ok(());
+		}
+		self.print_records(items, options, defaults).await?;
+		Ok(())
+	}
+
+	pub async fn print_records<T: record::Record + serde::Serialize>(
+		&self,
+		items: &[T],
+		options: Options,
+		defaults: &[&str],
+	) -> tg::Result<()> {
+		self.print_list(items, options, |items, options| {
+			let names = options.selection.table_names().unwrap_or(defaults);
+			Table::from_records(
+				names,
+				items.iter().map(|item| item.fields(options.style.pretty)),
+			)
+		})
+		.await?;
+		Ok(())
+	}
+
+	/// Keep the client response intact unless the user asks for a tabular projection.
+	pub async fn print_rows<T: serde::Serialize + ?Sized, R: serde::Serialize>(
+		&self,
+		value: &T,
+		options: Options,
+		rows: &[R],
+		render: impl FnOnce(&[R]) -> Table,
+	) -> tg::Result<()> {
+		if options.table_format() == Format::Json && !options.selection.is_explicit() {
+			options.write_json(value).await?;
+		} else {
+			self.print_table(rows, options, |rows| Ok(render(rows)))
+				.await?;
+		}
+		Ok(())
+	}
+
+	/// Preserve the original JSON response unless the caller requests specific properties.
 	pub async fn print_table<T: serde::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		options: Options,
 		render: impl FnOnce(&T) -> tg::Result<Table>,
 	) -> tg::Result<()> {
+		self.print_list(value, options, |value, options| {
+			let mut table = render(value)?;
+			if let Some(names) = options.selection.table_names() {
+				table.select(names)?;
+			}
+			Ok(table)
+		})
+		.await?;
+		Ok(())
+	}
+
+	async fn print_list<T: serde::Serialize + ?Sized>(
+		&self,
+		value: &T,
+		options: Options,
+		render: impl FnOnce(&T, &Options) -> tg::Result<Table>,
+	) -> tg::Result<()> {
+		let selection = &options.selection;
 		let output = match options.table_format() {
-			Format::Json => return write_json(value, options.style.pretty()).await,
-			Format::Table => render(value)?.render(color(), options.style.pretty, width()),
-			_ => return Err(tg::error!("expected --print=table or --print=json")),
+			Format::Json => {
+				let Some(names) = selection.table_names() else {
+					return options.write_json(value).await;
+				};
+				let rows = selection.project(value, names)?;
+				options.write_json(&rows).await?;
+				return Ok(());
+			},
+			Format::Table => {
+				let mut table = render(value, &options)?;
+				if selection.names().is_none() {
+					table.sort();
+				}
+				options.render(table)
+			},
 		};
 		write_output(&output).await?;
 		Ok(())
@@ -222,18 +536,24 @@ impl Cli {
 		&self,
 		stream: S,
 		options: Options,
-		columns: [(&str, usize); N],
+		columns: [(&'static str, usize); N],
 		render: impl Fn(&T) -> Row,
 	) -> tg::Result<()> {
+		if options.raw {
+			return Self::print_raw_stream(stream).await;
+		}
 		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
 		let mut stream = pin!(stream);
 		match options.table_format() {
 			Format::Json => {
 				let pretty = options.style.pretty();
+				let defaults = columns.map(|(name, _)| name);
+				let names = options.selection.table_names().unwrap_or(&defaults);
 				stdout.write_all(b"[").await.map_err(write_error)?;
 				let mut first = true;
 				while let Some(value) = stream.try_next().await? {
-					let mut text = json(&value, pretty)?;
+					let fields = options.selection.properties(&value, names)?;
+					let mut text = json(&fields, pretty)?;
 					if !first {
 						stdout.write_all(b",").await.map_err(write_error)?;
 					}
@@ -254,15 +574,38 @@ impl Cli {
 				stdout.write_all(b"]\n").await.map_err(write_error)?;
 			},
 			Format::Table => {
-				let header = Row::new(columns.map(|(name, _)| Cell::header(name)));
-				let layout =
-					table::Layout::new(columns.map(|(_, width)| width).into(), color(), width());
+				let indices = if let Some(names) = options.selection.table_names() {
+					names
+						.iter()
+						.map(|name| {
+							columns
+								.iter()
+								.position(|(column, _)| column.eq_ignore_ascii_case(name))
+								.ok_or_else(|| tg::error!(%name, "unknown column"))
+						})
+						.collect::<tg::Result<Vec<_>>>()?
+				} else {
+					(0..N).collect()
+				};
+				let header = Row(indices
+					.iter()
+					.map(|&i| Cell::header(columns[i].0))
+					.collect());
+
+				let widths = indices.iter().map(|&i| columns[i].1).collect();
+				let layout = table::Layout::new(widths, color(), width());
 				stdout
-					.write_all(layout.start(Some(&header)).as_bytes())
+					.write_all(
+						layout
+							.start(Some(&header), options.pagination.previous)
+							.as_bytes(),
+					)
 					.await
 					.map_err(write_error)?;
 				while let Some(value) = stream.try_next().await? {
-					let row = layout.row(&render(&value));
+					let row = render(&value);
+					let row = Row(indices.iter().map(|&i| row.0[i].clone()).collect());
+					let row = layout.row(&row);
 					stdout
 						.write_all(row.as_bytes())
 						.await
@@ -270,11 +613,10 @@ impl Cli {
 					stdout.flush().await.map_err(write_error)?;
 				}
 				stdout
-					.write_all(layout.end().as_bytes())
+					.write_all(layout.end(options.pagination.next).as_bytes())
 					.await
 					.map_err(write_error)?;
 			},
-			_ => return Err(tg::error!("expected --print=table or --print=json")),
 		}
 		stdout.flush().await.map_err(write_error)?;
 		Ok(())
@@ -282,23 +624,26 @@ impl Cli {
 
 	pub fn print_referent<T: std::fmt::Display>(
 		referent: &tg::Referent<T>,
-		options: &Options,
+		options: &ReferentOptions,
 	) -> tg::Result<()> {
-		let format = options.format().unwrap_or(Format::Tgon);
-		let string = Self::format_referent(referent, format == Format::Tgon && color());
+		let format = if options.json {
+			ReferentFormat::Json
+		} else {
+			options.format.unwrap_or(ReferentFormat::Tgon)
+		};
+		let string = Self::format_referent(referent, format == ReferentFormat::Tgon && color());
 		match format {
-			Format::Json => println!("{}", json(&string, options.style.pretty())?),
-			Format::Tgon => println!("{string}"),
-			_ => return Err(tg::error!("expected --print=tgon or --print=json")),
+			ReferentFormat::Json => println!("{}", json(&string, options.style.pretty())?),
+			ReferentFormat::Tgon => println!("{string}"),
 		}
 		Ok(())
 	}
 
 	pub fn print_referents<T: std::fmt::Display>(
 		referents: &[tg::Referent<T>],
-		options: &Options,
+		options: &ReferentOptions,
 	) -> tg::Result<()> {
-		if options.format().unwrap_or(Format::Tgon) == Format::Json {
+		if options.json || options.format == Some(ReferentFormat::Json) {
 			let values = referents
 				.iter()
 				.map(|item| Self::format_referent(item, false))
@@ -316,9 +661,6 @@ impl Cli {
 	where
 		T: std::fmt::Display,
 	{
-		if self.args.quiet.get() {
-			return;
-		}
 		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
 		let string = Self::format_referent(referent, color);
 		self.print_info_message(&string);
@@ -342,27 +684,23 @@ impl Cli {
 	pub async fn print_value(
 		&mut self,
 		value: &tg::Value,
-		options: Options,
+		options: ValueOptions,
 		location: Option<tg::location::Arg>,
 	) -> tg::Result<()> {
-		match options.format().unwrap_or(Format::Tgon) {
-			Format::Json => {
+		match options.format().unwrap_or(ValueFormat::Tgon) {
+			ValueFormat::Json => {
 				let data = value.to_data();
 				println!("{}", json(&data, options.style.pretty())?);
 				return Ok(());
 			},
-			Format::String => {
+			ValueFormat::String => {
 				let tg::Value::String(value) = value else {
 					return Err(tg::error!("expected a string value"));
 				};
-				return Self::print_string(value, &options);
+				println!("{value}");
+				return Ok(());
 			},
-			Format::Table => {
-				return Err(tg::error!(
-					"expected --print=tgon, --print=json or --print=string"
-				));
-			},
-			Format::Tgon => (),
+			ValueFormat::Tgon => (),
 		}
 
 		// Load the objects requested for TGON output.
@@ -397,15 +735,6 @@ impl Cli {
 		stdout.write_all(b"\n").await.map_err(write_error)?;
 		stdout.flush().await.map_err(write_error)?;
 
-		Ok(())
-	}
-
-	pub fn print_info_location(&self, location: Option<&tg::Location>) -> tg::Result<()> {
-		if let Some(location) = location {
-			let location = serde_json::to_string(location)
-				.map_err(|error| tg::error!(!error, "failed to serialize the location"))?;
-			self.print_info_message(&location);
-		}
 		Ok(())
 	}
 

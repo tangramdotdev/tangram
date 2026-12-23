@@ -16,7 +16,7 @@ let path = artifact {
 }
 
 print -e 'building'
-let build = tg build --detach --verbose $path | from json
+let build = tg build --detach --raw $path | from json
 let process = $build.process
 print -e $'built ($process)'
 

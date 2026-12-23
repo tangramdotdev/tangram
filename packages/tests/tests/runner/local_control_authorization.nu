@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $runner.url login --verbose --name alice | from json
+let alice = tg --url $runner.url login --raw --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
 let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
@@ -70,7 +70,7 @@ for authority in [remote local] {
 
 	# Parent authority selects the local channel only when it is locally valid.
 	if $authority == remote {
-		let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --verbose --name alice | from json
+		let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --raw --name alice | from json
 		tg --url $remote.url --token $remote_root grant $remote_alice.user.id process_parent $process
 		tg --url $remote.url --token $remote_root index --database
 	} else {

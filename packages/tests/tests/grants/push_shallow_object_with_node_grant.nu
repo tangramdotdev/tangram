@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A source with node permission on a shallow directory can push it when the destination already has its missing child.
 
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Create a directory elsewhere, then put only its child on the destination.
 let local_builder = server spawn --name local-builder --config {
@@ -21,10 +21,10 @@ failure $remote_directory "the destination must not initially have the directory
 let local_source = server spawn --name local-source --config {
 	authentication: { users: { providers: { insecure: true } } },
 }
-let bob = tg --url $local_source.url login --verbose --name bob | from json
-let carol = tg --url $local_source.url login --verbose --name carol | from json
+let bob = tg --url $local_source.url login --raw --name bob | from json
+let carol = tg --url $local_source.url login --raw --name carol | from json
 tg --url $local_source.url --token $carol.token remote put default $remote.url
-let remote_alice = tg --url $local_source.url --token $carol.token login --remote=default --verbose --name alice | from json
+let remote_alice = tg --url $local_source.url --token $carol.token login --remote=default --raw --name alice | from json
 assert equal $remote_alice.user.id $alice.user.id "the pusher should authenticate as the destination user."
 let bytes = mktemp -t
 tg --url $local_builder.url object get --bytes $directory | save --force --raw $bytes

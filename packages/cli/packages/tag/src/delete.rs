@@ -11,6 +11,9 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	pub pattern: tg::specifier::Pattern,
@@ -22,8 +25,13 @@ pub struct Args {
 	pub recursive: bool,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_table()?;
+tangram_cli_core::columns!(
+	id, specifier;
+	rows: tangram_cli_core::print::selection::Rows::Nested("deleted")
+);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let arg = tg::tag::delete::Arg {
@@ -36,7 +44,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, pattern = %args.pattern, "failed to delete the tag"))?;
 	cli.print_table(&output, args.print, |output| {
-		let mut table = Table::new(["Deleted", "ID"]);
+		let mut table = Table::new(["Specifier", "ID"]);
 		for tag in &output.deleted {
 			table.push(Row::new([Cell::text(&tag.specifier), Cell::id(&tag.id)]));
 		}

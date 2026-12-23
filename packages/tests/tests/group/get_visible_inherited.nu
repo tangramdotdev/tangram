@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A parent read grant covers a group before and after a public tag is added.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let file = tg --token $alice.token put 'tg.file("public")' | referent node
 
 # Alice creates a group in a group and grants Bob read on the parent.

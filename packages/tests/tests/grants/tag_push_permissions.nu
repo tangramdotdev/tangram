@@ -4,13 +4,13 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let bob = tg --url $remote.url login --verbose --name bob | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: { default: { url: $remote.url, token: $alice.token } }
 }
-let reader = tg --url $local.url --token $root_token login --local --verbose --name reader | from json
+let reader = tg --url $local.url --token $root_token login --local --raw --name reader | from json
 
 # A local public tag confers the process node and its output on a reader who did not build it.
 let path = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }

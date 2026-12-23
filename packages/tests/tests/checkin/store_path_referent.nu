@@ -8,9 +8,9 @@ let local = server spawn --config {
 	remotes: {}
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 let directory = tg --token $alice.token put 'tg.directory({
 	"artifact_link": tg.symlink({ "artifact": tg.directory({ "program": tg.file("contents") }) }),
 	"artifact_path_link": tg.symlink({

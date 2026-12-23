@@ -6,8 +6,8 @@ let remote_root = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $remote_root }, users: { providers: { insecure: true } } },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let remote_bob = tg --url $remote.url login --verbose --name bob | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let remote_bob = tg --url $remote.url login --raw --name bob | from json
 let path = artifact {
 	tangram.ts: '
 		export function child() { return tg.file("private cached output"); }
@@ -31,8 +31,8 @@ let local = server spawn --name local --config {
 	authentication: { root: { token: $local_root }, users: { providers: { insecure: true } } },
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
-let bob = tg --url $local.url login --verbose --name bob | from json
-let carol = tg --url $local.url login --verbose --name carol | from json
+let bob = tg --url $local.url login --raw --name bob | from json
+let carol = tg --url $local.url login --raw --name carol | from json
 tg --url $local.url --token $bob.token remote put default $remote.url
 let parent = tg --url $local.url --token $local_root build --detach $path | referent node
 tg --url $local.url --token $local_root wait $parent | ignore
@@ -45,7 +45,7 @@ failure (tg --url $local.url --token $bob.token wait --remote $child | complete)
 
 # Both readers can discover the child by ID.
 for reader in [$carol $bob] {
-	let children = tg --url $local.url --token $reader.token process children --local $parent | from json
+	let children = tg --url $local.url --token $reader.token process children --all-columns --local $parent | from json
 	assert equal ($children | length) 1
 	assert equal ($children.0.id) $child
 	assert equal $children.0.cached true
@@ -56,7 +56,7 @@ for reader in [$carol $bob] {
 }
 
 # Alice grants Bob access on the remote.
-let children = tg --url $local.url --token $bob.token process children --local $parent | from json
+let children = tg --url $local.url --token $bob.token process children --all-columns --local $parent | from json
 tg --url $local.url --token $bob.token login --remote=default --name bob | ignore
 failure (tg --url $local.url --token $bob.token wait $children.0.id | complete) "Bob needs permission on the remote"
 tg --url $remote.url --token $alice.token grant $remote_bob.user.id process_parent $child | ignore

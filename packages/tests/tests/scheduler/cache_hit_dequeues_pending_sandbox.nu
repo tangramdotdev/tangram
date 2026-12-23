@@ -34,7 +34,7 @@ tg --url $remote.url build $"($path)#cached" | ignore
 
 # Start a process that holds the local runner's only capacity. The watch holds every later process start, so a local process candidate that is not dequeued keeps the capacity.
 let watch = tg --url $local.url checkpoint watch runner.process.start | from json | get watch
-let blocker = tg --url $local.url build --detach --verbose $"($path)#blocker" | from json
+let blocker = tg --url $local.url build --detach --raw $"($path)#blocker" | from json
 tg --url $local.url checkpoint wait runner.process.start $watch | ignore
 tg --url $local.url checkpoint continue runner.process.start $watch 0
 

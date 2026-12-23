@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let eve = tg --url $remote.url login --verbose --name eve | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let eve = tg --url $remote.url login --raw --name eve | from json
 
 let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
@@ -30,17 +30,19 @@ success $granted "Eve should read the file she was granted."
 # Eve cannot climb to the parent directory.
 let parent = tg --url $remote.url --token $eve.token get $directory | complete
 failure $parent "the grant should not confer the parent directory."
-snapshot $parent.stderr '
+snapshot --normalize-ids $parent.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = dir_010000000000000000000000000000000000000000000000000000
 
 '
 
 # Eve cannot reach the sibling file.
 let sibling = tg --url $remote.url --token $eve.token get $sibling_file | complete
 failure $sibling "the grant should not confer a sibling file."
-snapshot $sibling.stderr '
+snapshot --normalize-ids $sibling.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '

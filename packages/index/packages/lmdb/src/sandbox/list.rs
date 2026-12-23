@@ -104,7 +104,7 @@ impl Index {
 		};
 
 		// Get each sandbox, skipping the sandboxes that are missing.
-		let mut data = Vec::with_capacity(positions.len());
+		let mut items = Vec::with_capacity(positions.len());
 		for position in positions {
 			let Some(sandbox) = Self::try_get_sandbox_with_transaction(
 				db,
@@ -115,9 +115,9 @@ impl Index {
 			else {
 				continue;
 			};
-			data.push((position.sandbox, sandbox));
+			items.push((position.sandbox, sandbox));
 		}
-		let output = tangram_index::sandbox::list::Output { data, next };
+		let output = tangram_index::sandbox::list::Output { items, next };
 
 		Ok(output)
 	}

@@ -32,4 +32,4 @@ kill --signal 9 $pid
 wait_for_exit $pid
 checkpoint unwatch $connect
 success (timeout 30s tg --url $remote.url --token $root_token sandbox destroy --wait $sandbox | complete) "the destroy should finish once the runner expires"
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) destroyed

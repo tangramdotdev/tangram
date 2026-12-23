@@ -14,6 +14,9 @@ pub struct Args {
 	#[usage(long)]
 	pub all: bool,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	/// Continue from this cursor.
 	#[usage(long)]
 	pub cursor: Option<String>,
@@ -28,15 +31,17 @@ pub struct Args {
 	pub organization: tg::Referent<tg::organization::Selector>,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::columns!(member; scalar: true);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	// List the organization members.
 	let client = cli.client().await?;
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::organization::members::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
@@ -54,20 +59,17 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the organization members"))?;
 
 	// Print the output.
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["Member"]);
-			for member in items {
-				table.push(Row::new([Cell::id(member)]));
-			}
-			Ok(table)
-		})
-		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
+	cli.print_table(&output.items, args.print, |items| {
+		let mut table = Table::new(["Member"]);
+		for member in items {
+			table.push(Row::new([Cell::id(member)]));
+		}
+		Ok(table)
+	})
+	.await?;
 	Ok(())
 }

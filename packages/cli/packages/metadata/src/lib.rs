@@ -4,6 +4,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: tangram_cli_process::metadata::Columns,
+
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	pub reference: tg::Reference,
@@ -13,10 +16,12 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let locations = args.locations;
-	let print = args.print;
+	let mut print = args.print;
 
 	// Get the reference.
 	let referent = tangram_cli_reference::resolve_with_follow(cli, &reference).await?;
@@ -27,6 +32,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			tangram_cli_process::metadata::run_inner(cli, process, options).await?;
 		},
 		node => {
+			tangram_cli_object::metadata::Columns::default().apply(&mut print)?;
 			let object = tg::Referent::new(node, referent.options)
 				.into_graph_edge()?
 				.try_map::<tg::object::Id, _>(|edge| {

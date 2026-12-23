@@ -19,6 +19,13 @@ let list_output = tg list --no-groups
 let list = $list_output | from json
 snapshot --normalize --name list $list_output
 
+# Both entry commands project all columns while raw responses keep the referent.
+let expected = tg list --no-groups --columns id,parent,specifier,target --json | from json
+assert equal $expected.0.id $list.0.node.node
+assert equal (tg list --no-groups --all-columns --json | from json) $expected
+assert equal (tg match --no-groups $pattern --all-columns --json | from json) $expected
+assert equal (tg match --no-groups $pattern --raw | from json | get items) $list
+
 # Get the tag.
 let output = with-env { TANGRAM_QUIET: "false" } { tg tag get $pattern | complete }
 success $output
@@ -28,4 +35,8 @@ assert equal $tag.target.kind object
 assert equal $tag.name test
 assert equal $tag.specifier test
 assert (($tag | get --optional location) == null) "tag get should not print a location to stdout"
-assert equal ($output.stderr | lines | length) 1 "tag get should print the location"
+assert equal $output.stderr ""
+
+# Project the deleted entries from the response.
+let deleted = tg tag delete $pattern --columns specifier,id --json | from json
+assert equal $deleted [{specifier: $pattern, id: $tag.id}]

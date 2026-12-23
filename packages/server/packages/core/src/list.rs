@@ -52,7 +52,7 @@ pub enum Scope {
 }
 
 pub struct Page {
-	pub data: Vec<tg::list::Item>,
+	pub items: Vec<tg::list::Item>,
 
 	/// The key to continue after, when there are more items.
 	pub next: Option<Vec<u8>>,

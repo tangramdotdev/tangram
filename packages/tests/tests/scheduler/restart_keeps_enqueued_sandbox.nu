@@ -27,7 +27,7 @@ let runner = server spawn --name runner --config {
 # Fill the runner, so that the next sandbox waits in the queue.
 let started = tg --url $remote.url --token $root_token sandbox create --wait --cpu 1 | referent node
 let queued = tg --url $remote.url --token $root_token sandbox create --cpu 1 | referent node
-assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get data.status) starting
+assert equal (tg --url $remote.url --token $root_token sandbox get $queued | from json | get status) starting
 
 # Kill the scheduler and restart it with the same ID.
 let pid = server_pid $remote.directory
@@ -39,6 +39,6 @@ let remote = server start $remote
 tg --url $remote.url --token $root_token sandbox destroy --wait $started
 let output = timeout 30s tg --url $remote.url --token $root_token sandbox status --until started $queued | complete
 success $output 'the queued sandbox should start'
-let statuses = $output.stdout | from json
+let statuses = $output.stdout | from json | get status
 assert equal ($statuses | last) 'started'
 assert equal ($statuses | drop | uniq | where $it != 'starting') [] 'the queued sandbox should only be starting before it starts'

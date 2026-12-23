@@ -1,8 +1,9 @@
 use ../util/test.nu *
 
 export def skip_unless_supported [] {
-	if $nu.os-info.name == 'macos' and (($env.TANGRAM_TEST_FSKIT? | default '') | str length) == 0 {
-		skip_test 'the macos vfs tests require the FSKit extension, which `tg run ./packages/macos#run` installs'
+	# Skip the VFS tests on macOS until they run against an FSKit extension built from the checkout.
+	if $nu.os-info.name == 'macos' {
+		skip_test 'the vfs tests are disabled on macos until they build the FSKit extension from the checkout'
 	}
 }
 

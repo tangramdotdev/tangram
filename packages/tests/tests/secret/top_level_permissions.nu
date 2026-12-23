@@ -3,9 +3,10 @@ use ../../util/test.nu *
 # A user who creates a top-level secret administers it, and another user may neither use nor claim it until granted read.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let checksum = "s3cr3t" | tg --token $alice.token secret create key | str trim
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+"s3cr3t" | tg --token $alice.token secret create key | ignore
+let checksum = $"sha256:("s3cr3t" | hash sha256)"
 assert equal (tg --token $alice.token secret read key) "s3cr3t" "the creator should read the secret"
 
 # Bob may neither read, write, delete, nor claim the secret.

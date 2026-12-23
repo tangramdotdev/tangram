@@ -1,13 +1,10 @@
 use {
 	futures::{StreamExt as _, TryStreamExt as _},
-	serde_with::serde_as,
-	std::time::Duration,
 	tangram_cli_core::{
 		Cli,
-		print::{Cell, Row},
+		print::{Cell, Row, stream::Options},
 	},
 	tangram_client::prelude::*,
-	tangram_util::serde::SeekFromNumberOrString,
 	usage_rs as usage,
 };
 
@@ -15,54 +12,19 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	pub reference: tg::Reference,
 }
 
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct Options {
-	#[usage(long)]
-	pub length: Option<u64>,
+tangram_cli_core::columns!(id, cached, location, name);
 
-	#[usage(flatten)]
-	pub locations: tangram_cli_core::location::Args,
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.options.print)?;
 
-	#[usage(long, value_parser = parse_seek_from)]
-	pub position: Option<std::io::SeekFrom>,
-
-	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
-
-	#[usage(long)]
-	pub size: Option<u64>,
-
-	#[usage(flatten)]
-	pub timeout: Timeout,
-}
-
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct Timeout {
-	#[usage(
-		long = "timeout",
-		overrides = "--no-timeout",
-		value_name = "DURATION",
-		value_parser = humantime::parse_duration,
-	)]
-	pub timeout: Option<Duration>,
-
-	#[usage(long = "no-timeout", overrides = "--timeout")]
-	pub no_timeout: bool,
-}
-
-#[serde_as]
-#[derive(serde::Deserialize)]
-struct PositionArg {
-	#[serde_as(as = "SeekFromNumberOrString")]
-	position: std::io::SeekFrom,
-}
-
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let mut options = args.options;
 	options
 		.locations
@@ -84,8 +46,7 @@ pub(crate) async fn run_inner(
 	let client = cli.client().await?;
 	let id = process.node.clone();
 	let location = options.locations.get_for_options(&process);
-	let process = tg::Process::<tg::Value>::with_referent(process);
-	let options_ = tg::process::children::get::Options {
+	let arg = tg::process::children::get::Arg {
 		length: options.length,
 		location,
 		position: options.position,
@@ -93,34 +54,52 @@ pub(crate) async fn run_inner(
 		timeout: options.timeout.get(),
 	};
 
-	let stream = process
-		.children_with_instance(&client, options_)
+	let stream = client
+		.get_process_children(&id, arg)
 		.await
-		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?
-		.map_ok(move |child| tg::process::data::Child::from(&child));
+		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?;
+	if options.print.raw {
+		return Cli::print_raw_stream(stream).await;
+	}
+	let stream = stream
+		.map_ok(|chunk| futures::stream::iter(chunk.data.into_iter().map(Ok)))
+		.try_flatten();
+	if options.print.selection.is_explicit() {
+		cli.print_stream(
+			stream.boxed(),
+			options.print,
+			[("id", 58), ("cached", 6), ("location", 24), ("name", 24)],
+			|child| {
+				Row::new([
+					Cell::id(&child.id),
+					Cell::boolean(child.cached),
+					child.location.as_ref().map_or_else(Cell::empty, Cell::text),
+					name(&child.name),
+				])
+			},
+		)
+		.await?;
+		return Ok(());
+	}
 	cli.print_stream(
 		stream.boxed(),
 		options.print,
-		[("Process", 58), ("Cached", 6)],
+		[("id", 58), ("cached", 6)],
 		|child| Row::new([Cell::id(&child.id), Cell::boolean(child.cached)]),
 	)
 	.await?;
 	Ok(())
 }
 
-impl Timeout {
-	fn get(&self) -> Option<Duration> {
-		if self.no_timeout {
-			None
-		} else {
-			self.timeout.or(Some(Duration::ZERO))
-		}
+fn name(name: &tg::process::Name) -> Cell {
+	if let Some(custom) = &name.custom {
+		return Cell::text(custom);
 	}
-}
-
-fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, String> {
-	let value = serde_json::json!({ "position": value });
-	let position = serde_json::from_value::<PositionArg>(value)
-		.map_err(|error| format!("failed to parse the position: {error}"))?;
-	Ok(position.position)
+	if let Some(tag) = &name.tag {
+		return Cell::text(tag);
+	}
+	if let Some(path) = &name.path {
+		return Cell::text(path.display());
+	}
+	name.id.as_ref().map_or_else(Cell::empty, Cell::id)
 }

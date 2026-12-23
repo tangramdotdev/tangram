@@ -1,20 +1,18 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Wait for a sandbox to be destroyed.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	pub sandbox: tg::Referent<tg::sandbox::Id>,
 }
+
+tangram_cli_core::fields!(error);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
@@ -25,7 +23,9 @@ pub struct Options {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.options.print)?;
+
 	let entry = tg::sandbox::Options {
 		location: args.options.locations.get_for_options(&args.sandbox),
 		..tg::sandbox::Options::default()
@@ -42,12 +42,6 @@ pub async fn run_inner(cli: &mut Cli, sandbox: tg::Sandbox, options: Options) ->
 		.wait_with_instance(&client, options_)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to wait for the sandbox"))?;
-	cli.print_table(&outcome.to_data(), options.print, |data| {
-		if data.error.is_some() {
-			return Table::fields(data);
-		}
-		Ok(Table::record([("Result", Cell::success("success"))]))
-	})
-	.await?;
+	cli.print_record(&outcome.to_data(), options.print).await?;
 	Ok(())
 }

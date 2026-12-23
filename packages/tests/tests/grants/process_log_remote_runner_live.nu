@@ -18,8 +18,8 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.token },
 }
 
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let eve = tg --url $remote.url login --verbose --name eve | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let eve = tg --url $remote.url login --raw --name eve | from json
 let local = server spawn --name local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
@@ -33,7 +33,7 @@ let path = artifact {
 		}
 	'
 }
-let started = tg --url $local.url build --remote --detach --verbose $path | from json
+let started = tg --url $local.url build --remote --detach --raw $path | from json
 let process = $started.process
 
 # Wait until the runner has written the log to the remote but the process is still running. The owner reads her own live log across servers.

@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id read,write team
@@ -13,7 +13,7 @@ tg --token $alice.token grant $bob.user.id read,write team
 # Revoking only write leaves read on the grant record.
 tg --token $alice.token revoke $bob.user.id write team
 tg index --database
-let grants = tg --token $alice.token grants list --resource team --expand | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [read] } }) "the grant should retain read after revoking write"
 
 # Bob keeps read access but loses the write operation of creating a subgroup.

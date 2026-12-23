@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let path = artifact {
 	tangram.ts: '
@@ -22,7 +22,7 @@ let path = artifact {
 		};
 	',
 }
-let output = tg --token $alice.token build --detach --verbose $path | from json
+let output = tg --token $alice.token build --detach --raw $path | from json
 let parent = $output.process | split row '?' | first
 tg --token $alice.token process wait $parent | ignore
 let child = tg --token $alice.token process output --json $parent | from json
@@ -35,10 +35,10 @@ assert equal $data.owner $alice.user.id "the child owner should be the parent's 
 
 # Listing by creator includes the parent but not the child.
 let created = tg --token $alice.token ps --any-status | from json
-assert (($created | where node == $parent | is-empty) == false) "Alice should see the process she started"
-assert ($created | where node == $child | is-empty) "Alice must not see the child in the processes she created"
+assert (($created | where id == $parent | is-empty) == false) "Alice should see the process she started"
+assert ($created | where id == $child | is-empty) "Alice must not see the child in the processes she created"
 
 # Listing by owner includes both.
 let owned = tg --token $alice.token ps --any-status --owner $alice.user.id | from json
-assert (($owned | where node == $parent | is-empty) == false) "Alice should see her process when listing by owner"
-assert (($owned | where node == $child | is-empty) == false) "Alice should see the child when listing by owner"
+assert (($owned | where id == $parent | is-empty) == false) "Alice should see her process when listing by owner"
+assert (($owned | where id == $child | is-empty) == false) "Alice should see the child when listing by owner"

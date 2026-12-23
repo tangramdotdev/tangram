@@ -31,7 +31,7 @@ pub trait Runner: Clone + Unpin + Send + Sync + 'static {
 			while let Some(cursor) = output.cursor.take() {
 				arg.cursor = Some(cursor);
 				let page = self.list_runners(arg.clone()).await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)
@@ -43,7 +43,6 @@ pub trait Runner: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::runner::list::Arg,
 	) -> impl Future<Output = tg::Result<tg::runner::list::Output>> + Send;
 
-	/// Collect all pages, using the limit as the page size and the cursor as the starting point.
 	fn get_runner_control_stream(
 		&self,
 		arg: tg::runner::control::Arg,

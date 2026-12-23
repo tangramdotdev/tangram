@@ -23,7 +23,7 @@ let runner = server spawn --name runner --config {
 }
 
 # Create user credentials and spawn two local servers so that the second build cannot hit the first local server's cache.
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let local_first = server spawn --name local-first --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 

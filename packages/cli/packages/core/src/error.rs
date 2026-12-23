@@ -268,6 +268,13 @@ impl Cli {
 
 	pub async fn print_diagnostic(&mut self, referent: tg::Referent<tg::Diagnostic>) {
 		let diagnostic = referent.node();
+		if self.args.quiet.get()
+			&& matches!(
+				diagnostic.severity,
+				tg::diagnostic::Severity::Hint | tg::diagnostic::Severity::Info
+			) {
+			return;
+		}
 		let severity = match diagnostic.severity {
 			tg::diagnostic::Severity::Error => "error".red().bold(),
 			tg::diagnostic::Severity::Warning => "warning".yellow().bold(),

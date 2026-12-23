@@ -1,17 +1,17 @@
 use ../../util/test.nu *
 
-# The metadata flag prints the object's metadata as an info message alongside the value.
+# Metadata is included only in the complete client response.
 
 let local = server spawn
 
 let file = tg put 'tg.file("metadata")' | referent node
 tg index
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg get $file --metadata | complete }
+failure (tg get $file --metadata | complete)
+failure (tg object get $file --metadata | complete)
+let output = tg --no-quiet get $file --metadata --raw | complete
 success $output
-assert ($output.stdout | str starts-with "tg.file(") "the value should print to stdout"
-snapshot --normalize-ids $output.stderr '
-	info fil_010000000000000000000000000000000000000000000000000000
-	info {"node":{"size":44,"solvable":false,"solved":true},"subtree":{"count":2,"depth":2,"size":53,"solvable":false,"solved":true}}
-
-'
+let response = $output.stdout | from json
+assert equal $response.kind object
+assert equal $response.value.metadata.subtree.count 2
+assert not ($output.stderr | str contains '"subtree"')

@@ -33,7 +33,7 @@ checkpoint wait $reserved | ignore
 success (timeout 60s tg --url $remote.url --token $root_token runner delete $created.data.id | complete) "the runner should be deleted"
 
 # The reserved boot was neither ended nor destroyed.
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.boot 1 "the sandbox should be at the reserved boot"
 assert ($data.status != 'destroyed') "the deletion should not destroy the reserved boot"
 assert ($data.status != 'stopped') "the deletion should not end the reserved boot"

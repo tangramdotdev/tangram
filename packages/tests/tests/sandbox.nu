@@ -13,21 +13,21 @@ let create = $create | str trim
 assert ($create | str starts-with "sbx_")
 
 let list = tg sandbox list | from json
-let referent = ($list | where node == $create | first)
-let list = tg sandbox list --expand | from json
-let sandbox = ($list | where data.id == $create | first)
+assert equal $list [{id: $create}]
+let list = tg sandbox list --all-columns | from json
+let sandbox = ($list | where id == $create | first)
 if $nu.os-info.name == 'linux' {
-	assert ($sandbox.data.hostname == "sandbox-test")
+	assert ($sandbox.hostname == "sandbox-test")
 }
-assert (($sandbox.data.mounts | first) == $"('/tmp' | path expand):/sandbox,ro")
-assert (($sandbox.data.network? | is-empty))
+assert (($sandbox.mounts | first) == $"('/tmp' | path expand):/sandbox,ro")
+assert (($sandbox.network? | is-empty))
 
 tg sandbox destroy $create
 tg wait $create
 tg index
 
 let list = tg sandbox list | from json
-assert ($list | where node == $create | is-empty) "the destroyed sandbox should leave the list"
+assert ($list | where id == $create | is-empty) "the destroyed sandbox should leave the list"
 
 tg clean
 let output = tg sandbox get $create | complete

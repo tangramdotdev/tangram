@@ -567,7 +567,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 	};
 	let ids = |output: tangram_index::process::list::Output| {
 		output
-			.data
+			.items
 			.into_iter()
 			.map(|(_, data)| data.id)
 			.collect::<Vec<_>>()
@@ -586,7 +586,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 		.list_processes_for_owner(arg(&owner, finished))
 		.await
 		.unwrap();
-	assert!(output.data.is_empty());
+	assert!(output.items.is_empty());
 
 	// Finish the process.
 	let mut data = process_data(&id, tg::process::Status::Finished, String::new());
@@ -599,7 +599,7 @@ async fn processes_are_listed_by_creator_and_owner_and_status() {
 		.list_processes_for_creator(arg(&creator, started))
 		.await
 		.unwrap();
-	assert!(output.data.is_empty());
+	assert!(output.items.is_empty());
 	let output = index
 		.list_processes_for_creator(arg(&creator, finished))
 		.await
@@ -662,7 +662,7 @@ async fn processes_are_listed_by_page() {
 	};
 	let output = index.list_processes_for_creator(arg).await.unwrap();
 	let page = output
-		.data
+		.items
 		.into_iter()
 		.map(|(_, data)| data.id)
 		.collect::<Vec<_>>();
@@ -679,7 +679,7 @@ async fn processes_are_listed_by_page() {
 	};
 	let output = index.list_processes_for_creator(arg).await.unwrap();
 	let page = output
-		.data
+		.items
 		.into_iter()
 		.map(|(_, data)| data.id)
 		.collect::<Vec<_>>();

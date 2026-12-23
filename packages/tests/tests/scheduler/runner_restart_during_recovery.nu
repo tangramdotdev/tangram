@@ -66,8 +66,8 @@ checkpoint unwatch $second_connection
 
 # The sandbox is stopped, and starts again.
 success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until stopped | complete) "the sandbox must be stopped"
-assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get data.status) stopped
+assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get status) stopped
 success (timeout 60s tg --url $gateway.url --token $root sandbox start --wait $sandbox | complete) "the sandbox must start again"
-assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get status) started
 
 stop_nats $nats

@@ -43,7 +43,7 @@ let path = artifact {
 	'
 }
 
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 let outcome = tg wait $process.process | from json
 if $outcome.exit != 0 {
 	print (tg get --depth inf $outcome.error)

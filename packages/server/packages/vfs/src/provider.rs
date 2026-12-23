@@ -997,7 +997,7 @@ impl Provider {
 			.await
 			.map_err(|error| named_node_error(&error))?;
 		let entries = output
-			.data
+			.items
 			.into_iter()
 			.skip(usize::try_from(position).unwrap_or(usize::MAX))
 			.take(usize::try_from(length).unwrap_or(usize::MAX))

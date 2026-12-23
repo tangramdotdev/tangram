@@ -17,7 +17,7 @@ let runner = server spawn --name runner --config {
 let watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
 let finished = tg --url $runner.url checkpoint watch runner.process.control.finish.succeeded | from json | get watch
 let synced = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let path = artifact { tangram.ts: 'export default () => tg.file("reconnected outcome");' }
 let process = tg --url $remote.url --token $alice.token build --detach $path | referent node
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $watch | complete)

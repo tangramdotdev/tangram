@@ -51,14 +51,14 @@ assert equal $got_a2.id $id_a2
 assert equal $got_a2.options.solve false
 
 # Pagination across multiple watches at the same path returns all watches without duplicates.
-let page1 = tg watch ls --limit 1 --verbose | from json
-assert equal ($page1.data | length) 1
-let page2 = tg watch ls --limit 1 --cursor $page1.cursor --verbose | from json
-assert equal ($page2.data | length) 1
-let page3 = tg watch ls --limit 1 --cursor $page2.cursor --verbose | from json
-assert equal ($page3.data | length) 1
+let page1 = tg watch ls --limit 1 --raw | from json
+assert equal ($page1.items | length) 1
+let page2 = tg watch ls --limit 1 --cursor $page1.cursor --raw | from json
+assert equal ($page2.items | length) 1
+let page3 = tg watch ls --limit 1 --cursor $page2.cursor --raw | from json
+assert equal ($page3.items | length) 1
 assert (($page3 | get -o cursor) == null)
-let paged_ids = ([$page1.data.0.id $page2.data.0.id $page3.data.0.id] | sort)
+let paged_ids = ([$page1.items.0.id $page2.items.0.id $page3.items.0.id] | sort)
 let all_ids = (tg watch ls | from json | get id | sort)
 assert equal $paged_ids $all_ids
 

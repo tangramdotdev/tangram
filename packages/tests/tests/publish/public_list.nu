@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Publishing publicly lets an anonymous client list the package's versions.
 
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let root_token = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token } }

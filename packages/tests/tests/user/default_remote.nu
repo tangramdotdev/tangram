@@ -5,13 +5,13 @@ let remote = server spawn --name remote --config {
 	authentication: { users: { providers: { insecure: true } } },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let expected_usage = tg usage | from json
 let local = server spawn --name local --config {
 	remotes: { default: { url: $remote.url } },
 }
 
-let login = tg login --verbose --name alice | from json
+let login = tg login --raw --name alice | from json
 assert equal $login.user.id $alice.user.id
 assert equal $login.location 'remote'
 assert equal (tg whoami) $alice.user.id
@@ -21,9 +21,9 @@ assert equal (tg user usage | from json) $expected_usage
 assert equal (tg usage alice | from json) $expected_usage
 
 let token = tg token create | from json
-assert ((tg token list --all | from json | get node) | any { $in == $token.data.id })
+assert ((tg token list --all | from json | get id) | any { $in == $token.data.id })
 tg token delete $token.data.id
-assert not ((tg token list --all | from json | get node) | any { $in == $token.data.id })
+assert not ((tg token list --all | from json | get id) | any { $in == $token.data.id })
 
 let group = tg group create foo | from json
 let organization = tg organization create acme | from json

@@ -17,7 +17,7 @@ let path = artifact {
 let reply = checkpoint watch scheduler.response.publish
 let spawn = job spawn {
 	let id = job id
-	tg build --detach --verbose $path | complete | job send --tag $id 0
+	tg build --detach --raw $path | complete | job send --tag $id 0
 }
 checkpoint wait $reply | ignore
 

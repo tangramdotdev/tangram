@@ -1,17 +1,13 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Get usage for a user or organization.
 ///
 /// Usage includes all regions of the selected server unless a specific region is selected with --location.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub fields: Fields,
+
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
@@ -23,6 +19,23 @@ pub struct Args {
 
 	pub selector: Option<tg::Referent<tg::Selector<tg::Id>>>,
 }
+
+tangram_cli_core::fields!(
+	account,
+	end,
+	object_count,
+	object_size,
+	process_count,
+	sandbox_count,
+	sandbox_cpu_consumption,
+	sandbox_cpu_reservation,
+	sandbox_memory_consumption,
+	sandbox_memory_reservation,
+	sandbox_storage_consumption,
+	sandbox_storage_reservation,
+	start;
+	aliases: &[("start", "/period/start"), ("end", "/period/end")]
+);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct PeriodArgs {
@@ -43,7 +56,9 @@ pub struct PeriodArgs {
 	pub week: Option<String>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let location = args.location.get();
 	let mut arg = tg::usage::Arg::from(args.period);
@@ -87,8 +102,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		client.try_get_user_usage(None, arg).await?
 	};
 	let usage = usage.ok_or_else(|| tg::error!("failed to find the usage account"))?;
-	cli.print_table(&usage, args.print, |usage| Ok(render(usage)))
-		.await?;
+	cli.print_record(&usage, args.print).await?;
 
 	Ok(())
 }
@@ -103,41 +117,4 @@ impl From<PeriodArgs> for tg::usage::Arg {
 			week: value.week,
 		}
 	}
-}
-
-#[must_use]
-pub fn render(usage: &tg::usage::Output) -> Table {
-	Table::record([
-		("Account", Cell::id(&usage.account)),
-		("Start", Cell::text(usage.period.start)),
-		("End", Cell::text(usage.period.end)),
-		("Object-hours", Cell::number(usage.object_count)),
-		("Byte-hours", Cell::number(usage.object_size)),
-		("Process-hours", Cell::number(usage.process_count)),
-		("Sandboxes", Cell::number(usage.sandbox_count)),
-		(
-			"CPU consumption",
-			Cell::number(usage.sandbox_cpu_consumption),
-		),
-		(
-			"CPU reservation",
-			Cell::number(usage.sandbox_cpu_reservation),
-		),
-		(
-			"Memory consumption",
-			Cell::number(usage.sandbox_memory_consumption),
-		),
-		(
-			"Memory reservation",
-			Cell::number(usage.sandbox_memory_reservation),
-		),
-		(
-			"Storage consumption",
-			Cell::number(usage.sandbox_storage_consumption),
-		),
-		(
-			"Storage reservation",
-			Cell::number(usage.sandbox_storage_reservation),
-		),
-	])
 }

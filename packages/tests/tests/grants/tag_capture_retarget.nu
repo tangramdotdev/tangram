@@ -7,8 +7,8 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let missing = 'fil_010000000000000000000000000000000000000000000000000000'
 let expression = 'tg.file({"contents":"old","dependencies":{"missing":{"node":MISSING}}})'
 	| str replace MISSING $missing

@@ -70,7 +70,7 @@ for backend in $backends {
 			assert ($error | str contains 'the sandbox exceeded its memory max')
 			tg sandbox destroy $sandbox | complete | ignore
 			tg sandbox wait $sandbox | ignore
-			let usage = tg sandbox get $sandbox | from json | get data.usage
+			let usage = tg sandbox get $sandbox | from json | get usage
 			assert ($usage.cpu.reservation > 0) 'accounting should use the requested CPU minimum'
 			assert ($usage.memory.reservation > 0) 'accounting should use the requested memory minimum'
 		}

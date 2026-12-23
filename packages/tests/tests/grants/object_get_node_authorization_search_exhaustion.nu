@@ -14,17 +14,17 @@ let local = server spawn --config {
 	}
 }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 let directory = tg --token $alice.token put 'tg.directory({ "child": tg.directory({}) })' | referent node
 tg --token $alice.token index
 tg --token $alice.token grant $bob.user.id object_node $directory | ignore
 tg --token $alice.token index --database
 
-let output = tg --token $bob.token object get --availability --bytes --metadata $directory | complete
+let output = tg --token $bob.token object get --availability --metadata --raw $directory | complete
 success $output "Bob should read the directory node even when its optional subtree authorization is indeterminate."
-assert not ($output.stderr | str contains '"subtree"') "Bob should not see the directory subtree metadata or availability."
+assert not ($output.stdout | str contains '"subtree"') "Bob should not see the directory subtree metadata or availability."
 
 let metadata = tg --token $bob.token metadata $directory | complete
 success $metadata "Bob should read the directory metadata even when its optional subtree authorization is indeterminate."

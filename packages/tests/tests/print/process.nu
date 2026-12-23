@@ -8,8 +8,8 @@ let process = tg build --detach $path | referent node
 tg wait $process | ignore
 
 # Check the status stream in both formats.
-assert equal (tg process status $process | from json) [finished]
-assert equal (tg process status $process --json --pretty | from json) [finished]
+assert equal (tg process status $process | from json) [{status: finished}]
+assert equal (tg process status $process --json --pretty | from json) [{status: finished}]
 let table = tg process status $process --table
 snapshot $table '
 	╭────────────╮
@@ -21,16 +21,69 @@ snapshot $table '
 
 # Check the vertical and horizontal process layouts.
 let data = tg process get $process | from json
-assert equal $data.id $process
 assert equal $data.status finished
+failure (tg get --bytes $process | complete)
+assert equal (tg pcs get $process --fields owner,status,retry,creator --json | from json) {status: finished}
+failure (tg pcs get $process --raw --fields retry,owner | complete)
+assert equal (tg pcs ls --any-status --columns status,owner,retry --json | from json | first) {status: finished}
+
+# Tables use typed defaults even when Serde skips the corresponding fields.
+let defaults = tg pcs get $process --fields retry,owner,creator --table | lines | where {str starts-with "│"}
+assert equal ($defaults | each {split row "│" | get 1 | str trim}) [Retry Owner Creator]
+assert equal ($defaults | each {split row "│" | get 2 | str trim}) ["false" root root]
+let rows = tg pcs ls --any-status --columns retry,owner,id --table | lines
+assert equal ($rows | get 3 | split row "│" | str trim | compact --empty) ["false" root $process]
+assert equal (tg process status $process --raw | from json) finished
+failure (tg process status $process --raw --columns status | complete)
+
 let record = tg process get --table $process
-assert ($record | str contains "│ ID")
+assert equal $record (tg get --table $process)
 assert ($record | str contains "│ Command")
 assert ($record | str contains "finished")
-let item = tg process list --expand --any-status --json | from json | first
-assert equal $item.data.id $process
-assert equal $item.id? null
-let rows = tg process list --expand --any-status --print=table
+let selected = tg process get $process --fields status,id,created_at --json | from json
+assert equal ($selected | columns) [status id created_at]
+assert equal $selected.id $process
+assert equal $selected.created_at $data.created_at
+assert equal (tg get $process --fields status,id,created_at --json | from json) $selected
+assert equal (tg get $process --fields status,id --table) (tg process get $process --fields status,id --table)
+failure (tg get $process --fields hostname | complete)
+let full = tg process get $process --raw | from json
+assert equal $full.data $data
+assert equal $full.data.id $process
+assert equal $full.id? null
+assert equal (tg get $process --raw | from json) {kind: process, value: $full}
+failure (tg get $process --raw --fields id | complete)
+assert ($record | str contains "│ Created at")
+assert ($record | str contains "│ Finished at")
+let labels = $record | lines | where {str starts-with "│"} | each {split row "│" | get 1 | str trim} | compact --empty
+assert equal ($labels | first) ID
+assert equal ($labels | skip) ($labels | skip | sort)
+let availability = tg availability $process --columns scope,available --json | from json
+assert equal ($availability | columns) [scope available]
+assert equal ($availability | get scope) [Node Subtree]
+let ids = tg ps --any-status --json | from json
+assert equal $ids [{id: $process}]
+assert equal (tg ps --any-status --columns id --json | from json) $ids
+let page = tg ps --any-status --raw | from json
+assert equal $page.items.0.data.id $process
+assert equal $page.items.0.id? null
+assert equal $page.items.0.data.status finished
+assert equal (tg ps --any-status --columns location,status --json | from json) [{location: local, status: finished}]
+let selected = tg process list --columns status,id,created_at --any-status --json | from json
+assert equal (tg pcs ls --columns status,id,created_at --any-status --json | from json) $selected
+assert equal ($selected | columns) [status id created_at]
+assert equal ($selected | where id == $process | first | get status) finished
+failure (tg process list --raw --columns id | complete)
+let header = tg pcs ls --any-status --columns created_at,id --table | lines | get 1
+assert equal ($header | split row "│" | str trim | compact --empty) ["CREATED AT" ID]
+let all = tg process metadata $process --all-columns --json | from json
+assert equal $all.0.scope Subtree
+assert equal $all.0.objects Processes
+let metadata = tg process metadata $process --columns scope,objects --json | from json
+assert equal ($metadata | columns) [scope objects]
+assert equal ($metadata | first) {scope: Subtree, objects: Processes}
+assert equal (tg process status $process --columns status --json | from json) [{status: finished}]
+let rows = tg process list --all-columns --any-status --print=table
 assert ($rows | str contains "│ STATUS")
 assert ($rows | str contains "finished")
 assert equal (tg build --print=string $path) hello
@@ -56,3 +109,22 @@ assert equal (tg output $build) $id
 let empty = artifact { tangram.ts: 'export default function () { return null; }' }
 assert equal (tg build $empty | complete).stdout ""
 assert equal (tg build --json $empty) "null"
+
+# Only detached commands return the spawn response.
+for result in [
+	(tg run --raw --executable /bin/sh -- -c "echo noisy" | complete)
+	(tg run --raw --sandbox $path | complete)
+	(tg build --raw $path | complete)
+] {
+	failure $result
+	assert equal $result.stdout ""
+	assert ($result.stderr | str contains "--raw requires --detach")
+}
+for response in [
+	(tg spawn --raw $path | from json)
+	(tg run -d --sandbox --raw $path | from json)
+	(tg build -d --raw $path | from json)
+] {
+	assert ($response.process | str starts-with "pcs_")
+	assert equal (tg wait --raw $response.process | from json | get output) hello
+}

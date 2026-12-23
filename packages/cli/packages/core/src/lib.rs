@@ -107,7 +107,7 @@ pub struct RemoteOptions {
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Quiet {
-	/// Whether to show progress and other helpful information.
+	/// Suppress informational messages, progress, and the default viewer.
 	#[usage(
 		default_missing = "true",
 		long = "quiet",

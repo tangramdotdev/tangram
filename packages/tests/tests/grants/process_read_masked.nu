@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let eve = tg --url $remote.url login --verbose --name eve | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let eve = tg --url $remote.url login --raw --name eve | from json
 
 let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
@@ -30,9 +30,8 @@ let denied = tg --url $remote.url --token $eve.token get $process | complete
 failure $denied "Eve should not read Alice's private process."
 snapshot --normalize-ids $denied.stderr '
 	error an error occurred
-	-> failed to get the process
-	   id = pcs_0000000000000000000000000000
-	-> failed to get the process
+	-> failed to get the reference
+	   reference = pcs_0000000000000000000000000000
 
 '
 

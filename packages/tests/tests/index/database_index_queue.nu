@@ -15,8 +15,8 @@ let directory = mktemp -d
 
 # Seed the index so authorization does not depend on the mutations under test.
 let local_seed = server spawn --name local-seed --directory $directory --config $config
-let alice = tg --url $local_seed.url login --verbose --name alice | from json
-let bob = tg --url $local_seed.url login --verbose --name bob | from json
+let alice = tg --url $local_seed.url login --raw --name alice | from json
+let bob = tg --url $local_seed.url login --raw --name bob | from json
 tg --url $local_seed.url --token $alice.token group create project | ignore
 tg --url $local_seed.url index --database
 stop $local_seed

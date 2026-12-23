@@ -6,7 +6,7 @@ let local = server spawn --config {
 	advanced: { checkpoints: true }
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let sandbox = tg --token $root_token sandbox create --wait | referent node
 tg --token $root_token sandbox stop --wait $sandbox
 tg --token $root_token index --database
@@ -35,4 +35,4 @@ checkpoint unwatch $retry
 let output = job recv --tag $start --timeout 10sec
 checkpoint unwatch $batch
 success $output "the sandbox should restart as soon as the grant is indexed"
-assert equal (tg --token $alice.token sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --token $alice.token sandbox get $sandbox | from json | get status) started

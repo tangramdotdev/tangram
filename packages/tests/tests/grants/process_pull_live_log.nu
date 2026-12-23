@@ -14,8 +14,8 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
 
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let eve = tg --url $remote.url login --verbose --name eve | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let eve = tg --url $remote.url login --raw --name eve | from json
 
 # Alice runs a long-running process on the remote whose stdout holds a secret. While it runs the log stays live (data.log is null).
 let path = artifact { tangram.ts: 'export default async function () { console.log("alicesecret"); await tg.sleep(60); }' }

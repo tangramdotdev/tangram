@@ -2,7 +2,7 @@ use {
 	super::{Item, search::Search},
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
-	tangram_cli_core::print::{Cell as Field, Table, metadata, record},
+	tangram_cli_core::print::{Cell as Field, Table, metadata, record::Record as _},
 	tangram_client::prelude::*,
 	unicode_segmentation::UnicodeSegmentation as _,
 	unicode_width::UnicodeWidthStr as _,
@@ -37,12 +37,11 @@ impl Contents {
 		let contents = match item {
 			Item::Group(group) => Contents::new(
 				serde_json::to_string_pretty(&group).unwrap(),
-				record::group(&group),
+				group.table()?,
 			),
-			Item::Organization(org) => Contents::new(
-				serde_json::to_string_pretty(&org).unwrap(),
-				record::organization(&org),
-			),
+			Item::Organization(org) => {
+				Contents::new(serde_json::to_string_pretty(&org).unwrap(), org.table()?)
+			},
 			Item::Process(process) => {
 				let options = tg::process::get::Options {
 					availability: false,
@@ -55,7 +54,7 @@ impl Contents {
 					.ok_or_else(|| tg::error!("failed to find the process"))?;
 				Contents::new(
 					serde_json::to_string_pretty(&output.data).unwrap(),
-					record::process(&output.data)?,
+					output.data.table()?,
 				)
 				.with_metadata(output.metadata.as_ref().map(metadata::process))
 			},
@@ -63,7 +62,7 @@ impl Contents {
 				let output = sandbox.load_with_instance(client).await?;
 				Contents::new(
 					serde_json::to_string_pretty(output.as_ref()).unwrap(),
-					record::sandbox(&output),
+					output.data.table()?,
 				)
 			},
 			Item::Tag(tag) => {
@@ -78,13 +77,12 @@ impl Contents {
 					.ok_or_else(|| tg::error!("failed to find the tag"))?;
 				Contents::new(
 					serde_json::to_string_pretty(&output.data).unwrap(),
-					record::tag(&output.data),
+					output.data.table()?,
 				)
 			},
-			Item::User(user) => Contents::new(
-				serde_json::to_string_pretty(&user).unwrap(),
-				record::user(&user),
-			),
+			Item::User(user) => {
+				Contents::new(serde_json::to_string_pretty(&user).unwrap(), user.table()?)
+			},
 			Item::Value(tg::Value::Object(object)) => {
 				let metadata = object
 					.try_get_metadata_with_instance(
@@ -701,12 +699,9 @@ mod tests {
 		data.set_contents(contents);
 		assert_eq!(data.lines[1].to_string(), "world");
 		assert_eq!(data.lines[3].to_string(), "Metadata");
-		assert!(
-			data.lines
-				.last()
-				.unwrap()
-				.to_string()
-				.starts_with("Subtree")
-		);
+		let header = data.lines[4].to_string();
+		let row = data.lines.last().unwrap().to_string();
+		assert_eq!(header.split_whitespace().nth(2), Some("SCOPE"));
+		assert_eq!(row.split_whitespace().nth(2), Some("Subtree"));
 	}
 }

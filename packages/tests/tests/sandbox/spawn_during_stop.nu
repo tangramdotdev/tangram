@@ -43,7 +43,7 @@ checkpoint wait $shutdown | ignore
 
 # Spawn into the sandbox, and wait for the runner to refuse the process, because the boot is over.
 let refused = checkpoint watch runner.process.refused --params { sandbox: $sandbox } --url $runner.url
-let process = tg --url $url --token $root_token process spawn --verbose $'--sandbox=($sandbox)' $command | from json | get process
+let process = tg --url $url --token $root_token process spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint pass $refused | ignore
 checkpoint unwatch $refused
 
@@ -56,4 +56,4 @@ let outcome = timeout 60s tg --url $url --token $root_token wait $process | from
 assert ($outcome.exit != 0) "the process should fail"
 let data = tg --url $url --token $root_token process get $process | from json
 assert equal $data.started_at? null "the process should not run"
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the sandbox should be stopped"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) stopped "the sandbox should be stopped"

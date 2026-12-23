@@ -9,7 +9,7 @@ export namespace Token {
 	export type ListArg = CreateArg & { cursor?: string; limit?: number };
 	export type CreateOutput = { data: Data; token: string };
 	export type GetOutput = { data: Data; location?: tg.Location | null };
-	export type ListOutput = { cursor?: string; data: Array<GetOutput> };
+	export type ListOutput = { cursor?: string; items: Array<GetOutput> };
 }
 
 export async function createToken(
@@ -73,7 +73,6 @@ export async function listTokens(
 		headers: { accept: "application/json" },
 	}).arg({
 		cursor: arg?.cursor ?? null,
-		expand: true,
 		limit: arg?.limit ?? null,
 		location: locationArg(arg),
 		principal: arg?.principal ?? null,
@@ -81,8 +80,8 @@ export async function listTokens(
 	let response = await client.sendWithRetry(request);
 	if (response.status < 200 || response.status >= 300)
 		throw tg.Error.fromData(await response.json<tg.Error.Data>());
-	let output = await response.json<{ cursor?: string; data: Array<Item> }>();
-	return { ...output, data: output.data.map(item) };
+	let output = await response.json<{ cursor?: string; items: Array<Item> }>();
+	return { ...output, items: output.items.map(item) };
 }
 
 export async function tryDeleteToken(

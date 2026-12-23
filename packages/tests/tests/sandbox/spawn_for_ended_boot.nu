@@ -42,7 +42,7 @@ checkpoint wait $spawn | ignore
 tg --url $url --token $root_token index
 let queued = tg --url $url --token $root_token ps --status queued | from json
 assert equal ($queued | length) 1 "the process should be queued"
-let process = $queued | first | get node
+let process = $queued | first | get id
 
 # Stop the sandbox and start its next boot.
 success (timeout 30s tg --url $url --token $root_token sandbox stop --wait $sandbox | complete) "the stop should succeed"
@@ -57,6 +57,6 @@ let process_data = tg --url $url --token $root_token process get $process | from
 assert equal $process_data.status finished "the process should be finished"
 assert equal $process_data.error?.message? "the spawn is for an earlier boot of the sandbox" "the process should fail with the runner's no"
 assert equal $process_data.started_at? null "the process should not run in the sandbox's next boot"
-let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status started "the sandbox should be started"
 assert equal $data.boot 1 "the sandbox should be at its next boot"

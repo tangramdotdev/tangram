@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 
 tg --token $alice.token group create team
 let team = tg --token $alice.token group get team | from json
@@ -21,6 +21,6 @@ failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must no
 tg --token $alice.token group members add team $carol.user.id
 success (tg --token $carol.token sandbox get $sandbox | complete) "Carol should get the sandbox after joining the team"
 let carol_list = tg --token $carol.token sandbox list --owner $team.id | from json
-assert (($carol_list | where node == $sandbox | is-empty) == false) "Carol should see the sandbox after joining the team"
+assert (($carol_list | where id == $sandbox | is-empty) == false) "Carol should see the sandbox after joining the team"
 
 tg --token $bob.token sandbox destroy $sandbox

@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # A client that can read a tag in a group, but not the group, can get the group and list it, and sees nothing else in it.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 let config = mktemp
 {} | to json | save -f $config
 let file = tg --token $alice.token put 'tg.file("public")' | referent node
@@ -35,7 +35,7 @@ def check [url: string, token?: string] {
 	# The client does not list the members or the grants.
 	let output = tg --url $url ...$flags group members list team | complete
 	failure $output "the members should not be listable"
-	let output = tg --url $url ...$flags grants list --resource team | complete
+	let output = tg --url $url ...$flags grant list --resource team | complete
 	failure $output "the grants should not be listable"
 
 }

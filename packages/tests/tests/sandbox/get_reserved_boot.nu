@@ -30,7 +30,7 @@ tg sandbox start $sandbox
 checkpoint wait $create | ignore
 
 # The get reports the next boot, which is starting.
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal ($data.boot? | default 0) 1 "the get should report the next boot"
 assert equal $data.status starting
 

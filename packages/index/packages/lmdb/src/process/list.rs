@@ -69,7 +69,7 @@ impl Index {
 		};
 
 		// Get each process and its data, skipping the processes that are missing.
-		let mut data = Vec::with_capacity(positions.len());
+		let mut items = Vec::with_capacity(positions.len());
 		for position in positions {
 			let Some(process) = Self::try_get_process_with_transaction(
 				db,
@@ -89,9 +89,9 @@ impl Index {
 			else {
 				continue;
 			};
-			data.push((process, process_data));
+			items.push((process, process_data));
 		}
-		let output = tangram_index::process::list::Output { data, next };
+		let output = tangram_index::process::list::Output { items, next };
 
 		Ok(output)
 	}

@@ -1,13 +1,14 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-pub use tangram_cli_core::print::record::user as render;
-
 /// Get a user.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
 	pub cached: bool,
+
+	#[usage(flatten)]
+	pub fields: Fields,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -21,21 +22,21 @@ pub struct Args {
 	pub user: tg::Referent<tg::user::Selector>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::fields!(get tg::user::get::Output; id, emails, name, specifier);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::user::get::Arg {
 		cached: args.cached,
 		location: args.location.get_for_options(&args.user),
 		time_to_live: args.time_to_live.get(),
 	};
-	let user = client
+	let output = client
 		.try_get_user(&args.user.node, arg)
 		.await
 		.map_err(|error| tg::error!(!error, user = %args.user.node, "failed to get the user"))?
 		.ok_or_else(|| tg::error!(user = %args.user.node, "failed to find the user"))?;
-	let tg::user::get::Output { data, location } = user;
-	cli.print_info_location(location.as_ref())?;
-	cli.print_table(&data, args.print, |data| Ok(render(data)))
-		.await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

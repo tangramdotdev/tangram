@@ -8,7 +8,7 @@ def test [...args] {
 	let b = server spawn --cloud --name b
 
 	# Alice stores a private directory on remote A.
-	let alice = tg --url $a.url login --verbose --name alice | from json
+	let alice = tg --url $a.url login --raw --name alice | from json
 	let artifact = '
 		tg.directory({
 			"hello.txt": tg.file("Hello, World!"),
@@ -22,7 +22,7 @@ def test [...args] {
 	tg --url $a.url index
 
 	# Spawn a local server that uses remote A as Bob.
-	let bob = tg --url $a.url login --verbose --name bob | from json
+	let bob = tg --url $a.url login --raw --name bob | from json
 	let local = server spawn --name local --config {
 		remotes: {
 			a: { token: $bob.token, url: $a.url },

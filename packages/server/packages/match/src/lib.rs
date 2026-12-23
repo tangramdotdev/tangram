@@ -84,7 +84,7 @@ impl Component {
 			.transpose()?;
 		let output = tg::match_::Output {
 			cursor,
-			data: page.data,
+			items: page.items,
 		};
 
 		Ok(output)

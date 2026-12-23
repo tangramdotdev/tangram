@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 tg --token $alice.token organization create acme
 tg --token $alice.token organization members add acme $bob.user.id
@@ -15,7 +15,7 @@ let acme = tg --token $bob.token organization get acme | from json
 
 # An organization resolves and is stored as the owner.
 let sandbox = tg --token $bob.token sandbox create --organization acme --no-network | referent node
-let data = tg --token $bob.token sandbox get $sandbox | from json | get data
+let data = tg --token $bob.token sandbox get $sandbox | from json
 assert equal $data.owner $acme.id "the --organization alias should resolve an organization owner"
 
 # A group is not an organization, so --organization must reject it.

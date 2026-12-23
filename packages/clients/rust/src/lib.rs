@@ -20,6 +20,7 @@ pub use {
 		availability::Availability,
 		blob::Handle as Blob,
 		builtin::{ArchiveFormat, CompressionFormat, DownloadMode, DownloadOptions},
+		bundle::{bundle, bundle_with_instance},
 		checkin::checkin,
 		checkout::checkout,
 		checksum::Checksum,
@@ -67,6 +68,7 @@ pub mod authorization;
 pub mod availability;
 pub mod blob;
 pub mod builtin;
+pub mod bundle;
 pub mod bytes;
 pub mod check;
 pub mod checkin;

@@ -8,6 +8,9 @@ pub struct Args {
 	pub cached: bool,
 
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
@@ -19,7 +22,30 @@ pub struct Args {
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::fields!(get tg::sandbox::get::Output;
+	id,
+	allocation,
+	boot,
+	cpu,
+	creator,
+	error,
+	expires_at,
+	hostname,
+	memory,
+	mounts,
+	network,
+	owner,
+	status,
+	stopped_at,
+	storage,
+	time_to_live,
+	time_to_stop,
+	usage
+);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let location = args.locations.get_for_options(&args.sandbox);
 	let id = args.sandbox.node;
@@ -37,9 +63,5 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to get the sandbox"))?
 		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
-	cli.print_table(output.as_ref(), args.print, |output| {
-		Ok(tangram_cli_core::print::record::sandbox(output))
-	})
-	.await?;
-	Ok(())
+	print_output(cli, &output, args.print).await
 }

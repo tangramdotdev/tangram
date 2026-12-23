@@ -18,6 +18,9 @@ let first_push = job spawn {
 	tg --url $local.url push $first | complete | job send --tag $id 0
 }
 let first_hit = checkpoint wait $watch
+let table = tg --url $remote.url --token $root_token checkpoint wait --table sync.request.response ($watch.watch | into string)
+let fields = $table | lines | where {str starts-with "│"} | each {split row "│" | get 1 | str trim} | compact --empty
+assert equal $fields [Hit Params]
 
 let second_push = job spawn {
 	let id = job id

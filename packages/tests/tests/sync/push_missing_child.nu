@@ -36,7 +36,7 @@ def test [hold_verification: bool ...args] {
 	)
 
 # Grant Alice access to the directory subtree.
-	let alice = tg --url $local.url login --verbose --name alice | from json
+	let alice = tg --url $local.url login --raw --name alice | from json
 	tg --url $local.url --token $alice.token remote put default $remote.url
 	tg --url $local.url --token $root_token grant $alice.user.id object_subtree $directory
 	tg --url $local.url --token $root_token index --database

@@ -37,4 +37,4 @@ advance_time $remote 4sec
 let output = job recv --tag $start --timeout 15sec
 failure $output "the start should fail once the runner expires"
 assert ($output.stderr | str contains "the sandbox's runner is unavailable")
-assert equal (tg --url $remote.url --token $root_token sandbox get $stopped | from json | get data.status) stopped
+assert equal (tg --url $remote.url --token $root_token sandbox get $stopped | from json | get status) stopped

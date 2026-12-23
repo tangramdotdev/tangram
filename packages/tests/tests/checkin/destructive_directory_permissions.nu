@@ -5,8 +5,8 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	vfs: false
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let path = artifact {
 	data: 'data'
 	bin: { run: (file --executable --xattrs { 'user.tangram.dependencies': '["../data"]' } 'run') }

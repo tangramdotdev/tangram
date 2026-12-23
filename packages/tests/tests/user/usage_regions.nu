@@ -9,7 +9,7 @@ let common = {
 let instance = instance --cloud --primary-region a --regions [{ name: a }, { name: b }] --config $common
 let region_a = server spawn --instance $instance --region a --name region-a --url (instance region url $instance a) --config { usage: false }
 let region_b = server spawn --instance $instance --region b --name region-b --url (instance region url $instance b)
-let alice = tg --url $region_a.url login --verbose --name alice | from json
+let alice = tg --url $region_a.url login --raw --name alice | from json
 let organization = tg --url $region_a.url --token $alice.token organization create acme | from json
 let user_usage = tg --url $region_b.url --token $alice.token usage --location='local(b)' | from json
 let organization_usage = tg --url $region_b.url --token $alice.token organization usage --location='local(b)' acme | from json

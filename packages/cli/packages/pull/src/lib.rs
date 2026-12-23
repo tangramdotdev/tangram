@@ -23,7 +23,7 @@ pub struct Args {
 	pub organization_children: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	#[usage(long)]
 	pub process_children: bool,
@@ -57,8 +57,6 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 	let source = args.source.to_location()?;
 
@@ -125,9 +123,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cli.print_info_referent(node);
 	}
 	let output = cli.render_progress_stream(stream).await?;
+	tangram_cli_push::print_summary(cli, &output);
 
-	tangram_cli_push::print_push_or_pull_amounts(cli, "skipped", &output.skipped);
-	tangram_cli_push::print_push_or_pull_amounts(cli, "transferred", &output.transferred);
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_referents(&output.nodes, &args.print)?;
 
 	Ok(())

@@ -7,8 +7,8 @@ let remote_destination = server spawn --cloud --name remote-destination --config
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: { service: { request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } } },
 }
-let alice = tg --url $remote_destination.url login --verbose --name alice | from json
-let bob = tg --url $remote_destination.url login --verbose --name bob | from json
+let alice = tg --url $remote_destination.url login --raw --name alice | from json
+let bob = tg --url $remote_destination.url login --raw --name bob | from json
 let private = tg --url $remote_destination.url --token $alice.token put 'tg.file("private")' | referent node
 tg --url $remote_destination.url --token $root_token index
 failure (tg --url $remote_destination.url --token $bob.token get --local $private | complete) "Bob should initially lack access"

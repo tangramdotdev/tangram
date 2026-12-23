@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let bob = tg --url $remote.url login --verbose --name bob | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
 
 let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },
@@ -30,6 +30,7 @@ let child_read = tg --url $remote.url --token $bob.token get $file | complete
 failure $child_read "an object_node grant must not confer read on the children."
 snapshot --normalize-ids $child_read.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '

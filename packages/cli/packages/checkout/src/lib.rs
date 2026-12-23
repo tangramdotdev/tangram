@@ -20,7 +20,7 @@ pub struct Args {
 	pub path: Option<PathBuf>,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::StringOptions,
 
 	/// The nodes to check out.
 	#[usage(required)]
@@ -67,8 +67,6 @@ pub struct Lock {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_string()?;
-
 	let client = cli.client().await?;
 
 	// Get the absolute path.
@@ -153,6 +151,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	})?;
 
 	// Print the outputs.
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_strings(output.paths.iter().map(|path| path.display()), &args.print)?;
 
 	Ok(())

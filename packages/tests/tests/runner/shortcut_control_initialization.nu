@@ -15,7 +15,7 @@ for order in [process sandbox] {
 		roles: [api indexer runner],
 		runner: { id: $created.data.id, remote: default, token: $created.token.token },
 	}
-	let alice = tg --url $remote.url login --verbose --name alice | from json
+	let alice = tg --url $remote.url login --raw --name alice | from json
 	let local = server spawn --name $'local-($order)' --config {
 		remotes: { default: { token: $alice.token, url: $remote.url } },
 	}
@@ -54,7 +54,7 @@ for order in [process sandbox] {
 		tg --url $remote.url --token $root_token checkpoint unwatch process.control.index.started $process_watch
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s process.control.index.submitted $process_submitted | complete)
 		tg --url $remote.url --token $root_token index
-		let sandboxes = tg --url $remote.url --token $alice.token sandbox list --owner $alice.user.id | from json | get node
+		let sandboxes = tg --url $remote.url --token $alice.token sandbox list --owner $alice.user.id | from json | get id
 		assert ($sandbox in $sandboxes) "process initialization should index the sandbox with its owner"
 		tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.connect $sandbox_watch
 	} else {
@@ -108,7 +108,7 @@ for order in [process sandbox] {
 	success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s index.write $destroy_write | complete)
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.destroyed $destroyed | complete)
 	let data = timeout 10s tg --url $remote.url --token $root_token sandbox get $sandbox | from json
-	assert equal $data.data.status destroyed
+	assert equal $data.status destroyed
 	let sandbox_index = job spawn {
 		let job_id = job id
 		let output = tg --url $remote.url --token $root_token index | complete
@@ -128,7 +128,7 @@ for order in [process sandbox] {
 	assert equal $data.status finished
 	assert equal $data.sandbox $sandbox
 	let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
-	assert equal $data.data.status destroyed
+	assert equal $data.status destroyed
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the process should complete with its output permissions"
 	let read = tg --url $local.url read ($output.stdout | str trim) | complete

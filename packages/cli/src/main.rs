@@ -86,11 +86,8 @@ enum Command {
 
 	Get(tangram_cli_get::Args),
 
-	Grant(tangram_cli_grants::grant::Args),
+	Grant(tangram_cli_grants::Args),
 
-	Grants(tangram_cli_grants::Args),
-
-	#[usage(visible_alias = "groups")]
 	Group(tangram_cli_group::Args),
 
 	Health(tangram_cli_health::Args),
@@ -165,7 +162,6 @@ enum Command {
 	#[usage(visible_alias = "sbx")]
 	Sandbox(tangram_cli_sandbox::Args),
 
-	#[usage(visible_alias = "secrets")]
 	Secret(tangram_cli_secret::Args),
 
 	#[usage(name = "self")]
@@ -543,13 +539,7 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Get(args) => tangram_cli_get::run(cli, args).boxed_local().await,
 
-		Command::Grant(args) => {
-			tangram_cli_grants::grant::run(cli, args)
-				.boxed_local()
-				.await
-		},
-
-		Command::Grants(args) => tangram_cli_grants::run(cli, args).boxed_local().await,
+		Command::Grant(args) => tangram_cli_grants::run(cli, args).boxed_local().await,
 
 		Command::Group(args) => tangram_cli_group::run(cli, args).boxed_local().await,
 

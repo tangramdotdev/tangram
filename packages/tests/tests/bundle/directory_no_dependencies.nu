@@ -13,7 +13,7 @@ let path = artifact {
 let id = tg checkin $path | referent node
 
 # Bundle the directory.
-let bundle_id = tg bundle $id | referent node
+let bundle_id = tg bundle $id
 
 # Get the bundled object.
 let output = tg object get $bundle_id --blobs --depth=inf --pretty

@@ -5,8 +5,8 @@ use ../../util/test.nu *
 let remote_destination = server spawn --cloud --name remote-destination --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
-let alice = tg --url $remote_destination.url login --verbose --name alice | from json
-let bob = tg --url $remote_destination.url login --verbose --name bob | from json
+let alice = tg --url $remote_destination.url login --raw --name alice | from json
+let bob = tg --url $remote_destination.url login --raw --name bob | from json
 
 # A conflict is rejected when the caller has group write.
 let local_root = tg --url $remote_destination.url --token $alice.token group create root-only | from json

@@ -14,6 +14,9 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
@@ -29,6 +32,8 @@ pub struct Args {
 	pub until: Option<tg::process::Status>,
 }
 
+tangram_cli_core::columns!(status; scalar: true);
+
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Timeout {
 	#[usage(
@@ -43,7 +48,9 @@ pub struct Timeout {
 	pub no_timeout: bool,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	// Get the status stream.
 	let client = cli.client().await?;
 	let mut locations = args.locations;
@@ -65,7 +72,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the statuses if the command does not wait for a status.
 	let Some(until) = args.until else {
-		cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+		cli.print_stream(stream.boxed(), args.print, [("status", 10)], |status| {
 			Row::new([crate::print::status(*status)])
 		})
 		.await?;
@@ -85,7 +92,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				last.lock().unwrap().replace(*status);
 			}
 		});
-	cli.print_stream(stream.boxed(), args.print, [("Status", 10)], |status| {
+	cli.print_stream(stream.boxed(), args.print, [("status", 10)], |status| {
 		Row::new([crate::print::status(*status)])
 	})
 	.await?;

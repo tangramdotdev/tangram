@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $carol.user.id admin team
@@ -29,6 +29,6 @@ snapshot --normalize $output.stderr '
 '
 
 # Carol's grant survives, so Bob retains the write access she conferred.
-let grants = tg --token $alice.token grants list --resource team --expand | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [write] } }) "Carol's grant should survive Alice's failed revoke"
 tg --token $bob.token group create team/bob-sub

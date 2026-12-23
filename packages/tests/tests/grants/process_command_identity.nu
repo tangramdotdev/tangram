@@ -19,7 +19,7 @@ let path = artifact {
 	'#
 }
 
-let first = tg build --detach --verbose $path | from json
+let first = tg build --detach --raw $path | from json
 tg wait $first.process | complete
 let first_consumer = tg process children $first.process | from json | get 1 | get id
 let first_command = tg process get $first_consumer | from json | get command
@@ -36,7 +36,7 @@ advance_time $local 2sec
 	}
 ' | save --force $"($path)/tangram.ts"
 
-let second = tg build --detach --verbose $path | from json
+let second = tg build --detach --raw $path | from json
 tg wait $second.process | complete
 let second_consumer = tg process children $second.process | from json | get 1 | get id
 let second_command = tg process get $second_consumer | from json | get command

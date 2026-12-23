@@ -13,7 +13,7 @@ let config = {
 }
 let local = server spawn --config $config
 let socket = $local.directory | path join 'socket'
-let alice = tg --url $local.url login --verbose --name alice | from json
+let alice = tg --url $local.url login --raw --name alice | from json
 let object = tg --url $local.url --token $alice.token put 'tg.file("export default 42;")' | referent node
 
 for token in [null $alice.token $root_token] {

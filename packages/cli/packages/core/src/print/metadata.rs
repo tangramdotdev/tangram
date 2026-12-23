@@ -3,44 +3,62 @@ use {
 	tangram_client::prelude::*,
 };
 
+#[derive(serde::Serialize)]
+pub struct Entry {
+	#[serde(flatten)]
+	data: tg::object::metadata::Subtree,
+
+	#[serde(skip_serializing_if = "Option::is_none")]
+	objects: Option<&'static str>,
+
+	scope: &'static str,
+}
+
 #[must_use]
 pub fn object(data: &tg::object::Metadata) -> Table {
-	let mut table = Table::new(["Scope", "Count", "Depth", "Size", "Solvable", "Solved"]);
-	let node = &data.node;
-	let subtree = &data.subtree;
-	table.push(Row::new([
-		Cell::text("Node"),
-		Cell::empty(),
-		Cell::empty(),
-		Cell::number(node.size),
-		Cell::boolean(node.solvable),
-		Cell::boolean(node.solved),
-	]));
-	table.push(Row::new([
-		Cell::text("Subtree"),
-		subtree.count.map_or_else(Cell::empty, Cell::number),
-		subtree.depth.map_or_else(Cell::empty, Cell::number),
-		subtree.size.map_or_else(Cell::empty, Cell::number),
-		subtree.solvable.map_or_else(Cell::empty, Cell::boolean),
-		subtree.solved.map_or_else(Cell::empty, Cell::boolean),
-	]));
-	table
+	table(&object_rows(data))
+}
+
+#[must_use]
+pub fn object_rows(data: &tg::object::Metadata) -> [Entry; 2] {
+	let node = tg::object::metadata::Subtree {
+		count: None,
+		depth: None,
+		size: Some(data.node.size),
+		solvable: Some(data.node.solvable),
+		solved: Some(data.node.solved),
+	};
+	[
+		Entry {
+			data: node,
+			objects: None,
+			scope: "Node",
+		},
+		Entry {
+			data: data.subtree.clone(),
+			objects: None,
+			scope: "Subtree",
+		},
+	]
 }
 
 #[must_use]
 pub fn process(data: &tg::process::Metadata) -> Table {
-	let mut table = Table::new([
-		"Scope", "Objects", "Count", "Depth", "Size", "Solvable", "Solved",
-	]);
-	table.push(Row::new([
-		Cell::text("Subtree"),
-		Cell::text("Processes"),
-		data.subtree.count.map_or_else(Cell::empty, Cell::number),
-		data.subtree.depth.map_or_else(Cell::empty, Cell::number),
-		Cell::empty(),
-		Cell::empty(),
-		Cell::empty(),
-	]));
+	table(&process_rows(data))
+}
+
+#[must_use]
+pub fn process_rows(data: &tg::process::Metadata) -> Vec<Entry> {
+	let processes = tg::object::metadata::Subtree {
+		count: data.subtree.count,
+		depth: data.subtree.depth,
+		..Default::default()
+	};
+	let mut rows = vec![Entry {
+		data: processes,
+		objects: Some("Processes"),
+		scope: "Subtree",
+	}];
 	for (name, node, subtree) in [
 		(
 			"Command",
@@ -60,16 +78,41 @@ pub fn process(data: &tg::process::Metadata) -> Table {
 		),
 	] {
 		for (scope, objects) in [("Node", node), ("Subtree", subtree)] {
-			table.push(Row::new([
-				Cell::text(scope),
-				Cell::text(name),
-				objects.count.map_or_else(Cell::empty, Cell::number),
-				objects.depth.map_or_else(Cell::empty, Cell::number),
-				objects.size.map_or_else(Cell::empty, Cell::number),
-				objects.solvable.map_or_else(Cell::empty, Cell::boolean),
-				objects.solved.map_or_else(Cell::empty, Cell::boolean),
-			]));
+			let entry = Entry {
+				data: objects.clone(),
+				objects: Some(name),
+				scope,
+			};
+			rows.push(entry);
 		}
 	}
+	rows
+}
+
+#[must_use]
+pub fn table(entries: &[Entry]) -> Table {
+	let mut table = if entries.first().is_some_and(|entry| entry.objects.is_some()) {
+		Table::new([
+			"Scope", "Objects", "Count", "Depth", "Size", "Solvable", "Solved",
+		])
+	} else {
+		Table::new(["Scope", "Count", "Depth", "Size", "Solvable", "Solved"])
+	};
+	for entry in entries {
+		let mut cells = vec![Cell::text(entry.scope)];
+		if let Some(objects) = entry.objects {
+			cells.push(Cell::text(objects));
+		}
+		let data = &entry.data;
+		cells.extend([
+			data.count.map_or_else(Cell::empty, Cell::number),
+			data.depth.map_or_else(Cell::empty, Cell::number),
+			data.size.map_or_else(Cell::empty, Cell::number),
+			data.solvable.map_or_else(Cell::empty, Cell::boolean),
+			data.solved.map_or_else(Cell::empty, Cell::boolean),
+		]);
+		table.push(Row(cells));
+	}
+	table.sort();
 	table
 }

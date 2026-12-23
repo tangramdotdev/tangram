@@ -29,12 +29,12 @@ let runner = server start $runner
 
 # The restarted runner's first connection stops the sandbox with the restart's error.
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) 'the sandbox should stop'
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.error.message 'runner restarted'
 
 # A start of the sandbox fails, and destroys the sandbox with the error of its lost directory.
 tg --url $remote.url --token $root_token sandbox start --wait $sandbox | complete | ignore
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until destroyed $sandbox | complete) 'the sandbox should be destroyed'
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status destroyed
 assert ($data.error.message | str contains 'directory was lost') 'the error should name the lost directory'

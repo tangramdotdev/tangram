@@ -1,12 +1,12 @@
 use {
 	crate::Cli,
+	anstream::{eprint, eprintln},
 	crossterm::{self as ct, style::Stylize as _},
 	futures::{FutureExt as _, Stream, StreamExt as _, TryStreamExt as _, future},
 	indexmap::IndexMap,
 	num::ToPrimitive as _,
 	std::{fmt::Write as _, io::Write as _, pin::pin},
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	unicode_segmentation::UnicodeSegmentation as _,
 	unicode_width::UnicodeWidthStr as _,
 };
@@ -49,28 +49,27 @@ impl Cli {
 	where
 		F: FnMut(&mut Self, &T),
 	{
-		if self.args.quiet.get() {
-			let output = pin!(stream)
-				.try_last()
-				.await?
-				.ok_or_else(|| tg::error!("expected an event"))?
-				.try_unwrap_output()
-				.ok()
-				.ok_or_else(|| tg::error!("expected the output"))?;
-			f(self, &output);
-			return Ok(output);
-		}
-
-		let tty = std::io::stderr();
-
-		// Without a tty, print the logs as they arrive and keep the output.
-		if !tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO) {
+		// Print diagnostics and logs without animating progress when quiet or without a terminal.
+		let quiet = self.args.quiet.get();
+		if quiet || !tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO) {
 			let mut stream = pin!(stream);
 			let mut output = None;
 			while let Some(event) = stream.try_next().await? {
 				match event {
+					tg::progress::Event::Diagnostic(diagnostic) => {
+						self.print_diagnostic(tg::Referent::with_node(diagnostic.try_into()?))
+							.await;
+					},
+					tg::progress::Event::Indicators(_) => (),
 					tg::progress::Event::Resolved(edge) => self.print_info_referent(&edge),
 					tg::progress::Event::Log(log) => {
+						if quiet
+							&& !matches!(
+								log.level,
+								Some(tg::progress::Level::Error | tg::progress::Level::Warning)
+							) {
+							continue;
+						}
 						if let Some(level) = log.level {
 							eprint!("{} ", Self::progress_level_prefix(&level));
 						}
@@ -79,7 +78,6 @@ impl Cli {
 					tg::progress::Event::Output(value) => {
 						output.replace(value);
 					},
-					tg::progress::Event::Diagnostic(_) | tg::progress::Event::Indicators(_) => (),
 				}
 			}
 			let output = output.ok_or_else(|| tg::error!("stream ended without output"))?;
@@ -90,8 +88,8 @@ impl Cli {
 		let mut state = State {
 			indicators: IndexMap::new(),
 			lines: None,
-			tty,
 			output: None,
+			tty: std::io::stderr(),
 		};
 
 		let interval = self.progress_config().interval;

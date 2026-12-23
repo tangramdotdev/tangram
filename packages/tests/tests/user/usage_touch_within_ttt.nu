@@ -7,8 +7,8 @@ let local = server spawn --now 2026-01-01T00:00:00Z --config {
 	object: { ttt: 3600 },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice stores a file, so that the object's own touch at the same time is skipped.
 let referent = tg --token $alice.token put 'tg.file("hello")' | str trim

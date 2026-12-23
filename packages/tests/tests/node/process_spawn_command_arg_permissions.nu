@@ -9,8 +9,8 @@ let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Create a private executable.
 let producer = artifact {

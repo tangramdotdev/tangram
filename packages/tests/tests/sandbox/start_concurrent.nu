@@ -10,7 +10,7 @@ let socket = $local.url | str replace 'http+unix://' '' | url decode | path expa
 # Stop a sandbox.
 let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
-assert equal (tg sandbox get $sandbox | from json | get data.boot? | default 0) 0
+assert equal (tg sandbox get $sandbox | from json | get boot? | default 0) 0
 
 # Hold two starts after each has read that the sandbox is stopped, and then release them together.
 let reserve = checkpoint watch sandbox.start.reserve --params { sandbox: $sandbox }
@@ -28,7 +28,7 @@ checkpoint unwatch $reserve
 # One start creates the next boot, and the other finds the sandbox already starting.
 let statuses = $starts | each { |start| job recv --tag $start --timeout 30sec }
 assert equal ($statuses | sort) [200 409]
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.boot 1
 assert equal $data.status started
 tg sandbox destroy $sandbox

@@ -6,11 +6,11 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config { runner: { stopp
 
 let sandbox = tg sandbox create --ttl 5s | referent node
 tg sandbox stop --wait $sandbox
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status stopped
 assert ($data.expires_at? | is-not-empty) "the stopped sandbox should record when it expires"
 
 # Advance the clock past the ttl, and wait for the sandbox to be destroyed.
 advance_time $local 6sec
 success (timeout 30s tg sandbox wait $sandbox | complete) "the stopped sandbox should be destroyed after its ttl"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed

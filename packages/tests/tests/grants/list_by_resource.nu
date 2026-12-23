@@ -4,12 +4,12 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id read team
 
-let grants = tg --token $alice.token grants list --resource team --expand | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource team --all-columns | from json
 assert ($grants | any {|g| $g.subject == $alice.user.id and $g.permissions == { kind: group, value: [admin] } }) "the creator's admin grant should be listed"
 assert ($grants | any {|g| $g.subject == $bob.user.id and $g.permissions == { kind: group, value: [read] } }) "bob's read grant should be listed"

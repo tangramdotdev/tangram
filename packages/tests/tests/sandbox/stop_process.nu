@@ -17,4 +17,4 @@ tg sandbox stop --wait $sandbox
 
 let output = tg wait $process | from json
 assert ($output.error? != null) "the process should finish with an error"
-assert equal (tg sandbox get $sandbox | from json | get data.status) stopped
+assert equal (tg sandbox get $sandbox | from json | get status) stopped

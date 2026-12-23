@@ -26,7 +26,7 @@ pub struct Args {
 	pub organization_children: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	#[usage(long)]
 	pub process_children: bool,
@@ -145,8 +145,6 @@ pub struct TagTargets {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_referent()?;
-
 	let client = cli.client().await?;
 	let destination = args.destination.to_location()?;
 	let source = tg::Location::Local(tg::location::Local::default());
@@ -207,42 +205,19 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cli.print_info_referent(node);
 	}
 	let output = cli.render_progress_stream(stream).await?;
+	print_summary(cli, &output);
 
-	print_push_or_pull_amounts(cli, "skipped", &output.skipped);
-	print_push_or_pull_amounts(cli, "transferred", &output.transferred);
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
+	}
 	Cli::print_referents(&output.nodes, &args.print)?;
 
 	Ok(())
 }
 
-pub fn print_push_or_pull_amounts(cli: &Cli, action: &str, amounts: &tg::push::Amounts) {
-	let mut values = [
-		(amounts.users, "user", "users"),
-		(amounts.organizations, "organization", "organizations"),
-		(amounts.groups, "group", "groups"),
-		(amounts.secrets, "secret", "secrets"),
-		(amounts.tags, "tag", "tags"),
-		(amounts.sandboxes, "sandbox", "sandboxes"),
-		(amounts.processes, "process", "processes"),
-		(amounts.objects, "object", "objects"),
-	]
-	.into_iter()
-	.filter(|(amount, _, _)| *amount > 0)
-	.map(|(amount, singular, plural)| {
-		let name = if amount == 1 { singular } else { plural };
-		format!("{amount} {name}")
-	})
-	.collect::<Vec<_>>();
-	if amounts.bytes > 0 {
-		let bytes = byte_unit::Byte::from_u64(amounts.bytes)
-			.get_appropriate_unit(byte_unit::UnitType::Decimal);
-		values.push(format!("{bytes:#.1}"));
-	}
-	if values.is_empty() {
-		return;
-	}
-	let message = format!("{action} {}", values.join(", "));
-	cli.print_info_message(&message);
+pub fn print_summary(cli: &Cli, output: &tg::push::Output) {
+	print_amounts(cli, "skipped", &output.skipped);
+	print_amounts(cli, "transferred", &output.transferred);
 }
 
 impl Eager {
@@ -277,4 +252,34 @@ impl TagTargets {
 			.or(self.no_tag_targets.map(|value| !value))
 			.unwrap_or(true)
 	}
+}
+
+fn print_amounts(cli: &Cli, action: &str, amounts: &tg::push::Amounts) {
+	let mut values = [
+		(amounts.users, "user", "users"),
+		(amounts.organizations, "organization", "organizations"),
+		(amounts.groups, "group", "groups"),
+		(amounts.secrets, "secret", "secrets"),
+		(amounts.tags, "tag", "tags"),
+		(amounts.sandboxes, "sandbox", "sandboxes"),
+		(amounts.processes, "process", "processes"),
+		(amounts.objects, "object", "objects"),
+	]
+	.into_iter()
+	.filter(|(amount, _, _)| *amount > 0)
+	.map(|(amount, singular, plural)| {
+		let name = if amount == 1 { singular } else { plural };
+		format!("{amount} {name}")
+	})
+	.collect::<Vec<_>>();
+	if amounts.bytes > 0 {
+		let bytes = byte_unit::Byte::from_u64(amounts.bytes)
+			.get_appropriate_unit(byte_unit::UnitType::Decimal);
+		values.push(format!("{bytes:#.1}"));
+	}
+	if values.is_empty() {
+		return;
+	}
+	let message = format!("{action} {}", values.join(", "));
+	cli.print_info_message(&message);
 }

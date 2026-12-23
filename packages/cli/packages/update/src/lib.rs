@@ -17,6 +17,9 @@ pub struct Args {
 	#[usage(flatten)]
 	pub checkin: tangram_cli_checkin::Options,
 
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = ".")]
 	pub path: PathBuf,
 
@@ -26,6 +29,8 @@ pub struct Args {
 	#[usage(num_args = 1..)]
 	pub updates: Option<Vec<tg::specifier::Pattern>>,
 }
+
+tangram_cli_core::columns!(new, old, pattern);
 
 #[derive(Clone, Debug)]
 struct Graph {
@@ -190,8 +195,8 @@ pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
 	name
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_table()?;
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 

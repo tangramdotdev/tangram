@@ -9411,6 +9411,7 @@ dependencies = [
  "crossterm",
  "derive_more",
  "futures",
+ "humantime",
  "indexmap 2.15.0",
  "jiff 1.1.1",
  "libc",
@@ -9507,16 +9508,22 @@ dependencies = [
 name = "tangram_cli_get"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "tangram_cli_core",
+ "tangram_cli_grants",
  "tangram_cli_group",
  "tangram_cli_object",
  "tangram_cli_organization",
  "tangram_cli_process",
  "tangram_cli_reference",
+ "tangram_cli_remote",
+ "tangram_cli_runner",
  "tangram_cli_sandbox",
  "tangram_cli_secret",
  "tangram_cli_tag",
+ "tangram_cli_token",
  "tangram_cli_user",
+ "tangram_cli_watch",
  "tangram_client",
  "usage-rs",
 ]
@@ -9709,7 +9716,6 @@ dependencies = [
 name = "tangram_cli_publish"
 version = "0.0.0"
 dependencies = [
- "byte-unit",
  "futures",
  "petgraph",
  "radix_trie",
@@ -9717,6 +9723,7 @@ dependencies = [
  "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
+ "tangram_cli_push",
  "tangram_cli_reference",
  "tangram_client",
  "tangram_compiler",

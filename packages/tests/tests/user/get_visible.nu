@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A client that can read a tag under a user, but not the user, can list the user's public tag and cannot get the user.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
 let file = tg --token $alice.token put 'tg.file("public")' | referent node

@@ -6,8 +6,8 @@ let root_token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let target = tg --token $alice.token put 'tg.file("capture")' | referent node
 tg --token $alice.token tag put private $target
 tg --token $root_token index --database
@@ -17,7 +17,7 @@ let tag = tg --token $alice.token tag get private | from json
 failure (tg --token $bob.token tag get private | complete) "Bob must not read the private tag before receiving permission."
 tg --token $alice.token grant $bob.user.id tag_read $tag.id
 success (tg --token $bob.token tag get private | complete) "a grant on a tag must still authorize reading it."
-let grants = tg --token $alice.token grants list --resource $tag.id --expand | from json | each {|item| $item.data }
+let grants = tg --token $alice.token grant list --resource $tag.id --all-columns | from json
 assert ($grants | any {|grant| $grant.subject == $bob.user.id }) "the grant on the tag must be stored."
 
 # Even root cannot create a grant with the tag as its recipient.
@@ -27,7 +27,7 @@ assert ($denied.stderr | str contains 'a tag cannot be a grant subject') "the re
 tg --token $root_token index --database
 
 # These lists read primary grant records, rather than captured index permissions.
-let received = tg --token $root_token grants list --subject $tag.id --expand | from json | each {|item| $item.data }
+let received = tg --token $root_token grant list --subject $tag.id --all-columns | from json
 assert equal ($received | length) 0
-let grants = tg --token $root_token grants list --resource $target --expand | from json | each {|item| $item.data }
+let grants = tg --token $root_token grant list --resource $target --all-columns | from json
 assert (not ($grants | any {|grant| $grant.subject == $tag.id })) "the rejected grant must leave no primary record."

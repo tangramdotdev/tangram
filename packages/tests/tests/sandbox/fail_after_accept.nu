@@ -33,7 +33,7 @@ let sandbox = $hit.params.sandbox
 
 # The sandbox is destroyed with the creation error while the runner's yes is held.
 success (timeout 30s tg --url $url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed while the yes is held"
-let data = tg --url $url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status destroyed
 assert equal $data.error.message "the sandbox process exited" "the sandbox should record the creation error"
 

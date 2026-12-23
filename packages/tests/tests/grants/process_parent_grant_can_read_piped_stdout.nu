@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A process_parent grant permits consuming piped stdout, while process_node does not.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 let path = artifact {
 	tangram.ts: '
@@ -15,7 +15,7 @@ let path = artifact {
 		};
 	'
 }
-let parent = tg --token $alice.token run --network=true --detach --verbose $path | from json
+let parent = tg --token $alice.token run --network=true --detach --raw $path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
 let child = tg --token $alice.token log $parent.process | str trim
 

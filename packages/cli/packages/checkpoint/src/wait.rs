@@ -1,9 +1,4 @@
-use {
-	std::time::Duration,
-	tangram_cli_core::{Cli, print::Table},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -18,6 +13,9 @@ pub struct Args {
 	pub count: Option<u64>,
 
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	/// Fail if the hit does not occur within this duration.
@@ -27,7 +25,11 @@ pub struct Args {
 	pub watch: u64,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::fields!(count, hit, params);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 	let arg = tg::checkpoint::wait::Arg {
 		after: args.after,
@@ -49,6 +51,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 	.map_err(|error| tg::error!(!error, "failed to wait for the checkpoint hit"))?
 	.ok_or_else(|| tg::error!("failed to find the checkpoint watch"))?;
-	cli.print_table(&output, args.print, Table::fields).await?;
+	cli.print_record(&output, args.print).await?;
 	Ok(())
 }

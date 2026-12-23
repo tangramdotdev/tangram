@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 
 let create = tg --token $alice.token sandbox create --owner public --no-network | complete
 failure $create "a sandbox must not be created with a public owner"

@@ -10,9 +10,9 @@ let path = artifact {
 let process = tg build --detach $path | referent node
 tg wait $process | ignore
 
-let output = tg process status $process | from json
+let output = tg process status $process | from json | get status
 assert equal $output [finished] "the status should be the current status"
-let output = tg process status --until finished $process | from json
+let output = tg process status --until finished $process | from json | get status
 assert equal $output [finished] "waiting for the current status should return at once"
-let output = tg process status --until started $process | from json
+let output = tg process status --until started $process | from json | get status
 assert equal $output [finished] "waiting for a finished process that started to start should succeed"

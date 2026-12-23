@@ -18,7 +18,7 @@ let local = server spawn --name local --config {
 
 let sandbox = tg --url $remote.url sandbox create --wait --no-network | referent node
 
-let output = tg --url $local.url get $sandbox | from json
+let output = tg --url $local.url get --raw $sandbox | from json | get value
 assert equal $output.data.id $sandbox
 assert equal $output.location remote
 assert equal $output.data.status started
@@ -28,14 +28,14 @@ failure (tg --url $local.url sandbox get --cached $sandbox | complete)
 tg --url $remote.url sandbox destroy $sandbox
 timeout 10s tg --url $remote.url sandbox wait $sandbox | ignore
 tg --url $remote.url index
-let output = tg --url $local.url get $sandbox | from json
+let output = tg --url $local.url get --raw $sandbox | from json | get value
 assert equal $output.data.status destroyed
 
 let pid = server_pid $remote.directory
 kill --signal 2 $pid
 wait_for_exit $pid "the remote should stop"
 
-let cached = tg --url $local.url get --cached $sandbox | from json
+let cached = tg --url $local.url get --cached --raw $sandbox | from json | get value
 assert equal $cached.data.id $sandbox
 assert equal $cached.location remote
 assert equal $cached.data.status destroyed

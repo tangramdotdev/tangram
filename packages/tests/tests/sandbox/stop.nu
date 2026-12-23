@@ -7,12 +7,12 @@ let local = server spawn
 let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status stopped "the sandbox should be stopped"
 
-let ids = tg sandbox list --status stopped | from json | get node
+let ids = tg sandbox list --status stopped | from json | get id
 assert ($sandbox in $ids) "listing stopped sandboxes should include the sandbox"
-let ids = tg sandbox list --status started | from json | get node
+let ids = tg sandbox list --status started | from json | get id
 assert ($sandbox not-in $ids) "listing started sandboxes should not include the sandbox"
 
 let path = artifact {

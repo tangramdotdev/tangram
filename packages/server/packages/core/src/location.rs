@@ -194,17 +194,13 @@ impl Session {
 		});
 
 		let Some(arg) = arg else {
-			let arg = tg::remote::list::Arg {
-				expand: true,
-				..Default::default()
-			};
+			let arg = tg::remote::list::Arg::default();
 			let output = self.list_all_remotes(arg).await?;
 			let remotes = output
-				.data
+				.items
 				.into_iter()
-				.filter_map(tg::Either::left)
-				.map(|output| Remote {
-					name: output.data.name,
+				.map(|data| Remote {
+					name: data.name,
 					regions: None,
 				})
 				.collect();

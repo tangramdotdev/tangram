@@ -1,0 +1,35 @@
+use ../../util/test.nu *
+
+# The raw object response preserves the raw bytes and optional metadata.
+let local = server spawn
+let id = tg put 'tg.file("hello")' | referent node
+tg index
+let bytes = tg object get --bytes $id | into binary
+let full = tg object get --raw --metadata --availability $id | from json
+assert equal ($full.bytes | decode base64) $bytes
+assert ("metadata" in $full)
+assert ("availability" in $full)
+assert ("permissions" in $full)
+failure (tg object get --raw --table $id | complete)
+assert equal (tg get --raw --metadata --availability $id | from json) {kind: object, value: $full}
+failure (tg get --fields id $id | complete)
+failure (tg object get --fields bytes $id | complete)
+failure (tg object get --bytes --raw $id | complete)
+
+# Both commands print TGON by default and keep serialized bytes separate.
+let tgon = tg object get $id
+assert ($tgon | str starts-with "tg.file(")
+assert equal (tg object get --print=tgon $id) $tgon
+assert equal (tg get $id) $tgon
+assert equal (tg get --print=tgon $id) $tgon
+assert equal (tg get --bytes $id | into binary) $bytes
+for flag in [--json --print=json --table --print=string] {
+	failure (tg object get $flag $id | complete)
+	failure (tg get $flag $id | complete)
+}
+for flag in [--blobs --compact --depth=1 --json --pretty --print=tgon --raw --table] {
+	failure (tg object get --bytes $flag $id | complete)
+	failure (tg get --bytes $flag $id | complete)
+}
+failure (tg object get --raw --print=tgon $id | complete)
+failure (tg get --raw --print=tgon $id | complete)

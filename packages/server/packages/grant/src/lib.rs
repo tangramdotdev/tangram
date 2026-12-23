@@ -1353,14 +1353,13 @@ impl Component {
 		});
 
 		// List the grants for the requested scope.
-		let expand = arg.expand;
 		match (arg.resource, arg.subject) {
 			(Some(resource), None) => {
-				self.list_resource_grants_local(session, resource, after.as_ref(), limit, expand)
+				self.list_resource_grants_local(session, resource, after.as_ref(), limit)
 					.await
 			},
 			(None, Some(subject)) => {
-				self.list_subject_grants_local(session, subject, after.as_ref(), limit, expand)
+				self.list_subject_grants_local(session, subject, after.as_ref(), limit)
 					.await
 			},
 			_ => Err(tg::error!(
@@ -1375,7 +1374,6 @@ impl Component {
 		resource: tg::Referent<tg::Selector<tg::Id>>,
 		after: Option<&tg::grant::Id>,
 		limit: u64,
-		expand: bool,
 	) -> tg::Result<Option<tg::grant::list::Output>> {
 		// Listing the grants on an object, process, or sandbox requires the root principal.
 		if let tg::Selector::Id(id) = &resource.node
@@ -1385,9 +1383,7 @@ impl Component {
 			if !matches!(session.context.principal, tg::Principal::Root) {
 				return Err(tg::error!("unauthorized"));
 			}
-			let output = self
-				.list_resource_grants(session, id, after, limit, expand)
-				.await?;
+			let output = self.list_resource_grants(session, id, after, limit).await?;
 			return Ok(Some(output));
 		}
 		// Listing the grants on a node requires admin permission, and the node is not found without read permission.
@@ -1413,7 +1409,7 @@ impl Component {
 			return Err(tg::error!("unauthorized"));
 		}
 		let output = self
-			.list_resource_grants(session, &id, after, limit, expand)
+			.list_resource_grants(session, &id, after, limit)
 			.await?;
 		Ok(Some(output))
 	}
@@ -1424,10 +1420,9 @@ impl Component {
 		resource: &tg::Id,
 		after: Option<&tg::grant::Id>,
 		limit: u64,
-		expand: bool,
 	) -> tg::Result<tg::grant::list::Output> {
 		// Read an extra row to determine whether another page exists.
-		let mut data = session
+		let mut grants = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
@@ -1447,10 +1442,10 @@ impl Component {
 			.await?;
 
 		// Create the continuation cursor.
-		let cursor = if u64::try_from(data.len()).unwrap() > limit {
-			data.pop();
+		let cursor = if u64::try_from(grants.len()).unwrap() > limit {
+			grants.pop();
 			let cursor = Cursor::V0 {
-				after: data.last().unwrap().id.clone(),
+				after: grants.last().unwrap().id.clone(),
 			};
 			Some(tangram_server_core::cursor::serialize(&cursor)?)
 		} else {
@@ -1459,17 +1454,14 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = data
+		let items = grants
 			.into_iter()
-			.map(|data| {
-				let output = tg::grant::get::Output {
-					data,
-					location: Some(location.clone()),
-				};
-				item(output, expand)
+			.map(|data| tg::grant::list::Item {
+				data,
+				location: Some(location.clone()),
 			})
 			.collect();
-		let output = tg::grant::list::Output { cursor, data };
+		let output = tg::grant::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -1480,7 +1472,6 @@ impl Component {
 		subject: tg::authorization::subject::Selector,
 		after: Option<&tg::grant::Id>,
 		limit: u64,
-		expand: bool,
 	) -> tg::Result<Option<tg::grant::list::Output>> {
 		// Resolve the subject.
 		let subject = self.try_resolve_subject(session, &subject).await?;
@@ -1541,7 +1532,7 @@ impl Component {
 
 		// List the grants.
 		let output = self
-			.list_subject_grants(session, &subject, after, limit, expand)
+			.list_subject_grants(session, &subject, after, limit)
 			.await?;
 
 		Ok(Some(output))
@@ -1570,10 +1561,9 @@ impl Component {
 		subject: &tg::authorization::Subject,
 		after: Option<&tg::grant::Id>,
 		limit: u64,
-		expand: bool,
 	) -> tg::Result<tg::grant::list::Output> {
 		// Read an extra row to determine whether another page exists.
-		let mut data = session
+		let mut grants = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
@@ -1593,10 +1583,10 @@ impl Component {
 			.await?;
 
 		// Create the continuation cursor.
-		let cursor = if u64::try_from(data.len()).unwrap() > limit {
-			data.pop();
+		let cursor = if u64::try_from(grants.len()).unwrap() > limit {
+			grants.pop();
 			let cursor = Cursor::V0 {
-				after: data.last().unwrap().id.clone(),
+				after: grants.last().unwrap().id.clone(),
 			};
 			Some(tangram_server_core::cursor::serialize(&cursor)?)
 		} else {
@@ -1605,17 +1595,14 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = data
+		let items = grants
 			.into_iter()
-			.map(|data| {
-				let output = tg::grant::get::Output {
-					data,
-					location: Some(location.clone()),
-				};
-				item(output, expand)
+			.map(|data| tg::grant::list::Item {
+				data,
+				location: Some(location.clone()),
 			})
 			.collect();
-		let output = tg::grant::list::Output { cursor, data };
+		let output = tg::grant::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -1731,15 +1718,8 @@ impl Component {
 		};
 		let location = tg::Location::Remote(remote.clone());
 
-		for item in &mut output.data {
-			match item {
-				tg::Either::Left(output) => {
-					output.location = Some(location.clone());
-				},
-				tg::Either::Right(referent) => {
-					referent.options.location = Some(location.clone());
-				},
-			}
+		for item in &mut output.items {
+			item.location = Some(location.clone());
 		}
 
 		Ok(Some(output))
@@ -2047,18 +2027,6 @@ impl tangram_server_core::grant::Component for Component {
 	> {
 		Self::resolve_subject_with_transaction(transaction, subject).boxed()
 	}
-}
-
-fn item(output: tg::grant::get::Output, expand: bool) -> tg::grant::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent::new(output.data.id, options);
-	tg::Either::Right(referent)
 }
 
 fn creator_key(creator: &tg::Principal) -> String {

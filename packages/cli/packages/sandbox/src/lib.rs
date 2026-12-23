@@ -11,6 +11,7 @@ pub mod destroy;
 pub mod get;
 pub mod init;
 pub mod list;
+pub mod processes;
 pub mod run;
 pub mod serve;
 pub mod start;
@@ -33,8 +34,10 @@ pub enum Command {
 	#[usage(hide)]
 	Configure(self::configure::Args),
 
+	#[usage(visible_alias = "add")]
 	Create(self::create::Args),
 
+	#[usage(visible_alias = "remove", visible_alias = "rm")]
 	Destroy(self::destroy::Args),
 
 	Get(self::get::Args),
@@ -44,6 +47,8 @@ pub enum Command {
 
 	#[usage(visible_alias = "ls")]
 	List(self::list::Args),
+
+	Processes(self::processes::Args),
 
 	/// Run a sandbox with the launch configuration from a file, from the launch options, or otherwise from the standard input, a socket on which the configuration's descriptors are sent and that stays open for the sandbox server.
 	#[usage(hide)]
@@ -291,6 +296,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		},
 		Command::List(args) => {
 			crate::list::run(cli, args).await?;
+		},
+		Command::Processes(args) => {
+			crate::processes::run(cli, args).await?;
 		},
 		Command::Run(args) => {
 			cli.exit = Some(crate::run::run(args)?);

@@ -7,8 +7,8 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let organization = tg --token $alice.token organization create any | from json
 
 let alice_runner = tg --token $alice.token runner create --owner $alice.user.id | from json
@@ -22,19 +22,19 @@ failure (tg --token $alice.token runner create | complete) "only root should cre
 
 let runners = tg --token $alice.token runner list | from json
 assert equal ($runners | length) 1
-assert equal $runners.0.node $alice_runner.data.id
+assert equal $runners.0.id $alice_runner.data.id
 
 # The literal owner named any is distinct from an unrestricted list.
 failure (tg --token $alice.token runner list --any-owner | complete) "only root should list runners across owners"
 failure (tg --token $root_token runner list --any-owner --owner any | complete) "the owner filters should be mutually exclusive"
 let runners = tg --token $alice.token runner list --owner=any | from json
 assert equal ($runners | length) 1
-assert equal $runners.0.node $organization_runner.data.id
+assert equal $runners.0.id $organization_runner.data.id
 
 let global_runner = tg --token $root_token runner create | from json
 let runners = tg --token $root_token runner list | from json
 assert equal ($runners | length) 1
-assert equal $runners.0.node $global_runner.data.id
+assert equal $runners.0.id $global_runner.data.id
 let runners = tg --token $root_token runner list --any-owner | from json
 assert equal ($runners | length) 3
 
@@ -53,12 +53,16 @@ let got = tg --token $alice.token token get $created_token.data.id | from json
 assert equal $got.id $created_token.data.id
 assert not ("token" in ($got | columns)) "getting a runner token should not return its secret"
 failure (tg --token $bob.token token get $created_token.data.id | complete) "a non-admin should not get the runner token"
+assert equal (tg --token $alice.token get $alice_runner.data.id --fields id --json | from json | get id) $alice_runner.data.id
+assert equal (tg --token $alice.token get $created_token.data.id --raw | from json | get value.data) $got
+failure (tg --token $bob.token token create --principal $alice_runner.data.id | complete)
+failure (tg --token $bob.token token delete $created_token.data.id | complete)
 assert equal $got.principal $alice_runner.data.id
 let tokens = tg --token $alice.token token list --principal $alice_runner.data.id | from json
-assert ($created_token.data.id in $tokens.node) "the created runner token should be listed"
+assert ($created_token.data.id in $tokens.id) "the created runner token should be listed"
 tg --token $alice.token token delete $created_token.data.id
 let tokens = tg --token $alice.token token list --principal $alice_runner.data.id | from json
-assert not ($created_token.data.id in $tokens.node) "the deleted runner token should not be listed"
+assert not ($created_token.data.id in $tokens.id) "the deleted runner token should not be listed"
 
 tg --token $alice.token runner delete $alice_runner.data.id
 let runners = tg --token $alice.token runner list | from json

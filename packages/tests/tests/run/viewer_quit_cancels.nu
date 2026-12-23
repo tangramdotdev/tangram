@@ -32,7 +32,7 @@ let tangram = which tg | where type == external | get path | first
 let run = job spawn {
 	let job_id = job id
 	let output = (
-		^python3 $driver $trigger_path $tangram run --sandbox --stderr log --stdin null --stdout log --view fullscreen $path
+		^python3 $driver $trigger_path $tangram --no-quiet run --sandbox --stderr log --stdin null --stdout log --view fullscreen $path
 		| complete
 	)
 	$output | job send --tag $job_id 0
@@ -52,5 +52,5 @@ let outcome = tg wait $process | from json
 assert equal $outcome.exit 1 "quitting the viewer should cancel the process"
 assert ($outcome.error? | is-not-empty) "the cancelled process should have an error"
 tg wait $sandbox
-let state = tg sandbox get $sandbox | from json | get data
+let state = tg sandbox get $sandbox | from json
 assert equal $state.status "destroyed" "cancelling the process should destroy its sandbox"

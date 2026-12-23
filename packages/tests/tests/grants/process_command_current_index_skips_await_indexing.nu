@@ -13,7 +13,7 @@ let config = {
 	scheduler: { durable: true },
 }
 let local = server spawn --directory $directory --config $config
-let alice = tg --url $local.url login --verbose --name alice | from json
+let alice = tg --url $local.url login --raw --name alice | from json
 let path = artifact {
 	tangram.ts: '
 		export function run() {
@@ -26,7 +26,7 @@ let path = artifact {
 	',
 }
 let id = checkin push $local $path --token $alice.token
-let build = tg --url $local.url --token $alice.token build --detach --verbose $id | from json
+let build = tg --url $local.url --token $alice.token build --detach --raw $id | from json
 let command = tg --url $local.url --token $alice.token wait $build.process | from json | get output.value
 tg --url $local.url --token $alice.token grant $alice.user.id object_subtree $command | ignore
 tg --url $local.url --token $alice.token index --database
@@ -48,7 +48,7 @@ tg --url $local.url --token $root_token index
 let receive = tg --url $local.url --token $root_token checkpoint watch indexer.request.receive | from json | get watch
 
 let output = (
-	tg --url $local.url --token $alice.token run --cached=false --detach --local --stderr null --stdout null --verbose $command
+	tg --url $local.url --token $alice.token run --cached=false --detach --local --stderr null --stdout null --raw $command
 	| complete
 )
 success $output "a current subtree authorization should avoid awaiting indexing."

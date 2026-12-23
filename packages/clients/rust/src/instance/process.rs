@@ -130,7 +130,7 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 			while let Some(cursor) = output.cursor.take() {
 				arg.cursor = Some(cursor);
 				let page = self.list_processes(arg.clone()).await?;
-				output.data.extend(page.data);
+				output.items.extend(page.items);
 				output.cursor = page.cursor;
 			}
 			Ok(output)

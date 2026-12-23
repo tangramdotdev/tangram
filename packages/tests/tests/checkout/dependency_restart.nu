@@ -6,7 +6,7 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	vfs: false
 }
-let bob = tg --token $root_token login --verbose --name bob | from json
+let bob = tg --token $root_token login --raw --name bob | from json
 let user = $bob.user.id
 let library = tg --token $root_token put 'tg.file("library")' | referent node
 let source = 'tg.file({"contents":"wrapper","dependencies":{"LIBRARY":{"node":LIBRARY}}})'
@@ -24,5 +24,5 @@ let path = tg --token $root_token checkout $wrapper | str trim
 let reference = xattr_read user.tangram.dependencies $path | from json | first
 assert equal $reference $library
 assert equal (tg --token $bob.token cat $reference) 'library'
-let carol = tg login --verbose --name carol | from json
+let carol = tg login --raw --name carol | from json
 failure (tg --token $carol.token cat $reference | complete)

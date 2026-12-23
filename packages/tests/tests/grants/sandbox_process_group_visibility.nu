@@ -4,10 +4,10 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let carol = tg login --verbose --name carol | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let carol = tg login --raw --name carol | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token group members add team $bob.user.id
@@ -29,9 +29,8 @@ let denied = tg --token $eve.token get $process | complete
 failure $denied "an outsider must not read a process owned by a group"
 snapshot --normalize-ids $denied.stderr '
 	error an error occurred
-	-> failed to get the process
-	   id = pcs_0000000000000000000000000000
-	-> failed to get the process
+	-> failed to get the reference
+	   reference = pcs_0000000000000000000000000000
 
 '
 

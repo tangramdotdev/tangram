@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice builds a private file.
 let alice_path = artifact { tangram.ts: 'export default function () { return tg.file("topsecret"); }' }
@@ -33,6 +33,7 @@ let leaked = tg --token $eve.token get $file | complete
 failure $leaked "Eve must not read Alice's private file after naming it as her process output."
 snapshot --normalize-ids $leaked.stderr '
 	error an error occurred
-	-> failed to load the object
+	-> failed to get the reference
+	   reference = fil_010000000000000000000000000000000000000000000000000000
 
 '

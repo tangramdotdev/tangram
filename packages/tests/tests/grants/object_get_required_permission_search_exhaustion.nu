@@ -16,8 +16,8 @@ let local = server spawn --config {
 		}
 	}
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let object = tg --token $alice.token put 'tg.blob("existing object")' | referent node
 tg --token $alice.token index
 let output = tg --token $bob.token object get --bytes $object | complete

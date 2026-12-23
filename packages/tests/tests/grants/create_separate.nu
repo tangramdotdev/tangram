@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 tg --token $alice.token group create team
 
@@ -19,7 +19,7 @@ let updated = tg --token $alice.token grant $bob.user.id write team | from json
 assert equal $updated.id $first.id "granting should add to the oldest grant"
 
 # Deleting one grant keeps the permissions that another grant still holds.
-tg --token $alice.token grants delete $first.id
+tg --token $alice.token grant delete $first.id
 advance_time $local 2sec
 tg index --database
 success (tg --token $bob.token group get team | complete) "the remaining grant should keep the subject's access"
@@ -29,4 +29,4 @@ tg --token $alice.token revoke $bob.user.id read team
 advance_time $local 2sec
 tg index --database
 failure (tg --token $bob.token group get team | complete) "revoking should remove the subject's access"
-failure (tg --token $alice.token grants get $second.id | complete) "a grant with no permissions left should be deleted"
+failure (tg --token $alice.token grant get $second.id | complete) "a grant with no permissions left should be deleted"

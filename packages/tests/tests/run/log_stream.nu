@@ -20,7 +20,7 @@ let path = artifact {
 		}
 	'#
 }
-let process = tg build --detach --verbose $path | from json
+let process = tg build --detach --raw $path | from json
 
 # Follow the log until the first two log lines are written.
 let output = timeout 30s tg log --no-timeout $process.process --position 21 --length 20 | complete

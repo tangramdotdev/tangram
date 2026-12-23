@@ -116,7 +116,7 @@ impl Component {
 			.transpose()?;
 		let output = tg::list::Output {
 			cursor,
-			data: page.data,
+			items: page.items,
 		};
 
 		Ok(output)
@@ -169,7 +169,7 @@ impl Component {
 	async fn list_local_page(&self, session: &Session, arg: &PageArg<'_>) -> tg::Result<Page> {
 		if matches!(arg.scope, Scope::Empty) {
 			let page = Page {
-				data: Vec::new(),
+				items: Vec::new(),
 				next: None,
 			};
 			return Ok(page);
@@ -179,7 +179,7 @@ impl Component {
 		let batch_size = u64::try_from(arg.limit).unwrap() + 1;
 		let reverse = arg.reverse;
 		let mut after = arg.after.clone();
-		let mut data = Vec::new();
+		let mut items = Vec::new();
 		loop {
 			let rows = session
 				.server
@@ -204,25 +204,25 @@ impl Component {
 			if let Some((key, _, _)) = rows.last() {
 				after = Some(key.clone());
 			}
-			let items = rows
+			let batch = rows
 				.into_iter()
 				.map(|(_, id, item)| (id, item))
 				.filter(|(_, item)| (arg.filter)(item))
 				.collect();
-			let items = self.filter_visible_items(session, items).await?;
-			data.extend(items);
-			if data.len() > arg.limit || exhausted {
+			let batch = self.filter_visible_items(session, batch).await?;
+			items.extend(batch);
+			if items.len() > arg.limit || exhausted {
 				break;
 			}
 		}
 
 		// Create the page, which continues after its last item when more items passed the filters.
-		let more = data.len() > arg.limit;
-		data.truncate(arg.limit);
+		let more = items.len() > arg.limit;
+		items.truncate(arg.limit);
 		let next = more
-			.then(|| data.last().map(|item| item.specifier().key()))
+			.then(|| items.last().map(|item| item.specifier().key()))
 			.flatten();
-		let page = Page { data, next };
+		let page = Page { items, next };
 
 		Ok(page)
 	}
@@ -936,7 +936,7 @@ fn merge_pages(pages: Vec<Page>, limit: usize, reverse: bool) -> Page {
 	let more = pages.iter().any(|page| page.next.is_some());
 	let mut entries = pages
 		.into_iter()
-		.flat_map(|page| page.data)
+		.flat_map(|page| page.items)
 		.map(|item| (item.specifier().key(), item))
 		.collect::<Vec<_>>();
 	if reverse {
@@ -952,7 +952,7 @@ fn merge_pages(pages: Vec<Page>, limit: usize, reverse: bool) -> Page {
 	let next = more
 		.then(|| entries.last().map(|(key, _)| key.clone()))
 		.flatten();
-	let data = entries.into_iter().map(|(_, item)| item).collect();
+	let items = entries.into_iter().map(|(_, item)| item).collect();
 
-	Page { data, next }
+	Page { items, next }
 }

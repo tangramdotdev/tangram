@@ -26,7 +26,7 @@ success (tg --url $remote.url wait $process | complete) "the build should finish
 # Read the status and the children through the proxy, which resets the first request of each.
 let output = tg --url $local.url process status --timeout 0 $process | complete
 success $output "the status read should survive the reset"
-assert equal ($output.stdout | from json | last) finished
+assert equal ($output.stdout | from json | get status | last) finished
 let output = tg --url $local.url process children $process | complete
 success $output "the children read should survive the reset"
 assert equal ($output.stdout | from json | length) 1
@@ -38,7 +38,7 @@ assert equal ($output.stdout | from json | get status) finished
 let sandbox = tg --url $remote.url sandbox create | referent node
 let output = tg --url $local.url sandbox get $sandbox | complete
 success $output "the sandbox get should survive the reset"
-assert equal ($output.stdout | from json | get data.id) $sandbox
+assert equal ($output.stdout | from json | get id) $sandbox
 let resets = open $log | lines | where { str starts-with 'reset ' }
 assert equal ($resets | sort) ['reset children' 'reset process' 'reset sandbox' 'reset status'] "the proxy should reset each read once"
 job kill $proxy

@@ -12,7 +12,7 @@ let local = server spawn --directory $directory
 
 let id = tg sandbox create --wait --cpu 1 --memory 268435456 | referent node
 
-let sandbox = tg sandbox get $id | from json | get data
+let sandbox = tg sandbox get $id | from json
 assert equal $sandbox.cpu { max: 1 } "the cpu option should be reflected"
 assert equal $sandbox.memory { max: 268435456 } "the memory option should be reflected"
 assert equal $sandbox.status "started" "the sandbox should be started"

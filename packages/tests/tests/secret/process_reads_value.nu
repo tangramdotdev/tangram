@@ -3,9 +3,10 @@ use ../../util/test.nu *
 # A sandboxed build sees a secret's value in a string env entry, given directly or in a template, sees the secret's TGON in a value entry, and reads the value with read.
 
 let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
+let alice = tg login --raw --name alice | from json
 tg --token $alice.token group create team
-let checksum = "s3cr3t" | tg --token $alice.token secret create team/key | str trim
+"s3cr3t" | tg --token $alice.token secret create team/key | ignore
+let checksum = $"sha256:("s3cr3t" | hash sha256)"
 
 let path = artifact {
 	tangram.ts: ('

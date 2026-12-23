@@ -15,6 +15,10 @@ pub struct Args {
 	/// Grant public read access.
 	#[usage(long)]
 	pub public: bool,
+
+	/// Print the complete response as JSON.
+	#[usage(long)]
+	pub raw: bool,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -40,9 +44,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		location: args.location.get(),
 		public: args.public,
 	};
-	client
+	let output = client
 		.put_process(arg)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
+	if args.raw {
+		Cli::print_raw(&output).await?;
+	}
 	Ok(())
 }

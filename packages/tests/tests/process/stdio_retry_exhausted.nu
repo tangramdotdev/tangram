@@ -16,7 +16,7 @@ let path = artifact {
 		};
 	',
 }
-let parent = tg run --sandbox --detach --verbose $path | from json
+let parent = tg run --sandbox --detach --raw $path | from json
 
 # Follow the parent's log until it contains both child process IDs.
 let length = (($parent.process | str length) + 1) * 2

@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Checking out an artifact must require its subtree: a principal without an artifact's subtree must not be able to check it out. An artifact the principal cannot access should be masked as not found.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Alice builds a private file (artifact).
 let path = artifact { tangram.ts: 'export default function () { return tg.file("topsecret"); }' }

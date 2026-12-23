@@ -36,4 +36,4 @@ assert ($output.stdout | str contains "hello") "the run should see the build's f
 # Advance past the ttl so that the sandbox is destroyed.
 advance_time $server 2min
 success (timeout 10s tg sandbox wait $sandbox | complete) "the sandbox should be destroyed after its ttl expires"
-assert equal (tg sandbox get $sandbox | from json | get data.status) destroyed
+assert equal (tg sandbox get $sandbox | from json | get status) destroyed

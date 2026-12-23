@@ -27,7 +27,7 @@ let remote_finish_watch = tg --url $remote.url --token $root_token checkpoint wa
 let path = artifact {
 	tangram.ts: 'export default function () { return tg.file("runner output"); }',
 }
-let spawned = tg --url $local.url build --remote --detach --verbose $path | from json
+let spawned = tg --url $local.url build --remote --detach --raw $path | from json
 let process = $spawned.process | split row '?' | first
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
@@ -62,7 +62,7 @@ let wait_job = job spawn {
 }
 tg --url $runner.url checkpoint wait --timeout 10s process.wait.attach $attach_watch | ignore
 tg --url $runner.url checkpoint unwatch process.wait.attach $attach_watch
-let snapshot = tg --url $runner.url process status --remote --timeout 0 $process | from json
+let snapshot = tg --url $runner.url process status --remote --timeout 0 $process | from json | get status
 assert equal $snapshot [started]
 
 # The remote cannot publish completion until both runner readers have returned.

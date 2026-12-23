@@ -12,7 +12,7 @@ let path = artifact {
 	',
 }
 
-let output = tg spawn --verbose --wait --sandbox $path | from json
+let output = tg spawn --raw --wait --sandbox $path | from json
 let process = $output.process
 let sandbox = tg process get $process | from json | get sandbox
 
@@ -25,7 +25,7 @@ success $output
 let outcome = $output.stdout | from json
 assert equal $outcome.error.message "the sandbox task panicked" "waiting for the sandbox should return the error that caused the failure"
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status destroyed
 let process_data = tg process get $process | from json
 assert equal $process_data.status finished

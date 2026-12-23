@@ -34,7 +34,7 @@ let sandbox = tg --url $url --token $root_token sandbox create --wait | referent
 
 # Hold the scheduler's record of the spawn, and spawn into the sandbox. The spawn returns, and the process runs.
 let record = checkpoint watch scheduler.process.record --params { sandbox: $sandbox } --token $root_token --url $url
-let process = timeout 60s tg --url $url --token $root_token process spawn --verbose $'--sandbox=($sandbox)' $command | from json | get process
+let process = timeout 60s tg --url $url --token $root_token process spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint wait $record | ignore
 let outcome = timeout 60s tg --url $url --token $root_token wait $process | from json
 assert equal $outcome.exit 0 "the process should succeed"

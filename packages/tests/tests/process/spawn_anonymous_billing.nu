@@ -17,7 +17,7 @@ let anonymous = {|command| with-env { TANGRAM_CONFIG: $config } { do $command | 
 
 # Root builds a public process.
 let public_path = artifact { tangram.ts: 'export default function () { return "public"; }' }
-let public = tg --token $root build --detach --verbose --public $public_path | from json
+let public = tg --token $root build --detach --raw --public $public_path | from json
 tg --token $root wait $public.process | ignore
 tg --token $root index
 

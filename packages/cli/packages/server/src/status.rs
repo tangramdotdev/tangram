@@ -1,7 +1,10 @@
 use {
 	tangram_cli_core::{
 		Cli,
-		print::{Cell, Table},
+		print::{
+			Cell,
+			record::{self, Record},
+		},
 	},
 	tangram_client::prelude::*,
 	usage_rs as usage,
@@ -11,8 +14,13 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: Fields,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
+
+tangram_cli_core::fields!(manager, pid, status);
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Output {
@@ -32,7 +40,9 @@ pub enum Status {
 	Stopped,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	// Get the status.
 	let client = cli.create_client()?;
 	let status = if client.connect().await.is_ok() {
@@ -58,20 +68,25 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		pid,
 		status,
 	};
-	cli.print_table(&output, args.print, |data| {
-		Ok(Table::record([
-			(
-				"Status",
-				match data.status {
-					Status::Started => Cell::info("started"),
-					Status::Stopped => Cell::muted("stopped"),
-				},
-			),
-			("PID", data.pid.map_or_else(Cell::empty, Cell::number)),
-			("Manager", data.manager.map_or_else(Cell::empty, Cell::text)),
-		]))
-	})
-	.await?;
+	cli.print_record(&output, args.print).await?;
 
 	Ok(())
+}
+
+impl Record for Output {
+	fn fields(&self, _pretty: bool) -> tg::Result<record::Fields> {
+		let mut fields = record::Fields::new();
+		if let Some(manager) = self.manager {
+			fields.insert("manager", Cell::text(manager));
+		}
+		if let Some(pid) = self.pid {
+			fields.insert("pid", Cell::number(pid));
+		}
+		let status = match self.status {
+			Status::Started => Cell::info("started"),
+			Status::Stopped => Cell::muted("stopped"),
+		};
+		fields.insert("status", status);
+		Ok(fields)
+	}
 }

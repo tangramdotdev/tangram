@@ -12,12 +12,17 @@ use {
 /// Get a package's outdated dependencies.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = ".")]
 	pub path: PathBuf,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
+
+tangram_cli_core::columns!(compatible, current, latest, referrer);
 
 #[derive(Debug, Default)]
 pub struct Graph {
@@ -45,7 +50,9 @@ struct Entry {
 	referrer: tg::Referent<()>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	// Find the root.
 	let root = find_root(args.path.clone())
 		.await
@@ -95,7 +102,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			let compatible = client
 				.match_(arg)
 				.await?
-				.data
+				.items
 				.into_iter()
 				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 
@@ -117,7 +124,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			let latest = client
 				.match_(arg)
 				.await?
-				.data
+				.items
 				.into_iter()
 				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 

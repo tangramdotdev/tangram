@@ -19,7 +19,7 @@ let runner = server spawn --name runner --config {
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.token },
 }
-let alice = tg --url $runner.url login --verbose --name alice | from json
+let alice = tg --url $runner.url login --raw --name alice | from json
 tg --url $runner.url --token $alice.token remote put default $remote.url
 let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default () => "output";' }
@@ -27,7 +27,7 @@ let id = checkin push $remote $path --token $root_token
 let process = tg --url $remote.url --token $root_token build --detach $id | referent node
 tg --url $runner.url --token $root_token checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
-let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --verbose --name alice | from json
+let remote_alice = tg --url $runner.url --token $alice.token login --remote=default --raw --name alice | from json
 tg --url $remote.url --token $root_token grant $remote_alice.user.id process_node $process
 tg --url $runner.url --token $root_token grant $alice.user.id process_node $process
 tg --url $remote.url --token $root_token index --database

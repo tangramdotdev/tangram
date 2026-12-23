@@ -1,8 +1,4 @@
-use {
-	tangram_cli_core::{Cli, print::Table},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Log in.
 #[derive(Clone, Debug, usage::Args)]
@@ -11,21 +7,20 @@ pub struct Args {
 	pub email: Option<String>,
 
 	#[usage(flatten)]
+	pub fields: super::get::Fields,
+
+	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(hide, long, short)]
 	pub name: Option<tg::Specifier>,
 
-	/// Print the token and user.
-	#[usage(long)]
-	pub verbose: bool,
-
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_table()?;
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 
@@ -66,14 +61,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 
 	// Print the output.
-	if args.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.user, args.print, |data| {
-			Ok(super::get::render(data))
-		})
-		.await?;
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
 	}
+	cli.print_record(&output.user, args.print).await?;
 
 	Ok(())
 }

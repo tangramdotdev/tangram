@@ -9,7 +9,8 @@ let local = server spawn --busybox --name local --config {
 
 # Create the group and the secret through the local server, which creates them on the remote.
 tg --url $local.url group create team
-let checksum = "s3cr3t" | tg --url $local.url secret create team/key | str trim
+"s3cr3t" | tg --url $local.url secret create team/key | ignore
+let checksum = $"sha256:("s3cr3t" | hash sha256)"
 assert equal (tg --url $remote.url secret read team/key) "s3cr3t" "the secret should be created on the remote"
 assert equal (tg --url $local.url secret read team/key) "s3cr3t" "the local server should read the secret from the remote"
 assert equal (tg --url $local.url secret get --checksum $checksum team/key | from json | get specifier) "team/key" "the local server should get the secret from the remote"

@@ -6,15 +6,15 @@ let remote_team = server spawn --name remote-team
 let remote_org = server spawn --name remote-org
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id write team
 tg --token $bob.token remote put --principal team shared $remote_team.url
 
-let team_remotes = tg --token $bob.token remote list --principal team --expand | from json | get data
+let team_remotes = tg --token $bob.token remote list --principal team --all-columns | from json
 assert equal ($team_remotes | get name) [shared]
 assert equal ($team_remotes | get url) [$remote_team.url]
 
@@ -42,11 +42,11 @@ let path = artifact {
 		}
 	'
 }
-let parent = tg --token $alice.token run --network=true --detach --verbose --owner team $path | from json
+let parent = tg --token $alice.token run --network=true --detach --raw --owner team $path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
 let token = tg --token $alice.token log $parent.process | str trim
 
-let process_remotes = tg --token $token remote list --expand | from json | get data
+let process_remotes = tg --token $token remote list --all-columns | from json
 assert equal ($process_remotes | get name) [shared]
 assert equal ($process_remotes | get url) [$remote_team.url]
 

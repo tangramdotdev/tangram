@@ -21,12 +21,12 @@ let command = tg build $'($path)#hello' | str trim
 
 # Fill the runner, so that the process waits in the queue.
 let sandbox = tg sandbox create --wait --cpu 1 | referent node
-let first = tg process spawn --verbose --sandbox=true $command | from json
+let first = tg process spawn --raw --sandbox=true $command | from json
 assert equal (tg get $first.process | from json | get status) queued
 
 # A second spawn of the same command is a cache hit with its own lease.
 tg index
-let second = tg process spawn --verbose --sandbox=true $command | from json
+let second = tg process spawn --raw --sandbox=true $command | from json
 assert equal $second.process $first.process
 assert equal $second.cached true
 assert not equal $second.lease $first.lease

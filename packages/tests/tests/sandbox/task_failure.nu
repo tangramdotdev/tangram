@@ -15,5 +15,5 @@ success $output
 let outcome = $output.stdout | from json
 assert equal $outcome.error.message "the sandbox task panicked" "waiting for the sandbox should return the error that caused the failure"
 
-let data = tg sandbox get $sandbox | from json | get data
+let data = tg sandbox get $sandbox | from json
 assert equal $data.status destroyed

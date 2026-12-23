@@ -39,7 +39,7 @@ let command = tg --url $remote.url --token $root_token build $'($id)#append' | s
 let take = checkpoint watch runner.sandbox.pool.take --url $runner.url
 let handoff = checkpoint watch scheduler.boot.handoff --token $root_token --url $remote.url
 let connected = checkpoint watch sandbox.control.index.submitted --token $root_token --url $remote.url
-let process = tg --url $remote.url --token $root_token spawn --sandbox --ttl 1h --verbose $command | from json | get process
+let process = tg --url $remote.url --token $root_token spawn --sandbox --ttl 1h --raw $command | from json | get process
 let sandbox = tg --url $remote.url --token $root_token process get $process | from json | get sandbox
 checkpoint wait $take | ignore
 checkpoint pass $handoff | ignore
@@ -55,7 +55,7 @@ advance_time $remote 4sec
 checkpoint pass $expired | ignore
 checkpoint unwatch $expired
 tg --url $remote.url --token $root_token index
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the scheduler should stop the sandbox when it declares the runner dead"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the scheduler should stop the sandbox when it declares the runner dead"
 
 # Start the sandbox again while the runner is cut off, so that the scheduler holds the sandbox's next boot for the runner.
 let start = job spawn {
@@ -86,6 +86,6 @@ assert ($outcome.exit != 0) "the process should fail"
 let output = timeout 60s tg --url $remote.url --token $root_token run $'--sandbox=($sandbox)' $command | complete
 success $output "the run should succeed"
 assert equal ($output.stdout | lines) [ran] "the command should run once"
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status started "the sandbox should be started"
 assert equal $data.boot 1 "the sandbox should be at its second boot"

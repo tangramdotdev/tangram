@@ -6,9 +6,9 @@ let config = { authentication: { users: { providers: { insecure: true } } } }
 let instance = instance --cloud --primary-region a --regions $regions --config $config
 let a = server spawn --name a --instance $instance --region a --url (instance region url $instance a)
 let b = server spawn --name b --instance $instance --region b --url (instance region url $instance b)
-let alice = tg --url $a.url login --verbose --name alice | from json
-let bob = tg --url $a.url login --verbose --name bob | from json
-let eve = tg --url $a.url login --verbose --name eve | from json
+let alice = tg --url $a.url login --raw --name alice | from json
+let bob = tg --url $a.url login --raw --name bob | from json
+let eve = tg --url $a.url login --raw --name eve | from json
 
 # Alice and Bob store identical bytes in different regions.
 let value = 'tg.directory({ "file": tg.file("contents") })'

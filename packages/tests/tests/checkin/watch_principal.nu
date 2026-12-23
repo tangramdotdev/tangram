@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A watched checkin is scoped to its principal, so one user cannot reuse another user's authorized dependency solutions.
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 # Alice creates a private tagged dependency in her namespace.
 let secret_path = artifact {

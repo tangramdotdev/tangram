@@ -23,7 +23,7 @@ let remote = server spawn --name remote --config {
 	verification: { permissions: { initial: $searches, final: $searches } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Give the runner room for the scheduled process and its shortcut child.
 let runner = server spawn --name runner --config {

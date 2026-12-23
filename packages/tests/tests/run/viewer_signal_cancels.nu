@@ -31,7 +31,7 @@ for entry in ([
 	let run = job spawn {
 		let job_id = job id
 		let output = (
-			^bash -c 'echo "$$" > "$1"; exec "$2" run --sandbox --view inline "$3"' _ $pid_path $tangram $path
+			^bash -c 'echo "$$" > "$1"; exec "$2" --no-quiet run --sandbox --view inline "$3"' _ $pid_path $tangram $path
 			| complete
 		)
 		$output | job send --tag $job_id 0
@@ -47,13 +47,13 @@ for entry in ([
 	tg checkpoint continue process.wait.attach $watch $entry.index
 	let output = job recv --tag $run --timeout 10sec
 	assert equal $output.exit_code $case.exit "the viewer should preserve the signal exit code"
-	assert equal (tg process status --timeout 0 $process | from json | last) "finished" "the process should be finished when the viewer exits"
+	assert equal (tg process status --timeout 0 $process | from json | get status | last) "finished" "the process should be finished when the viewer exits"
 
 	let outcome = tg wait $process | from json
 	assert equal $outcome.exit 1 "exiting the viewer should cancel the process"
 	assert ($outcome.error? | is-not-empty) "the cancelled process should have an error"
 	tg wait $sandbox
-	let state = tg sandbox get $sandbox | from json | get data
+	let state = tg sandbox get $sandbox | from json
 	assert equal $state.status "destroyed" "cancelling the process should destroy its sandbox"
 }
 tg checkpoint unwatch process.wait.attach $watch

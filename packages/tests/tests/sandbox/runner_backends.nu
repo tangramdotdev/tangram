@@ -33,7 +33,7 @@ for kind in [builtin bubblewrap gvisor-systrap gvisor-kvm] {
     success $output $"($kind): the sandbox workload should succeed"
     let sandbox = $output.stdout | str trim
     tg sandbox wait $sandbox | ignore
-    let data = tg sandbox get $sandbox | from json | get data
+    let data = tg sandbox get $sandbox | from json
     assert equal $data.status destroyed
     assert ($data.usage.cpu.consumption > 0) $"($kind): the workload CPU should be accounted"
 }

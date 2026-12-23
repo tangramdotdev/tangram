@@ -10,8 +10,8 @@ let remote = server spawn --name remote --config {
 	authentication: { users: { providers: { insecure: true } } },
 	secrets: { keys: [{ id: a, path: ($keys | path join a) }] },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
-let bob = tg --url $remote.url login --verbose --name bob | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
+let bob = tg --url $remote.url login --raw --name bob | from json
 
 let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { url: $remote.url, token: $alice.token } },

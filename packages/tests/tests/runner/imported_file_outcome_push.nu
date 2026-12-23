@@ -20,7 +20,7 @@ let runner = server spawn --name runner --config {
 	verification: { permissions: { initial: false, final: false } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.token },
 }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Load the module on the runner without opening the file it imports.
 let module = 'import file from "./hello.txt" with { type: "file" }; export default file;'

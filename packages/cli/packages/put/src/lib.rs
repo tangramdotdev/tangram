@@ -21,7 +21,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::Options,
+	pub print: tangram_cli_core::print::ReferentOptions,
 
 	/// Grant public read access.
 	#[usage(long)]
@@ -39,6 +39,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			data: args.input,
 			location: args.location,
 			public: args.public,
+			raw: args.print.raw,
 		};
 		tangram_cli_process::put::run(cli, args).await?;
 	} else {

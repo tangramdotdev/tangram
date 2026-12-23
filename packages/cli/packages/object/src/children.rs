@@ -12,10 +12,15 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub columns: Columns,
+
+	#[usage(flatten)]
 	pub options: Options,
 
 	pub reference: tg::Reference,
 }
+
+tangram_cli_core::columns!(id; scalar: true);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
@@ -26,7 +31,9 @@ pub struct Options {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.options.print)?;
+
 	let mut options = args.options;
 	options
 		.locations

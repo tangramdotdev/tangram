@@ -6,12 +6,12 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
 	usage: true,
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 let path = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }
 
 # Alice creates a public cache entry.
-let alice_spawn = tg --token $alice.token process spawn --sandbox --verbose --public $path | from json
+let alice_spawn = tg --token $alice.token process spawn --sandbox --raw --public $path | from json
 tg --token $alice.token wait $alice_spawn.process
 let alice_sandbox = tg --token $alice.token process get $alice_spawn.process | from json | get sandbox
 tg --token $alice.token wait $alice_sandbox
@@ -25,7 +25,7 @@ if $nu.os-info.name == 'linux' {
 }
 
 # Eve reuses Alice's process rather than creating one of her own.
-let eve_spawn = tg --token $eve.token process spawn --sandbox --cached=true --verbose $path | from json
+let eve_spawn = tg --token $eve.token process spawn --sandbox --cached=true --raw $path | from json
 tg --token $eve.token wait $eve_spawn.process
 assert ($eve_spawn.cached? | default false) "Eve should get a cache hit"
 assert equal $eve_spawn.process $alice_spawn.process

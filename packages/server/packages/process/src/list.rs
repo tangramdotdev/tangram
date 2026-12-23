@@ -3,7 +3,7 @@ use {
 	futures::future::try_join_all,
 	tangram_client::prelude::*,
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, authorization::cache},
 };
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -16,7 +16,7 @@ enum Cursor {
 }
 
 struct Page {
-	data: Vec<tg::process::get::Output>,
+	items: Vec<tg::process::list::Item>,
 	next: Option<Cursor>,
 }
 
@@ -81,21 +81,21 @@ impl Component {
 			.iter()
 			.filter_map(|page| page.next.clone())
 			.min_by_key(Cursor::key);
-		let mut data = pages
+		let mut items = pages
 			.into_iter()
-			.flat_map(|page| page.data)
+			.flat_map(|page| page.items)
 			.filter(|item| {
 				bound
 					.as_ref()
 					.is_none_or(|bound| item_key(item) <= bound.key())
 			})
 			.collect::<Vec<_>>();
-		data.sort_by_key(item_key);
+		items.sort_by_key(item_key);
 
 		// Select the page and create the continuation cursor.
-		let next = if data.len() > limit {
-			data.truncate(limit);
-			let item = data.last().unwrap();
+		let next = if items.len() > limit {
+			items.truncate(limit);
+			let item = items.last().unwrap();
 			Some(Cursor::V0 {
 				process: item.data.id.clone(),
 				status: item.data.status,
@@ -107,11 +107,7 @@ impl Component {
 			.as_ref()
 			.map(tangram_server_core::cursor::serialize)
 			.transpose()?;
-		let data = data
-			.into_iter()
-			.map(|output| item(output, arg.expand))
-			.collect();
-		let output = tg::process::list::Output { cursor, data };
+		let output = tg::process::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -172,8 +168,8 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = output
-			.data
+		let items = output
+			.items
 			.into_iter()
 			.filter_map(|(process, data)| {
 				if process
@@ -183,12 +179,9 @@ impl Component {
 				{
 					return None;
 				}
-				let output = tg::process::get::Output {
-					availability: None,
+				let output = tg::process::list::Item {
 					data,
 					location: Some(location.clone()),
-					metadata: None,
-					permissions: tg::authorization::permission::process::Set::empty(),
 				};
 				Some(output)
 			})
@@ -198,7 +191,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
-		let args = data.iter().map(|output| {
+		let args = items.iter().map(|output| {
 			tangram_server_core::verify::Arg::new(output.data.id.clone()).required(permission)
 		});
 		let authorizations = session
@@ -207,15 +200,14 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
 		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
-		for (mut output, permissions) in std::iter::zip(data, authorizations) {
+		for (output, permissions) in std::iter::zip(items, authorizations) {
 			if !permissions.permissions.contains(permission) {
 				continue;
 			}
-			output.permissions = tg::authorization::permission::process::Set::NODE;
 			authorized.push(output);
 		}
 		let page = Page {
-			data: authorized,
+			items: authorized,
 			next,
 		};
 
@@ -254,7 +246,6 @@ impl Component {
 		let arg = tg::process::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(location.clone().into()),
 			owner: arg.owner.clone(),
@@ -264,8 +255,8 @@ impl Component {
 			|error| tg::error!(!error, region = %region, "failed to list the processes"),
 		)?;
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
-			Self::cache_remote_process_permissions(session, output, true).await;
+		for output in &mut page.items {
+			Self::cache_listed_process(session, &output.data.id).await;
 			output.location = Some(location.clone());
 		}
 		Ok(page)
@@ -307,7 +298,6 @@ impl Component {
 		let arg = tg::process::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
@@ -325,12 +315,22 @@ impl Component {
 			region: None,
 		});
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
-			Self::cache_remote_process_permissions(session, output, trusted).await;
+		for output in &mut page.items {
+			if trusted {
+				Self::cache_listed_process(session, &output.data.id).await;
+			}
 			output.location = Some(location.clone());
 		}
 
 		Ok(page)
+	}
+
+	async fn cache_listed_process(session: &Session, id: &tg::process::Id) {
+		let permission = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Node,
+		);
+		let arg = cache::Arg::new(id.clone(), [permission]);
+		session.cache_permissions(arg).await;
 	}
 
 	pub(crate) async fn list_processes_request(
@@ -394,34 +394,12 @@ impl TryFrom<tg::process::list::Output> for Page {
 			.as_deref()
 			.map(tangram_server_core::cursor::deserialize::<Cursor>)
 			.transpose()?;
-		let data = output
-			.data
-			.into_iter()
-			.map(|item| match item {
-				tg::Either::Left(output) => Ok(output),
-				tg::Either::Right(_) => Err(tg::error!("expected an expanded process")),
-			})
-			.collect::<tg::Result<_>>()?;
-		let page = Self { data, next };
+		let items = output.items;
+		let page = Self { items, next };
 		Ok(page)
 	}
 }
 
-fn item(output: tg::process::get::Output, expand: bool) -> tg::process::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent {
-		node: output.data.id,
-		options,
-	};
-	tg::Either::Right(referent)
-}
-
-fn item_key(output: &tg::process::get::Output) -> (String, tg::process::Id) {
+fn item_key(output: &tg::process::list::Item) -> (String, tg::process::Id) {
 	(output.data.status.to_string(), output.data.id.clone())
 }

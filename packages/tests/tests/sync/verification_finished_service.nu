@@ -7,8 +7,8 @@ let remote_destination = server spawn --name remote-destination --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: { service: { attempt_ttl: 0.1, request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } } },
 }
-let alice = tg --url $remote_destination.url login --verbose --name alice | from json
-let bob = tg --url $remote_destination.url login --verbose --name bob | from json
+let alice = tg --url $remote_destination.url login --raw --name alice | from json
+let bob = tg --url $remote_destination.url login --raw --name bob | from json
 let local_source = server spawn --name local-source --config {
 	remotes: { default: { token: $alice.token, url: $remote_destination.url } },
 }

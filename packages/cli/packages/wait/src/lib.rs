@@ -4,6 +4,9 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
+	pub fields: tangram_cli_process::wait::Fields,
+
+	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
@@ -13,6 +16,8 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
+
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let locations = args.locations;
@@ -33,6 +38,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			tangram_cli_process::wait::run_inner(cli, process, options).await?;
 		},
 		tg::id::Kind::Sandbox => {
+			tangram_cli_sandbox::wait::Fields::default().apply(&mut args.print)?;
 			let sandbox = tg::Referent::new(id.try_into()?, referent.options);
 			let sandbox = tg::Sandbox::with_referent(sandbox);
 			let options = tangram_cli_sandbox::wait::Options {

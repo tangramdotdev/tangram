@@ -68,10 +68,7 @@ impl Component {
 		};
 
 		// Create the output.
-		let output = tg::watch::list::Output {
-			cursor,
-			data: items,
-		};
+		let output = tg::watch::list::Output { cursor, items };
 
 		Ok(output)
 	}

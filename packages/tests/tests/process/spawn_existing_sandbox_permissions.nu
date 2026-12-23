@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A user's process in an existing sandbox can be read, waited on, and canceled by the user and not read by another user, and a public process in the sandbox can be read by an anonymous client.
 
 let server = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 
 # Run a command as an anonymous client.
 let config = mktemp
@@ -13,8 +13,8 @@ let anonymous = {|command| with-env { TANGRAM_CONFIG: $config } { do $command | 
 
 # Alice spawns a private and a public process in her sandbox, so that only their permissions authorize them.
 let sandbox = tg --token $alice.token sandbox create | referent node
-let private = tg --token $alice.token spawn --verbose $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'while :; do :; done' | from json
-let public = tg --token $alice.token spawn --verbose --public $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'while :; do :; done' | from json
+let private = tg --token $alice.token spawn --raw $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'while :; do :; done' | from json
+let public = tg --token $alice.token spawn --raw --public $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'while :; do :; done' | from json
 tg index
 
 # Alice can read her private process, and Eve and an anonymous client cannot.

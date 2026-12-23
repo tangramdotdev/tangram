@@ -16,7 +16,7 @@ enum Cursor {
 }
 
 struct Page {
-	data: Vec<tg::sandbox::get::Output>,
+	items: Vec<tg::sandbox::list::Item>,
 	next: Option<Cursor>,
 }
 
@@ -81,21 +81,21 @@ impl Component {
 			.iter()
 			.filter_map(|page| page.next.clone())
 			.min_by_key(Cursor::key);
-		let mut data = pages
+		let mut items = pages
 			.into_iter()
-			.flat_map(|page| page.data)
+			.flat_map(|page| page.items)
 			.filter(|output| {
 				bound
 					.as_ref()
 					.is_none_or(|bound| output_key(output) <= bound.key())
 			})
 			.collect::<Vec<_>>();
-		data.sort_by_key(output_key);
+		items.sort_by_key(output_key);
 
 		// Select the page and create the continuation cursor.
-		let next = if data.len() > limit {
-			data.truncate(limit);
-			data.last().map(|output| Cursor::V0 {
+		let next = if items.len() > limit {
+			items.truncate(limit);
+			items.last().map(|output| Cursor::V0 {
 				sandbox: output.data.id.clone(),
 				status: output.data.status,
 			})
@@ -106,11 +106,7 @@ impl Component {
 			.as_ref()
 			.map(tangram_server_core::cursor::serialize)
 			.transpose()?;
-		let data = data
-			.into_iter()
-			.map(|output| item(output, arg.expand))
-			.collect();
-		let output = tg::sandbox::list::Output { cursor, data };
+		let output = tg::sandbox::list::Output { cursor, items };
 
 		Ok(output)
 	}
@@ -171,8 +167,8 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		});
-		let data = output
-			.data
+		let items = output
+			.items
 			.into_iter()
 			.filter_map(|(_, sandbox)| {
 				let data = sandbox.data?;
@@ -183,7 +179,7 @@ impl Component {
 				{
 					return None;
 				}
-				let output = tg::sandbox::get::Output {
+				let output = tg::sandbox::list::Item {
 					data: data.data,
 					location: Some(location.clone()),
 				};
@@ -195,7 +191,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
-		let args = data.iter().map(|output| {
+		let args = items.iter().map(|output| {
 			tangram_server_core::verify::Arg::new(output.data.id.clone()).required(permission)
 		});
 		let authorizations = session
@@ -204,14 +200,14 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the sandboxes"))?;
 		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
-		for (output, permissions) in std::iter::zip(data, authorizations) {
+		for (output, permissions) in std::iter::zip(items, authorizations) {
 			if !permissions.permissions.contains(permission) {
 				continue;
 			}
 			authorized.push(output);
 		}
 		let page = Page {
-			data: authorized,
+			items: authorized,
 			next,
 		};
 
@@ -250,7 +246,6 @@ impl Component {
 		let arg = tg::sandbox::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(location.clone().into()),
 			owner: arg.owner.clone(),
@@ -260,7 +255,7 @@ impl Component {
 			|error| tg::error!(!error, region = %region, "failed to list the sandboxes"),
 		)?;
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
+		for output in &mut page.items {
 			output.location = Some(location.clone());
 		}
 		Ok(page)
@@ -302,7 +297,6 @@ impl Component {
 		let arg = tg::sandbox::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
-			expand: true,
 			limit: Some(u64::try_from(limit).unwrap()),
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
@@ -320,7 +314,7 @@ impl Component {
 			region: None,
 		});
 		let mut page = Page::try_from(output)?;
-		for output in &mut page.data {
+		for output in &mut page.items {
 			output.location = Some(location.clone());
 		}
 
@@ -388,34 +382,12 @@ impl TryFrom<tg::sandbox::list::Output> for Page {
 			.as_deref()
 			.map(tangram_server_core::cursor::deserialize::<Cursor>)
 			.transpose()?;
-		let data = output
-			.data
-			.into_iter()
-			.map(|item| match item {
-				tg::Either::Left(output) => Ok(output),
-				tg::Either::Right(_) => Err(tg::error!("expected an expanded sandbox")),
-			})
-			.collect::<tg::Result<_>>()?;
-		let page = Self { data, next };
+		let items = output.items;
+		let page = Self { items, next };
 		Ok(page)
 	}
 }
 
-fn output_key(output: &tg::sandbox::get::Output) -> (String, tg::sandbox::Id) {
+fn output_key(output: &tg::sandbox::list::Item) -> (String, tg::sandbox::Id) {
 	(output.data.status.to_string(), output.data.id.clone())
-}
-
-fn item(output: tg::sandbox::get::Output, expand: bool) -> tg::sandbox::list::Item {
-	if expand {
-		return tg::Either::Left(output);
-	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent {
-		node: output.data.id,
-		options,
-	};
-	tg::Either::Right(referent)
 }

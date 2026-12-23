@@ -4,16 +4,16 @@ use ../../util/test.nu *
 
 let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
+let eve = tg login --raw --name eve | from json
 
 tg --token $alice.token group create team
 tg --token $alice.token grant $bob.user.id write team
 
 let team = tg --token $bob.token group get team | from json
 let sandbox = tg --token $bob.token sandbox create --owner team --no-network | referent node
-let data = tg --token $bob.token sandbox get $sandbox | from json | get data
+let data = tg --token $bob.token sandbox get $sandbox | from json
 
 assert equal $data.owner $team.id "the sandbox should store the resolved owner"
 success (tg --token $alice.token sandbox get $sandbox | complete) "Alice should get a sandbox owned by her group"

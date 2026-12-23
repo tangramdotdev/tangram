@@ -17,6 +17,9 @@ use {
 /// Publish packages with their transitive source dependencies.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(flatten)]
+	pub columns: Columns,
+
 	#[usage(default = "false", long)]
 	pub dry_run: bool,
 
@@ -61,6 +64,12 @@ pub struct Args {
 	#[usage(default = "false", long)]
 	pub update_interfaces: bool,
 }
+
+tangram_cli_core::columns!(
+	id, builds, path, tag;
+	aliases: &[("id", "/referent/node")],
+	rows: tangram_cli_core::print::selection::Rows::Flatten
+);
 
 /// The builds that a package's metadata requests.
 #[derive(Clone, Debug, Default)]
@@ -123,7 +132,9 @@ struct Item {
 	tag: tg::Specifier,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	let client = cli.client().await?;
 
 	// Reject a tag override for more than one package.
@@ -215,6 +226,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 
 	// Print the plan if this is a dry run.
 	if args.dry_run {
+		let pretty = args.print.style.pretty_table();
 		cli.print_table(&plan, args.print, |plan| {
 			let mut table = Table::new(["Tag", "ID", "Path", "Builds"]);
 			for step in plan {
@@ -223,13 +235,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 					Step::Item(item) => std::slice::from_ref(item),
 				};
 				for item in items {
+					let builds = Cell::structured(&item.builds, pretty)?;
 					table.push(Row::new([
 						Cell::text(&item.tag),
 						Cell::id(&item.referent.node),
 						item.path
 							.as_ref()
 							.map_or_else(Cell::empty, |path| Cell::text(path.display())),
-						Cell::number(item.builds.len()),
+						builds,
 					]));
 				}
 			}
@@ -381,19 +394,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.render_progress_stream(stream)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push items"))?;
-
-	let processes = output.skipped.processes;
-	let objects = output.skipped.objects;
-	let bytes = byte_unit::Byte::from_u64(output.skipped.bytes)
-		.get_appropriate_unit(byte_unit::UnitType::Decimal);
-	let message = format!("skipped {processes} processes, {objects} objects, {bytes:#.1}");
-	cli.print_info_message(&message);
-	let processes = output.transferred.processes;
-	let objects = output.transferred.objects;
-	let bytes = byte_unit::Byte::from_u64(output.transferred.bytes)
-		.get_appropriate_unit(byte_unit::UnitType::Decimal);
-	let message = format!("transferred {processes} processes, {objects} objects, {bytes:#.1}");
-	cli.print_info_message(&message);
+	tangram_cli_push::print_summary(cli, &output);
 
 	// Put tags on the remote.
 	let tags = tags
@@ -495,9 +496,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.push(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push the builds"))?;
-	cli.render_progress_stream(stream)
+	let output = cli
+		.render_progress_stream(stream)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push the builds"))?;
+	tangram_cli_push::print_summary(cli, &output);
 
 	// Put the build tags on the remote.
 	let tags = build_tags
@@ -956,9 +959,11 @@ async fn push_tag_ancestors(
 			.push(arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to push tag ancestors"))?;
-		cli.render_progress_stream(stream)
+		let output = cli
+			.render_progress_stream(stream)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to push tag ancestors"))?;
+		tangram_cli_push::print_summary(cli, &output);
 	}
 
 	Ok(())

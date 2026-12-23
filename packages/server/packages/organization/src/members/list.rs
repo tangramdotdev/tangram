@@ -174,13 +174,13 @@ impl Component {
 		};
 
 		// Create the output.
-		let data = rows
+		let items = rows
 			.into_iter()
 			.map(|row| row.member.try_into())
 			.collect::<tg::Result<_>>()?;
 
 		Ok(ControlFlow::Break(
-			tg::organization::members::list::Output { cursor, data },
+			tg::organization::members::list::Output { cursor, items },
 		))
 	}
 

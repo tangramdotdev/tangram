@@ -155,9 +155,7 @@ impl Server {
 
 	/// Log in a user with the insecure provider.
 	pub async fn login(&self, name: &str) -> tg::Result<tg::user::login::wait::Output> {
-		let output = self
-			.tg(None, ["login", "--verbose", "--name", name])
-			.await?;
+		let output = self.tg(None, ["login", "--raw", "--name", name]).await?;
 		deserialize(&output)
 	}
 
@@ -182,7 +180,7 @@ impl Server {
 		I: IntoIterator<Item = S>,
 		S: AsRef<OsStr>,
 	{
-		let args = ["spawn", "--verbose"]
+		let args = ["spawn", "--raw"]
 			.into_iter()
 			.map(|arg| OsStr::new(arg).to_owned())
 			.chain(args.into_iter().map(|arg| arg.as_ref().to_owned()));

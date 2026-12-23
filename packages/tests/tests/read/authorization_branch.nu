@@ -7,7 +7,7 @@ let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 	verification: { permissions: { final: false, initial: false } }
 }
-let bob = tg login --verbose --name bob | from json
+let bob = tg login --raw --name bob | from json
 let module = artifact {
 	tangram.ts: '
 		export default () => tg.Blob.branch(tg.Blob.branch("a", "b"), tg.Blob.branch("c", "d"));

@@ -14,7 +14,7 @@ let runner = server spawn --name runner --config {
 }
 
 let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) started
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) started
 
 # Kill the runner and then the remote, and start the remote again without the runner.
 let runner_pid = server_pid $runner.directory
@@ -25,6 +25,6 @@ wait_for_exit $remote.pid
 let remote = server start $remote
 success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should stop"
 
-let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data
+let data = tg --url $remote.url --token $root_token sandbox get $sandbox | from json
 assert equal $data.status stopped "the restarted server should stop the dead runner's sandbox"
 assert equal $data.error.message "server restarted"

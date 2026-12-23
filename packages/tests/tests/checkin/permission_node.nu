@@ -7,8 +7,8 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	remotes: {}
 }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 
 let dependency = tg --token $alice.token put 'tg.directory({ "value": tg.file("node") })' | referent node
 tg --token $alice.token index

@@ -6,7 +6,7 @@ let root = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 }
-let bob = tg login --verbose --name bob | from json
+let bob = tg login --raw --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let host = $'((^uname -m | str trim | str replace arm64 aarch64))-((^uname -s | str trim | str lowercase))'
 

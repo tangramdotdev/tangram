@@ -31,11 +31,12 @@ console-subscriber = { workspace = true }
 crossterm = { workspace = true }
 derive_more = { workspace = true }
 futures = { workspace = true }
+humantime = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-indexmap = { workspace = true }
+indexmap = { workspace = true, features = ["serde"] }
 jiff = { workspace = true }
 libc = { workspace = true }
 maml = { workspace = true }

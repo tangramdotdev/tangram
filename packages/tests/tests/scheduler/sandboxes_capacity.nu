@@ -19,7 +19,7 @@ let path = artifact {
 # Pause each process before it starts, and let the parent start.
 let start = checkpoint watch runner.process.start
 let unplaced = checkpoint watch scheduler.sandbox.unplaced
-let root = tg build --detach --verbose $path | from json | get process
+let root = tg build --detach --raw $path | from json | get process
 let parent = checkpoint pass $start
 
 # Pause the first child before it starts, while it borrows the parent's capacity.
@@ -42,10 +42,10 @@ assert equal (checkpoint count $start) 2 'only the parent and one child should h
 # Each later child starts only after every earlier child has finished.
 checkpoint continue $start $first.hit
 let second = checkpoint wait $start --after $first.hit
-assert equal (tg process status --timeout 0 $first.params.process | from json) ["finished"] 'the second child should start after the first child finished'
+assert equal (tg process status --timeout 0 $first.params.process | from json | get status) ["finished"] 'the second child should start after the first child finished'
 checkpoint continue $start $second.hit
 let third = checkpoint wait $start --after $second.hit
-assert equal (tg process status --timeout 0 $second.params.process | from json) ["finished"] 'the third child should start after the second child finished'
+assert equal (tg process status --timeout 0 $second.params.process | from json | get status) ["finished"] 'the third child should start after the second child finished'
 checkpoint unwatch $start
 
 let output = timeout 30s tg wait $root | complete

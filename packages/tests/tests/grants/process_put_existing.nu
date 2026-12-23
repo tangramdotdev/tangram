@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # PUT with matching process data and children grants node permission. PUT with a different exit code fails.
 let root_token = random chars
 let local = server spawn --config { authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } } }
-let alice = tg login --verbose --name alice | from json
-let bob = tg login --verbose --name bob | from json
+let alice = tg login --raw --name alice | from json
+let bob = tg login --raw --name bob | from json
 let process = "pcs_00081061050r3gg28a1c60t3gf20"
 let data = {
 	children: [],
@@ -22,13 +22,13 @@ let missing = $data | reject id | to json
 failure (tg --token $alice.token process put $missing | complete)
 failure ($missing | tg --token $alice.token put --kind process | complete)
 
-tg --token $alice.token process put ($data | to json)
+assert equal (tg --token $alice.token process put --raw ($data | to json) | from json) {}
 assert equal (tg --token $alice.token process get $process | from json | get id) $process
 failure (tg --token $bob.token process put ($data | upsert exit 1 | to json) | complete)
 failure (tg --token $bob.token process get $process | complete)
 tg --token $bob.token process put ($data | reject children | to json)
 failure (tg --token $bob.token process get $process | complete)
-$data | to json | tg --token $bob.token put --kind process
+assert equal ($data | to json | tg --token $bob.token put --kind process --raw | from json) {}
 success (tg --token $bob.token process get $process | complete)
 
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand

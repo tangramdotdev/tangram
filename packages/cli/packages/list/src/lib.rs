@@ -1,12 +1,4 @@
-use {
-	std::time::Duration,
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {std::time::Duration, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List nodes.
 #[derive(Clone, Debug, usage::Args)]
@@ -18,6 +10,9 @@ pub struct Args {
 	/// Only use cached remote results. Do not fetch from remotes.
 	#[usage(long)]
 	pub cached: bool,
+
+	#[usage(flatten)]
+	pub columns: Columns,
 
 	/// Continue from this cursor.
 	#[usage(long)]
@@ -34,9 +29,6 @@ pub struct Args {
 	pub locations: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
-	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(long)]
@@ -50,6 +42,8 @@ pub struct Args {
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
 }
+
+tangram_cli_core::columns!(id, parent, specifier, target; aliases: &[("id", "/node/node")]);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Entries {
@@ -133,7 +127,9 @@ pub struct TimeToLive {
 	pub time_to_live: Option<Duration>,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	// Get the node.
 	let node = if let Some(reference) = &args.reference {
 		let reference = args.locations.apply_to_reference(reference);
@@ -161,6 +157,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.and_then(|node| node.options.location.clone())
 		.map(Into::into)
 		.or_else(|| args.locations.get());
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::list::Arg {
 		cached: args.cached,
 		cursor: args.cursor,
@@ -182,27 +179,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		client.list(arg).await
 	}
 	.map_err(|error| tg::error!(!error, reference = ?args.reference, "failed to list entries"))?;
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["Specifier", "ID", "Target"]);
-			for item in items {
-				table.push(Row::new([
-					Cell::text(&item.specifier),
-					Cell::id(&item.node.node),
-					item.target
-						.as_ref()
-						.map_or_else(Cell::empty, |target| Cell::id(&target.node)),
-				]));
-			}
-			Ok(table)
-		})
-		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
+	cli.print_records(&output.items, args.print, &["specifier", "id", "target"])
+		.await?;
 	Ok(())
 }
 

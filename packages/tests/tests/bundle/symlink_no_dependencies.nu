@@ -9,5 +9,5 @@ let path = artifact {
 }
 let id = tg build $path | str trim
 
-let bundle_id = tg bundle $id | referent node
+let bundle_id = tg bundle $id
 assert equal $bundle_id $id "bundling a dependency-free symlink should return it unchanged"

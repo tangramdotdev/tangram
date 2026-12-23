@@ -15,9 +15,9 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	object: { permission_ttl: 60 }
 	process: { permission_ttl: 60 }
 }
-let owner = tg login --verbose --name owner | from json
-let reader = tg login --verbose --name reader | from json
-let stranger = tg login --verbose --name stranger | from json
+let owner = tg login --raw --name owner | from json
+let reader = tg login --raw --name reader | from json
+let stranger = tg login --raw --name stranger | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let command = tg --token $root put 'tg.command({"executable":"/bin/true","host":"x86_64-linux"})' | referent node
 let output = tg --token $root put 'tg.directory({"child":tg.file("output")})' | referent node

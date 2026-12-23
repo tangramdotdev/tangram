@@ -6,8 +6,8 @@ use ../../util/checkin.nu reference-access
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
-let alice = tg login --verbose --name alice | from json
-let eve = tg login --verbose --name eve | from json
+let alice = tg login --raw --name alice | from json
+let eve = tg login --raw --name eve | from json
 let directory = artifact {
 	a.tg.ts: 'import "./b.tg.ts";'
 	b.tg.ts: 'import "./a.tg.ts";'

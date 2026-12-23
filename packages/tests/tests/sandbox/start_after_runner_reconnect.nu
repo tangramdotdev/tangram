@@ -49,7 +49,7 @@ checkpoint pass $expired
 checkpoint unwatch $expired
 checkpoint unwatch $heartbeat
 tg --url $remote.url --token $root_token index
-assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get data.status) stopped "the remote should stop the sandbox when the runner expires"
+assert equal (tg --url $remote.url --token $root_token sandbox get $sandbox | from json | get status) stopped "the remote should stop the sandbox when the runner expires"
 
 # Kill the remote and start it again, so that the runner reconnects. The start succeeds once the reconnected runner has stopped the sandbox.
 kill --signal 9 $remote.pid

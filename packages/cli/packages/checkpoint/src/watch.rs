@@ -1,11 +1,4 @@
-use {
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -14,6 +7,9 @@ pub struct Args {
 	/// Count each matching hit without pausing it.
 	#[usage(conflicts = "--panic", long)]
 	pub count: bool,
+
+	#[usage(flatten)]
+	pub fields: Fields,
 
 	/// Panic when a matching hit occurs.
 	#[usage(long)]
@@ -26,8 +22,10 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	args.print.validate_table()?;
+tangram_cli_core::fields!(watch);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
 	let mode = if args.count {
@@ -45,10 +43,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.watch_checkpoint(&args.checkpoint, arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to watch the checkpoint"))?;
-	cli.print_table(&output, args.print, |data| {
-		Ok(Table::record([("Watch", Cell::number(data.watch))]))
-	})
-	.await?;
+	cli.print_record(&output, args.print).await?;
 	Ok(())
 }
 

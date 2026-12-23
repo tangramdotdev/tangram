@@ -9,7 +9,7 @@ let path = artifact {
 }
 
 # The local location implies a sandbox.
-let output = tg run --detach --local --verbose $path | from json
+let output = tg run --detach --local --raw $path | from json
 assert equal $output.location local
 assert ($output.process | str starts-with 'pcs_')
 

@@ -31,5 +31,5 @@ success $output 'the requested storage maximum should be enforced'
 assert equal ($output.stdout | str trim) 'limited'
 tg sandbox destroy $sandbox
 tg sandbox wait $sandbox | ignore
-let usage = tg sandbox get $sandbox | from json | get data.usage
+let usage = tg sandbox get $sandbox | from json | get usage
 assert ($usage.storage.reservation > 0) 'accounting should use the requested storage minimum'

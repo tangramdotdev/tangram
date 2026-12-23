@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Publishing publicly grants anonymous read access to the package and its dependency tags.
 
 let remote = server spawn --name remote --config { authentication: { users: { providers: { insecure: true } } } }
-let alice = tg --url $remote.url login --verbose --name alice | from json
+let alice = tg --url $remote.url login --raw --name alice | from json
 let root_token = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token } }

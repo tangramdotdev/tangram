@@ -1,12 +1,4 @@
-use {
-	std::path::PathBuf,
-	tangram_cli_core::{
-		Cli,
-		print::{Cell, Row, Table},
-	},
-	tangram_client::prelude::*,
-	usage_rs as usage,
-};
+use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// List watches.
 #[derive(Clone, Debug, usage::Args)]
@@ -14,6 +6,9 @@ pub struct Args {
 	/// Fetch all pages.
 	#[usage(long)]
 	pub all: bool,
+
+	#[usage(flatten)]
+	pub columns: Columns,
 
 	/// Continue from this cursor.
 	#[usage(long)]
@@ -23,9 +18,6 @@ pub struct Args {
 	#[usage(long)]
 	pub limit: Option<u64>,
 
-	#[usage(flatten)]
-	pub output: tangram_cli_core::print::OutputOptions,
-
 	/// Filter watches by path.
 	pub path: Option<PathBuf>,
 
@@ -33,7 +25,11 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+tangram_cli_core::columns!(id, options, path);
+
+pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
+	args.columns.apply(&mut args.print)?;
+
 	// List the watches.
 	let client = cli.client().await?;
 	let path = match args.path {
@@ -44,6 +40,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		),
 		None => None,
 	};
+	args.print.pagination.previous = args.cursor.is_some();
 	let arg = tg::watch::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
@@ -57,24 +54,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	.map_err(|error| tg::error!(!error, "failed to list the watches"))?;
 
 	// Print the output.
-	if args.output.verbose {
-		cli.print_table(&output, args.print, Table::fields).await?;
-	} else {
-		cli.print_table(&output.data, args.print, |items| {
-			let mut table = Table::new(["ID", "Path"]);
-			for item in items {
-				table.push(Row::new([
-					Cell::id(&item.id),
-					Cell::text(item.path.display()),
-				]));
-			}
-			Ok(table)
-		})
-		.await?;
-		if let Some(cursor) = output.cursor {
-			cli.print_info_message(&format!("Next cursor: {cursor}"));
-		}
+	if args.print.raw {
+		return Cli::print_raw(&output).await;
 	}
+	args.print.pagination.next = output.cursor.is_some();
+	cli.print_resources(&output.items, args.print, &["id", "path"])
+		.await?;
 
 	Ok(())
 }

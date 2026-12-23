@@ -503,7 +503,7 @@ impl Component {
 		let output = if prefetch.arg.options.deterministic {
 			tg::list::Output {
 				cursor: None,
-				data: Vec::new(),
+				items: Vec::new(),
 			}
 		} else {
 			session
@@ -523,7 +523,7 @@ impl Component {
 		};
 
 		// Prefetch the first candidate's object.
-		if let Some(target) = output.data.first().and_then(tg::list::Item::target)
+		if let Some(target) = output.items.first().and_then(tg::list::Item::target)
 			&& let Some(id) = target.node.as_ref().left()
 		{
 			let options = ObjectOptions::default();

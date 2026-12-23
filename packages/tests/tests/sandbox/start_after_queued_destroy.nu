@@ -53,4 +53,4 @@ tg --url $url --token $root_token sandbox destroy --wait $started
 success (timeout 10s tg --url $url --token $root_token sandbox create --wait --cpu 1 | complete) "the runner should have capacity for another sandbox"
 checkpoint unwatch $connect
 tg --url $url --token $root_token index
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get data.status) destroyed "the sandbox should be destroyed"
+assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) destroyed "the sandbox should be destroyed"
