@@ -8,5 +8,6 @@ let path = artifact {
 	tangram.ts: 'export default function () { return import.meta.module; }'
 }
 
-let output = tg build $path
-snapshot --normalize-ids $output 'tg.module({"kind":"typescript","referent":{"node":fil_010000000000000000000000000000000000000000000000000000,"options":{"location":"local"}}})'
+let id = tg checkin ($path | path join tangram.ts) | referent node
+let output = tg build $id
+assert equal ($output | str trim) ('tg.module({"kind":"typescript","referent":{"node":' + $id + '}})')

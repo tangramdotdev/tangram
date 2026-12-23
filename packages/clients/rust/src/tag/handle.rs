@@ -53,7 +53,7 @@ impl From<tg::tag::get::Output> for Tag {
 		};
 		let target = match target {
 			tg::tag::data::Target::Object(id) => {
-				let object = tg::Object::with_referent(tg::Referent::new(id, options.clone()));
+				let object = tg::Object::with_id(id);
 				tg::tag::Target::Object(object)
 			},
 			tg::tag::data::Target::Process(id) => {

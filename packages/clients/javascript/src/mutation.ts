@@ -506,10 +506,7 @@ export namespace Mutation {
 				}
 				case "prefix":
 				case "suffix": {
-					return {
-						...data,
-						template: tg.Template.Data.withoutLocation(data.template),
-					};
+					return { ...data };
 				}
 				case "merge": {
 					return {

@@ -41,7 +41,7 @@ impl Outcome {
 					let object = tg::error::Object::try_from_data(data)?;
 					Ok::<_, tg::Error>(tg::Error::with_object(object))
 				},
-				tg::Either::Right(error) => Ok(tg::Error::with_referent(error)),
+				tg::Either::Right(error) => Ok(tg::Error::with_id(error)),
 			})
 			.transpose()?;
 		Ok(Self {
@@ -56,10 +56,7 @@ impl Outcome {
 	pub fn to_data(&self) -> Data {
 		Data {
 			checksum: self.checksum.clone(),
-			error: self
-				.error
-				.as_ref()
-				.map(|error| error.to_data_or_id().map_right(|_| error.to_referent())),
+			error: self.error.as_ref().map(tg::Error::to_data_or_id),
 			exit: self.exit,
 			output: self.output.as_ref().map(tg::Value::to_data),
 		}

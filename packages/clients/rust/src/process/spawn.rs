@@ -116,7 +116,7 @@ pub struct CommandArg {
 	pub env: BTreeMap<String, tg::command::data::Value>,
 
 	#[tangram_serialize(id = 3)]
-	pub executable: tg::Referent<tg::command::data::Executable>,
+	pub executable: tg::command::data::Executable,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
@@ -124,7 +124,7 @@ pub struct CommandArg {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
-	pub stdin: Option<tg::Referent<tg::blob::Id>>,
+	pub stdin: Option<tg::blob::Id>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
@@ -215,9 +215,6 @@ where
 				command_arg_.replace(command);
 			},
 			tg::Either::Right(command) => {
-				if options.location.is_none() {
-					options.location = command.state().location();
-				}
 				command_.replace(command);
 			},
 		}
@@ -228,10 +225,9 @@ where
 	let executable = arg.executable;
 	let checksum = arg.checksum;
 	let (process_stdin, command_stdin) = match arg.stdin {
-		tg::process::Stdio::Blob(blob) => (
-			tg::process::Stdio::Inherit,
-			Some(tg::Blob::with_referent(*blob)),
-		),
+		tg::process::Stdio::Blob(blob) => {
+			(tg::process::Stdio::Inherit, Some(tg::Blob::with_id(blob)))
+		},
 		stdin => (stdin, None),
 	};
 	let stdout = arg.stdout;
@@ -533,8 +529,7 @@ impl<O: 'static> tg::Process<O> {
 					add_tty_env_data(&mut command.env);
 				},
 				tg::Either::Right(id) => {
-					let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
-					let command = tg::Command::with_referent(referent);
+					let command = tg::Command::with_id(id.clone());
 					let mut object = command
 						.object_with_instance(&instance)
 						.await
@@ -547,7 +542,6 @@ impl<O: 'static> tg::Process<O> {
 							.store_with_instance(&instance)
 							.await
 							.map_err(|error| tg::error!(!error, "failed to store the command"))?;
-						arg.command.options.location = command.state().location();
 					}
 				},
 			}
@@ -685,18 +679,14 @@ impl<O: 'static> tg::Process<O> {
 					.host
 					.clone()
 					.unwrap_or_else(|| tg::host::current().to_owned());
-				let mut command = tg::process::data::Command::new(command.clone(), host);
-				command.inherit_location(&arg.command.options);
-				command
+				tg::command::Data::with_spawn_arg(command.clone(), host)
 			},
 			tg::Either::Right(id) => {
-				let referent = tg::Referent::new(id.clone(), arg.command.options.clone());
-				let command = tg::Command::with_referent(referent);
-				let data = command
+				let command = tg::Command::with_id(id.clone());
+				command
 					.data_with_instance(instance)
 					.await
-					.map_err(|error| tg::error!(!error, "failed to load the command"))?;
-				tg::process::data::Command::with_command_data(data, &command.to_referent().options)
+					.map_err(|error| tg::error!(!error, "failed to load the command"))?
 			},
 		};
 		if command.stdin.is_some() {
@@ -920,12 +910,12 @@ impl<O: 'static> tg::Process<O> {
 				} else {
 					let string = String::from_utf8(bytes)
 						.map_err(|error| tg::error!(!error, "failed to decode the error xattr"))?;
-					let referent = string
+					let id = string
 						.parse()
 						.map_err(|error| tg::error!(!error, "failed to parse the error xattr"))?;
-					tg::Error::with_referent(referent)
+					tg::Error::with_id(id)
 				};
-				outcome.error = Some(error.to_data_or_id().map_right(|_| error.to_referent()));
+				outcome.error = Some(error.to_data_or_id());
 			}
 		}
 
@@ -963,7 +953,7 @@ impl<O: 'static> tg::Process<O> {
 			tangram_util::fs::remove(&output_path).await.map_err(
 				|error| tg::error!(!error, path = %output_path.display(), "failed to remove the output"),
 			)?;
-			let artifact = tg::Artifact::with_referent(checkin.artifact);
+			let artifact = tg::Artifact::with_id(checkin.artifact.node);
 			outcome.output = Some(tg::Value::from(artifact).to_data());
 		}
 
@@ -1027,30 +1017,20 @@ impl tg::Session {
 
 async fn checkout_artifacts<I>(
 	instance: &I,
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 ) -> tg::Result<BTreeMap<tg::artifact::Id, PathBuf>>
 where
 	I: tg::Instance,
 {
-	let mut artifacts: BTreeMap<tg::artifact::Id, tg::Referent<tg::Id>> = BTreeMap::new();
-	for object in command.objects() {
-		let Ok(artifact) = object.node.clone().try_into() else {
-			continue;
-		};
-		let referent = object.map(Into::into);
-		artifacts
-			.entry(artifact)
-			.and_modify(|existing| {
-				if existing.options.location.is_none() {
-					existing
-						.options
-						.location
-						.clone_from(&referent.options.location);
-				}
-			})
-			.or_insert(referent);
-	}
-	let nodes = artifacts.values().cloned().collect();
+	let artifacts = command
+		.objects()
+		.into_iter()
+		.filter_map(|object| tg::artifact::Id::try_from(object).ok())
+		.collect::<Vec<_>>();
+	let nodes = artifacts
+		.iter()
+		.map(|id| tg::Referent::with_node(id.clone().into()))
+		.collect();
 	let entry = tg::checkout::Arg {
 		dependencies: true,
 		extension: None,
@@ -1069,13 +1049,13 @@ where
 			"received an invalid number of checkout paths"
 		));
 	}
-	let output = std::iter::zip(artifacts.into_keys(), paths).collect();
+	let output = std::iter::zip(artifacts, paths).collect();
 
 	Ok(output)
 }
 
 fn render_command(
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
 	output_path: &Path,
@@ -1086,19 +1066,19 @@ fn render_command(
 }
 
 fn render_executable(
-	command: &tg::process::data::Command,
+	command: &tg::command::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 ) -> tg::Result<PathBuf> {
-	if let Some(artifact) = &command.executable.node.artifact {
+	if let Some(artifact) = &command.executable.artifact {
 		let mut path = artifacts
 			.get(artifact)
 			.cloned()
 			.ok_or_else(|| tg::error!("failed to find the executable artifact path"))?;
-		if let Some(executable_path) = &command.executable.node.path {
+		if let Some(executable_path) = &command.executable.path {
 			path.push(executable_path);
 		}
 		Ok(path)
-	} else if let Some(path) = &command.executable.node.path {
+	} else if let Some(path) = &command.executable.path {
 		Ok(path.clone())
 	} else {
 		Err(tg::error!("invalid executable"))
@@ -1238,8 +1218,8 @@ fn render_value_string(
 ) -> tg::Result<String> {
 	match value {
 		tg::value::Data::String(string) => Ok(string.clone()),
-		tg::value::Data::Object(object) if object.node.is_artifact() => {
-			let artifact: tg::artifact::Id = object.node.clone().try_into().unwrap();
+		tg::value::Data::Object(object) if object.is_artifact() => {
+			let artifact: tg::artifact::Id = object.clone().try_into().unwrap();
 			Ok(artifacts
 				.get(&artifact)
 				.ok_or_else(|| tg::error!("failed to find the artifact path"))?
@@ -1249,7 +1229,7 @@ fn render_value_string(
 		tg::value::Data::Template(template) => template.try_render(|component| match component {
 			tg::template::data::Component::String(string) => Ok(string.clone().into()),
 			tg::template::data::Component::Artifact(artifact) => Ok(artifacts
-				.get(&artifact.node)
+				.get(artifact)
 				.ok_or_else(|| tg::error!("failed to find the artifact path"))?
 				.to_string_lossy()
 				.into_owned()

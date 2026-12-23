@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self, TypedDict, cast
 from .assert_ import assert_
 from .builder import Builder
 from .placeholder import Placeholder
-from .referent import Referent
 from .resolve import TemplateString, Unresolved, is_template_string, resolve
 from .secret import Secret
 
@@ -95,7 +94,7 @@ class Template:
                 components.append(
                     {
                         "kind": "artifact",
-                        "value": component.to_referent().to_data_string(),
+                        "value": component.id,
                     }
                 )
             else:
@@ -115,9 +114,7 @@ class Template:
             elif component["kind"] == "secret":
                 components.append(Secret.from_data(component["value"]))
             elif component["kind"] == "artifact":
-                artifact = Object.with_referent(
-                    Referent.from_data_string(component["value"])
-                )
+                artifact = Object.with_id(component["value"])
                 components.append(cast(TemplateComponent, artifact))
             else:
                 raise ValueError("invalid template component kind")
@@ -235,23 +232,10 @@ class TemplateData:
     @staticmethod
     def children(data: TemplateDataType) -> list[str]:
         return [
-            Referent.from_data_string(component["value"]).node
+            component["value"]
             for component in data["components"]
             if component["kind"] == "artifact"
         ]
-
-    @staticmethod
-    def without_location(data: TemplateDataType) -> TemplateDataType:
-        components: list[ComponentData] = []
-        for component in data["components"]:
-            if component["kind"] == "artifact":
-                referent = Referent.from_data_string(component["value"])
-                component = ArtifactData(
-                    kind="artifact",
-                    value=referent.without_location().to_data_string(),
-                )
-            components.append(component)
-        return {**data, "components": components}
 
 
 def raw(

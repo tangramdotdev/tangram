@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from ..error import Error
-from ..referent import Referent
 from ..value import Value
 
 if TYPE_CHECKING:
@@ -30,15 +29,7 @@ class Outcome:
     @staticmethod
     def from_data(data: Outcome.Data) -> ProcessOutcome[ValueType]:
         error = data.get("error")
-        error = (
-            (
-                Error.with_referent(Referent.from_data_string(error))
-                if isinstance(error, str)
-                else Error.from_data(error)
-            )
-            if error is not None
-            else None
-        )
+        error = Error.from_data(error) if error is not None else None
         output: ProcessOutcome[ValueType] = {
             "checksum": data.get("checksum"),
             "error": error,

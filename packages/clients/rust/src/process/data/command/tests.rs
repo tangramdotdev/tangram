@@ -1,4 +1,4 @@
-use {super::Command, crate::prelude::*, std::collections::BTreeMap};
+use {crate::command::Data as Command, crate::prelude::*, std::collections::BTreeMap};
 
 #[test]
 fn id_matches_command_object() {
@@ -11,53 +11,14 @@ fn id_matches_command_object() {
 }
 
 #[test]
-fn id_ignores_locations() {
-	let mut command = command();
-	let id = command.id().unwrap();
-
-	let location = tg::Location::Remote(tg::location::Remote {
-		name: "source".to_owned(),
-		region: None,
-	});
-	command.executable.options.location = Some(location.clone());
-	let stdin = command.stdin.as_mut().unwrap();
-	stdin.options.location = Some(location.clone());
-	for value in command.args.iter_mut().chain(command.env.values_mut()) {
-		let tg::command::data::Value::Value(tg::value::Data::Object(object)) = value else {
-			panic!("expected an object argument");
-		};
-		object.options.location = Some(location.clone());
-	}
-	assert_eq!(command.id().unwrap(), id);
-	for object in command.objects() {
-		assert_eq!(object.options.location, Some(location.clone()));
-	}
-}
-
-#[test]
-fn canonical_data_preserves_argument_names() {
-	let mut command = command();
-	let id = command.id().unwrap();
-	let tg::command::data::Value::Value(tg::value::Data::Object(object)) = &mut command.args[0]
-	else {
-		panic!("expected an object argument");
-	};
-	object.options.path = Some("input.txt".into());
-	assert_ne!(command.id().unwrap(), id);
-	let data = command.to_command_data();
-	let tg::command::data::Value::Value(tg::value::Data::Object(object)) = &data.args[0] else {
-		panic!("expected an object argument");
-	};
-	assert_eq!(
-		object.options.path.as_deref(),
-		Some(std::path::Path::new("input.txt"))
-	);
-}
-
-#[test]
-fn serialization_preserves_referents() {
+fn serialization_round_trip() {
 	let command = command();
 	let json = serde_json::to_value(&command).unwrap();
+	assert_eq!(
+		json["executable"]["artifact"],
+		tg::file::Id::new(b"file").to_string()
+	);
+	assert_eq!(json["stdin"], tg::blob::Id::new(b"stdin").to_string());
 	let from_json: Command = serde_json::from_value(json.clone()).unwrap();
 	assert_eq!(serde_json::to_value(&from_json).unwrap(), json);
 	let bytes = tangram_serialize::to_vec(&command).unwrap();
@@ -66,49 +27,11 @@ fn serialization_preserves_referents() {
 }
 
 #[test]
-fn resolving_command_object_inherits_location_without_inheriting_names() {
-	let data = command().to_command_data();
-	let options = tg::referent::Options {
-		location: Some(tg::Location::Remote(tg::location::Remote {
-			name: "source".to_owned(),
-			region: None,
-		})),
-		path: Some("command".into()),
-		..tg::referent::Options::default()
-	};
-	let command = Command::with_command_data(data.clone(), &options);
-	for object in command.objects() {
-		assert_eq!(object.options.location, options.location);
-		assert!(object.options.path.is_none());
-	}
-	assert_eq!(
-		command.id().unwrap(),
-		tg::command::Id::new(&data.serialize().unwrap())
-	);
-}
-
-#[test]
-fn inheritance_preserves_input_location() {
-	let mut command = command();
-	let input_location = tg::Location::Remote(tg::location::Remote {
-		name: "input".to_owned(),
-		region: None,
-	});
-	command.executable.options.location = Some(input_location.clone());
-	let options = tg::referent::Options {
-		location: Some(tg::Location::Local(tg::location::Local::default())),
-		..tg::referent::Options::default()
-	};
-	command.inherit_location(&options);
-	assert_eq!(command.executable.options.location, Some(input_location));
-}
-
-#[test]
 fn command_can_have_no_objects() {
 	let mut command = command();
 	command.args.clear();
 	command.env.clear();
-	command.executable.node.artifact = None;
+	command.executable.artifact = None;
 	command.stdin = None;
 	assert_eq!(command.objects(), Vec::new());
 }
@@ -196,7 +119,7 @@ fn command_id_referent_has_only_the_command_as_a_root() {
 	let referent = tg::Referent::with_node(tg::Either::Right(id.clone()));
 	let objects = referent.objects();
 	assert_eq!(objects.len(), 1);
-	assert_eq!(objects[0].node, id.clone().into());
+	assert_eq!(objects[0], id.clone().into());
 	assert_eq!(referent.command_id().unwrap(), id);
 }
 
@@ -206,16 +129,14 @@ fn command() -> Command {
 		artifact: Some(file.clone().into()),
 		path: None,
 	};
-	let value = tg::command::data::Value::Value(tg::value::Data::Object(tg::Referent::with_node(
-		file.into(),
-	)));
+	let value = tg::command::data::Value::Value(tg::value::Data::Object(file.into()));
 	Command {
 		args: vec![value.clone()],
 		cwd: None,
 		env: BTreeMap::from([("INPUT".to_owned(), value)]),
-		executable: tg::Referent::with_node(executable),
+		executable,
 		host: "x86_64-linux".to_owned(),
-		stdin: Some(tg::Referent::with_node(tg::blob::Id::new(b"stdin"))),
+		stdin: Some(tg::blob::Id::new(b"stdin")),
 		user: None,
 	}
 }

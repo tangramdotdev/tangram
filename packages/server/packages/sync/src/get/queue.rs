@@ -672,7 +672,7 @@ impl Component {
 					subject: None,
 					descendants: true,
 					eager: state.arg.eager,
-					id: command.node,
+					id: command,
 					kind: Some(crate::graph::ObjectKind::Command),
 					parent: Some(id.clone().into()),
 				};
@@ -685,7 +685,7 @@ impl Component {
 			&& !availability.node_error_objects
 			&& let Some(error) = &data.error
 		{
-			match &error.node {
+			match error {
 				tg::Either::Left(data) => {
 					let mut children = BTreeSet::new();
 					data.children(&mut children);
@@ -723,7 +723,7 @@ impl Component {
 				subject: None,
 				descendants: true,
 				eager: state.arg.eager,
-				id: log.node.into(),
+				id: log.into(),
 				kind: Some(crate::graph::ObjectKind::Log),
 				parent: Some(id.clone().into()),
 			};
@@ -735,7 +735,7 @@ impl Component {
 			&& let Some(output) = &data.output
 		{
 			let mut children = BTreeSet::new();
-			output.node.children(&mut children);
+			output.children(&mut children);
 			state
 				.queue
 				.enqueue_objects(children.into_iter().map(|object| ObjectNode {

@@ -99,21 +99,10 @@ class Module:
                 return value if value.startswith((".", "/")) else "./" + value
             return edge_string(value)
 
-    def to_referent(self) -> Referent[ModuleSource]:
-
-        options: ReferentOptions = {**(self.referent.options or {})}
-
-        for child in self.children():
-            child_options = child.to_referent().options or {}
-
-            if options.get("location") is None:
-                options["location"] = child_options.get("location")
-        return Referent(self.referent.node, options)
-
     def to_data(self) -> ModuleDataObject:
         from .object import edge_string
 
-        return {"kind": self.kind, "referent": self.to_referent().to_data(edge_string)}
+        return {"kind": self.kind, "referent": self.referent.to_data(edge_string)}
 
     @classmethod
     def from_data(cls, data: ModuleDataObject) -> Self:
@@ -137,7 +126,7 @@ class Module:
     def to_data_string(self) -> str:
         from .referent import encode_uri_component
 
-        string = self.to_referent().to_data_string(self.source_to_data_string)
+        string = self.referent.to_data_string(self.source_to_data_string)
         return (
             string
             + ("&" if "?" in string else "?")
@@ -172,15 +161,11 @@ class Module:
         return cls(cast("Module.Kind", kind), referent)
 
     def children(self) -> list[Object]:
-        from .object import Object, objects
+        from .object import objects
 
         children = (
             [] if isinstance(self.referent.node, str) else objects(self.referent.node)
         )
-        for child in children:
-            Object.inherit_location(
-                child, (self.referent.options or {}).get("location")
-            )
 
         return children
 

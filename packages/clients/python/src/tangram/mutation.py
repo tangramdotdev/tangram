@@ -435,14 +435,6 @@ class MutationData:
                     ],
                 },
             )
-        if data["kind"] == "prefix" or data["kind"] == "suffix":
-            return cast(
-                "DataType",
-                {
-                    **data,
-                    "template": Template.Data.without_location(data["template"]),
-                },
-            )
         if data["kind"] == "merge":
             return cast(
                 "DataType",

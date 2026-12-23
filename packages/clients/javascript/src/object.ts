@@ -24,7 +24,6 @@ export namespace Object {
 
 	export namespace Batch {
 		export type Object = {
-			children?: Array<tg.Referent<tg.Object.Id>> | null;
 			id: tg.Object.Id;
 			data: tg.Object.Data;
 		};
@@ -34,22 +33,13 @@ export namespace Object {
 			objects: Array<tg.Object.Batch.Object>;
 			public?: boolean;
 		};
-
-		export type Output = {
-			objects: Array<tg.Referent<tg.Object.Id>>;
-		};
 	}
 
 	export namespace Put {
 		export type Arg = {
-			children?: Array<tg.Referent<tg.Object.Id>> | null;
 			data: tg.Object.Data;
 			location?: tg.Location.Arg | null;
 			public?: boolean;
-		};
-
-		export type Output = {
-			object: tg.Referent<tg.Object.Id>;
 		};
 	}
 
@@ -97,7 +87,7 @@ export namespace Object {
 	export class State {
 		#id: tg.Object.Id | null;
 		#loadPromise: Promise<tg.Object.Object> | null;
-		#location: tg.Location | null;
+
 		#object: tg.Object.Object | null;
 		#stored: boolean;
 		#storePromise: Promise<void> | null;
@@ -105,10 +95,7 @@ export namespace Object {
 		constructor(arg: tg.Object.State.ConstructorArg) {
 			this.#id = arg.id ?? null;
 			this.#loadPromise = null;
-			this.#location =
-				arg.location === undefined || arg.location === null
-					? null
-					: { ...arg.location };
+
 			this.#object = arg.object ?? null;
 			this.#stored = arg.stored;
 			this.#storePromise = null;
@@ -127,20 +114,6 @@ export namespace Object {
 
 		set id(id: tg.Object.Id) {
 			this.#id = id;
-		}
-
-		get location(): tg.Location | null {
-			return this.#location === null ? null : { ...this.#location };
-		}
-
-		set location(location: tg.Location | null) {
-			this.#location = location === null ? null : { ...location };
-		}
-
-		inheritLocation(location: tg.Location | null): void {
-			if (this.#location === null) {
-				this.#location = location === null ? null : { ...location };
-			}
 		}
 
 		get object(): tg.Object.Object | null {
@@ -170,11 +143,7 @@ export namespace Object {
 			this.#storePromise = promise;
 		}
 
-		finishStore(object: tg.Referent<tg.Object.Id>): void {
-			if (this.id !== object.node) {
-				throw new Error("invalid object batch output");
-			}
-			this.location = object.options?.location ?? null;
+		finishStore(): void {
 			this.#stored = true;
 		}
 
@@ -208,14 +177,7 @@ export namespace Object {
 		}
 
 		async #load(client = tg.client): Promise<tg.Object.Object> {
-			let arg: tg.Object.Get.Arg = {
-				location:
-					this.#location === null
-						? null
-						: tg.Location.Arg.fromLocation(this.#location),
-			};
-			let output = await client.getObject(this.#id!, arg);
-
+			let output = await client.getObject(this.#id!, {});
 			this.#object = tg.Object.Object.fromData(output.data);
 			return this.#object;
 		}
@@ -235,11 +197,7 @@ export namespace Object {
 		get children(): tg.Property<Array<tg.Object>> {
 			return tg.property(async (client = tg.client) => {
 				await this.load(client);
-				let children = tg.Object.Object.children(this.#object!);
-				for (let child of children) {
-					child.state.inheritLocation(this.#location);
-				}
-				return children;
+				return tg.Object.Object.children(this.#object!);
 			});
 		}
 	}
@@ -247,7 +205,7 @@ export namespace Object {
 	export namespace State {
 		export type ConstructorArg = {
 			id?: tg.Object.Id | null;
-			location?: tg.Location | null;
+
 			object?: tg.Object.Object | null;
 			stored: boolean;
 		};
@@ -427,25 +385,6 @@ export namespace Object {
 		};
 	}
 
-	export let toReferent = <T extends tg.Object>(
-		object: T,
-	): tg.Referent<T["id"]> => {
-		let options = {
-			location: object.state.location,
-		};
-		return { node: object.id, options };
-	};
-
-	/** Get an object with a referent. */
-	export let withReferent = (
-		referent: tg.Referent<tg.Object.Id>,
-	): tg.Object => {
-		let object = withId(referent.node);
-		object.state.location = referent.options?.location ?? null;
-
-		return object;
-	};
-
 	/** Get an object with an ID. */
 	export let withId = (id: tg.Object.Id): tg.Object => {
 		let prefix = id.substring(0, 3);
@@ -479,13 +418,6 @@ export namespace Object {
 			value instanceof tg.Command ||
 			value instanceof tg.Error
 		);
-	};
-
-	export let inheritLocation = (
-		object: tg.Object,
-		location: tg.Location | null,
-	): void => {
-		object.state.inheritLocation(location);
 	};
 
 	/** Expect that a value is a `tg.Object`. */

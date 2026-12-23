@@ -255,14 +255,6 @@ export class Command<
 		return this.#state;
 	}
 
-	/** Get a command with a referent. */
-	static withReferent(referent: tg.Referent<tg.Command.Id>): tg.Command {
-		let command = tg.Command.withId(referent.node);
-		command.state.location = referent.options?.location ?? null;
-
-		return command;
-	}
-
 	/** Get a command with an ID. */
 	static withId(id: tg.Command.Id): tg.Command {
 		return new tg.Command({ id, stored: true });
@@ -783,9 +775,6 @@ export namespace Command {
 					]),
 				);
 			}
-			output.executable = tg.Command.Data.Executable.withoutLocation(
-				data.executable,
-			);
 			return output;
 		};
 
@@ -801,12 +790,6 @@ export namespace Command {
 				return data.artifact === undefined || data.artifact === null
 					? []
 					: [data.artifact];
-			};
-
-			export let withoutLocation = (
-				data: tg.Command.Data.Executable,
-			): tg.Command.Data.Executable => {
-				return { ...data };
 			};
 		}
 	}

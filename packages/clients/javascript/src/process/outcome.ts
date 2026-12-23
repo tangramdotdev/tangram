@@ -10,7 +10,7 @@ export type Outcome = {
 export namespace Outcome {
 	export type Data = {
 		checksum?: tg.Checksum | null;
-		error?: tg.Error.Data | string | null;
+		error?: tg.Error.Data | tg.Error.Id | null;
 		exit: number;
 		output?: tg.Value.Data;
 	};
@@ -21,12 +21,7 @@ export namespace Outcome {
 			error:
 				data.error !== undefined && data.error !== null
 					? typeof data.error === "string"
-						? tg.Error.withReferent(
-								tg.Referent.fromDataString(
-									data.error,
-									(id) => id as tg.Error.Id,
-								),
-							)
+						? tg.Error.withId(data.error)
 						: tg.Error.fromData(data.error)
 					: null,
 			exit: data.exit,

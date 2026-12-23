@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{collections::BTreeMap, pin::pin},
+	std::{collections::BTreeSet, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::Ext as _,
@@ -201,7 +201,7 @@ impl Component {
 					.or_else(|| session.server.config.process.spawn.host.clone())
 					.unwrap_or_else(|| tg::host::current().to_owned());
 				command_arg.host = Some(host.clone());
-				let command = tg::process::data::Command::new(command_arg.clone(), host);
+				let command = tg::command::Data::with_spawn_arg(command_arg.clone(), host);
 				command.id()?
 			},
 			tg::Either::Right(id) => id.clone(),
@@ -759,7 +759,7 @@ impl Component {
 			location: Some(location.clone().into()),
 			..arg
 		};
-		Self::update_spawn_process_arg_for_location(&mut arg, &location);
+		Self::update_spawn_process_arg_for_location(&mut arg);
 		let stream = client
 			.try_spawn_process(arg)
 			.await
@@ -770,11 +770,7 @@ impl Component {
 				event.try_map_output(|output| {
 					output
 						.map(|mut output| -> tg::Result<_> {
-							Self::update_spawn_process_output_referents_for_location(
-								session,
-								&mut output,
-								&location,
-							);
+							output.location = Some(location.clone());
 							Ok(output)
 						})
 						.transpose()
@@ -822,7 +818,7 @@ impl Component {
 			parent: None,
 			..arg
 		};
-		Self::update_spawn_process_arg_for_location(&mut arg, &destination);
+		Self::update_spawn_process_arg_for_location(&mut arg);
 		let stream = client
 			.try_spawn_process(arg)
 			.await
@@ -843,11 +839,7 @@ impl Component {
 								name: remote.clone(),
 								region,
 							});
-							Self::update_spawn_process_output_referents_for_location(
-								session,
-								&mut output,
-								&location,
-							);
+							output.location = Some(location);
 							Ok(output)
 						})
 						.transpose()
@@ -865,10 +857,7 @@ impl Component {
 	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
 		let objects = match &command.node {
 			tg::Either::Left(command) => Self::spawn_process_command_referents(command)?,
-			tg::Either::Right(id) => vec![tg::Referent::new(
-				id.clone().into(),
-				command.options.clone(),
-			)],
+			tg::Either::Right(id) => vec![tg::Referent::with_node(id.clone().into())],
 		};
 
 		Ok(objects)
@@ -878,54 +867,26 @@ impl Component {
 		command: &tg::process::spawn::CommandArg,
 	) -> tg::Result<Vec<tg::Referent<tg::object::Id>>> {
 		let builder = tg::command::Builder::try_with_spawn_arg(command.clone())?;
-		let mut referents = BTreeMap::<tg::object::Id, tg::referent::Options>::new();
-		for object in builder.objects() {
-			let referent = object.to_referent();
-
-			let options = referents.entry(referent.node).or_default();
-			if options.location.is_none() {
-				options.location = referent.options.location;
-			}
-		}
-		let referents = referents
+		let referents = builder
+			.objects()
 			.into_iter()
-			.map(|(id, options)| tg::Referent::new(id, options))
+			.map(|object| object.id())
+			.collect::<BTreeSet<_>>()
+			.into_iter()
+			.map(tg::Referent::with_node)
 			.collect();
-
 		Ok(referents)
 	}
 
-	pub(super) fn update_spawn_process_arg_for_location(
-		arg: &mut tg::process::spawn::Arg,
-		location: &tg::Location,
-	) {
-		Self::update_spawn_process_command_for_location(&mut arg.command, location);
+	pub(super) fn update_spawn_process_arg_for_location(arg: &mut tg::process::spawn::Arg) {
+		if let tg::Either::Left(command) = &mut arg.command.node {
+			*command = command.clone().without_location();
+		}
 		if let Some(tg::Either::Right(sandbox)) = &mut arg.sandbox {
 			sandbox.options.location = arg
 				.location
 				.as_ref()
 				.and_then(tg::location::Arg::to_location);
-		}
-	}
-
-	pub(super) fn update_spawn_process_command_for_location(
-		command: &mut tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
-		location: &tg::Location,
-	) {
-		let tg::Either::Left(command) = &mut command.node else {
-			return;
-		};
-		*command = command.clone().for_location(location);
-	}
-
-	pub(super) fn update_spawn_process_output_referents_for_location(
-		session: &Session,
-		output: &mut tg::process::spawn::Output,
-		location: &tg::Location,
-	) {
-		output.location = Some(location.clone());
-		if let Some(outcome) = &mut output.outcome {
-			Self::update_outcome_referents_for_location(session, outcome, location);
 		}
 	}
 

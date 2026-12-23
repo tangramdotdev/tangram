@@ -66,17 +66,16 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		// Put the object.
 		let arg = tg::object::put::Arg {
 			bytes,
-			children: Vec::new(),
 			location,
 			metadata: None,
 			public: args.public,
 		};
-		let output = client
+		client
 			.put_object(&id, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to put the object"))?;
 
-		output.object
+		tg::Referent::with_node(id)
 	} else {
 		// Parse the value.
 		let input = std::str::from_utf8(&input)
@@ -99,7 +98,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			return Err(tg::error!("expected an object value"));
 		};
 
-		object.to_referent()
+		tg::Referent::with_node(object.id())
 	};
 
 	// Print the referent.

@@ -46,11 +46,8 @@ impl tg::Object {
 	where
 		I: tg::Instance,
 	{
-		let state = self.state();
 		let arg = tg::object::touch::Arg {
-			location: options
-				.location
-				.or_else(|| state.location().map(Into::into)),
+			location: options.location,
 		};
 		instance.try_touch_object(&self.id(), arg).await
 	}

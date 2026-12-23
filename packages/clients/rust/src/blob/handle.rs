@@ -19,23 +19,6 @@ impl Blob {
 		Builder::new()
 	}
 
-	pub fn try_with_referent<T>(referent: tg::Referent<T>) -> std::result::Result<Self, T::Error>
-	where
-		T: TryInto<Id>,
-	{
-		let referent = referent.try_map(TryInto::try_into)?;
-
-		Ok(Self::with_referent(referent))
-	}
-
-	#[must_use]
-	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
-		let blob = Self::with_id(referent.node);
-		blob.state().set_location(referent.options.location);
-
-		blob
-	}
-
 	#[must_use]
 	pub fn with_id(id: Id) -> Self {
 		Self::with_state(tg::object::State::with_id(id))
@@ -59,16 +42,6 @@ impl Blob {
 	#[must_use]
 	pub fn id(&self) -> Id {
 		self.state.id().try_into().unwrap()
-	}
-
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.state.location(),
-			..tg::referent::Options::default()
-		};
-
-		tg::Referent::new(self.id(), options)
 	}
 
 	pub async fn object(&self) -> tg::Result<Arc<Object>> {
@@ -244,7 +217,7 @@ impl Blob {
 	{
 		let arg = tg::write::Arg::default();
 		let output = instance.write(arg, reader).boxed().await?;
-		let blob = Self::with_referent(output.blob);
+		let blob = Self::with_id(output.blob);
 		Ok(blob)
 	}
 

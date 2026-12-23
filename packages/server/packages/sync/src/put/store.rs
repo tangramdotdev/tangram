@@ -560,14 +560,14 @@ impl Component {
 						.command
 						.objects()
 						.into_iter()
-						.map(|object| (object.node, crate::graph::ObjectKind::Command)),
+						.map(|object| (object, crate::graph::ObjectKind::Command)),
 				);
 			}
 			if goal.node_error_objects
 				&& let Some(error) = &output.data.error
 			{
 				let mut ids = BTreeSet::new();
-				match &error.node {
+				match error {
 					tg::Either::Left(data) => data.children(&mut ids),
 					tg::Either::Right(id) => {
 						ids.insert(id.clone().into());
@@ -581,13 +581,13 @@ impl Component {
 			if goal.node_log_objects
 				&& let Some(log) = &output.data.log
 			{
-				objects.push((log.node.clone().into(), crate::graph::ObjectKind::Log));
+				objects.push((log.clone().into(), crate::graph::ObjectKind::Log));
 			}
 			if goal.node_output_objects
 				&& let Some(output) = &output.data.output
 			{
 				let mut ids = BTreeSet::new();
-				output.node.children(&mut ids);
+				output.children(&mut ids);
 				objects.extend(
 					ids.into_iter()
 						.map(|id| (id, crate::graph::ObjectKind::Output)),

@@ -630,7 +630,7 @@ pub(crate) async fn spawn_inner(
 		command = command.host(host);
 	}
 	if let Some(tg::process::Stdio::Blob(blob)) = &options.stdin {
-		command = command.stdin(Some(tg::Blob::with_referent(*blob.clone())));
+		command = command.stdin(Some(tg::Blob::with_id(blob.clone())));
 	}
 
 	command = command.args(args_);
@@ -697,7 +697,7 @@ pub(crate) async fn spawn_inner(
 	} else {
 		let command = command.build()?;
 		let object = command.object_with_instance(&client).await?;
-		let stdin = object.stdin.as_ref().map(tg::Blob::to_referent);
+		let stdin = object.stdin.as_ref().map(tg::Blob::id);
 		(tg::Either::Right(command), stdin)
 	};
 
@@ -778,9 +778,7 @@ pub(crate) async fn spawn_inner(
 	};
 
 	let stdin = match (options.stdin.clone(), command_stdin) {
-		(None | Some(tg::process::Stdio::Null), Some(blob)) => {
-			tg::process::Stdio::Blob(Box::new(blob))
-		},
+		(None | Some(tg::process::Stdio::Null), Some(blob)) => tg::process::Stdio::Blob(blob),
 		(Some(stdin), _) => stdin,
 		(None, None) => tg::process::Stdio::default(),
 	};
