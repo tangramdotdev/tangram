@@ -48,11 +48,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 
 	// Start a runner against the scheduler server.
 	let created = remote.create_runner(root_token, None).await?;
-	let runner_token = created
-		.token
-		.token
-		.clone()
-		.ok_or_else(|| tg::error!("expected the runner's token"))?;
+	let runner_token = created.token.token.clone();
 	let remote_url = remote.client()?.url().to_string();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({

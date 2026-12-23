@@ -7,5 +7,4 @@ pub mod id;
 pub mod login;
 pub mod logout;
 pub mod selector;
-pub mod token;
 pub mod usage;

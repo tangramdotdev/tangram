@@ -8,7 +8,7 @@ let local = server spawn --name local --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } },
 }
 let runner = tg --token $root runner create | from json
-let token = tg --token $root runner token create $runner.data.id | from json
+let token = tg --token $root token create --principal $runner.data.id | from json
 assert equal (tg --token $token.token whoami) $runner.data.id "the runner token should authenticate as the runner"
 
 # The root principal owns a remote.

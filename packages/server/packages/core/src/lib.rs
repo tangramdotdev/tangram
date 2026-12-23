@@ -88,6 +88,7 @@ pub mod stream;
 pub mod sync;
 pub mod tag;
 pub mod temp;
+pub mod token;
 pub mod usage;
 pub mod user;
 pub mod verify;
@@ -170,6 +171,7 @@ pub struct Components {
 	pub sync: Box<dyn self::sync::Component>,
 	pub tag: Box<dyn self::tag::Component>,
 	pub usage: Box<dyn self::usage::Component>,
+	pub token: Box<dyn self::token::Component>,
 	pub user: Box<dyn self::user::Component>,
 	pub verify: Box<dyn self::verify::Component>,
 	pub vfs: Box<dyn self::vfs::Component>,

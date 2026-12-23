@@ -182,6 +182,8 @@ enum Command {
 
 	Tag(tangram_cli_tag::Args),
 
+	Token(tangram_cli_token::Args),
+
 	Touch(tangram_cli_touch::Args),
 
 	#[usage(hide)]
@@ -664,6 +666,7 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Update(args) => tangram_cli_update::run(cli, args).boxed_local().await,
 
+		Command::Token(args) => tangram_cli_token::run(cli, args).boxed_local().await,
 		Command::User(args) => tangram_cli_user::run(cli, args).boxed_local().await,
 
 		Command::Usage(args) => tangram_cli_usage::run(cli, args).boxed_local().await,

@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let root = random chars
 let local = server spawn --config { authentication: { root: { token: $root }, users: { providers: { insecure: true } } } }
 let runner = tg --token $root runner create | from json
-let token = tg --token $root runner token create $runner.data.id | from json
+let token = tg --token $root token create --principal $runner.data.id | from json
 assert equal (tg --token $token.token whoami) $runner.data.id 'the runner token should authenticate as the runner'
-tg --token $root runner token delete $runner.data.id $token.id
+tg --token $root token delete $token.data.id
 assert equal (tg --token $token.token whoami) 'anonymous' 'the deleted runner token should be anonymous'

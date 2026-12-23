@@ -12,14 +12,6 @@ impl tg::instance::Runner for tg::Session {
 		self.create_runner(arg)
 	}
 
-	fn create_runner_token(
-		&self,
-		runner: &tg::runner::Id,
-		arg: tg::runner::token::create::Arg,
-	) -> impl Future<Output = tg::Result<tg::runner::token::create::Output>> {
-		self.create_runner_token(runner, arg)
-	}
-
 	fn try_delete_runner(
 		&self,
 		runner: &tg::runner::Id,
@@ -36,37 +28,11 @@ impl tg::instance::Runner for tg::Session {
 		self.try_get_runner(runner, arg)
 	}
 
-	fn try_delete_runner_token(
-		&self,
-		runner: &tg::runner::Id,
-		token: &tg::token::Id,
-		arg: tg::runner::token::delete::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		self.try_delete_runner_token(runner, token, arg)
-	}
-
-	fn try_get_runner_token(
-		&self,
-		runner: &tg::runner::Id,
-		token: &tg::token::Id,
-		arg: tg::runner::token::get::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::runner::token::get::Output>>> {
-		self.try_get_runner_token(runner, token, arg)
-	}
-
 	fn list_runners(
 		&self,
 		arg: tg::runner::list::Arg,
 	) -> impl Future<Output = tg::Result<tg::runner::list::Output>> {
 		self.list_runners(arg)
-	}
-
-	fn list_runner_tokens(
-		&self,
-		runner: &tg::runner::Id,
-		arg: tg::runner::token::list::Arg,
-	) -> impl Future<Output = tg::Result<tg::runner::token::list::Output>> {
-		self.list_runner_tokens(runner, arg)
 	}
 
 	fn get_runner_control_stream(

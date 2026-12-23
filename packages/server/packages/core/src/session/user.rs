@@ -1,52 +1,6 @@
 use {crate::Session, tangram_client::prelude::*};
 
 impl tg::instance::User for Session {
-	async fn create_user_token(
-		&self,
-		arg: tg::user::token::create::Arg,
-	) -> tg::Result<tg::user::token::create::Output> {
-		self.server
-			.components
-			.user
-			.create_user_token(self, arg)
-			.await
-	}
-
-	async fn try_delete_user_token(
-		&self,
-		token: &tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> tg::Result<Option<()>> {
-		self.server
-			.components
-			.user
-			.try_delete_user_token(self, token, arg)
-			.await
-	}
-
-	async fn try_get_user_token(
-		&self,
-		token: &tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> tg::Result<Option<tg::user::token::get::Output>> {
-		self.server
-			.components
-			.user
-			.try_get_user_token(self, token, arg)
-			.await
-	}
-
-	async fn list_user_tokens(
-		&self,
-		arg: tg::user::token::list::Arg,
-	) -> tg::Result<tg::user::token::list::Output> {
-		self.server
-			.components
-			.user
-			.list_user_tokens(self, arg)
-			.await
-	}
-
 	async fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

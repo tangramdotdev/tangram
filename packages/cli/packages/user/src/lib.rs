@@ -4,7 +4,6 @@ pub mod billing;
 pub mod get;
 pub mod login;
 pub mod logout;
-pub mod token;
 pub mod usage;
 
 /// Manage the user.
@@ -20,7 +19,6 @@ pub enum Command {
 	Get(self::get::Args),
 	Login(self::login::Args),
 	Logout(self::logout::Args),
-	Token(self::token::Args),
 	Usage(self::usage::Args),
 }
 
@@ -37,9 +35,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		},
 		Command::Logout(args) => {
 			crate::logout::run(cli, args).await?;
-		},
-		Command::Token(args) => {
-			crate::token::run(cli, args).await?;
 		},
 		Command::Usage(args) => {
 			crate::usage::run(cli, args).await?;

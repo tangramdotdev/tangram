@@ -93,12 +93,16 @@ impl Component {
 			id: runner,
 			owner,
 		};
-		let token = tg::runner::token::Data {
+		let token_data = tg::token::Data {
 			created_at,
 			id: token_id,
-			token: Some(token),
+			principal: tg::Principal::Runner(data.id.clone()),
 		};
 
+		let token = tg::token::create::Output {
+			data: token_data,
+			token,
+		};
 		Ok(tg::runner::create::Output { data, token })
 	}
 
@@ -146,7 +150,7 @@ impl Component {
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
 		let statement = formatdoc!(
 			"
-				insert into runner_tokens (created_at, id, runner, token)
+				insert into tokens (created_at, id, principal, hash)
 				values ({p}1, {p}2, {p}3, {p}4);
 			"
 		);

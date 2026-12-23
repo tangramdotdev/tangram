@@ -26,6 +26,7 @@ mod runner;
 mod sandbox;
 mod secret;
 mod tag;
+mod token;
 mod user;
 mod watch;
 

@@ -5,48 +5,6 @@ where
 	L: tg::instance::User,
 	R: tg::instance::User,
 {
-	fn create_user_token(
-		&self,
-		arg: tg::user::token::create::Arg,
-	) -> impl Future<Output = tg::Result<tg::user::token::create::Output>> {
-		match self {
-			tg::Either::Left(s) => s.create_user_token(arg).left_future(),
-			tg::Either::Right(s) => s.create_user_token(arg).right_future(),
-		}
-	}
-
-	fn try_delete_user_token(
-		&self,
-		token: &tg::token::Id,
-		arg: tg::user::token::delete::Arg,
-	) -> impl Future<Output = tg::Result<Option<()>>> {
-		match self {
-			tg::Either::Left(s) => s.try_delete_user_token(token, arg).left_future(),
-			tg::Either::Right(s) => s.try_delete_user_token(token, arg).right_future(),
-		}
-	}
-
-	fn try_get_user_token(
-		&self,
-		token: &tg::token::Id,
-		arg: tg::user::token::get::Arg,
-	) -> impl Future<Output = tg::Result<Option<tg::user::token::get::Output>>> {
-		match self {
-			tg::Either::Left(s) => s.try_get_user_token(token, arg).left_future(),
-			tg::Either::Right(s) => s.try_get_user_token(token, arg).right_future(),
-		}
-	}
-
-	fn list_user_tokens(
-		&self,
-		arg: tg::user::token::list::Arg,
-	) -> impl Future<Output = tg::Result<tg::user::token::list::Output>> {
-		match self {
-			tg::Either::Left(s) => s.list_user_tokens(arg).left_future(),
-			tg::Either::Right(s) => s.list_user_tokens(arg).right_future(),
-		}
-	}
-
 	fn create_login(
 		&self,
 		arg: tg::user::login::create::Arg,

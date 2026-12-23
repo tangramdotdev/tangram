@@ -72,7 +72,7 @@ for kind in [sandbox process] {
 	tg --url $runner.url checkpoint continue runner.process.start $start_watch 1
 
 	# Reject only new runner-authenticated connections; the parent's assigned control streams remain valid.
-	tg --url $remote.url --token $root_token runner token delete $created.data.id $created.token.id
+	tg --url $remote.url --token $root_token token delete $created.token.data.id
 	tg --url $runner.url checkpoint unwatch $checkpoint $control_watch
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the parent should catch the rejected shortcut handshake"

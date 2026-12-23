@@ -9194,6 +9194,7 @@ dependencies = [
  "tangram_cli_shell",
  "tangram_cli_tag",
  "tangram_cli_tangram",
+ "tangram_cli_token",
  "tangram_cli_touch",
  "tangram_cli_tree",
  "tangram_cli_update",
@@ -9894,6 +9895,15 @@ version = "0.0.0"
 dependencies = [
  "tangram_client",
  "tokio",
+ "usage-rs",
+]
+
+[[package]]
+name = "tangram_cli_token"
+version = "0.0.0"
+dependencies = [
+ "tangram_cli_core",
+ "tangram_client",
  "usage-rs",
 ]
 
@@ -10665,6 +10675,7 @@ dependencies = [
  "tangram_server_secret",
  "tangram_server_sync",
  "tangram_server_tag",
+ "tangram_server_token",
  "tangram_server_usage",
  "tangram_server_user",
  "tangram_server_verification",
@@ -11881,6 +11892,23 @@ version = "0.0.0"
 dependencies = [
  "tangram_client",
  "uuid",
+]
+
+[[package]]
+name = "tangram_server_token"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "http",
+ "indoc",
+ "mime",
+ "serde",
+ "serde_json",
+ "tangram_client",
+ "tangram_database",
+ "tangram_http",
+ "tangram_server_authentication_common",
+ "tangram_server_core",
 ]
 
 [[package]]

@@ -35,14 +35,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	cli.print_table(&output, args.print, |data| {
 		Ok(Table::record([
 			("ID", Cell::id(&data.data.id)),
-			("Token ID", Cell::id(&data.token.id)),
-			(
-				"Token",
-				data.token
-					.token
-					.as_ref()
-					.map_or_else(Cell::empty, Cell::text),
-			),
+			("Token ID", Cell::id(&data.token.data.id)),
+			("Token", Cell::text(&data.token.token)),
 		]))
 	})
 	.await?;

@@ -43,6 +43,13 @@ import { getSandbox, tryGetSandbox } from "./client/sandbox/get.ts";
 import { startSandbox, tryStartSandbox } from "./client/sandbox/start.ts";
 import { stopSandbox, tryStopSandbox } from "./client/sandbox/stop.ts";
 import { readSecret, tryReadSecret } from "./client/secret/read.ts";
+import {
+	type Token,
+	createToken,
+	listTokens,
+	tryGetToken,
+	tryDeleteToken,
+} from "./client/token.ts";
 import { write } from "./client/write.ts";
 
 class RequestError {
@@ -324,6 +331,19 @@ export class Client {
 		arg?: tg.Sandbox.Get.Arg | null,
 	): Promise<tg.Sandbox.Get.Output | null> {
 		return tryGetSandbox(this, id, arg);
+	}
+
+	createToken(arg?: Token.CreateArg) {
+		return createToken(this, arg);
+	}
+	listTokens(arg?: Token.ListArg) {
+		return listTokens(this, arg);
+	}
+	tryGetToken(id: string, arg?: Token.Arg) {
+		return tryGetToken(this, id, arg);
+	}
+	tryDeleteToken(id: string, arg?: Token.Arg) {
+		return tryDeleteToken(this, id, arg);
 	}
 
 	readSecret(
