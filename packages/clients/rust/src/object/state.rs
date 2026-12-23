@@ -28,7 +28,7 @@ struct Inner {
 	stored: bool,
 }
 
-struct Ancestor {
+pub struct Ancestor {
 	id: tg::object::Id,
 	parent: Option<Arc<Ancestor>>,
 }
@@ -43,6 +43,31 @@ pub(crate) enum StoreTaskStatus {
 	Complete,
 	Pending(Vec<StoreTask>),
 	Started(StoreTask),
+}
+
+impl Ancestor {
+	#[must_use]
+	pub fn new(id: tg::object::Id, parent: Option<Arc<Self>>) -> Arc<Self> {
+		Arc::new(Self { id, parent })
+	}
+
+	#[must_use]
+	pub fn from_ids(ids: &[tg::object::Id]) -> Option<Arc<Self>> {
+		ids.iter()
+			.fold(None, |parent, id| Some(Self::new(id.clone(), parent)))
+	}
+
+	#[must_use]
+	pub fn ids(&self) -> Vec<tg::object::Id> {
+		let mut node = Some(self);
+		let mut ids = Vec::new();
+		while let Some(ancestor) = node {
+			ids.push(ancestor.id.clone());
+			node = ancestor.parent.as_deref();
+		}
+		ids.reverse();
+		ids
+	}
 }
 
 impl State {
@@ -63,8 +88,16 @@ impl State {
 
 	#[must_use]
 	pub fn with_id(id: impl Into<tg::object::Id>) -> Self {
+		Self::with_id_and_ancestor(id, None)
+	}
+
+	#[must_use]
+	pub fn with_id_and_ancestor(
+		id: impl Into<tg::object::Id>,
+		ancestor: Option<Arc<Ancestor>>,
+	) -> Self {
 		Self(Arc::new(RwLock::new(Inner {
-			ancestor: None,
+			ancestor,
 			id: Some(id.into()),
 			load: None,
 			object: None,
@@ -86,16 +119,19 @@ impl State {
 	}
 
 	#[must_use]
-	pub(crate) fn ancestors(&self) -> Vec<tg::object::Id> {
-		let ancestor = self.0.read().unwrap().ancestor.clone();
-		let mut node = ancestor.as_deref();
-		let mut ids = Vec::new();
-		while let Some(ancestor) = node {
-			ids.push(ancestor.id.clone());
-			node = ancestor.parent.as_deref();
-		}
-		ids.reverse();
-		ids
+	pub fn ancestor(&self) -> Option<Arc<Ancestor>> {
+		self.0.read().unwrap().ancestor.clone()
+	}
+
+	pub(crate) fn set_ancestor(&self, ancestor: Option<Arc<Ancestor>>) {
+		self.0.write().unwrap().ancestor = ancestor;
+	}
+
+	#[must_use]
+	pub fn ancestors(&self) -> Vec<tg::object::Id> {
+		self.ancestor()
+			.as_deref()
+			.map_or_else(Vec::new, Ancestor::ids)
 	}
 
 	#[must_use]
@@ -365,21 +401,18 @@ impl State {
 		// Deserialize the object.
 		let data = tg::object::Data::deserialize(id.kind(), output.bytes)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-		let object = self.decode(id, data)?;
+		let object = self.decode(data)?;
 
 		self.0.write().unwrap().object.replace(object.clone());
 
 		Ok(Some(object))
 	}
 
-	fn decode(&self, id: tg::object::Id, data: tg::object::Data) -> tg::Result<tg::object::Object> {
+	pub fn decode(&self, data: tg::object::Data) -> tg::Result<tg::object::Object> {
 		let object = tg::object::Object::try_from_data(data)?;
-		let ancestor = Arc::new(Ancestor {
-			id,
-			parent: self.0.read().unwrap().ancestor.clone(),
-		});
+		let ancestor = Ancestor::new(self.id(), self.ancestor());
 		for child in object.children() {
-			child.state().0.write().unwrap().ancestor = Some(ancestor.clone());
+			child.state().set_ancestor(Some(ancestor.clone()));
 		}
 		Ok(object)
 	}

@@ -38,6 +38,14 @@ impl Component {
 			return Err(tg::error!("the javascript feature is not enabled"));
 		}
 
+		let ancestors = if arg.ancestors.len()
+			<= session.server.config.verification.permissions.max_ancestors
+		{
+			arg.ancestors
+		} else {
+			Vec::new()
+		};
+
 		// Generate the Python representation of object modules.
 		#[cfg(feature = "python")]
 		if arg.language == Some(tg::module::load::Language::Python)
@@ -51,7 +59,7 @@ impl Component {
 					| tg::module::Kind::TypeScriptDeclaration
 					| tg::module::Kind::Python
 			) {
-			let text = tangram_compiler::python::load::object_module(&arg.module)?;
+			let text = tangram_compiler::python::load::object_module(&arg.module, &ancestors)?;
 			return Ok(tg::module::load::Output { text });
 		}
 
@@ -60,9 +68,14 @@ impl Component {
 		if arg.module.kind.is_config()
 			&& let Some(language) = arg.language
 		{
-			let mut output = self.load_module_inner(session, &arg.module).await?;
+			let mut output = self
+				.load_module_inner(session, &arg.module, &ancestors)
+				.await?;
 			let filesystem = session.compiler_filesystem();
+			let ancestry = tangram_compiler::graphs::Ancestry::default();
+			ancestry.insert(&arg.module, &ancestors);
 			let module = tangram_compiler::config::try_get_interface_module(
+				&ancestry,
 				session,
 				&*filesystem,
 				&arg.module,
@@ -70,7 +83,10 @@ impl Component {
 			)
 			.await?;
 			let (interface, text) = if let Some(module) = module {
-				let text = self.load_module_inner(session, &module).await?.text;
+				let text = self
+					.load_module_inner(session, &module, &ancestry.ancestors(&module))
+					.await?
+					.text;
 				let language = tg::interface::Language::for_kind(module.kind)
 					.ok_or_else(|| tg::error!("expected an interface module"))?;
 				let interface = tg::interface::parse::parse(&text, language)?;
@@ -83,7 +99,9 @@ impl Component {
 			return Ok(output);
 		}
 
-		let mut output = self.load_module_inner(session, &arg.module).await?;
+		let mut output = self
+			.load_module_inner(session, &arg.module, &ancestors)
+			.await?;
 		output.text = tangram_compiler::load::module(&arg.module, &output.text, arg.language)?;
 		Ok(output)
 	}
@@ -92,6 +110,7 @@ impl Component {
 		&self,
 		session: &Session,
 		module: &tg::module::Data,
+		ancestors: &[tg::object::Id],
 	) -> tg::Result<tg::module::load::Output> {
 		match module {
 			// Handle a declaration.
@@ -163,14 +182,15 @@ impl Component {
 					},
 				..
 			} => {
+				let ancestor = tg::object::Ancestor::from_ids(ancestors);
+				let edge = tg::graph::Edge::<tg::Object>::try_from_data_with_ancestor(
+					edge.clone(),
+					ancestor,
+				)?;
 				let object = match edge {
-					tg::graph::data::Edge::Index(_) => return Err(tg::error!("expected a file")),
-					tg::graph::data::Edge::Object(object) => tg::Object::with_id(object.clone()),
-					tg::graph::data::Edge::Pointer(pointer) => {
-						let pointer = tg::graph::Pointer::try_from_data(pointer.clone())?;
-
-						tg::Artifact::with_pointer(pointer).into()
-					},
+					tg::graph::Edge::Index(_) => return Err(tg::error!("expected a file")),
+					tg::graph::Edge::Object(object) => object,
+					tg::graph::Edge::Pointer(pointer) => tg::Artifact::with_pointer(pointer).into(),
 				};
 
 				let file = object
@@ -227,6 +247,7 @@ impl Component {
 					tg::module::Kind::Command => "Command",
 					_ => unreachable!(),
 				};
+				let ancestors = serde_json::to_string(ancestors).unwrap();
 				let text = match source {
 					tg::module::data::Source::Edge(edge) => match edge {
 						tg::graph::data::Edge::Index(_) => return Err(tg::error!("missing graph")),
@@ -235,6 +256,7 @@ impl Component {
 								r#"
 										// @ts-nocheck
 										const pointer = tg.Graph.Pointer.fromDataString("{pointer}");
+										pointer.graph = tg.Object.State.withIdAndAncestors(pointer.graph.id, {ancestors});
 										const object = tg.{class}.withPointer(pointer);
 										export default object as tg.{class};
 									"#
@@ -244,7 +266,7 @@ impl Component {
 							formatdoc!(
 								r#"
 										// @ts-nocheck
-										const object = tg.{class}.withId("{object}");
+										const object = tg.Object.State.withIdAndAncestors("{object}", {ancestors});
 										export default object as tg.{class};
 									"#
 							)

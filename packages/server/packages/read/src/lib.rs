@@ -32,7 +32,15 @@ impl Component {
 		arg: tg::read::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>> {
 		// Create the reader.
-		let blob = tg::Blob::with_id(arg.blob.clone());
+		let ancestor = if arg.ancestors.len()
+			<= session.server.config.verification.permissions.max_ancestors
+		{
+			tg::object::Ancestor::from_ids(&arg.ancestors)
+		} else {
+			None
+		};
+		let state = tg::object::State::with_id_and_ancestor(arg.blob.clone(), ancestor);
+		let blob = tg::Blob::with_state(state);
 
 		let reader = self
 			.reader(session, blob, &arg.ancestors)
@@ -245,7 +253,11 @@ impl tangram_server_core::read::Component for Component {
 		session: &'a tangram_server_core::Session,
 		blob: tg::Blob,
 	) -> BoxFuture<'a, tg::Result<tangram_server_core::read::Reader>> {
-		self.reader(session, blob, &[]).boxed()
+		async move {
+			let ancestors = blob.state().ancestors();
+			self.reader(session, blob, &ancestors).await
+		}
+		.boxed()
 	}
 
 	fn reader_sync(

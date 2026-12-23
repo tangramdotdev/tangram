@@ -47,6 +47,7 @@ impl Compiler {
 
 		// Resolve the import.
 		let arg = tg::module::resolve::Arg {
+			ancestors: self.ancestry.ancestors(referrer),
 			import: import.clone(),
 			referrer: Some(referrer.clone()),
 		};
@@ -58,6 +59,8 @@ impl Compiler {
 				"failed to resolve specifier relative to the module"
 			)
 		})?;
+
+		self.ancestry.remember(&output);
 
 		// Store a resolution to an object, replacing the resolutions of an older version of the module. A resolution to a path depends on the file system, so it is not stored.
 		if let Some(version) = version

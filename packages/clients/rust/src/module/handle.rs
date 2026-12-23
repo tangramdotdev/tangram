@@ -51,11 +51,21 @@ impl Module {
 	}
 
 	pub fn try_from_data(data: Data) -> tg::Result<Self> {
+		Self::try_from_data_with_ancestors(data, &[])
+	}
+
+	pub fn try_from_data_with_ancestors(
+		data: Data,
+		ancestors: &[tg::object::Id],
+	) -> tg::Result<Self> {
 		let kind = data.kind;
 		let referent = data.referent.try_map(|source| {
 			let source = match source {
 				tg::module::data::Source::Edge(edge) => {
-					let edge = tg::graph::Edge::try_from_data(edge)?;
+					let edge = tg::graph::Edge::try_from_data_with_ancestor(
+						edge,
+						tg::object::Ancestor::from_ids(ancestors),
+					)?;
 					tg::module::Source::Edge(edge)
 				},
 				tg::module::data::Source::Path(path) => tg::module::Source::Path(path),

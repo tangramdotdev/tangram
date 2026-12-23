@@ -111,10 +111,15 @@ impl Compiler {
 			return Ok(module.clone());
 		}
 		let text = self.load_module_inner(module, None).await?;
-		let home =
-			config::try_get_interface_module(&self.instance, &*self.filesystem, module, &text)
-				.await?
-				.unwrap_or_else(|| module.clone());
+		let home = config::try_get_interface_module(
+			&self.ancestry,
+			&self.instance,
+			&*self.filesystem,
+			module,
+			&text,
+		)
+		.await?
+		.unwrap_or_else(|| module.clone());
 		Ok(home)
 	}
 }

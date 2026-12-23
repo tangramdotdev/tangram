@@ -54,3 +54,16 @@ test("graph ancestors include the branch and leaf without the file pointer", asy
 	await file.read(null, client);
 	assert.deepEqual(reads, [["gph_root", "gph_leaf"]]);
 });
+
+test("a regenerated module object sends its ancestors on the next load", async () => {
+	let client = new tg.Client();
+	let ancestors = ["dir_root", "gph_parent"];
+	let object = tg.Object.State.withIdAndAncestors("blb_leaf", ancestors);
+	client.getObject = async (id, arg) => {
+		assert.equal(id, "blb_leaf");
+		assert.deepEqual(arg?.ancestors, ancestors);
+		return { data: { kind: "blob", value: { children: [] } }, permissions: [] };
+	};
+	await object.children(client);
+	assert.equal(object.id, "blb_leaf");
+});

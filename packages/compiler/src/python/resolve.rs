@@ -126,8 +126,7 @@ pub fn module_file(graphs: &Graphs, module: &tg::module::Data) -> tg::Result<tg:
 		return Ok(file);
 	}
 
-	let source = tg::Module::try_from_data(module.clone())?.referent.node;
-	let tg::module::Source::Edge(edge) = source else {
+	let Some(edge) = graphs.ancestry.edge(module)? else {
 		return Err(tg::error!("expected a checked-in python module"));
 	};
 	let file = match edge {
@@ -156,6 +155,9 @@ async fn prepare_module_with_graphs(
 	let file = module_file(graphs, &module)?;
 	if let tg::file::Object::Pointer(pointer) = file.object_with_instance(instance).await?.as_ref()
 	{
+		graphs
+			.ancestry
+			.remember_object(&pointer.graph.clone().into());
 		module.referent.node =
 			tg::module::data::Source::Edge(tg::graph::data::Edge::Pointer(pointer.to_data()));
 	}
@@ -310,6 +312,7 @@ impl Resolver {
 			return Ok(Output::Fallback);
 		};
 		let arg = tg::module::resolve::Arg {
+			ancestors: self.graphs.ancestry.ancestors(&referrer),
 			import: import.clone(),
 			referrer: Some(referrer.clone()),
 		};
@@ -323,6 +326,7 @@ impl Resolver {
 				reference: import.reference.clone(),
 			};
 			let arg = tg::module::resolve::Arg {
+				ancestors: self.graphs.ancestry.ancestors(&referrer),
 				import,
 				referrer: Some(referrer),
 			};
@@ -744,7 +748,9 @@ async fn resolve_path(
 ) -> tg::Result<Option<tg::module::Data>> {
 	let instance = resolver.instance.clone();
 	if module.kind == tg::module::Kind::Directory {
-		let Some(referent) = directory_member(instance.clone(), module, path, kind).await? else {
+		let Some(referent) =
+			directory_member(&resolver.graphs, instance.clone(), module, path, kind).await?
+		else {
 			return Ok(None);
 		};
 		let module = tg::module::Data { kind, referent };
@@ -785,6 +791,7 @@ async fn resolve_path(
 		reference,
 	};
 	let arg = tg::module::resolve::Arg {
+		ancestors: resolver.graphs.ancestry.ancestors(&module),
 		import,
 		referrer: Some(module),
 	};
@@ -830,8 +837,9 @@ async fn resolve_module_with_graphs(
 	{
 		return compiler.resolve_import(referrer, arg.import).await;
 	}
-	let module = resolver.instance.resolve_module(arg).await?.module;
-	Ok(module)
+	let output = resolver.instance.resolve_module(arg).await?;
+	resolver.graphs.ancestry.remember(&output);
+	Ok(output.module)
 }
 
 async fn namespace_exists(
@@ -856,13 +864,13 @@ async fn namespace_exists(
 }
 
 async fn directory_member(
+	graphs: &Graphs,
 	instance: tg::instance::dynamic::Instance,
 	module: tg::module::Data,
 	path: PathBuf,
 	kind: tg::module::Kind,
 ) -> tg::Result<Option<tg::Referent<tg::module::data::Source>>> {
-	let source = tg::Module::try_from_data(module.clone())?.referent.node;
-	let tg::module::Source::Edge(edge) = source else {
+	let Some(edge) = graphs.ancestry.edge(&module)? else {
 		return Ok(None);
 	};
 	let directory = match edge {
@@ -930,6 +938,9 @@ async fn directory_member(
 		tg::graph::Edge::Object(artifact) => tg::graph::Edge::Object(tg::Object::from(artifact)),
 		tg::graph::Edge::Pointer(pointer) => tg::graph::Edge::Pointer(pointer),
 	};
+	if let Some(child) = edge.children().first() {
+		graphs.ancestry.remember_object(child);
+	}
 	let mut options = module.referent.options;
 	options.path = Some(path);
 	let referent = tg::Referent {

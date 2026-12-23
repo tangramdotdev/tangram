@@ -12,6 +12,7 @@ pub(crate) struct Backend;
 
 /// Get the module of a config's interface: the interface beside the config, which the config imports, or else the interface for configs in its runtime package.
 pub async fn try_get_interface_module<I>(
+	ancestry: &crate::graphs::Ancestry,
 	instance: &I,
 	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
@@ -20,10 +21,13 @@ pub async fn try_get_interface_module<I>(
 where
 	I: tg::Instance,
 {
-	if let Some(module) = try_get_sibling_interface_module(instance, filesystem, module).await? {
+	if let Some(module) =
+		try_get_sibling_interface_module(ancestry, instance, filesystem, module).await?
+	{
 		return Ok(Some(module));
 	}
-	let module = try_get_runtime_interface_module(instance, filesystem, module, text).await?;
+	let module =
+		try_get_runtime_interface_module(ancestry, instance, filesystem, module, text).await?;
 	Ok(module)
 }
 
@@ -203,8 +207,14 @@ impl Compiler {
 		module: &tg::module::Data,
 	) -> tg::Result<tg::Interface> {
 		let text = self.load_module(module).await?;
-		let Some(module) =
-			try_get_interface_module(&self.instance, &*self.filesystem, module, &text).await?
+		let Some(module) = try_get_interface_module(
+			&self.ancestry,
+			&self.instance,
+			&*self.filesystem,
+			module,
+			&text,
+		)
+		.await?
 		else {
 			return Ok(tg::Interface::default());
 		};
@@ -229,23 +239,39 @@ impl Compiler {
 			if let Some(stem) = tg::module::config::interface_file_stem(path) {
 				modules.extend(path_interface_modules(&path.with_file_name(stem)));
 			}
-		} else if let Some(module) =
-			try_get_sibling_interface_module(&self.instance, &*self.filesystem, module).await?
+		} else if let Some(module) = try_get_sibling_interface_module(
+			&self.ancestry,
+			&self.instance,
+			&*self.filesystem,
+			module,
+		)
+		.await?
 		{
 			modules.push(module);
 		}
 
 		// Add the interface in the runtime package.
-		let package =
-			try_resolve_runtime_package(&self.instance, &*self.filesystem, module, &text).await?;
+		let package = try_resolve_runtime_package(
+			&self.ancestry,
+			&self.instance,
+			&*self.filesystem,
+			module,
+			&text,
+		)
+		.await?;
 		if let Some(package) = package
 			&& let tg::module::data::Source::Path(path) = &package.referent.node
 		{
 			let path = path.join(tg::module::config::RUNTIME_INTERFACE_FILE_STEM);
 			modules.extend(path_interface_modules(&path));
-		} else if let Some(module) =
-			try_get_runtime_interface_module(&self.instance, &*self.filesystem, module, &text)
-				.await?
+		} else if let Some(module) = try_get_runtime_interface_module(
+			&self.ancestry,
+			&self.instance,
+			&*self.filesystem,
+			module,
+			&text,
+		)
+		.await?
 		{
 			modules.push(module);
 		}
@@ -279,12 +305,14 @@ impl Compiler {
 				reference,
 			};
 			let arg = tg::module::resolve::Arg {
+				ancestors: self.ancestry.ancestors(module),
 				import: import_,
 				referrer: Some(module.clone()),
 			};
 			let output = self.instance.resolve_module(arg).await.map_err(
 				|error| tg::error!(!error, %path, "failed to resolve the import of the interface"),
 			)?;
+			self.ancestry.remember(&output);
 			*import = output.module;
 		}
 		Ok(interface)
@@ -293,6 +321,7 @@ impl Compiler {
 
 /// Get the module of the interface beside a config, which the config imports.
 async fn try_get_sibling_interface_module<I>(
+	ancestry: &crate::graphs::Ancestry,
 	instance: &I,
 	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
@@ -313,7 +342,10 @@ where
 	let dependencies = match &module.referent.node {
 		tg::module::data::Source::Path(_) => None,
 		tg::module::data::Source::Edge(edge) => {
-			let file = match tg::graph::Edge::<tg::Object>::try_from_data(edge.clone())? {
+			let file = match tg::graph::Edge::<tg::Object>::try_from_data_with_ancestor(
+				edge.clone(),
+				ancestry.ancestor(&module.referent.node),
+			)? {
 				tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 				tg::graph::Edge::Object(object) => object
 					.try_unwrap_file()
@@ -358,6 +390,7 @@ where
 		reference,
 	};
 	let arg = tg::module::resolve::Arg {
+		ancestors: ancestry.ancestors(module),
 		import,
 		referrer: Some(module.clone()),
 	};
@@ -366,11 +399,13 @@ where
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the interface of the config"))?;
 
+	ancestry.remember(&output);
 	Ok(Some(output.module))
 }
 
 /// Get the module of the interface for configs in a config's runtime package, if the runtime is a package that has one.
 async fn try_get_runtime_interface_module<I>(
+	ancestry: &crate::graphs::Ancestry,
 	instance: &I,
 	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
@@ -380,7 +415,8 @@ where
 	I: tg::Instance,
 {
 	// Resolve the runtime's package.
-	let Some(package) = try_resolve_runtime_package(instance, filesystem, module, text).await?
+	let Some(package) =
+		try_resolve_runtime_package(ancestry, instance, filesystem, module, text).await?
 	else {
 		return Ok(None);
 	};
@@ -402,7 +438,10 @@ where
 				tg::Referent::with_node(tg::module::data::Source::Path(path))
 			},
 			tg::module::data::Source::Edge(edge) => {
-				let directory = match tg::graph::Edge::<tg::Object>::try_from_data(edge.clone())? {
+				let directory = match tg::graph::Edge::<tg::Object>::try_from_data_with_ancestor(
+					edge.clone(),
+					ancestry.ancestor(&package.referent.node),
+				)? {
 					tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 					tg::graph::Edge::Object(object) => object
 						.try_unwrap_directory()
@@ -416,6 +455,9 @@ where
 				else {
 					continue;
 				};
+				if let Some(child) = edge.children().first() {
+					ancestry.remember_object(child);
+				}
 				let edge = tg::graph::Edge::<tg::Object>::from(edge).to_data();
 				let path = package
 					.referent
@@ -448,6 +490,7 @@ where
 
 /// Resolve a config's runtime as an artifact, returning it if it is a package directory and `None` if it is a single file.
 async fn try_resolve_runtime_package<I>(
+	ancestry: &crate::graphs::Ancestry,
 	instance: &I,
 	filesystem: &dyn Filesystem,
 	module: &tg::module::Data,
@@ -463,6 +506,7 @@ where
 	let mut import = config.runtime.import()?;
 	import.kind = Some(tg::module::Kind::Artifact);
 	let arg = tg::module::resolve::Arg {
+		ancestors: ancestry.ancestors(module),
 		import,
 		referrer: Some(module.clone()),
 	};
@@ -470,6 +514,7 @@ where
 		.resolve_module(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the runtime of the config"))?;
+	ancestry.remember(&output);
 	let package = output.module;
 
 	// Determine whether the runtime is a directory.

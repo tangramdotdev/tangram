@@ -89,7 +89,7 @@ class Object:
         cls.expect(value)
 
     @classmethod
-    def with_id(cls, id: str) -> Self:
+    def with_id(cls, id: str, *, ancestors: list[str] | None = None) -> Self:
         from .blob import Blob
         from .command import Command
         from .directory import Directory
@@ -110,7 +110,10 @@ class Object:
         type_ = types.get(id[:3])
         if type_ is None or (cls is not Object and cls is not type_):
             raise ValueError(f"invalid object id: {id}")
-        return cast(Self, type_(id=id))
+        object_ = cast(Self, type_(id=id))
+        for parent in ancestors or []:
+            object_._ancestor = _Ancestor(parent, object_._ancestor)
+        return object_
 
     @classmethod
     def with_object(cls, value) -> Self:

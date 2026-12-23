@@ -5,12 +5,19 @@ use {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
-	pub referrer: Option<tg::module::Data>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	pub import: tg::module::Import,
+
+	pub referrer: Option<tg::module::Data>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	pub module: tg::module::Data,
 }
 
