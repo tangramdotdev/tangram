@@ -101,8 +101,13 @@ pub mod write;
 pub struct Shared(Arc<Owned>);
 
 pub struct Owned {
-	server: Server,
+	guard: Guard,
 	task: tangram_futures::task::Shared<()>,
+}
+
+/// Abort the component tasks if startup fails or is canceled, or when the running server is dropped.
+struct Guard {
+	server: Server,
 }
 
 #[derive(Clone)]
@@ -194,12 +199,12 @@ pub struct AuthenticationSecrets {
 impl Owned {
 	#[must_use]
 	pub fn instance(&self) -> impl tg::Instance {
-		self.server.clone()
+		self.guard.server.clone()
 	}
 
 	pub fn shutdown(&self, shutdown: Shutdown) {
-		self.server.shutdown.send_replace(Some(shutdown));
-		self.server.components.runner.stop_runner_task();
+		self.guard.server.shutdown.send_replace(Some(shutdown));
+		self.guard.server.components.runner.stop_runner_task();
 		self.task.stop();
 	}
 
@@ -373,7 +378,7 @@ impl Deref for Shared {
 	}
 }
 
-impl Drop for Owned {
+impl Drop for Guard {
 	fn drop(&mut self) {
 		self.server.components.sync.abort();
 		self.server.components.process.abort();

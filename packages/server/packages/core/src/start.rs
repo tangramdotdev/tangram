@@ -1,6 +1,6 @@
 use {
 	crate::{
-		Components, Config, Owned, Server, State,
+		Components, Config, Guard, Owned, Server, State,
 		context::{Context, Origin},
 		database::Database,
 		http::Listener,
@@ -55,17 +55,18 @@ impl Server {
 			.boxed()
 			.await?;
 		let server = Self(Arc::new(state));
+		let guard = Guard { server };
 
 		// Initialize the server.
-		server.start_initialize().await?;
+		guard.server.start_initialize().await?;
 
 		// Spawn the tasks.
-		let tasks = server.start_tasks().await?;
+		let tasks = guard.server.start_tasks().await?;
 
 		// Spawn the shutdown task.
-		let task = server.spawn_shutdown_task(tasks);
+		let task = guard.server.spawn_shutdown_task(tasks);
 
-		let owned = Owned { server, task };
+		let owned = Owned { guard, task };
 
 		Ok(owned)
 	}

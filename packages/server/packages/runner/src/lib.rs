@@ -265,12 +265,6 @@ impl Component {
 		let session = server.session(&context);
 		let component = self.clone();
 		let task = Task::spawn(|stopper| async move {
-			// Wait for this server's scheduler to subscribe, so that the runner's first scheduler message is not lost, unless the server stops first.
-			tokio::select! {
-				biased;
-				() = session.server.components.scheduler.started() => {},
-				() = stopper.wait() => return,
-			}
 			component.runner_task(&session, id, stopper).boxed().await;
 		});
 
