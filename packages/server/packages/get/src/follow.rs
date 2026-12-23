@@ -24,22 +24,27 @@ struct TryGetRemoteTagTargetArg {
 }
 
 impl Component {
-	pub(crate) async fn try_get_with_follow(
+	pub(crate) async fn try_resolve_with_follow(
 		&self,
 		session: &Session,
 		reference: &tg::Reference,
-		arg: tg::get::Arg,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+		arg: tg::resolve::Arg,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		session.verify_request_with_network_access()?;
 		let output = match reference.node() {
 			tg::reference::Node::Id(id) => {
-				self.try_get_with_follow_id(session, id, reference.options(), &arg)
+				self.try_resolve_with_follow_id(session, id, reference.options(), &arg)
 					.await?
 			},
 			tg::reference::Node::Specifier(specifier) => {
-				self.try_get_with_follow_specifier(session, specifier, reference.options(), &arg)
-					.await?
+				self.try_resolve_with_follow_specifier(
+					session,
+					specifier,
+					reference.options(),
+					&arg,
+				)
+				.await?
 			},
 			_ => unreachable!(),
 		};
@@ -48,15 +53,15 @@ impl Component {
 		Ok(stream)
 	}
 
-	async fn try_get_with_follow_id(
+	async fn try_resolve_with_follow_id(
 		&self,
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
-		arg: &tg::get::Arg,
-	) -> tg::Result<Option<tg::get::Output>> {
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let output = self
-			.try_get_with_selector(
+			.try_resolve_with_selector(
 				session,
 				&tg::Selector::Id(id.clone()),
 				options.location.as_ref(),
@@ -75,12 +80,12 @@ impl Component {
 				region: Some(region),
 			}) => {
 				return self
-					.try_get_with_follow_region_id(session, id, options, region, arg)
+					.try_resolve_with_follow_region_id(session, id, options, region, arg)
 					.await;
 			},
 			tg::Location::Remote(remote) => {
 				return self
-					.try_get_with_follow_remote_id(session, id, options, remote.clone(), arg)
+					.try_resolve_with_follow_remote_id(session, id, options, remote.clone(), arg)
 					.await;
 			},
 			tg::Location::Local(tg::location::Local { region: None }) => (),
@@ -126,7 +131,7 @@ impl Component {
 		let output = match output {
 			None => None,
 			Some(output) => {
-				self.try_get_apply_get(session, output, options.get.as_deref())
+				self.try_resolve_apply_get(session, output, options.get.as_deref())
 					.await?
 			},
 		};
@@ -134,14 +139,14 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_follow_region_id(
+	async fn try_resolve_with_follow_region_id(
 		&self,
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
 		region: &str,
-		arg: &tg::get::Arg,
-	) -> tg::Result<Option<tg::get::Output>> {
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let source = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
@@ -152,7 +157,7 @@ impl Component {
 			tg::reference::Node::Id(id.clone()),
 			options.clone(),
 		);
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			cached: arg.cached,
 			checkin: arg.checkin.clone(),
 			options,
@@ -163,7 +168,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the region client"))?;
 		let stream = client
-			.try_get(&reference, arg)
+			.try_resolve(&reference, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to follow the named node"))?;
 		let mut stream = pin!(stream);
@@ -182,14 +187,14 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_follow_remote_id(
+	async fn try_resolve_with_follow_remote_id(
 		&self,
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
 		remote: tg::location::Remote,
-		arg: &tg::get::Arg,
-	) -> tg::Result<Option<tg::get::Output>> {
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let mut options = options.clone();
 		options.follow = true;
 		options.location = Some(
@@ -202,13 +207,13 @@ impl Component {
 			tg::reference::Node::Id(id.clone()),
 			options.clone(),
 		);
-		let request_arg = tg::get::Arg {
+		let request_arg = tg::resolve::Arg {
 			checkin: arg.checkin.clone(),
 			options,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Get(
-			tangram_server_remote_core::cache::GetRequest {
+		let request = tangram_server_remote_core::cache::Request::Resolve(
+			tangram_server_remote_core::cache::ResolveRequest {
 				arg: request_arg.clone(),
 				reference: reference.clone(),
 			},
@@ -223,7 +228,7 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		if let Some(tangram_server_remote_core::cache::Response::Get(response)) = session
+		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
 			.server
 			.components
 			.remote
@@ -245,7 +250,7 @@ impl Component {
 		if arg.cached {
 			return Ok(None);
 		}
-		let stream = client.try_get(&reference, request_arg).await.map_err(
+		let stream = client.try_resolve(&reference, request_arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to follow the named node"),
 		)?;
 		let mut stream = pin!(stream);
@@ -255,8 +260,8 @@ impl Component {
 				output = event_output;
 			}
 		}
-		let response = tangram_server_remote_core::cache::Response::Get(
-			tangram_server_remote_core::cache::GetResponse {
+		let response = tangram_server_remote_core::cache::Response::Resolve(
+			tangram_server_remote_core::cache::ResolveResponse {
 				output: output.clone(),
 			},
 		);
@@ -277,13 +282,13 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn try_get_with_follow_specifier(
+	async fn try_resolve_with_follow_specifier(
 		&self,
 		session: &Session,
 		specifier: &tg::specifier::Pattern,
 		options: &tg::reference::Options,
-		arg: &tg::get::Arg,
-	) -> tg::Result<Option<tg::get::Output>> {
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let node = self
 			.try_get_named_node_for_pattern(
 				session,
@@ -304,13 +309,13 @@ impl Component {
 				location: node.location,
 				..tg::referent::Options::default()
 			};
-			let referent = tg::Referent::new(tg::get::Node::Id(node.id), options);
-			Some(tg::get::Output { referent })
+			let referent = tg::Referent::new(tg::resolve::Edge::Id(node.id), options);
+			Some(tg::resolve::Output { referent })
 		};
 		let output = match output {
 			None => None,
 			Some(output) => {
-				self.try_get_apply_get(session, output, options.get.as_deref())
+				self.try_resolve_apply_get(session, output, options.get.as_deref())
 					.await?
 			},
 		};
@@ -329,7 +334,7 @@ impl Component {
 		if !pattern.is_empty() && !pattern.contains_operators() {
 			let specifier = pattern.to_specifier();
 			let output = self
-				.try_get_with_selector(
+				.try_resolve_with_selector(
 					session,
 					&tg::Selector::Specifier(specifier.clone()),
 					options.location.as_ref(),
@@ -340,7 +345,7 @@ impl Component {
 			let Some(output) = output else {
 				return Ok(None);
 			};
-			let tg::get::Node::Id(id) = output.referent.node else {
+			let tg::resolve::Edge::Id(id) = output.referent.node else {
 				unreachable!();
 			};
 			if !matches!(
@@ -428,7 +433,7 @@ impl Component {
 		node: NamedNode,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let tag = if node.id.kind() == tg::id::Kind::Tag {
 			node
 		} else {
@@ -495,7 +500,7 @@ impl Component {
 		tag: NamedNode,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let id = tg::tag::Id::try_from(tag.id)?;
 		let target = tag
 			.target
@@ -533,8 +538,8 @@ impl Component {
 			tag: Some(specifier),
 			..tg::referent::Options::default()
 		};
-		let referent = tg::Referent::new(tg::get::Node::Id(node), entry);
-		let output = tg::get::Output { referent };
+		let referent = tg::Referent::new(tg::resolve::Edge::Id(node), entry);
+		let output = tg::resolve::Output { referent };
 
 		Ok(Some(output))
 	}
@@ -546,7 +551,7 @@ impl Component {
 		specifier: tg::Specifier,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let source = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
@@ -559,18 +564,18 @@ impl Component {
 			tg::reference::Node::Specifier(specifier.into()),
 			options.clone(),
 		);
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			cached,
 			options,
 			time_to_live,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
 		let client = session
 			.get_region_session(region)
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the region client"))?;
 		let stream = client
-			.try_get(&reference, arg)
+			.try_resolve(&reference, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the tag target"))?;
 		let mut stream = pin!(stream);
@@ -591,7 +596,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: TryGetRemoteTagTargetArg,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let TryGetRemoteTagTargetArg {
 			cached,
 			remote,
@@ -615,12 +620,12 @@ impl Component {
 			tg::reference::Node::Specifier(specifier.clone().into()),
 			options.clone(),
 		);
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			options,
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Get(
-			tangram_server_remote_core::cache::GetRequest {
+		let request = tangram_server_remote_core::cache::Request::Resolve(
+			tangram_server_remote_core::cache::ResolveRequest {
 				arg: arg.clone(),
 				reference: reference.clone(),
 			},
@@ -636,7 +641,7 @@ impl Component {
 			)?;
 
 		// Get a cached response.
-		if let Some(tangram_server_remote_core::cache::Response::Get(response)) = session
+		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
 			.server
 			.components
 			.remote
@@ -650,7 +655,7 @@ impl Component {
 				let location = tg::Location::Remote(remote.clone());
 				output.referent.options.location = Some(location.clone());
 			}
-			let output = output.map(|output| tg::get::Output {
+			let output = output.map(|output| tg::resolve::Output {
 				referent: output.referent,
 			});
 
@@ -662,13 +667,14 @@ impl Component {
 				tag: Some(specifier),
 				..tg::referent::Options::default()
 			};
-			let referent = tg::Referent::new(tg::get::Node::Id(list_target_to_id(target)), entry);
-			let output = tg::get::Output { referent };
+			let referent =
+				tg::Referent::new(tg::resolve::Edge::Id(list_target_to_id(target)), entry);
+			let output = tg::resolve::Output { referent };
 			return Ok(Some(output));
 		}
 
 		// Resolve the tag on the remote.
-		let stream = client.try_get(&reference, arg).await.map_err(
+		let stream = client.try_resolve(&reference, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the tag target"),
 		)?;
 		let mut stream = pin!(stream);
@@ -678,8 +684,8 @@ impl Component {
 				output = event_output;
 			}
 		}
-		let response = tangram_server_remote_core::cache::Response::Get(
-			tangram_server_remote_core::cache::GetResponse {
+		let response = tangram_server_remote_core::cache::Response::Resolve(
+			tangram_server_remote_core::cache::ResolveResponse {
 				output: output.clone(),
 			},
 		);
@@ -853,7 +859,7 @@ impl Component {
 		Ok(ControlFlow::Break(state))
 	}
 
-	pub async fn match_tags_for_get(
+	pub async fn match_tags_for_resolve(
 		&self,
 		session: &Session,
 		pattern: &tg::specifier::Pattern,
@@ -866,7 +872,7 @@ impl Component {
 		if !pattern.is_empty() && !pattern.contains_operators() {
 			let specifier = pattern.to_specifier();
 			let output = self
-				.try_get_with_selector(
+				.try_resolve_with_selector(
 					session,
 					&tg::Selector::Specifier(specifier.clone()),
 					location,
@@ -876,7 +882,7 @@ impl Component {
 				.await?;
 			if let Some(output) = output {
 				let tg::Referent { node, options } = output.referent;
-				let tg::get::Node::Id(id) = node else {
+				let tg::resolve::Edge::Id(id) = node else {
 					unreachable!();
 				};
 				match id.kind() {

@@ -259,14 +259,14 @@ impl Inner {
 		artifact_from_pointer(&pointer, expected_kind)
 	}
 
-	pub(super) async fn try_get_reference(
+	pub(super) async fn try_resolve_reference(
 		&self,
 		reference: &tg::Reference,
-	) -> std::io::Result<Option<tg::Referent<tg::get::Node>>> {
+	) -> std::io::Result<Option<tg::Referent<tg::resolve::Edge>>> {
 		use futures::TryStreamExt as _;
 		let session = self.client.session(self.client.context());
 		let stream = session
-			.try_get(reference, tg::get::Arg::default())
+			.try_resolve(reference, tg::resolve::Arg::default())
 			.await
 			.map_err(eio)?;
 		let event = stream

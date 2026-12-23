@@ -964,13 +964,13 @@ impl Provider {
 				options,
 			);
 			let node = reference
-				.get_with_instance(&session)
+				.resolve_with_instance(&session)
 				.await
 				.map_err(|error| named_node_error(&error))?;
 			let node = node
 				.try_map(|node| match node {
-					tg::get::Node::Id(id) => Ok(id),
-					tg::get::Node::Pointer(_) => Err(tg::error!("the list node must be an ID")),
+					tg::resolve::Edge::Id(id) => Ok(id),
+					tg::resolve::Edge::Pointer(_) => Err(tg::error!("the list node must be an ID")),
 				})
 				.map_err(|error| named_node_error(&error))?;
 			Some(node)

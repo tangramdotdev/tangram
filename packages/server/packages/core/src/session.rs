@@ -361,6 +361,22 @@ impl tg::Instance for Session {
 			.await
 	}
 
+	async fn try_resolve(
+		&self,
+		reference: &tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> tg::Result<
+		impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>
+		+ Send
+		+ 'static,
+	> {
+		self.server
+			.components
+			.get
+			.try_resolve(self, reference, arg)
+			.await
+	}
+
 	async fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,

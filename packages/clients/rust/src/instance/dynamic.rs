@@ -199,6 +199,24 @@ impl tg::Instance for Instance {
 		}
 	}
 
+	fn try_resolve(
+		&self,
+		reference: &tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> impl Future<
+		Output = tg::Result<
+			impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>
+			+ Send
+			+ 'static,
+		>,
+	> {
+		unsafe {
+			std::mem::transmute::<_, BoxFuture<'_, tg::Result<BoxStream<_>>>>(
+				self.0.try_resolve(reference, arg),
+			)
+		}
+	}
+
 	fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,

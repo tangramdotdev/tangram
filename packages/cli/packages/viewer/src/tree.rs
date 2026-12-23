@@ -1695,27 +1695,27 @@ impl Tree {
 			options,
 			None,
 		);
-		let referent = reference.get_with_instance(client).await?;
+		let referent = reference.resolve_with_instance(client).await?;
 		let tg::Referent {
 			node: item,
 			options,
 		} = referent;
 		let item = match item {
-			tg::get::Node::Id(id) if id.kind().is_object() => {
+			tg::resolve::Edge::Id(id) if id.kind().is_object() => {
 				let id = id.try_into()?;
 				let object = tg::Object::with_id(id);
 				Item::Value(object.into())
 			},
-			tg::get::Node::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
+			tg::resolve::Edge::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
 				let id = id.try_into()?;
 				let referent = tg::Referent::new(id, options.clone());
 				let process = tg::Process::with_referent(referent);
 				Item::Process(process)
 			},
-			tg::get::Node::Id(id) => {
+			tg::resolve::Edge::Id(id) => {
 				return Err(tg::error!(%id, "expected an object or a process"));
 			},
-			tg::get::Node::Pointer(pointer) => {
+			tg::resolve::Edge::Pointer(pointer) => {
 				let graph = pointer.graph.clone();
 				let graph = tg::Graph::with_id(graph);
 				Item::Value(tg::Object::from(graph).into())

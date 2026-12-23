@@ -10,6 +10,7 @@ use {
 };
 
 mod follow;
+mod retrieve;
 mod selector;
 
 /// The component.
@@ -22,12 +23,12 @@ impl Component {
 		Self::default()
 	}
 
-	pub(crate) async fn try_get(
+	pub(crate) async fn try_resolve(
 		&self,
 		session: &Session,
 		reference: &tg::Reference,
-		arg: tg::get::Arg,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+		arg: tg::resolve::Arg,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		let stream = match reference.node() {
 			tg::reference::Node::Id(id)
@@ -40,40 +41,42 @@ impl Component {
 							| tg::id::Kind::User
 					) =>
 			{
-				self.try_get_with_follow(session, reference, arg).await?
+				self.try_resolve_with_follow(session, reference, arg)
+					.await?
 			},
 			tg::reference::Node::Id(id) => {
-				self.try_get_with_id(session, id, reference.options(), &arg)
+				self.try_resolve_with_id(session, id, reference.options(), &arg)
 					.await?
 			},
 			tg::reference::Node::Path(path) => {
-				self.try_get_with_path(session, path, reference.options(), arg)
+				self.try_resolve_with_path(session, path, reference.options(), arg)
 					.await?
 			},
 			tg::reference::Node::Pointer(pointer) => {
-				self.try_get_with_pointer(session, pointer, reference.options())
+				self.try_resolve_with_pointer(session, pointer, reference.options())
 					.await?
 			},
 			tg::reference::Node::Specifier(specifier)
 				if reference.options().follow || specifier.contains_operators() =>
 			{
-				self.try_get_with_follow(session, reference, arg).await?
+				self.try_resolve_with_follow(session, reference, arg)
+					.await?
 			},
 			tg::reference::Node::Specifier(specifier) => {
-				self.try_get_with_specifier(session, specifier, reference.options(), &arg)
+				self.try_resolve_with_specifier(session, specifier, reference.options(), &arg)
 					.await?
 			},
 		};
 		Ok(stream)
 	}
 
-	async fn try_get_with_id(
+	async fn try_resolve_with_id(
 		&self,
 		session: &Session,
 		id: &tg::Id,
 		options: &tg::reference::Options,
-		arg: &tg::get::Arg,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		if matches!(
 			id.kind(),
@@ -84,7 +87,7 @@ impl Component {
 		) || id.kind() == tg::id::Kind::Tag
 		{
 			let output = self
-				.try_get_with_selector(
+				.try_resolve_with_selector(
 					session,
 					&tg::Selector::Id(id.clone()),
 					options.location.as_ref(),
@@ -97,46 +100,24 @@ impl Component {
 
 			return Ok(stream.boxed());
 		}
-		if id.kind() == tg::id::Kind::Sandbox {
-			let id = tg::sandbox::Id::try_from(id.clone())?;
-			let entry = tg::sandbox::get::Arg {
-				cached: arg.cached,
-				location: options.location.clone(),
-				time_to_live: arg.time_to_live,
-			};
-			let sandbox = session.try_get_sandbox(&id, entry).await?;
-			let output = sandbox.map(|sandbox| {
-				let options = tg::referent::Options {
-					location: sandbox.location,
-					..tg::referent::Options::default()
-				};
-				let referent =
-					tg::Referent::new(tg::get::Node::Id(sandbox.data.id.into()), options);
-				tg::get::Output { referent }
-			});
-			let event = tg::progress::Event::Output(output);
-			let stream = stream::once(future::ok(event));
-
-			return Ok(stream.boxed());
-		}
 		let referent_options: tg::referent::Options = options.clone().into();
-		let referent = tg::Referent::new(tg::get::Node::Id(id.clone()), referent_options);
-		let output = tg::get::Output { referent };
+		let referent = tg::Referent::new(tg::resolve::Edge::Id(id.clone()), referent_options);
+		let output = tg::resolve::Output { referent };
 		let output = self
-			.try_get_apply_get(session, output, options.get.as_deref())
+			.try_resolve_apply_get(session, output, options.get.as_deref())
 			.await?;
 		let event = tg::progress::Event::Output(output);
 		let stream = stream::once(future::ok(event));
 		Ok(stream.boxed())
 	}
 
-	async fn try_get_with_path(
+	async fn try_resolve_with_path(
 		&self,
 		session: &Session,
 		path: &Path,
 		options: &tg::reference::Options,
-		arg: tg::get::Arg,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+		arg: tg::resolve::Arg,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		let checkin_arg = tg::checkin::Arg {
 			options: arg.checkin.clone(),
@@ -157,6 +138,9 @@ impl Component {
 					let options = options.clone();
 					async move {
 						match event {
+							tg::progress::Event::Resolved(edge) => {
+								Ok(tg::progress::Event::Resolved(edge))
+							},
 							tg::progress::Event::Log(log) => Ok(tg::progress::Event::Log(log)),
 							tg::progress::Event::Diagnostic(diagnostic) => {
 								Ok(tg::progress::Event::Diagnostic(diagnostic))
@@ -171,10 +155,10 @@ impl Component {
 								referent_options.location =
 									Some(tg::Location::Local(tg::location::Local::default()));
 								let referent =
-									tg::Referent::new(tg::get::Node::Id(id), referent_options);
-								let output = tg::get::Output { referent };
+									tg::Referent::new(tg::resolve::Edge::Id(id), referent_options);
+								let output = tg::resolve::Output { referent };
 								let output = component
-									.try_get_apply_get(&session, output, get.as_deref())
+									.try_resolve_apply_get(&session, output, get.as_deref())
 									.await?;
 								Ok::<_, tg::Error>(tg::progress::Event::Output(output))
 							},
@@ -185,34 +169,37 @@ impl Component {
 		Ok(stream.boxed())
 	}
 
-	async fn try_get_with_pointer(
+	async fn try_resolve_with_pointer(
 		&self,
 		session: &Session,
 		pointer: &tg::graph::data::Pointer,
 		options: &tg::reference::Options,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		let referent_options: tg::referent::Options = options.clone().into();
-		let referent = tg::Referent::new(tg::get::Node::Pointer(pointer.clone()), referent_options);
-		let output = tg::get::Output { referent };
+		let referent = tg::Referent::new(
+			tg::resolve::Edge::Pointer(pointer.clone()),
+			referent_options,
+		);
+		let output = tg::resolve::Output { referent };
 		if options.path.is_some() {
 			return Err(tg::error!("cannot get path in pointer"));
 		}
 		let output = self
-			.try_get_apply_get(session, output, options.get.as_deref())
+			.try_resolve_apply_get(session, output, options.get.as_deref())
 			.await?;
 		let event = tg::progress::Event::Output(output);
 		let stream = stream::once(future::ok(event));
 		Ok(stream.boxed())
 	}
 
-	async fn try_get_with_specifier(
+	async fn try_resolve_with_specifier(
 		&self,
 		session: &Session,
 		specifier: &tg::specifier::Pattern,
 		options: &tg::reference::Options,
-		arg: &tg::get::Arg,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
+		arg: &tg::resolve::Arg,
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>>
 	{
 		if specifier.is_empty() || specifier.contains_operators() {
 			let stream = stream::once(future::ok(tg::progress::Event::Output(None)));
@@ -220,7 +207,7 @@ impl Component {
 		}
 		let specifier = specifier.to_specifier();
 		let output = self
-			.try_get_with_selector(
+			.try_resolve_with_selector(
 				session,
 				&tg::Selector::Specifier(specifier),
 				options.location.as_ref(),
@@ -233,23 +220,23 @@ impl Component {
 			return Ok(stream.boxed());
 		};
 		let output = self
-			.try_get_apply_get(session, output, options.get.as_deref())
+			.try_resolve_apply_get(session, output, options.get.as_deref())
 			.await?;
 		let stream = stream::once(future::ok(tg::progress::Event::Output(output)));
 		Ok(stream.boxed())
 	}
 
-	pub(crate) async fn try_get_apply_get(
+	pub(crate) async fn try_resolve_apply_get(
 		&self,
 		session: &Session,
-		mut output: tg::get::Output,
+		mut output: tg::resolve::Output,
 		get: Option<&Path>,
-	) -> tg::Result<Option<tg::get::Output>> {
+	) -> tg::Result<Option<tg::resolve::Output>> {
 		let Some(get) = get else {
 			return Ok(Some(output));
 		};
 		match &output.referent.node {
-			tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Directory => {
+			tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Directory => {
 				let directory = tg::directory::Id::try_from(id.clone())?;
 				let referent = output.referent.clone().map(|_| directory);
 				let directory = tg::Directory::with_id(referent.node);
@@ -260,13 +247,15 @@ impl Component {
 					.store_with_instance(session)
 					.await
 					.map_err(|error| tg::error!(!error, "failed to store the artifact"))?;
-				output.referent.node = tg::get::Node::Id(id.into());
+				output.referent.node = tg::resolve::Edge::Id(id.into());
 				output.referent.options.clear_location();
 				output.referent.options.id = Some(directory.id().into());
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::get::Node::Pointer(pointer) if pointer.kind == tg::artifact::Kind::Directory => {
+			tg::resolve::Edge::Pointer(pointer)
+				if pointer.kind == tg::artifact::Kind::Directory =>
+			{
 				let graph = pointer.graph.clone();
 				let options = tg::referent::Options {
 					location: output.referent.options.location.clone(),
@@ -284,9 +273,11 @@ impl Component {
 				};
 				let edge = match edge {
 					tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
-					tg::graph::Edge::Object(artifact) => tg::get::Node::Id(artifact.id().into()),
+					tg::graph::Edge::Object(artifact) => {
+						tg::resolve::Edge::Id(artifact.id().into())
+					},
 					tg::graph::Edge::Pointer(pointer) => {
-						tg::get::Node::Pointer(tg::graph::data::Pointer {
+						tg::resolve::Edge::Pointer(tg::graph::data::Pointer {
 							graph: pointer.graph.id(),
 							index: pointer.index,
 							kind: pointer.kind,
@@ -298,15 +289,15 @@ impl Component {
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::get::Node::Pointer(pointer) => {
-				output.referent.node = tg::get::Node::Pointer(pointer.clone());
+			tg::resolve::Edge::Pointer(pointer) => {
+				output.referent.node = tg::resolve::Edge::Pointer(pointer.clone());
 				output.referent.options.path = Some(get.to_owned());
 				Ok(Some(output))
 			},
-			tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
+			tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
 				Err(tg::error!("cannot apply a get option to a process"))
 			},
-			tg::get::Node::Id(_) => Err(tg::error!("unexpected reference get option")),
+			tg::resolve::Edge::Id(_) => Err(tg::error!("unexpected reference get option")),
 		}
 	}
 
@@ -316,6 +307,52 @@ impl Component {
 		request: http::Request<BoxBody>,
 		path: &[&str],
 	) -> tg::Result<http::Response<BoxBody>> {
+		let (accept, node) = Self::reference_request(&request, path)?;
+
+		// Get the reference options and arg.
+		let (arg, _) = request
+			.arg::<tg::get::Arg>()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
+		let arg = arg.unwrap_or_default();
+		let reference = tg::Reference::with_node_and_options(node, arg.resolve.options.clone());
+
+		let stream = self
+			.try_get(session, &reference, arg)
+			.await
+			.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?;
+
+		Self::progress_response(accept.as_ref(), stream)
+	}
+
+	pub(crate) async fn try_resolve_request(
+		&self,
+		session: &Session,
+		request: http::Request<BoxBody>,
+		path: &[&str],
+	) -> tg::Result<http::Response<BoxBody>> {
+		let (accept, node) = Self::reference_request(&request, path)?;
+
+		// Get the reference options and arg.
+		let (arg, _) = request
+			.arg::<tg::resolve::Arg>()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
+		let arg = arg.unwrap_or_default();
+		let reference = tg::Reference::with_node_and_options(node, arg.options.clone());
+
+		let stream = self
+			.try_resolve(session, &reference, arg)
+			.await
+			.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
+
+		Self::progress_response(accept.as_ref(), stream)
+	}
+
+	fn reference_request(
+		request: &http::Request<BoxBody>,
+		path: &[&str],
+	) -> tg::Result<(Option<mime::Mime>, tg::reference::Node)> {
 		// Get the accept header.
 		let accept = request
 			.parse_header::<mime::Mime, _>(http::header::ACCEPT)
@@ -327,23 +364,14 @@ impl Component {
 			.parse()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the node"))?;
 
-		// Get the reference options and arg.
-		let (arg, _) = request
-			.arg::<tg::get::Arg>()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
-		let arg = arg.unwrap_or_default();
-		let reference = tg::Reference::with_node_and_options(node, arg.options.clone());
+		Ok((accept, node))
+	}
 
-		let stream = self
-			.try_get(session, &reference, arg)
-			.await
-			.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?;
-
-		let (content_type, body) = match accept
-			.as_ref()
-			.map(|accept| (accept.type_(), accept.subtype()))
-		{
+	fn progress_response<T: serde::Serialize + 'static>(
+		accept: Option<&mime::Mime>,
+		stream: BoxStream<'static, tg::Result<tg::progress::Event<T>>>,
+	) -> tg::Result<http::Response<BoxBody>> {
+		let (content_type, body) = match accept.map(|accept| (accept.type_(), accept.subtype())) {
 			None | Some((mime::STAR, mime::STAR) | (mime::TEXT, mime::EVENT_STREAM)) => {
 				let content_type = mime::TEXT_EVENT_STREAM;
 				let stream = stream.map(|result| match result {
@@ -377,7 +405,10 @@ impl Component {
 		let path = request.uri().path().to_owned();
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		match (method, path_components.as_slice()) {
-			(http::Method::GET, ["_", path @ ..]) => {
+			(http::Method::GET, ["resolve", path @ ..]) => {
+				self.try_resolve_request(session, request, path).await
+			},
+			(http::Method::GET, ["get", path @ ..]) => {
 				self.try_get_request(session, request, path).await
 			},
 			(_, _) => Ok(tangram_server_core::http::not_found()),
@@ -398,7 +429,7 @@ impl tangram_server_core::get::Component for Component {
 			.boxed()
 	}
 
-	fn match_tags_for_get<'a>(
+	fn match_tags_for_resolve<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		pattern: &'a tg::specifier::Pattern,
@@ -407,19 +438,19 @@ impl tangram_server_core::get::Component for Component {
 		length: Option<u64>,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<tg::match_::Output>> {
-		self.match_tags_for_get(session, pattern, location, cached, length, time_to_live)
+		self.match_tags_for_resolve(session, pattern, location, cached, length, time_to_live)
 			.boxed()
 	}
 
-	fn try_get_with_selector<'a>(
+	fn try_resolve_with_selector<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
-	) -> BoxFuture<'a, tg::Result<Option<tg::get::Output>>> {
-		self.try_get_with_selector(session, selector, location, cached, time_to_live)
+	) -> BoxFuture<'a, tg::Result<Option<tg::resolve::Output>>> {
+		self.try_resolve_with_selector(session, selector, location, cached, time_to_live)
 			.boxed()
 	}
 
@@ -433,6 +464,20 @@ impl tangram_server_core::get::Component for Component {
 		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>,
 	> {
 		self.try_get(session, reference, arg).boxed()
+	}
+
+	fn try_resolve<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		reference: &'a tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>,
+		>,
+	> {
+		self.try_resolve(session, reference, arg).boxed()
 	}
 
 	fn request<'a>(

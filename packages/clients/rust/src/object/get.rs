@@ -4,7 +4,7 @@ use {
 	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::serde::{BytesBase64, is_false},
 };
 
 #[cfg(test)]
@@ -29,11 +29,18 @@ pub struct Arg {
 	pub metadata: bool,
 }
 
-#[derive(Clone, Debug)]
+#[serde_as]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub availability: Option<tg::object::Availability>,
+
+	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::object::Metadata>,
+
 	pub permissions: tg::authorization::permission::object::Set,
 }
 

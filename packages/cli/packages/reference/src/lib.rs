@@ -22,86 +22,86 @@ pub struct TimeToLive {
 	pub time_to_live: Option<Duration>,
 }
 
-pub async fn get_with_follow(
+pub async fn resolve_with_follow(
 	cli: &mut Cli,
 	reference: &tg::Reference,
-) -> tg::Result<tg::Referent<tg::get::Node>> {
+) -> tg::Result<tg::Referent<tg::resolve::Edge>> {
 	let mut reference = reference.clone();
 	let mut options = reference.options().clone();
 	options.follow = true;
 	reference.set_options(options);
-	let output = get(cli, &reference).await?;
+	let output = resolve(cli, &reference).await?;
 
 	Ok(output.referent)
 }
 
-pub async fn get_artifact(
+pub async fn resolve_artifact(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 ) -> tg::Result<tg::Referent<tg::artifact::Id>> {
-	let referent = get_with_follow(cli, reference).await?;
+	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::get::Node::Id(id) => id
+		tg::resolve::Edge::Id(id) => id
 			.try_into()
 			.map_err(|_| tg::error!("expected an artifact")),
-		tg::get::Node::Pointer(_) => Err(tg::error!("expected an artifact")),
+		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected an artifact")),
 	})?;
 	Ok(referent)
 }
 
-pub async fn get_object(
+pub async fn resolve_object(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 ) -> tg::Result<tg::Referent<tg::object::Id>> {
-	let referent = get_with_follow(cli, reference).await?;
+	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::get::Node::Id(id) => id.try_into().map_err(|_| tg::error!("expected an object")),
-		tg::get::Node::Pointer(_) => Err(tg::error!("expected an object")),
+		tg::resolve::Edge::Id(id) => id.try_into().map_err(|_| tg::error!("expected an object")),
+		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected an object")),
 	})?;
 	Ok(referent)
 }
 
-pub async fn get_object_with_locations(
+pub async fn resolve_object_with_locations(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 	locations: &tangram_cli_core::location::Args,
 ) -> tg::Result<tg::Referent<tg::object::Id>> {
 	let reference = locations.apply_to_reference(reference);
-	get_object(cli, &reference).await
+	resolve_object(cli, &reference).await
 }
 
-pub async fn get_process(
+pub async fn resolve_process(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 ) -> tg::Result<tg::Referent<tg::process::Id>> {
-	let referent = get_with_follow(cli, reference).await?;
+	let referent = resolve_with_follow(cli, reference).await?;
 	let referent = referent.try_map(|node| match node {
-		tg::get::Node::Id(id) => id.try_into().map_err(|_| tg::error!("expected a process")),
-		tg::get::Node::Pointer(_) => Err(tg::error!("expected a process")),
+		tg::resolve::Edge::Id(id) => id.try_into().map_err(|_| tg::error!("expected a process")),
+		tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected a process")),
 	})?;
 	Ok(referent)
 }
 
-pub async fn get_process_with_locations(
+pub async fn resolve_process_with_locations(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 	locations: &tangram_cli_core::location::Args,
 ) -> tg::Result<tg::Referent<tg::process::Id>> {
 	let reference = locations.apply_to_reference(reference);
-	get_process(cli, &reference).await
+	resolve_process(cli, &reference).await
 }
 
-pub async fn get(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<tg::get::Output> {
-	get_with_arg(cli, reference, tg::get::Arg::default())
+pub async fn resolve(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<tg::resolve::Output> {
+	resolve_with_arg(cli, reference, tg::resolve::Arg::default())
 		.boxed()
 		.await
 }
 
-pub async fn get_with_arg(
+pub async fn resolve_with_arg(
 	cli: &mut Cli,
 	reference: &tg::Reference,
-	arg: tg::get::Arg,
-) -> tg::Result<tg::get::Output> {
+	arg: tg::resolve::Arg,
+) -> tg::Result<tg::resolve::Output> {
 	let direct_reference = tg::Reference::with_node(reference.node().clone());
 	if reference == &direct_reference {
 		match reference.node() {
@@ -111,19 +111,18 @@ pub async fn get_with_arg(
 					tg::id::Kind::Group
 						| tg::id::Kind::Organization
 						| tg::id::Kind::Secret
-						| tg::id::Kind::Sandbox
 						| tg::id::Kind::Tag
 						| tg::id::Kind::User
 				) =>
 			{
-				let referent = tg::Referent::with_node(tg::get::Node::Id(id.clone()));
-				let output = tg::get::Output { referent };
+				let referent = tg::Referent::with_node(tg::resolve::Edge::Id(id.clone()));
+				let output = tg::resolve::Output { referent };
 
 				return Ok(output);
 			},
 			tg::reference::Node::Pointer(pointer) => {
-				let referent = tg::Referent::with_node(tg::get::Node::Pointer(pointer.clone()));
-				let output = tg::get::Output { referent };
+				let referent = tg::Referent::with_node(tg::resolve::Edge::Pointer(pointer.clone()));
+				let output = tg::resolve::Output { referent };
 
 				return Ok(output);
 			},
@@ -151,14 +150,14 @@ pub async fn get_with_arg(
 
 	// Get the reference.
 	let stream = client
-		.try_get(&reference, arg)
+		.try_resolve(&reference, arg)
 		.await
-		.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?;
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
 	let mut output = cli
 		.render_progress_stream(stream)
 		.await
-		.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?
-		.ok_or_else(|| tg::error!(%reference, "failed to get the reference"))?;
+		.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?
+		.ok_or_else(|| tg::error!(%reference, "failed to resolve the reference"))?;
 
 	// If the reference is a local relative path, then make the referent's path relative to the current working directory.
 	if relative && let Some(path) = output.referent.path() {
@@ -173,13 +172,13 @@ pub async fn get_with_arg(
 	Ok(output)
 }
 
-pub async fn get_references(
+pub async fn resolve_references(
 	cli: &mut Cli,
 	references: &[tg::Reference],
-) -> tg::Result<Vec<tg::Referent<tg::get::Node>>> {
+) -> tg::Result<Vec<tg::Referent<tg::resolve::Edge>>> {
 	let mut referents = Vec::with_capacity(references.len());
 	for reference in references {
-		let output = get(cli, reference).await?;
+		let output = resolve(cli, reference).await?;
 		referents.push(output.referent);
 	}
 	Ok(referents)
@@ -201,7 +200,7 @@ pub async fn get_module(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<
 	let client = cli.client().await?;
 
 	// Get the reference.
-	let referent = get_with_follow(cli, reference).await?;
+	let referent = resolve_with_follow(cli, reference).await?;
 	let mut referent = referent.into_graph_edge()?;
 	let module = match referent.node.clone() {
 		tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),

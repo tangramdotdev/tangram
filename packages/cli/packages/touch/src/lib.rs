@@ -14,19 +14,19 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let locations = args.locations;
 
-	let referent = tangram_cli_reference::get_with_follow(cli, &reference).await?;
+	let referent = tangram_cli_reference::resolve_with_follow(cli, &reference).await?;
 	match referent.node {
-		tg::get::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
+		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let process = tg::Referent::new(id.try_into()?, referent.options);
 			let entry = tangram_cli_process::touch::Options { locations };
 			tangram_cli_process::touch::run_inner(cli, process, entry).await?;
 		},
-		tg::get::Node::Id(id) => {
+		tg::resolve::Edge::Id(id) => {
 			let object = tg::Referent::new(id.try_into()?, referent.options);
 			let options = tangram_cli_object::touch::Options { locations };
 			tangram_cli_object::touch::run_inner(cli, object, options).await?;
 		},
-		tg::get::Node::Pointer(_) => {
+		tg::resolve::Edge::Pointer(_) => {
 			return Err(tg::error!("expected an object or process id"));
 		},
 	}

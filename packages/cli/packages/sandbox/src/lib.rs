@@ -501,7 +501,7 @@ async fn try_resolve_owner_specifier_kind(
 	specifier: tg::Specifier,
 ) -> tg::Result<Option<tg::id::Kind>> {
 	let reference = tg::Reference::with_node(tg::reference::Node::Specifier(specifier.into()));
-	let Some(referent) = reference.try_get_with_instance(client).await? else {
+	let Some(referent) = reference.try_resolve_with_instance(client).await? else {
 		return Ok(None);
 	};
 	let id = referent

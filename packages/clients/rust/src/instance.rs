@@ -231,26 +231,44 @@ pub trait Instance:
 		arg: tg::get::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			impl Stream<Item = tg::Result<tg::progress::Event<tg::Referent<tg::get::Node>>>>
-			+ Send
-			+ 'static,
+			impl Stream<Item = tg::Result<tg::progress::Event<tg::get::Output>>> + Send + 'static,
 		>,
 	> + Send {
 		async move {
 			let stream = self.try_get(reference, arg).await?;
 			let reference = reference.clone();
 			let stream = stream.map(move |event_result| {
-				event_result.and_then(|event| match event {
-					tg::progress::Event::Log(log) => Ok(tg::progress::Event::Log(log)),
-					tg::progress::Event::Diagnostic(diagnostic) => {
-						Ok(tg::progress::Event::Diagnostic(diagnostic))
-					},
-					tg::progress::Event::Indicators(indicators) => {
-						Ok(tg::progress::Event::Indicators(indicators))
-					},
-					tg::progress::Event::Output(output) => output
-						.map(|output| tg::progress::Event::Output(output.referent))
-						.ok_or_else(|| tg::error!(%reference, "failed to get the reference")),
+				event_result.and_then(|event| {
+					event.try_map_output(|output| {
+						output.ok_or_else(|| tg::error!(%reference, "failed to get the reference"))
+					})
+				})
+			});
+			Ok(stream)
+		}
+	}
+
+	fn resolve(
+		&self,
+		reference: &tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> impl Future<
+		Output = tg::Result<
+			impl Stream<Item = tg::Result<tg::progress::Event<tg::Referent<tg::resolve::Edge>>>>
+			+ Send
+			+ 'static,
+		>,
+	> + Send {
+		async move {
+			let stream = self.try_resolve(reference, arg).await?;
+			let reference = reference.clone();
+			let stream = stream.map(move |event_result| {
+				event_result.and_then(|event| {
+					event.try_map_output(|output| {
+						output.map(|output| output.referent).ok_or_else(
+							|| tg::error!(%reference, "failed to resolve the reference"),
+						)
+					})
 				})
 			});
 			Ok(stream)
@@ -264,6 +282,18 @@ pub trait Instance:
 	) -> impl Future<
 		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::get::Output>>>>
+			+ Send
+			+ 'static,
+		>,
+	> + Send;
+
+	fn try_resolve(
+		&self,
+		reference: &tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> impl Future<
+		Output = tg::Result<
+			impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>
 			+ Send
 			+ 'static,
 		>,
@@ -403,6 +433,20 @@ impl tg::Instance for tg::Client {
 		impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::get::Output>>>> + Send + 'static,
 	> {
 		self.session(&self.context).try_get(reference, arg).await
+	}
+
+	async fn try_resolve(
+		&self,
+		reference: &tg::Reference,
+		arg: tg::resolve::Arg,
+	) -> tg::Result<
+		impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::resolve::Output>>>>
+		+ Send
+		+ 'static,
+	> {
+		self.session(&self.context)
+			.try_resolve(reference, arg)
+			.await
 	}
 
 	async fn try_read_stream(

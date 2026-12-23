@@ -27,7 +27,7 @@ impl Component {
 			.server
 			.components
 			.get
-			.try_get_with_selector(
+			.try_resolve_with_selector(
 				session,
 				&selector,
 				arg.location.as_ref(),
@@ -41,7 +41,7 @@ impl Component {
 		let Some(location) = output.referent.options.location.clone() else {
 			return Err(tg::error!("expected a location"));
 		};
-		let tg::get::Node::Id(id) = output.referent.node else {
+		let tg::resolve::Edge::Id(id) = output.referent.node else {
 			unreachable!();
 		};
 		let Ok(id) = tg::group::Id::try_from(id) else {

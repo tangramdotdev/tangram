@@ -150,6 +150,8 @@ enum Command {
 
 	Remote(tangram_cli_remote::Args),
 
+	Resolve(tangram_cli_get::resolve::Args),
+
 	Revoke(tangram_cli_grants::revoke::Args),
 
 	#[cfg(any(feature = "quickjs", feature = "v8"))]
@@ -612,6 +614,8 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 		Command::Read(args) => tangram_cli_read::run(cli, args).boxed_local().await,
 
 		Command::Remote(args) => tangram_cli_remote::run(cli, args).boxed_local().await,
+
+		Command::Resolve(args) => tangram_cli_get::resolve::run(cli, args).boxed_local().await,
 
 		Command::Revoke(args) => {
 			tangram_cli_grants::revoke::run(cli, args)

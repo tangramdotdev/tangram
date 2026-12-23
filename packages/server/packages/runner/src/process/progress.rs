@@ -81,49 +81,50 @@ impl Component {
 		let mut written: IndexMap<String, String> = IndexMap::new();
 		loop {
 			tokio::select! {
-				result = stream.try_next() => {
-					let Some(event) = result? else {
-						break;
-					};
-					match event {
-						tg::progress::Event::Diagnostic(diagnostic) => {
-							let message = format!("{diagnostic}\n");
-							progress.send(message.into()).ok();
-							reset_log_interval(&mut interval, start, log_interval);
-						},
-						tg::progress::Event::Indicators(indicators) => {
-							latest.clear();
-							for indicator in indicators {
-								let value = indicator.to_string();
-								let line = if value.is_empty() {
-									format!("↻ {}", indicator.title)
-								} else {
-									format!("↻ {} {value}", indicator.title)
-								};
-								latest.insert(indicator.name.clone(), line);
-							}
-						},
-						tg::progress::Event::Log(log) => {
-							let message = match log.level {
-								Some(level) => format!("{level} {}\n", log.message),
-								None => format!("{}\n", log.message),
-							};
-							progress.send(message.into()).ok();
-							reset_log_interval(&mut interval, start, log_interval);
-						},
-						tg::progress::Event::Output(output) => {
-							let now = tokio::time::Instant::now();
-							if now >= start {
-								write_progress_log(&progress, &latest, &mut written);
-							}
-							return Ok(output);
-						},
-					}
-				},
-				_ = interval.tick() => {
-					write_progress_log(&progress, &latest, &mut written);
-				},
-			}
+						   result = stream.try_next() => {
+							   let Some(event) = result? else {
+								   break;
+							   };
+							   match event {
+								   tg::progress::Event::Diagnostic(diagnostic) => {
+									   let message = format!("{diagnostic}\n");
+									   progress.send(message.into()).ok();
+									   reset_log_interval(&mut interval, start, log_interval);
+								   },
+								   tg::progress::Event::Indicators(indicators) => {
+									   latest.clear();
+									   for indicator in indicators {
+										   let value = indicator.to_string();
+										   let line = if value.is_empty() {
+											   format!("↻ {}", indicator.title)
+										   } else {
+											   format!("↻ {} {value}", indicator.title)
+										   };
+										   latest.insert(indicator.name.clone(), line);
+									   }
+								   },
+								   tg::progress::Event::Resolved(edge)=>{progress.send(format!("info {edge}\n").into()).ok();},
+			tg::progress::Event::Log(log) => {
+									   let message = match log.level {
+										   Some(level) => format!("{level} {}\n", log.message),
+										   None => format!("{}\n", log.message),
+									   };
+									   progress.send(message.into()).ok();
+									   reset_log_interval(&mut interval, start, log_interval);
+								   },
+								   tg::progress::Event::Output(output) => {
+									   let now = tokio::time::Instant::now();
+									   if now >= start {
+										   write_progress_log(&progress, &latest, &mut written);
+									   }
+									   return Ok(output);
+								   },
+							   }
+						   },
+						   _ = interval.tick() => {
+							   write_progress_log(&progress, &latest, &mut written);
+						   },
+					   }
 		}
 		Err(tg::error!("expected an output"))
 	}
@@ -221,6 +222,9 @@ impl State {
 					.collect();
 			},
 
+			tg::progress::Event::Resolved(edge) => {
+				self.sender.send(format!("info {edge}\n").into()).await.ok();
+			},
 			tg::progress::Event::Log(log) => {
 				let output = match log.level {
 					Some(level) => {

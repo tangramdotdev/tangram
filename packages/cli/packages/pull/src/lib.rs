@@ -87,10 +87,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.collect::<Vec<_>>();
 	let mut nodes = Vec::with_capacity(references.len());
 	for reference in &references {
-		let referent = tangram_cli_reference::get(cli, reference).await?.referent;
+		let referent = tangram_cli_reference::resolve(cli, reference)
+			.await?
+			.referent;
 		let node = referent.try_map(|node| match node {
-			tg::get::Node::Id(id) => Ok(id),
-			tg::get::Node::Pointer(_) => Err(tg::error!("expected a node id")),
+			tg::resolve::Edge::Id(id) => Ok(id),
+			tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected a node id")),
 		})?;
 		nodes.push(node);
 	}

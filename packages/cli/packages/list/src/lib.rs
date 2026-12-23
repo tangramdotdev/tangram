@@ -137,15 +137,17 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Get the node.
 	let node = if let Some(reference) = &args.reference {
 		let reference = args.locations.apply_to_reference(reference);
-		let arg = tg::get::Arg {
+		let arg = tg::resolve::Arg {
 			cached: args.cached,
 			time_to_live: args.time_to_live.get(),
-			..tg::get::Arg::default()
+			..tg::resolve::Arg::default()
 		};
-		let output = tangram_cli_reference::get_with_arg(cli, &reference, arg).await?;
+		let output = tangram_cli_reference::resolve_with_arg(cli, &reference, arg).await?;
 		let node = output.referent.try_map(|node| match node {
-			tg::get::Node::Id(id) => Ok(id),
-			tg::get::Node::Pointer(_) => Err(tg::error!(%reference, "the list node must be an ID")),
+			tg::resolve::Edge::Id(id) => Ok(id),
+			tg::resolve::Edge::Pointer(_) => {
+				Err(tg::error!(%reference, "the list node must be an ID"))
+			},
 		})?;
 		Some(node)
 	} else {
