@@ -194,6 +194,7 @@ impl Component {
 						tangram_server_core::holder::Begin::Replied(response) => {
 							component
 								.publish_process_holder_response(&server, &id, response)
+								.boxed()
 								.await?;
 							continue;
 						},

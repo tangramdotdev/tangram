@@ -10,23 +10,22 @@ from typing import Any, Literal, NotRequired, TypedDict
 from ..http import Stream
 from ..http.uri import primitive_string
 from ..progress import Event
-from ..sandbox import normalize_time_to_live
 
 
 class Options(TypedDict, total=False):
     checkout_pointers: bool
     destructive: bool
     deterministic: bool
-    root: bool
     ignore: bool
-    local_dependencies: bool
     lock: Literal["auto", "attr", "file"] | None
     locked: bool
     public: bool
+    root: bool
     solve: bool
+    source_dependencies: bool
+    tag_time_to_live: float | None
+    tag_ttl: float | None
     unsolved_dependencies: bool
-    time_to_live: float | None
-    ttl: float | None
     watch: bool
 
 
@@ -58,7 +57,7 @@ class ArgObject(TypedDict):
 class Arg:
     @staticmethod
     def to_json(arg: ArgObject) -> dict[str, Any]:
-        source = normalize_time_to_live(arg["options"])
+        source = arg["options"]
         options = {}
         checkout_pointers = source.get(
             "checkout_pointers", source.get("checkoutPointers")
@@ -86,19 +85,21 @@ class Arg:
             options["root"] = source["root"]
         if "solve" in source and not source["solve"]:
             options["solve"] = source["solve"]
-        local_dependencies = source.get(
-            "local_dependencies", source.get("localDependencies")
+        source_dependencies = source.get(
+            "source_dependencies", source.get("sourceDependencies")
         )
         if (
-            "local_dependencies" in source or "localDependencies" in source
-        ) and not local_dependencies:
-            options["source_dependencies"] = local_dependencies
-        if "time_to_live" in source:
-            time_to_live = source["time_to_live"]
+            "source_dependencies" in source or "sourceDependencies" in source
+        ) and not source_dependencies:
+            options["source_dependencies"] = source_dependencies
+        if "tag_time_to_live" in source and "tag_ttl" in source:
+            raise ValueError("tag_ttl and tag_time_to_live may not both be set")
+        if "tag_time_to_live" in source or "tag_ttl" in source:
+            tag_time_to_live = source.get("tag_time_to_live", source.get("tag_ttl"))
             options["tag_time_to_live"] = (
                 "infinite"
-                if time_to_live is None
-                else primitive_string(time_to_live) + "s"
+                if tag_time_to_live is None
+                else primitive_string(tag_time_to_live) + "s"
             )
         unsolved_dependencies = source.get(
             "unsolved_dependencies", source.get("unsolvedDependencies")

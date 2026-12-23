@@ -312,13 +312,10 @@ class Command(Object, Generic[_Args, _Output]):  # noqa: UP046
         target = host.magic(function_)
         module = Module.from_data(target["module"])
         if isinstance(module.referent.node, str):
-            from .client import client as default_client
-            from .client import last_output
-
-            client = client or default_client
-            output = await last_output(await client.checkin(module.referent.node))
-            if output is None:
-                raise ValueError("the checkin stream ended without output")
+            output = await tg.checkin(
+                {"path": module.referent.node, "options": {}, "updates": []},
+                client=client,
+            )
             source = output["source"]
             checkin_options: ReferentOptions = {}
             if "path" in source:

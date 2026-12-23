@@ -1,6 +1,6 @@
 export { Config } from "./config.ts";
 import { Args } from "./args.ts";
-import { Artifact } from "./artifact.ts";
+import { Artifact, checkin, checkout } from "./artifact.ts";
 import { assert, todo, unimplemented, unreachable } from "./assert.ts";
 
 import { Blob, blob } from "./blob.ts";
@@ -136,6 +136,8 @@ export {
 	blob,
 	build,
 	bundle,
+	checkin,
+	checkout,
 	checksum,
 	client,
 	command,

@@ -47,15 +47,24 @@ export namespace Checkin {
 				options.solve = arg.options.solve;
 			}
 			if (
-				arg.options.localDependencies !== undefined &&
-				!arg.options.localDependencies
+				arg.options.sourceDependencies !== undefined &&
+				!arg.options.sourceDependencies
 			) {
-				options.source_dependencies = arg.options.localDependencies;
+				options.source_dependencies = arg.options.sourceDependencies;
 			}
-			let { timeToLive } = tg.Sandbox.Arg.normalizeTimeToLive(arg.options);
-			if (timeToLive !== undefined) {
+			if (
+				arg.options.tagTimeToLive !== undefined &&
+				arg.options.tagTtl !== undefined
+			) {
+				throw new Error("tagTtl and tagTimeToLive may not both be set");
+			}
+			let tagTimeToLive =
+				arg.options.tagTimeToLive !== undefined
+					? arg.options.tagTimeToLive
+					: arg.options.tagTtl;
+			if (tagTimeToLive !== undefined) {
 				options.tag_time_to_live =
-					timeToLive === null ? "infinite" : `${timeToLive}s`;
+					tagTimeToLive === null ? "infinite" : `${tagTimeToLive}s`;
 			}
 			if (arg.options.unsolvedDependencies) {
 				options.unsolved_dependencies = arg.options.unsolvedDependencies;
@@ -87,16 +96,16 @@ export namespace Checkin {
 		checkoutPointers?: boolean;
 		destructive?: boolean;
 		deterministic?: boolean;
-		root?: boolean;
 		ignore?: boolean;
-		localDependencies?: boolean;
 		lock?: "auto" | "attr" | "file" | null;
 		locked?: boolean;
 		public?: boolean;
+		root?: boolean;
 		solve?: boolean;
+		sourceDependencies?: boolean;
+		tagTimeToLive?: number | null;
+		tagTtl?: number | null;
 		unsolvedDependencies?: boolean;
-		timeToLive?: number | null;
-		ttl?: number | null;
 		watch?: boolean;
 	};
 }

@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Literal, cast, overload
 import tangram as tg
 
 from .. import host
-from ..client import last_output
 from ..command import (
     Command,
     CommandArgObject,
@@ -450,16 +449,10 @@ async def prepare_local(command, client, output_path):
     if artifacts:
         for child in artifacts.values():
             await child.store(client)
-        result = await last_output(
-            await client.checkout(
-                list(artifacts.values()), dependencies=True, force=False
-            )
-        )
-        if result is None:
-            raise ValueError("stream ended without output")
-        if len(result["paths"]) != len(artifacts):
+        result = await tg.checkout({"nodes": list(artifacts.values())}, client=client)
+        if len(result) != len(artifacts):
             raise ValueError("checkout returned an unexpected number of paths")
-        paths = dict(zip(artifacts, result["paths"], strict=True))
+        paths = dict(zip(artifacts, result, strict=True))
 
     # Read the value of each secret that the command renders.
     secret_values = {}
@@ -619,24 +612,20 @@ async def wait_unsandboxed(
                 and "output" not in outcome
             ):
                 # Check in the output and then remove it.
-                output = await last_output(
-                    await client.checkin(
-                        output_path,
-                        options={
-                            "checkout_pointers": True,
+                output = await tg.checkin(
+                    {
+                        "options": {
                             "deterministic": True,
                             "ignore": False,
-                            "local_dependencies": True,
                             "locked": True,
                             "root": True,
-                            "solve": True,
-                            "unsolved_dependencies": False,
                             "watch": False,
                         },
-                    )
+                        "path": output_path,
+                        "updates": [],
+                    },
+                    client=client,
                 )
-                if output is None:
-                    raise ValueError("stream ended without output")
                 await host.remove(output_path)
                 outcome["output"] = Object.with_id(output["artifact"])
     except BaseException as exception:

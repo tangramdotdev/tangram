@@ -18,7 +18,7 @@ test("checkin preserves omitted and explicit watch preferences", () => {
 
 test("checkin lifetime aliases serialize with the canonical name", () => {
 	for (let value of [0, 1.5, null]) {
-		for (let name of ["timeToLive", "ttl"]) {
+		for (let name of ["tagTimeToLive", "tagTtl"]) {
 			assert.deepEqual(
 				Checkin.Arg.toJson({
 					options: { [name]: value },
@@ -37,7 +37,7 @@ test("checkin lifetime aliases serialize with the canonical name", () => {
 	assert.throws(
 		() =>
 			Checkin.Arg.toJson({
-				options: { timeToLive: 1, ttl: 2 },
+				options: { tagTimeToLive: 1, tagTtl: 2 },
 				path: "/source",
 				updates: [],
 			}),
