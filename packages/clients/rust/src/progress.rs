@@ -45,7 +45,7 @@ pub enum Event<T> {
 	#[tangram_serialize(id = 3)]
 	Output(T),
 	#[tangram_serialize(id = 4)]
-	Resolved(tg::Referent<tg::resolve::Edge>),
+	Resolved(tg::Referent),
 }
 
 #[derive(
@@ -397,9 +397,8 @@ where
 	async fn render_progress_stream_update(&mut self, event: tg::progress::Event<T>) {
 		match event {
 			tg::progress::Event::Diagnostic(diagnostic) => {
-				let node = diagnostic.try_into().unwrap();
-				let referent = tg::Referent::with_node(node);
-				self.print_diagnostic(referent).boxed_local().await;
+				let diagnostic = diagnostic.try_into().unwrap();
+				self.print_diagnostic(diagnostic).boxed_local().await;
 			},
 
 			tg::progress::Event::Indicators(indicators) => {
@@ -488,8 +487,7 @@ where
 		self.lines.replace(self.indicators.len().to_u16().unwrap());
 	}
 
-	pub(crate) async fn print_diagnostic(&mut self, referent: tg::Referent<tg::Diagnostic>) {
-		let diagnostic = referent.node();
+	pub(crate) async fn print_diagnostic(&mut self, diagnostic: tg::Diagnostic) {
 		let severity = match diagnostic.severity {
 			tg::diagnostic::Severity::Error => "error".red().bold(),
 			tg::diagnostic::Severity::Warning => "warning".yellow().bold(),

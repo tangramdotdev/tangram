@@ -293,7 +293,7 @@ impl Component {
 					location: None,
 					log: None,
 					metadata: metadata.clone().unwrap_or_default(),
-					name: tg::process::Name::default(),
+					name: tg::Name::default(),
 					output: None,
 					parent: None,
 					permissions: Self::sync_get_create_permission(
@@ -356,7 +356,7 @@ impl Component {
 						let goal = graph.local_process_goal(&node.data.id.clone().into());
 						let goal = crate::Graph::process_availability_for_child(&goal);
 						for child in children {
-							graph.require_local_process(&child.id.clone().into(), &goal);
+							graph.require_local_process(&child.process.node.clone().into(), &goal);
 						}
 					}
 					continue;

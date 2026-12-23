@@ -16,7 +16,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	pub sandbox: tg::Referent<tg::sandbox::Id>,
+	pub sandbox: tg::sandbox::Id,
 
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
@@ -47,8 +47,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
 	let client = cli.client().await?;
-	let location = args.locations.get_for_options(&args.sandbox);
-	let id = args.sandbox.node;
+	let location = args.locations.get();
+	let id = args.sandbox;
 	let entry = tg::sandbox::Options {
 		location,
 		..Default::default()

@@ -12,7 +12,7 @@ pub struct Args {
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
-	pub organization: tg::Referent<tg::organization::Selector>,
+	pub organization: tg::organization::Selector,
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
@@ -28,14 +28,14 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::organization::get::Arg {
 		cached: args.cached,
-		location: args.location.get_for_options(&args.organization),
+		location: args.location.get(),
 		time_to_live: args.time_to_live.get(),
 	};
 	let output = client
-		.try_get_organization(&args.organization.node, arg)
+		.try_get_organization(&args.organization, arg)
 		.await
 		.map_err(
-			|error| tg::error!(!error, organization = %args.organization.node, "failed to get the organization"),
+			|error| tg::error!(!error, organization = %args.organization, "failed to get the organization"),
 		)?
 		.ok_or_else(|| tg::error!("failed to find the organization"))?;
 	print_output(cli, &output, args.print).await

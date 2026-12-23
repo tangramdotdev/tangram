@@ -341,6 +341,11 @@ pub struct Process {
 	#[tangram_serialize(id = 12)]
 	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 
+	/// The paths supplied for the command roots.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[tangram_serialize(default, id = 24, skip_serializing_if = "BTreeMap::is_empty")]
+	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+
 	/// The permissions the spawner proved on the command roots.
 	#[tangram_serialize(id = 9)]
 	pub command_permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
@@ -378,7 +383,7 @@ pub struct Process {
 
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "is_default")]
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 
 	/// The stdio opens that the runner services when the process starts, as if each arrived over process control.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]

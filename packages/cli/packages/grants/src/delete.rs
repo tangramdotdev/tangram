@@ -3,7 +3,7 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 /// Delete a grant.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	pub grant: tg::Referent<tg::grant::Id>,
+	pub grant: tg::grant::Id,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -12,9 +12,9 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::grant::delete::Arg {
-		location: args.location.get_for_options(&args.grant),
+		location: args.location.get(),
 	};
-	let grant = args.grant.node;
+	let grant = args.grant;
 	client
 		.try_delete_grant(&grant, arg)
 		.await

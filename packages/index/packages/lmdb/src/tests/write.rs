@@ -69,7 +69,7 @@ fn process_arg(
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),
@@ -209,9 +209,8 @@ async fn process_children_are_stored_separately_from_data() {
 		.enumerate()
 		.map(|(index, id)| tg::process::data::Child {
 			cached: index == 0,
-			id,
 			location: None,
-			name: tg::process::Name::default(),
+			process: tg::Named::with_node(id),
 		})
 		.collect::<Vec<_>>();
 	let command = tg::command::Id::new(b"command");
@@ -258,7 +257,7 @@ async fn process_children_are_stored_separately_from_data() {
 				location: None,
 				log: Some(tg::update::Update::Clear),
 				metadata: tg::process::Metadata::default(),
-				name: tg::process::Name::default(),
+				name: tg::Name::default(),
 				output: Some(tg::update::Update::Clear),
 				parent: None,
 				permissions: Vec::new(),
@@ -298,7 +297,7 @@ async fn process_children_are_stored_separately_from_data() {
 	assert_eq!(children.len(), expected.len());
 	for (actual, expected) in std::iter::zip(&children, &expected) {
 		assert_eq!(actual.cached, expected.cached);
-		assert_eq!(actual.id, expected.id);
+		assert_eq!(actual.process.node, expected.process.node);
 	}
 	let children = index
 		.try_get_process_children(&process, std::io::SeekFrom::End(-2), 1)
@@ -307,17 +306,20 @@ async fn process_children_are_stored_separately_from_data() {
 		.unwrap();
 	assert_eq!(children.len(), 1);
 	assert_eq!(children[0].cached, expected[1].cached);
-	assert_eq!(children[0].id, expected[1].id);
+	assert_eq!(children[0].process.node, expected[1].process.node);
 	let children = index
 		.try_get_process_children(&process, std::io::SeekFrom::Start(1), 2)
 		.await
 		.unwrap()
 		.unwrap();
 	assert_eq!(
-		children.iter().map(|child| &child.id).collect::<Vec<_>>(),
+		children
+			.iter()
+			.map(|child| &child.process.node)
+			.collect::<Vec<_>>(),
 		expected[1..]
 			.iter()
-			.map(|child| &child.id)
+			.map(|child| &child.process.node)
 			.collect::<Vec<_>>(),
 	);
 	let children = index
@@ -326,10 +328,13 @@ async fn process_children_are_stored_separately_from_data() {
 		.unwrap()
 		.unwrap();
 	assert_eq!(
-		children.iter().map(|child| &child.id).collect::<Vec<_>>(),
+		children
+			.iter()
+			.map(|child| &child.process.node)
+			.collect::<Vec<_>>(),
 		expected[1..]
 			.iter()
-			.map(|child| &child.id)
+			.map(|child| &child.process.node)
 			.collect::<Vec<_>>(),
 	);
 	let children = index
@@ -345,15 +350,10 @@ async fn incomplete_process_children_have_values() {
 	let child = tg::process::Id::new();
 	let command = tg::command::Id::new(b"command");
 	let parent = tg::process::Id::new();
-	let entry = tg::referent::Options {
-		name: Some("child".into()),
-		..Default::default()
-	};
 	let child_data = tg::process::data::Child {
 		cached: true,
-		id: child.clone(),
 		location: None,
-		name: entry.into(),
+		process: tg::Named::new(child.clone(), "child".into()),
 	};
 	let arg = tangram_index::write::Arg {
 		writes: vec![
@@ -371,7 +371,7 @@ async fn incomplete_process_children_have_values() {
 				location: None,
 				log: None,
 				metadata: tg::process::Metadata::default(),
-				name: tg::process::Name::default(),
+				name: tg::Name::default(),
 				output: None,
 				parent: None,
 				permissions: Vec::new(),
@@ -397,7 +397,7 @@ async fn incomplete_process_children_have_values() {
 				location: None,
 				log: None,
 				metadata: tg::process::Metadata::default(),
-				name: child_data.name.clone(),
+				name: child_data.process.name.clone(),
 				output: None,
 				parent: Some(parent.clone()),
 				permissions: Vec::new(),
@@ -428,8 +428,8 @@ async fn incomplete_process_children_have_values() {
 		.unwrap();
 	assert_eq!(children.len(), 1);
 	assert!(children[0].cached);
-	assert_eq!(children[0].id, child);
-	assert_eq!(children[0].name.custom.as_deref(), Some("child"));
+	assert_eq!(children[0].process.node, child);
+	assert_eq!(children[0].process.name.custom.as_deref(), Some("child"));
 }
 
 #[tokio::test]
@@ -437,7 +437,7 @@ async fn process_child_names_belong_to_the_parent() {
 	let (_dir, index) = new_index();
 	let child = tg::process::Id::new();
 	let parent = tg::process::Id::new();
-	let name = tg::process::Name::from("compile");
+	let name = tg::Name::from("compile");
 	let mut arg = process_arg(child.clone(), tg::process::Status::Finished);
 	arg.cached = true;
 	arg.name = name.clone();
@@ -474,7 +474,7 @@ async fn process_child_names_belong_to_the_parent() {
 		.await
 		.unwrap()
 		.unwrap();
-	assert_eq!(children[0].name, name);
+	assert_eq!(children[0].process.name, name);
 	assert!(children[0].location.is_none());
 
 	let mut arg = process_arg(parent.clone(), tg::process::Status::Finished);
@@ -487,7 +487,7 @@ async fn process_child_names_belong_to_the_parent() {
 		.await
 		.unwrap()
 		.unwrap();
-	assert_eq!(children[0].name, name);
+	assert_eq!(children[0].process.name, name);
 	assert!(children[0].location.is_none());
 
 	for _ in 0..4 {
@@ -528,9 +528,8 @@ async fn process_children_must_be_unique() {
 	let (_dir, index) = new_index();
 	let child = tg::process::data::Child {
 		cached: false,
-		id: tg::process::Id::new(),
 		location: None,
-		name: tg::process::Name::default(),
+		process: tg::Named::with_node(tg::process::Id::new()),
 	};
 	let arg = tangram_index::write::Arg {
 		writes: vec![tangram_index::Write::PutProcess(Box::new(
@@ -548,7 +547,7 @@ async fn process_children_must_be_unique() {
 				location: None,
 				log: None,
 				metadata: tg::process::Metadata::default(),
-				name: tg::process::Name::default(),
+				name: tg::Name::default(),
 				output: None,
 				parent: None,
 				permissions: Vec::new(),
@@ -1076,9 +1075,8 @@ async fn process_put_preserves_existing_contents() {
 	let mut children = arg.clone();
 	children.children = Some(vec![tg::process::data::Child {
 		cached: false,
-		id: tg::process::Id::new(),
 		location: None,
-		name: tg::process::Name::default(),
+		process: tg::Named::with_node(tg::process::Id::new()),
 	}]);
 	assert!(put_process(&index, children).await.is_err());
 

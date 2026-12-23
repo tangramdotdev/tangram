@@ -10,7 +10,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub fields: Fields,
 
-	pub group: tg::Referent<tg::group::Selector>,
+	pub group: tg::group::Selector,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -30,13 +30,13 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::group::get::Arg {
 		cached: args.cached,
-		location: args.location.get_for_options(&args.group),
+		location: args.location.get(),
 		time_to_live: args.time_to_live.get(),
 	};
 	let output = client
-		.try_get_group(&args.group.node, arg)
+		.try_get_group(&args.group, arg)
 		.await
-		.map_err(|error| tg::error!(!error, group = %args.group.node, "failed to get the group"))?
+		.map_err(|error| tg::error!(!error, group = %args.group, "failed to get the group"))?
 		.ok_or_else(|| tg::error!("failed to find the group"))?;
 	print_output(cli, &output, args.print).await
 }

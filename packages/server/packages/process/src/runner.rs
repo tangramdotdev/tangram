@@ -48,7 +48,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let required = tg::authorization::permission::Set::Process(required);
 		// Select the local route only when it can authorize the entire operation.
 		let permissions = session
@@ -101,7 +101,7 @@ impl Component {
 		id: &tg::process::Id,
 		permissions: tg::authorization::permission::process::Set,
 	) -> tg::Result<Option<tg::authorization::permission::Set>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permissions = tg::authorization::permission::Set::Process(permissions);
 		// Use only the caller's local authority here.
 		let required = tg::authorization::permission::Set::Process(

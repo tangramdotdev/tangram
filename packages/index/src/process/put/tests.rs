@@ -42,9 +42,8 @@ fn a_sync_matches_the_first_finish_and_the_first_child_list() {
 		apply(&mut state, 3, &different, None);
 		let child = tg::process::data::Child {
 			cached: false,
-			id: tg::process::Id::new(),
 			location: None,
-			name: tg::process::Name::default(),
+			process: tg::Named::with_node(tg::process::Id::new()),
 		};
 		incoming.children = Some(vec![child]);
 		apply(&mut state, 4, &incoming, None);
@@ -576,7 +575,7 @@ fn arg(id: &tg::process::Id, sandbox: &tg::sandbox::Id, status: tg::process::Sta
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),

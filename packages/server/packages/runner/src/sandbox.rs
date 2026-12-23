@@ -2003,7 +2003,7 @@ impl Component {
 								break;
 							},
 						};
-						process_events.insert(connected_event.process.node.clone(), UnboundedReceiverStream::new(events));
+						process_events.insert(connected_event.process.clone(), UnboundedReceiverStream::new(events));
 						if let Some(reply) = reply {
 							self.reply_to_spawn(session, Some(reply), process, &boot, Ok(connected_event)).boxed().await?;
 						} else {
@@ -2205,10 +2205,8 @@ impl Component {
 				let result =
 					result.map_err(|source| tg::error!(!source, %id, "the sandbox was destroyed"));
 				if let Ok(event) = &result {
-					process_events.insert(
-						event.process.node.clone(),
-						UnboundedReceiverStream::new(events),
-					);
+					process_events
+						.insert(event.process.clone(), UnboundedReceiverStream::new(events));
 				}
 				self.reply_to_spawn(session, reply, process, &boot, result)
 					.boxed()
@@ -2874,7 +2872,7 @@ impl Component {
 				Some(id) => {
 					let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
 						lease: process.lease,
-						process: tg::Referent::with_node(id),
+						process: id,
 					};
 					self.finish_accepted_processes(
 						session,

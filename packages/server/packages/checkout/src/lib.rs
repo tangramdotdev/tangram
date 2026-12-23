@@ -54,8 +54,8 @@ struct InternalOutput {
 
 #[derive(Clone)]
 struct Node {
-	artifact: Option<tg::Referent<tg::artifact::Id>>,
-	artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+	artifact: Option<tg::node::Arg<tg::artifact::Id>>,
+	artifacts: Vec<tg::node::Arg<tg::artifact::Id>>,
 	named: Option<NamedNode>,
 	named_checkouts: Vec<NamedCheckout>,
 }
@@ -244,7 +244,7 @@ impl Component {
 	async fn resolve_checkout_node(
 		&self,
 		session: &Session,
-		node: tg::Referent<tg::Id>,
+		node: tg::node::Arg,
 		include_hierarchy: bool,
 	) -> tg::Result<Node> {
 		let artifact = tg::artifact::Id::try_from(node.node.clone()).ok();
@@ -268,12 +268,6 @@ impl Component {
 				return Err(tg::error!("expected an artifact"));
 			}
 			return Err(tg::error!(kind = %node.node.kind(), "expected an object ID"));
-		}
-		if matches!(&node.options.location, Some(tg::Location::Remote(_))) {
-			return Err(tg::error!(
-				id = %node.node,
-				"a named node checkout must be local"
-			));
 		}
 
 		let tree = self
@@ -325,22 +319,6 @@ impl Component {
 				tg::Either::Left(target) => tg::Id::from(target.clone()),
 				tg::Either::Right(target) => tg::Id::from(target.clone()),
 			});
-			if named_node.id == node.node
-				&& let Some(expected_artifact) = &node.options.store
-			{
-				let target = target.as_ref().ok_or_else(
-					|| tg::error!(id = %named_node.id, "the tag does not have a target"),
-				)?;
-				let expected_object = tg::object::Id::from(expected_artifact.clone());
-				if tg::Id::from(expected_object) != *target
-					&& node.options.id.clone().map(tg::Id::from) != Some(target.clone())
-				{
-					return Err(tg::error!(
-						id = %named_node.id,
-						"the artifact does not belong to the tag target"
-					));
-				}
-			}
 			let target_artifact = if let Some(target) = &target
 				&& let Ok(target_artifact) = tg::artifact::Id::try_from(target.clone())
 			{
@@ -351,11 +329,7 @@ impl Component {
 					.get
 					.cache_tag_target_permissions(session, &id, target)
 					.await?;
-				let options = tg::referent::Options {
-					location: node.options.location.clone(),
-					..Default::default()
-				};
-				Some(tg::Referent::new(target_artifact, options))
+				Some(tg::node::Arg::with_node(target_artifact))
 			} else {
 				None
 			};
@@ -603,7 +577,7 @@ impl tangram_server_core::checkout::Component for Component {
 	fn checkout_internal<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		artifacts: Vec<tg::node::Arg<tg::artifact::Id>>,
 		destination: Destination,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>> {
 		self.checkout_internal(session, artifacts, destination)

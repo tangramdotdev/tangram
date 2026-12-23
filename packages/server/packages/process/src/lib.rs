@@ -158,7 +158,7 @@ impl Component {
 		let children = data.children.as_deref().unwrap_or_default();
 		let mut resources = children
 			.iter()
-			.map(|child| tg::Id::from(child.id.clone()))
+			.map(|child| tg::Id::from(child.process.node.clone()))
 			.collect::<BTreeSet<_>>();
 		let output = data.output.clone();
 		let mut objects = BTreeSet::new();
@@ -185,7 +185,7 @@ impl Component {
 		let mut permissions = tg::authorization::permission::process::Set::NODE;
 		if children
 			.iter()
-			.all(|child| cached.contains(&tg::Id::from(child.id.clone())))
+			.all(|child| cached.contains(&tg::Id::from(child.process.node.clone())))
 		{
 			permissions.insert(tg::authorization::permission::process::Set::SUBTREE);
 		}

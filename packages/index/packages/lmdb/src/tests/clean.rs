@@ -118,7 +118,7 @@ async fn deleting_a_process_deletes_all_permissions_it_holds() {
 					location: None,
 					log: None,
 					metadata: tg::process::Metadata::default(),
-					name: tg::process::Name::default(),
+					name: tg::Name::default(),
 					output: None,
 					parent: None,
 					permissions: Vec::new(),

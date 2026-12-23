@@ -16,6 +16,10 @@ impl Compiler {
 		// Check the modules of each language with its backend.
 		let (config, modules): (Vec<_>, Vec<_>) = modules
 			.into_iter()
+			.map(|mut module| {
+				self.ancestry.remember(&mut module);
+				module
+			})
 			.partition(|module| module.kind.is_config() || module.kind.is_interface());
 		let (python, javascript): (Vec<_>, Vec<_>) = modules
 			.into_iter()

@@ -215,7 +215,7 @@ fn main() -> std::process::ExitCode {
 		run.options.spawn.build = true;
 	}
 	if let Err(error) = args.global.apply_env() {
-		Cli::print_error_basic(tg::Referent::with_node(error), false);
+		Cli::print_error_basic(error, false);
 		return std::process::ExitCode::FAILURE;
 	}
 
@@ -261,7 +261,7 @@ fn main() -> std::process::ExitCode {
 	match result {
 		Ok(exit) => exit,
 		Err(error) => {
-			Cli::print_error_basic(tg::Referent::with_node(error), false);
+			Cli::print_error_basic(error, false);
 			std::process::ExitCode::FAILURE
 		},
 	}
@@ -333,7 +333,7 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		Ok(config) => config,
 		Err(error) => {
 			Cli::print_error_message("an error occurred");
-			Cli::print_error_basic(tg::Referent::with_node(error), false);
+			Cli::print_error_basic(error, false);
 			return std::process::ExitCode::FAILURE;
 		},
 	};
@@ -359,7 +359,7 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 			.unwrap_or_else(|| cli.server_config().access);
 		if let Err(error) = cli.initialize_server_log(serve_args.log, access) {
 			Cli::print_error_message("an error occurred");
-			Cli::print_error_basic(tg::Referent::with_node(error), false);
+			Cli::print_error_basic(error, false);
 			return std::process::ExitCode::FAILURE;
 		}
 	}
@@ -389,7 +389,7 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 			Err(error) => {
 				let error = tg::error!(!error, "failed to initialize foundationdb");
 				Cli::print_error_message("an error occurred");
-				Cli::print_error_basic(tg::Referent::with_node(error), false);
+				Cli::print_error_basic(error, false);
 				return std::process::ExitCode::FAILURE;
 			},
 		}
@@ -447,7 +447,7 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		Ok(()) => cli.exit.unwrap_or_default(),
 		Err(error) => {
 			Cli::print_error_message("an error occurred");
-			let error = tg::Referent::with_node(error);
+
 			cli.print_error(error).await;
 			cli.exit.unwrap_or(std::process::ExitCode::FAILURE)
 		},
@@ -476,7 +476,7 @@ fn finish_internal_command(cli: &Cli, result: tg::Result<()>) -> std::process::E
 				.and_then(|config| config.advanced)
 				.and_then(|advanced| advanced.internal_error_locations)
 				.unwrap_or(false);
-			Cli::print_error_basic(tg::Referent::with_node(error), internal);
+			Cli::print_error_basic(error, internal);
 			std::process::ExitCode::FAILURE
 		},
 	}

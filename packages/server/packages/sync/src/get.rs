@@ -620,7 +620,7 @@ impl Component {
 			for (position, (id, principal)) in ids.iter().enumerate() {
 				// Keep the caller's graph permissions separate from those of another subject.
 				if let Some(principal) = principal {
-					let resource = tg::Referent::with_node(id.clone());
+					let resource = tg::node::Arg::new(id.clone(), graph.ancestors(id).to_vec());
 					args.push((principal.to_subject(), arg(resource)));
 					positions.push(position);
 					continue;
@@ -636,7 +636,7 @@ impl Component {
 					continue;
 				}
 
-				let resource = tg::Referent::with_node(id.clone());
+				let resource = tg::node::Arg::new(id.clone(), graph.ancestors(id).to_vec());
 				args.push((session.context.principal.to_subject(), arg(resource)));
 				positions.push(position);
 			}

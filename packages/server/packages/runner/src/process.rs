@@ -138,11 +138,11 @@ struct FinishProcessTaskArg {
 
 struct IndexProcessTaskArg<'a> {
 	boot: &'a Boot,
-	command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	command_data: CommandFuture,
+	command_objects: Vec<tg::node::Arg<tg::object::Id>>,
 	data: tg::process::Data,
 	location: &'a tg::Location,
-	name: tg::process::Name,
+	name: tg::Name,
 	parent: Option<&'a tg::process::Id>,
 	public: bool,
 	shortcut: bool,
@@ -194,6 +194,7 @@ struct Outcome {
 
 struct RunProcessArg {
 	command: tg::command::Data,
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
 	guest_url: tangram_uri::Uri,
 	id: tg::process::Id,
 	process_stopper: Stopper,
@@ -342,6 +343,7 @@ impl Component {
 		// Keep a copy of the process, which the control task finishes as failed through its boot if no server answers its finish.
 		let mut unfinished = process;
 		let tg::runner::control::Process {
+			command_ancestors,
 			command_permissions,
 			id,
 			lease,
@@ -422,6 +424,7 @@ impl Component {
 					token: sandbox_token,
 				};
 				let shortcut = tg::process::control::Shortcut {
+					command_ancestors: command_ancestors.clone(),
 					parent,
 					public,
 					sandbox,
@@ -480,16 +483,17 @@ impl Component {
 
 		// Store the process state before starting the process, and enqueue any shortcut command push after the boot has accepted the process.
 		let mut data = state.to_data();
+		let command_objects = data.command.object_args(&command_ancestors);
 		let command_push =
 			if shortcut.is_some() && !Self::is_local_process_location(&session, &location) {
-				self.enqueue_process_command(&command_session, &data, &location)
+				self.enqueue_process_command(&command_session, command_objects.clone(), &location)
 					.await?
 			} else {
 				None
 			};
 		let mut children = indexmap::IndexMap::default();
 		for child in data.children.take().unwrap_or_default() {
-			let id = child.id.clone();
+			let id = child.process.node.clone();
 			let child = tangram_server_process_core::Child {
 				data: child,
 				lease: None,
@@ -617,14 +621,19 @@ impl Component {
 
 		// Load the command concurrently with the control stream.
 		let command: CommandFuture = {
-			let command = state.command.clone();
+			let command = state.command.clone().map_right(|id| {
+				let ancestors = command_ancestors
+					.get(&id.clone().into())
+					.map_or(&[][..], Vec::as_slice);
+				tg::Command::with_id_and_ancestors(id, ancestors)
+			});
 			let command_session = command_session.clone();
 			let session = session.clone();
 			let server = session.server.clone();
 			async move {
 				let command = match command {
 					tg::Either::Left(data) => return Ok(*data),
-					tg::Either::Right(id) => tg::Command::with_id(id),
+					tg::Either::Right(command) => command,
 				};
 				// Check whether the command is available locally.
 				let command_id: tg::object::Id = command.id().into();
@@ -794,6 +803,7 @@ impl Component {
 					tangram_server_core::checkpoint!(session.server, "runner.process.run", process = %id).await;
 					let arg = RunProcessArg {
 						command,
+						command_ancestors,
 						guest_url,
 						id,
 						process_stopper,
@@ -1035,8 +1045,8 @@ impl Component {
 		// Index the remote process before reporting the connection.
 		let arg = IndexProcessTaskArg {
 			boot: &boot,
-			command: state.command.clone(),
 			command_data: command.clone(),
+			command_objects,
 			data,
 			location: &location,
 			name,
@@ -1060,7 +1070,7 @@ impl Component {
 		event_sender
 			.send(Ok(Event::Connected(ConnectedEvent {
 				lease,
-				process: tg::Referent::with_node(id.clone()),
+				process: id.clone(),
 			})))
 			.ok();
 
@@ -1460,11 +1470,9 @@ impl Component {
 	async fn enqueue_process_command(
 		&self,
 		session: &Session,
-		data: &tg::process::Data,
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
 		location: &tg::Location,
 	) -> tg::Result<Option<tokio::sync::oneshot::Receiver<tg::Result<()>>>> {
-		let data = data.clone();
-		let objects = data.command.objects();
 		if objects.is_empty() {
 			tangram_server_core::checkpoint!(session.server, "runner.process.command.sync.started")
 				.await;
@@ -1481,7 +1489,7 @@ impl Component {
 				session,
 				tangram_index::runner::push::Priority::ShortcutCommand,
 				location.clone(),
-				objects.into_iter().map(tg::Referent::with_node).collect(),
+				objects,
 			)
 			.await?;
 
@@ -1528,7 +1536,7 @@ impl Component {
 
 	fn process_control_outcome_objects(
 		data: &tg::process::Data,
-	) -> Vec<tg::Referent<tg::object::Id>> {
+	) -> Vec<tg::node::Arg<tg::object::Id>> {
 		let mut objects = std::collections::BTreeSet::new();
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
@@ -1539,7 +1547,7 @@ impl Component {
 		if let Some(log) = &data.log {
 			objects.insert(log.clone().into());
 		}
-		objects.into_iter().map(tg::Referent::with_node).collect()
+		objects.into_iter().map(tg::node::Arg::with_node).collect()
 	}
 
 	#[tracing::instrument(name = "process.index", level = "debug", skip_all, fields(process = %arg.data.id), err(level = "debug"))]
@@ -1866,8 +1874,8 @@ impl Component {
 	) -> tg::Result<()> {
 		let IndexProcessTaskArg {
 			boot,
-			command,
 			command_data,
+			command_objects,
 			data,
 			location,
 			name,
@@ -1926,15 +1934,14 @@ impl Component {
 
 		let destination = id.clone().into();
 		// Loading an inline command does not prove permissions on the objects it references.
-		let permissions = match &command {
+		let permissions = match &data.command {
 			tg::Either::Left(_) => tg::authorization::permission::object::Set::empty(),
 			tg::Either::Right(_) => tg::authorization::permission::object::Set::NODE,
 		};
 		let permissions = tg::authorization::permission::Set::Object(permissions);
-		let roots = command
-			.objects()
+		let roots = command_objects
 			.into_iter()
-			.map(|resource| (tg::Referent::with_node(resource.into()), permissions));
+			.map(|resource| (resource.map(Into::into), permissions));
 		let source = tg::Principal::Process(parent.unwrap_or(id).clone());
 		let command_captures = session
 			.server
@@ -2003,6 +2010,7 @@ impl Component {
 	) -> tg::Result<RunProcessOutcome> {
 		let RunProcessArg {
 			command,
+			command_ancestors,
 			guest_url,
 			id,
 			process_stopper,
@@ -2043,8 +2051,10 @@ impl Component {
 			}
 
 			// Check out the process's children.
-			self.checkout_process_artifacts(session,
+			self.checkout_process_artifacts(
+				session,
 				command,
+				&command_ancestors,
 				state
 					.sandbox
 					.as_ref()
@@ -2474,7 +2484,7 @@ impl Component {
 					|error| tg::error!(!error, path = %path.display(), "failed to remove the output"),
 				)?;
 			}
-			let artifact = tg::Artifact::with_id(checkin_output.artifact.node);
+			let artifact = tg::Artifact::with_id(checkin_output.artifact);
 			let value = artifact.into();
 			outcome.output = Some(value);
 		}
@@ -2526,6 +2536,7 @@ impl Component {
 		&self,
 		session: &Session,
 		command: &tg::command::Data,
+		command_ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
 		sandbox: &tg::sandbox::Id,
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stderr: &tg::process::Stdio,
@@ -2534,9 +2545,11 @@ impl Component {
 		let artifacts = command
 			.objects()
 			.into_iter()
-			.filter_map(|object| object.try_into().ok())
-			.map(tg::Referent::with_node)
-			.collect::<Vec<tg::Referent<tg::artifact::Id>>>();
+			.filter_map(|object| {
+				let ancestors = command_ancestors.get(&object).cloned().unwrap_or_default();
+				Some(tg::node::Arg::new(object.try_into().ok()?, ancestors))
+			})
+			.collect::<Vec<tg::node::Arg<tg::artifact::Id>>>();
 
 		let state = session
 			.server

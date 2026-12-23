@@ -32,18 +32,18 @@ impl Component {
 		arg: tg::read::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>> {
 		// Create the reader.
-		let ancestor = if arg.ancestors.len()
+		let ancestor = if arg.blob.ancestors.len()
 			<= session.server.config.verification.permissions.max_ancestors
 		{
-			tg::object::Ancestor::from_ids(&arg.ancestors)
+			tg::object::Ancestor::from_ids(&arg.blob.ancestors)
 		} else {
 			None
 		};
-		let state = tg::object::State::with_id_and_ancestor(arg.blob.clone(), ancestor);
+		let state = tg::object::State::with_id_and_ancestor(arg.blob.node.clone(), ancestor);
 		let blob = tg::Blob::with_state(state);
 
 		let reader = self
-			.reader(session, blob, &arg.ancestors)
+			.reader(session, blob, &arg.blob.ancestors)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to create the reader"))?;
 

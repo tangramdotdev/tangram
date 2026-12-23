@@ -104,7 +104,7 @@ impl Scheduler {
 								.ok_or_else(|| tg::error!("expected the process's ID"))?;
 							let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
 								lease: spawn.arg.process.lease,
-								process: tg::Referent::with_node(id),
+								process: id,
 							};
 							Ok(tg::sandbox::control::ClientResponseOutput::SpawnProcess(output))
 						})

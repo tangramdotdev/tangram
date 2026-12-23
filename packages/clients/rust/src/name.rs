@@ -32,6 +32,30 @@ pub struct Name {
 	pub tag: Option<tg::Specifier>,
 }
 
+impl Name {
+	pub fn inherit(&mut self, parent: &Self) {
+		if self.id.is_some() || self.tag.is_some() {
+			return;
+		}
+		self.id.clone_from(&parent.id);
+		self.tag.clone_from(&parent.tag);
+		Self::inherit_path(&mut self.path, parent.path.as_deref());
+	}
+
+	pub(crate) fn inherit_path(path: &mut Option<PathBuf>, parent: Option<&std::path::Path>) {
+		let Some(parent) = parent else {
+			return;
+		};
+		*path = Some(match path {
+			None => parent.to_owned(),
+			Some(relative) => {
+				let path = parent.parent().unwrap_or(parent).join(relative);
+				tangram_util::path::normalize(&path)
+			},
+		});
+	}
+}
+
 impl From<String> for Name {
 	fn from(custom: String) -> Self {
 		Self {

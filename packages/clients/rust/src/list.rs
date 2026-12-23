@@ -29,7 +29,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub node: Option<tg::Referent<tg::Id>>,
+	pub node: Option<tg::Id>,
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
@@ -69,7 +69,10 @@ pub struct Output {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Item {
-	pub node: tg::Referent<tg::Id>,
+	pub id: tg::Id,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub location: Option<tg::Location>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::Id>,
@@ -77,7 +80,7 @@ pub struct Item {
 	pub specifier: tg::Specifier,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub target: Option<tg::Referent<tg::Either<tg::object::Id, tg::process::Id>>>,
+	pub target: Option<tg::Either<tg::object::Id, tg::process::Id>>,
 }
 
 impl Default for Arg {
@@ -103,17 +106,17 @@ impl Default for Arg {
 impl Item {
 	#[must_use]
 	pub fn id(&self) -> &tg::Id {
-		&self.node.node
+		&self.id
 	}
 
 	#[must_use]
 	pub fn kind(&self) -> tg::id::Kind {
-		self.node.node.kind()
+		self.id.kind()
 	}
 
 	#[must_use]
 	pub fn location(&self) -> Option<&tg::Location> {
-		self.node.options.location.as_ref()
+		self.location.as_ref()
 	}
 
 	#[must_use]
@@ -132,39 +135,18 @@ impl Item {
 	}
 
 	#[must_use]
-	pub fn target(&self) -> Option<&tg::Referent<tg::Either<tg::object::Id, tg::process::Id>>> {
+	pub fn target(&self) -> Option<&tg::Either<tg::object::Id, tg::process::Id>> {
 		self.target.as_ref()
 	}
 }
 
 impl tg::Session {
-	pub async fn list(&self, arg: tg::list::Arg) -> tg::Result<tg::list::Output> {
+	pub async fn list(&self, mut arg: tg::list::Arg) -> tg::Result<tg::list::Output> {
 		let method = http::Method::GET;
-		let path = arg.node.as_ref().map_or_else(
-			|| "/list".to_owned(),
-			|node| format!("/list/{}", node.node()),
-		);
-		let mut request_arg = arg.clone();
-		request_arg.node = None;
-		if arg
+		let path = arg
 			.node
-			.as_ref()
-			.is_some_and(|node| node.options().location.is_some())
-		{
-			request_arg.location = None;
-		}
-		#[derive(serde::Serialize)]
-		struct Arg<'a> {
-			#[serde(flatten)]
-			arg: &'a tg::list::Arg,
-
-			#[serde(flatten)]
-			options: Option<&'a tg::referent::Options>,
-		}
-		let arg = Arg {
-			arg: &request_arg,
-			options: arg.node.as_ref().map(tg::Referent::options),
-		};
+			.take()
+			.map_or_else(|| "/list".to_owned(), |node| format!("/list/{node}"));
 		let uri = Uri::builder().path_raw(&path).build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)

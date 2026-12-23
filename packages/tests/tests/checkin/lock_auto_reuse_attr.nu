@@ -20,13 +20,7 @@ let lock = {
 		{
 			kind: "file",
 			dependencies: {
-				"a/^1": {
-					node: null,
-					options: {
-						id: $a_id,
-						tag: "a/1.0.0"
-					}
-				}
+				"a/^1": $'?id=($a_id)&tag=a/1.0.0'
 			}
 			module: "typescript"
 		},
@@ -52,4 +46,4 @@ let lockfile_path = $path | path join 'foo.tg.ts.lock'
 assert (not ($lockfile_path | path exists))
 
 let lock = xattr_read 'user.tangram.lock' ($path | path join 'foo.tg.ts') | from json
-assert (($lock | get nodes.0.dependencies."a/^1".options.tag) == "a/1.1.0")
+assert (($lock | get nodes.0.dependencies."a/^1" | referent option tag) == "a/1.1.0")

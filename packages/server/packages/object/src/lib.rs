@@ -53,6 +53,22 @@ impl Component {
 		Self(Arc::new(state))
 	}
 
+	/// Recover the path from the permission cache when forwarding a bare ID.
+	fn forward_object_ancestors(
+		session: &Session,
+		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
+	) -> Vec<tg::object::Id> {
+		if !ancestors.is_empty() {
+			return ancestors.to_vec();
+		}
+		session.server.components.verify.object_ancestors(
+			&session.server,
+			&session.context.principal,
+			id,
+		)
+	}
+
 	pub(crate) async fn request(
 		&self,
 		session: &Session,
@@ -186,7 +202,7 @@ impl tangram_server_core::object::Component for Component {
 	fn try_get_object_batch_local<'a>(
 		&'a self,
 		session: &'a Session,
-		objects: &'a [tg::Referent<tg::object::Id>],
+		objects: &'a [tg::node::Arg<tg::object::Id>],
 		permissions: &'a [tg::authorization::permission::Set],
 		metadata: bool,
 	) -> BoxFuture<'a, tg::Result<Vec<Option<tg::object::get::Output>>>> {
@@ -225,18 +241,19 @@ impl tangram_server_core::object::Component for Component {
 	fn try_get_object_regions<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::object::Id,
+		object: &'a tg::node::Arg<tg::object::Id>,
 		regions: &'a [String],
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
 		async move {
 			let arg = tg::object::get::Arg {
+				ancestors: object.ancestors.clone(),
 				availability,
 				metadata,
 				..Default::default()
 			};
-			self.try_get_object_regions(session, id, regions, &arg)
+			self.try_get_object_regions(session, &object.node, regions, &arg)
 				.await
 		}
 		.boxed()
@@ -245,18 +262,19 @@ impl tangram_server_core::object::Component for Component {
 	fn try_get_object_remotes<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::object::Id,
+		object: &'a tg::node::Arg<tg::object::Id>,
 		remotes: &'a [tangram_server_core::location::Remote],
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
 		async move {
 			let arg = tg::object::get::Arg {
+				ancestors: object.ancestors.clone(),
 				availability,
 				metadata,
 				..Default::default()
 			};
-			self.try_get_object_remotes(session, id, remotes, &arg)
+			self.try_get_object_remotes(session, &object.node, remotes, &arg)
 				.await
 		}
 		.boxed()

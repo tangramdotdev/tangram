@@ -16,7 +16,6 @@ pub use self::{
 	id::Id,
 	lease::Lease,
 	metadata::Metadata,
-	name::Name,
 	outcome::Outcome,
 	run::{run, run_with_instance},
 	signal::Signal,
@@ -47,7 +46,6 @@ pub mod lease;
 pub mod list;
 pub mod log;
 pub mod metadata;
-pub mod name;
 pub mod outcome;
 pub mod put;
 pub mod run;
@@ -81,7 +79,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 	pub memory: Option<tg::sandbox::Resource<u64>>,
 	pub mounts: Vec<tg::sandbox::Mount>,
-	pub name: tg::process::Name,
+	pub name: tg::Name,
 	pub network: Option<tg::sandbox::Network>,
 	pub owner: Option<tg::Principal>,
 	pub ports: Vec<tg::sandbox::Port>,
@@ -105,7 +103,7 @@ pub struct Config {
 pub enum SandboxArg {
 	Arg(tg::process::SandboxCreateArg),
 	Bool(bool),
-	Referent(tg::Referent<tg::sandbox::Id>),
+	Id(tg::sandbox::Id),
 }
 
 #[derive(Clone, Debug, Default)]

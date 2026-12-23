@@ -7,6 +7,10 @@ use {
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	/// The ancestors in order from the root, excluding the target.
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 }
@@ -172,6 +176,7 @@ impl tg::Object {
 		I: tg::Instance,
 	{
 		let arg = tg::object::metadata::Arg {
+			ancestors: self.state().ancestors(),
 			location: options.location,
 		};
 		instance.try_get_object_metadata(&self.id(), arg).await

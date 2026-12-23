@@ -173,15 +173,17 @@ pub fn flatten_directory(
 	}
 }
 
-pub fn format_referrer<T>(referrer: &tg::Referent<T>) -> String {
+#[must_use]
+pub fn format_referrer(referrer: &tg::referent::Options) -> String {
 	let tg::referent::Options {
+		ancestors: _,
 		id,
 		location: _,
 		name,
 		path,
 		store,
 		tag,
-	} = referrer.options();
+	} = referrer;
 	let mut name = name
 		.clone()
 		.or_else(|| store.as_ref().map(tg::artifact::Id::to_string))
@@ -263,7 +265,7 @@ fn render(updates: &[Update]) -> Table {
 			change,
 			update.old.as_ref().map_or_else(Cell::empty, Cell::text),
 			update.new.as_ref().map_or_else(Cell::empty, Cell::text),
-			Cell::muted(format_referrer(&update.pattern)),
+			Cell::muted(format_referrer(update.pattern.options())),
 		]));
 	}
 

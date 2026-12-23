@@ -151,10 +151,6 @@ async fn resolve(
 	import: tg::module::Import,
 ) -> tg::Result<tg::Module> {
 	let arg = tg::module::resolve::Arg {
-		ancestors: referrer
-			.children()
-			.first()
-			.map_or_else(Vec::new, |child| child.state().ancestors()),
 		import,
 		referrer: Some(referrer.to_data()),
 	};
@@ -162,5 +158,5 @@ async fn resolve(
 		.resolve_module(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to resolve the import of the config"))?;
-	tg::Module::try_from_data_with_ancestors(output.module, &output.ancestors)
+	tg::Module::try_from_data(output.module)
 }

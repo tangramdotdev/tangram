@@ -128,7 +128,7 @@ impl Component {
 		metadata: tg::process::Metadata,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Metadata>> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let requested =
 			tg::authorization::permission::Set::Process(Self::process_read_permissions(session));
 		let authorization = session

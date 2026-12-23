@@ -152,10 +152,7 @@ impl Component {
 			name: remote.to_owned(),
 			region,
 		});
-		item.node.options.location = Some(location.clone());
-		if let Some(target) = &mut item.target {
-			target.options.location = Some(location.clone());
-		}
+		item.location = Some(location);
 	}
 
 	async fn list_remote_task(key: Key, client: tg::Session) -> tg::Result<tg::list::Output> {
@@ -186,19 +183,6 @@ fn query_with_remote(mut query: Query, remote: &Remote) -> Query {
 			regions: remote.regions.clone(),
 		}),
 	]));
-	match &mut query {
-		Query::List(arg) => {
-			if let Some(node) = &mut arg.node
-				&& let Some(tg::Location::Remote(location)) = &node.options.location
-				&& location.name == remote.name
-			{
-				node.options.location = Some(tg::Location::Local(tg::location::Local {
-					region: location.region.clone(),
-				}));
-			}
-		},
-		Query::Match(_) => {},
-	}
 	let (cached, query_location, time_to_live) = match &mut query {
 		Query::List(arg) => (&mut arg.cached, &mut arg.location, &mut arg.time_to_live),
 		Query::Match(arg) => (&mut arg.cached, &mut arg.location, &mut arg.time_to_live),

@@ -131,7 +131,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				match receiver.await {
 					Ok(Ok(())) => (),
 					Ok(Err(error)) => {
-						cli.print_error(tg::Referent::with_node(error)).await;
+						cli.print_error(error).await;
 					},
 					Err(error) => {
 						return Err(tg::error!(!error, "failed to receive the repl response"));

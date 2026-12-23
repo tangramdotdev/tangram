@@ -70,12 +70,12 @@ struct Node {
 	finished_at: Option<i64>,
 	guard: Option<UpdateGuard>,
 	indicator: Option<Indicator>,
+	item: Option<tg::Named<Item>>,
 	label: Option<String>,
 	log: Option<String>,
 	log_task: Option<Task<()>>,
 	options: Rc<Options>,
 	parent: Option<Weak<RefCell<Self>>>,
-	referent: Option<tg::Referent<Item>>,
 	started_at: Option<i64>,
 	title: String,
 	update_receiver: NodeUpdateReceiver,
@@ -157,14 +157,14 @@ impl Node {
 				if child.is_process() {
 					child.hidden()
 				} else {
-					child.referent.is_some()
+					child.item.is_some()
 						|| child.children.iter().all(|child| child.borrow().hidden())
 				}
 			})
 	}
 
 	fn process_id(&self) -> Option<tg::process::Id> {
-		let Item::Process(process) = self.referent.as_ref()?.node() else {
+		let Item::Process(process) = &self.item.as_ref()?.node else {
 			return None;
 		};
 		process.id().right().cloned()
@@ -172,7 +172,7 @@ impl Node {
 
 	fn is_process(&self) -> bool {
 		matches!(
-			self.referent.as_ref().map(tg::Referent::node),
+			self.item.as_ref().map(|item| &item.node),
 			Some(Item::Process(_))
 		)
 	}
@@ -194,7 +194,7 @@ impl Node {
 	}
 
 	fn icon(&self) -> Span<'static> {
-		match self.referent.as_ref().map(tg::Referent::node) {
+		match self.item.as_ref().map(|item| &item.node) {
 			None => "⋮".dim(),
 			Some(Item::Group(_)) => "⊞".blue(),
 			Some(Item::Organization(_)) => "▥".magenta(),
@@ -249,7 +249,7 @@ impl Node {
 		} else if self.is_process() {
 			line.push_span("  ");
 		}
-		if let Some(Item::Process(process)) = self.referent.as_ref().map(tg::Referent::node)
+		if let Some(Item::Process(process)) = self.item.as_ref().map(|item| &item.node)
 			&& process.cached() == Some(true)
 		{
 			line.push_span(tangram_cli_core::print::process::CACHE_HIT.yellow());
@@ -348,7 +348,7 @@ impl Tree {
 	fn collapse(&mut self) {
 		if matches!(self.selected.borrow().expanded, Some(true)) {
 			let mut node = self.selected.borrow_mut();
-			if node.referent.is_none() || node.is_process() {
+			if node.item.is_none() || node.is_process() {
 				node.expanded = Some(false);
 				return;
 			}
@@ -413,12 +413,12 @@ impl Tree {
 
 	fn item_id(item: &Item) -> Option<tg::Id> {
 		match item {
-			Item::Group(group) => Some(group.id.clone().into()),
-			Item::Organization(organization) => Some(organization.id.clone().into()),
+			Item::Group(group) => Some(group.data.id.clone().into()),
+			Item::Organization(organization) => Some(organization.data.id.clone().into()),
 			Item::Process(process) => process.id().right().cloned().map(Into::into),
 			Item::Sandbox(sandbox) => Some(sandbox.id().clone().into()),
 			Item::Tag(tag) => Some(tag.id.clone().into()),
-			Item::User(user) => Some(user.id.clone().into()),
+			Item::User(user) => Some(user.data.id.clone().into()),
 			Item::Value(tg::Value::Object(object)) => Some(object.id().into()),
 			Item::Value(_) => None,
 		}
@@ -443,7 +443,7 @@ impl Tree {
 		client: &tg::Client,
 		parent: &Rc<RefCell<Node>>,
 		label: Option<String>,
-		referent: Option<tg::Referent<Item>>,
+		item: Option<tg::Named<Item>>,
 	) -> Rc<RefCell<Node>> {
 		let counter = parent.borrow().counter.clone();
 		let depth = parent.borrow().depth + 1;
@@ -451,24 +451,24 @@ impl Tree {
 		let (update_sender, update_receiver) = std::sync::mpsc::channel();
 		let options = parent.borrow().options.clone();
 		let parent = Rc::downgrade(parent);
-		let title = referent
+		let title = item
 			.as_ref()
 			.map_or_else(String::new, |item| Self::display_title(item, &options));
 		let expand = options.depth.is_none_or(|max_depth| depth < max_depth)
-			&& referent.as_ref().is_some_and(|referent| {
-				Self::should_expand(referent.node(), &options, &expanded_nodes)
-			});
+			&& item
+				.as_ref()
+				.is_some_and(|item| Self::should_expand(&item.node, &options, &expanded_nodes));
 
-		let expand_task = match (&referent, expand) {
-			(Some(referent), true) => {
+		let expand_task = match (&item, expand) {
+			(Some(item), true) => {
 				let counter = counter.clone();
 				let client = client.clone();
-				let referent = referent.clone();
+				let item = item.clone();
 				let options = options.clone();
 				let update_sender = update_sender.clone();
 				let guard = counter.guard();
 				let task = Task::spawn_local(move |_| async move {
-					Self::expand_task(&client, counter, referent, &options, update_sender).await;
+					Self::expand_task(&client, counter, item, &options, update_sender).await;
 					drop(guard);
 				});
 				Some(task)
@@ -476,9 +476,9 @@ impl Tree {
 			_ => None,
 		};
 
-		let expanded = referent
+		let expanded = item
 			.as_ref()
-			.filter(|referent| Self::expandable(referent.node()))
+			.filter(|item| Self::expandable(&item.node))
 			.map(|_| expand);
 
 		let guard = Some(counter.guard());
@@ -492,12 +492,12 @@ impl Tree {
 			finished_at: None,
 			guard,
 			indicator: None,
+			item,
 			label,
 			log: None,
 			log_task: None,
 			options,
 			parent: Some(parent),
-			referent,
 			started_at: None,
 			title,
 			update_receiver,
@@ -514,8 +514,8 @@ impl Tree {
 		client: &tg::Client,
 		node: &Rc<RefCell<Node>>,
 	) -> Option<Task<()>> {
-		let referent = node.borrow().referent.clone()?;
-		let Item::Process(process) = referent.node() else {
+		let item = node.borrow().item.clone()?;
+		let Item::Process(process) = &item.node else {
 			return None;
 		};
 		let process = process.clone();
@@ -557,9 +557,9 @@ impl Tree {
 		self.roots.iter().any(|root| {
 			root.node
 				.borrow()
-				.referent
+				.item
 				.as_ref()
-				.is_some_and(|referent| matches!(referent.node(), Item::Process(_)))
+				.is_some_and(|item| matches!(&item.node, Item::Process(_)))
 		})
 	}
 
@@ -675,7 +675,7 @@ impl Tree {
 			node.expanded = Some(true);
 			return;
 		}
-		let Some(referent) = node.referent.as_ref() else {
+		let Some(item) = node.item.as_ref() else {
 			node.expanded = Some(true);
 			return;
 		};
@@ -694,10 +694,10 @@ impl Tree {
 			let guard = counter.guard();
 			let client = self.client.clone();
 			let update_sender = node.update_sender.clone();
-			let referent = referent.clone();
+			let item = item.clone();
 			let options = node.options.clone();
 			move |_| async move {
-				Self::expand_task(&client, counter, referent, &options, update_sender).await;
+				Self::expand_task(&client, counter, item, &options, update_sender).await;
 				drop(guard);
 			}
 		});
@@ -714,7 +714,7 @@ impl Tree {
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
 			for value in array {
-				let item = tg::Referent::with_node(Item::Value(value));
+				let item = tg::Named::with_node(Item::Value(value));
 				let child = Self::create_node(&client, &node, None, Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -746,7 +746,7 @@ impl Tree {
 		let client = client.clone();
 		let value = tg::Value::Array(children);
 		let update = move |node: Rc<RefCell<Node>>| {
-			let item = tg::Referent::with_node(Item::Value(value));
+			let item = tg::Named::with_node(Item::Value(value));
 			let child = Self::create_node(&client, &node, Some("children".to_owned()), Some(item));
 			node.borrow_mut().children.push(child);
 			if node.borrow().options.expand_metadata {
@@ -754,7 +754,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -784,7 +784,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			let children = command_fields(&object, node.borrow().options.inline);
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -793,7 +793,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -845,8 +845,7 @@ impl Tree {
 					);
 				},
 				tg::error::File::Module(module) => {
-					let referent = &module.referent;
-					let source = match referent.node.clone() {
+					let source = match module.referent.node.clone() {
 						tg::module::Source::Edge(edge) => {
 							let object = match edge {
 								tg::graph::Edge::Index(_) => {
@@ -986,7 +985,7 @@ impl Tree {
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -995,7 +994,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -1098,7 +1097,7 @@ impl Tree {
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -1107,7 +1106,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -1214,7 +1213,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -1223,7 +1222,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -1404,7 +1403,7 @@ impl Tree {
 		let value = tg::Value::Array(nodes);
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
-			let item = tg::Referent::with_node(Item::Value(value));
+			let item = tg::Named::with_node(Item::Value(value));
 			let child = Self::create_node(&client, &node, Some("nodes".to_owned()), Some(item));
 			node.borrow_mut().children.push(child);
 			if node.borrow().options.expand_metadata {
@@ -1412,7 +1411,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -1431,7 +1430,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
 			for (name, value) in map {
-				let item = tg::Referent::with_node(Item::Value(value));
+				let item = tg::Named::with_node(Item::Value(value));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -1513,7 +1512,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -1568,7 +1567,7 @@ impl Tree {
 			groups: true,
 			limit: None,
 			location,
-			node: Some(tg::Referent::with_node(parent.clone())),
+			node: Some(parent.clone()),
 			organizations: false,
 			recursive: false,
 			reverse: false,
@@ -1588,38 +1587,42 @@ impl Tree {
 			.into_iter()
 			.filter_map(|item| {
 				let tg::list::Item {
-					node,
+					id,
+					location,
 					parent,
 					specifier,
 					target,
 				} = item;
-				let referent_options = node.options;
-				let location = referent_options.location.clone();
 				let name = specifier.name().to_owned();
 
-				match node.node.kind() {
+				match id.kind() {
 					tg::id::Kind::Group => {
-						let id = node.node.try_into().ok()?;
+						let id = id.try_into().ok()?;
 						let group = tg::group::Data {
 							id,
 							name,
 							parent,
 							specifier,
 						};
-						Some(tg::Referent::new(Item::Group(group), referent_options))
+						let group = tg::group::get::Output {
+							data: group,
+							location,
+						};
+						Some(tg::Named::with_node(Item::Group(group)))
 					},
 					tg::id::Kind::Tag => {
-						let id = node.node.try_into().ok()?;
+						let id = id.try_into().ok()?;
 						let target = target?;
-						let target_options = target.options;
-						let target = match target.node {
+						let target = match target {
 							tg::Either::Left(id) => {
-								let referent = tg::Referent::new(id, target_options);
-								tg::tag::Target::Object(tg::Object::with_id(referent.node))
+								tg::tag::Target::Object(tg::Object::with_id(id))
 							},
 							tg::Either::Right(id) => {
-								let referent = tg::Referent::new(id, target_options);
-								tg::tag::Target::Process(tg::Process::with_referent(referent))
+								let options = tg::process::Options {
+									location: location.clone().map(Into::into),
+									..Default::default()
+								};
+								tg::tag::Target::Process(tg::Process::new(id, options))
 							},
 						};
 						let tag = tg::Tag {
@@ -1630,7 +1633,7 @@ impl Tree {
 							parent,
 							specifier,
 						};
-						Some(tg::Referent::new(Item::Tag(tag), referent_options))
+						Some(tg::Named::with_node(Item::Tag(tag)))
 					},
 					_ => None,
 				}
@@ -1642,7 +1645,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			let children = children
 				.into_iter()
-				.map(|referent| Self::create_node(&client, &node, None, Some(referent)))
+				.map(|item| Self::create_node(&client, &node, None, Some(item)))
 				.collect();
 			node.borrow_mut().children = children;
 			node.borrow_mut().guard.replace(guard);
@@ -1665,7 +1668,8 @@ impl Tree {
 			let guard = counter.guard();
 			let client = client.clone();
 			let update = move |node: Rc<RefCell<Node>>| {
-				let process = tg::Referent::with_node(Item::Process(process));
+				let name = process.name().clone();
+				let process = tg::Named::new(Item::Process(process), name);
 				let child = Self::create_node(&client, &node, None, Some(process));
 				node.borrow_mut().children.push(child);
 				node.borrow_mut().guard.replace(guard);
@@ -1701,35 +1705,31 @@ impl Tree {
 			options,
 		} = referent;
 		let item = match item {
-			tg::resolve::Edge::Id(id) if id.kind().is_object() => {
+			tg::referent::Node::Id(id) if id.kind().is_object() => {
 				let id = id.try_into()?;
-				let object = tg::Object::with_id(id);
+				let object = tg::Object::with_id_and_ancestors(id, &options.ancestors);
 				Item::Value(object.into())
 			},
-			tg::resolve::Edge::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
+			tg::referent::Node::Id(id) if matches!(id.kind(), tg::id::Kind::Process) => {
 				let id = id.try_into()?;
 				let referent = tg::Referent::new(id, options.clone());
 				let process = tg::Process::with_referent(referent);
 				Item::Process(process)
 			},
-			tg::resolve::Edge::Id(id) => {
+			tg::referent::Node::Id(id) => {
 				return Err(tg::error!(%id, "expected an object or a process"));
 			},
-			tg::resolve::Edge::Pointer(pointer) => {
+			tg::referent::Node::Pointer(pointer) => {
 				let graph = pointer.graph.clone();
-				let graph = tg::Graph::with_id(graph);
+				let graph = tg::Graph::with_id_and_ancestors(graph, &options.ancestors);
 				Item::Value(tg::Object::from(graph).into())
 			},
 		};
-		let referent = tg::Referent {
-			node: item,
-			options,
-		};
+		let item = tg::Named::new(item, options.into());
 		let guard = counter.guard();
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
-			let child =
-				Self::create_node(&client, &node, Some("target".to_owned()), Some(referent));
+			let child = Self::create_node(&client, &node, Some("target".to_owned()), Some(item));
 			node.borrow_mut().children.push(child);
 			node.borrow_mut().guard.replace(guard);
 		};
@@ -1741,12 +1741,10 @@ impl Tree {
 	async fn expand_process(
 		client: &tg::Client,
 		counter: UpdateCounter,
-		referent: tg::Referent<tg::Process>,
+		process: tg::Process,
 		options: &Options,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
-		let process = referent.node.clone();
-
 		// Create the log task only if the process's stdio is logged, because a piped or tty stream has a single reader, which is the process or client that spawned it.
 		let line_limit = options.config.process_log_line_limit;
 		if options.inline && !options.graph {
@@ -1807,7 +1805,7 @@ impl Tree {
 								&client,
 								&node,
 								Some("command".to_owned()),
-								Some(tg::Referent::with_node(Item::Value(value))),
+								Some(tg::Named::with_node(Item::Value(value))),
 							);
 							node.borrow_mut().children.push(command);
 							if let Some(metadata) = metadata {
@@ -1815,7 +1813,7 @@ impl Tree {
 									&client,
 									&node,
 									Some("metadata".to_owned()),
-									Some(tg::Referent::with_node(Item::Value(metadata))),
+									Some(tg::Named::with_node(Item::Value(metadata))),
 								);
 								node.borrow_mut().children.push(metadata);
 							}
@@ -1845,7 +1843,7 @@ impl Tree {
 								&client,
 								&node,
 								Some("output".into()),
-								Some(tg::Referent::with_node(Item::Value(output))),
+								Some(tg::Named::with_node(Item::Value(output))),
 							);
 							node.borrow_mut().children.insert(0, output);
 						};
@@ -1859,7 +1857,8 @@ impl Tree {
 		let options = tg::process::children::get::Options::default();
 		let mut children = process.children_with_instance(client, options).await?;
 		while let Some(child) = children.try_next().await? {
-			let child = child.to_referent().map(|_| child);
+			let name = child.name().clone();
+			let child = tg::Named::new(Item::Process(child), name);
 			// Post the update.
 			let client = client.clone();
 			let guard = counter.guard();
@@ -1869,7 +1868,7 @@ impl Tree {
 						.borrow()
 						.children
 						.iter()
-						.find(|child| child.borrow().referent.is_none())
+						.find(|child| child.borrow().item.is_none())
 						.cloned();
 					group.unwrap_or_else(|| {
 						let group = Self::create_node(&client, &node, None, None);
@@ -1885,8 +1884,7 @@ impl Tree {
 				} else {
 					node.clone()
 				};
-				let child =
-					Self::create_node(&client, &parent, None, Some(child.map(Item::Process)));
+				let child = Self::create_node(&client, &parent, None, Some(child));
 				parent.borrow_mut().children.push(child);
 				node.borrow_mut().guard.replace(guard);
 			};
@@ -1947,7 +1945,7 @@ impl Tree {
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
 			for (name, child) in children {
-				let item = tg::Referent::with_node(Item::Value(child));
+				let item = tg::Named::with_node(Item::Value(child));
 				let child = Self::create_node(&client, &node, Some(name), Some(item));
 				node.borrow_mut().children.push(child);
 			}
@@ -1956,7 +1954,7 @@ impl Tree {
 					&client,
 					&node,
 					Some("metadata".to_owned()),
-					Some(tg::Referent::with_node(Item::Value(metadata))),
+					Some(tg::Named::with_node(Item::Value(metadata))),
 				);
 				node.borrow_mut().children.push(metadata);
 			}
@@ -1969,17 +1967,17 @@ impl Tree {
 	async fn expand_task(
 		client: &tg::Client,
 		counter: UpdateCounter,
-		referent: tg::Referent<Item>,
+		item: tg::Named<Item>,
 		options: &Options,
 		update_sender: NodeUpdateSender,
 	) {
-		let result = match referent.node() {
+		let result = match &item.node {
 			Item::Group(group) => {
 				Self::expand_parent(
 					client,
 					counter.clone(),
-					referent.options.location.clone().map(Into::into),
-					&group.id.clone().into(),
+					group.location.clone().map(Into::into),
+					&group.data.id.clone().into(),
 					update_sender.clone(),
 				)
 				.await
@@ -1988,18 +1986,17 @@ impl Tree {
 				Self::expand_parent(
 					client,
 					counter.clone(),
-					referent.options.location.clone().map(Into::into),
-					&organization.id.clone().into(),
+					organization.location.clone().map(Into::into),
+					&organization.data.id.clone().into(),
 					update_sender.clone(),
 				)
 				.await
 			},
 			Item::Process(process) => {
-				let referent = referent.clone().map(|_| process.clone());
 				Self::expand_process(
 					client,
 					counter.clone(),
-					referent,
+					process.clone(),
 					options,
 					update_sender.clone(),
 				)
@@ -2015,8 +2012,8 @@ impl Tree {
 				Self::expand_parent(
 					client,
 					counter.clone(),
-					referent.options.location.clone().map(Into::into),
-					&user.id.clone().into(),
+					user.location.clone().map(Into::into),
+					&user.data.id.clone().into(),
 					update_sender.clone(),
 				)
 				.await
@@ -2093,7 +2090,7 @@ impl Tree {
 		let client = client.clone();
 		let update = move |node: Rc<RefCell<Node>>| {
 			node.borrow_mut().guard.replace(guard);
-			let item = tg::Referent::with_node(Item::Value(value));
+			let item = tg::Named::with_node(Item::Value(value));
 			let child =
 				Self::create_node(&client, &node, Some("components".to_owned()), Some(item));
 			node.borrow_mut().children.push(child);
@@ -2247,25 +2244,25 @@ impl Tree {
 			.is_none_or(|child| Rc::ptr_eq(child, node))
 	}
 
-	fn item_label(referent: &tg::Referent<Item>) -> Option<String> {
-		if matches!(referent.node, Item::Process(_)) {
+	fn item_label(item: &tg::Named<Item>) -> Option<String> {
+		if matches!(item.node, Item::Process(_)) {
 			return None;
 		}
-		if let Some(tag) = referent.tag() {
+		if let Some(tag) = &item.name.tag {
 			return Some(tag.to_string());
 		}
-		if let Some(id) = referent.id() {
+		if let Some(id) = &item.name.id {
 			return Some(id.to_string());
 		}
-		if let Some(path) = referent.path() {
+		if let Some(path) = &item.name.path {
 			return Some(path.display().to_string());
 		}
 		None
 	}
 
-	fn display_title(referent: &tg::Referent<Item>, options: &Options) -> String {
+	fn display_title(item: &tg::Named<Item>, options: &Options) -> String {
 		if !options.inline
-			&& let Item::Value(value) = referent.node()
+			&& let Item::Value(value) = &item.node
 		{
 			match value {
 				tg::Value::Object(tg::Object::Command(command)) => return command.id().to_string(),
@@ -2276,19 +2273,21 @@ impl Tree {
 				_ => return data::compact_value(value),
 			}
 		}
-		Self::item_title(referent)
+		Self::item_title(item)
 	}
 
-	fn item_title(referent: &tg::Referent<Item>) -> String {
-		match referent.node() {
-			Item::Group(group) => group.specifier.to_string(),
-			Item::Organization(organization) => organization.specifier.to_string(),
-			Item::Process(process) => referent
-				.name()
+	fn item_title(item: &tg::Named<Item>) -> String {
+		match &item.node {
+			Item::Group(group) => group.data.specifier.to_string(),
+			Item::Organization(organization) => organization.data.specifier.to_string(),
+			Item::Process(process) => item
+				.name
+				.custom
+				.as_deref()
 				.map_or_else(|| process.id().to_string(), str::to_owned),
 			Item::Sandbox(sandbox) => sandbox.id().to_string(),
 			Item::Tag(tag) => tag.specifier.to_string(),
-			Item::User(user) => user.specifier.to_string(),
+			Item::User(user) => user.data.specifier.to_string(),
 			Item::Value(value) => match value {
 				tg::Value::Null => "null".to_owned(),
 				tg::Value::Bool(bool) => {
@@ -2315,10 +2314,10 @@ impl Tree {
 		}
 	}
 
-	pub fn new(client: &tg::Client, referent: tg::Referent<Item>, options: Options) -> Self {
+	pub fn new(client: &tg::Client, item: tg::Named<Item>, options: Options) -> Self {
 		let mut options = options;
-		options.graph |= !matches!(referent.node, Item::Process(_));
-		let root = Self::root(client, referent, options);
+		options.graph |= !matches!(item.node, Item::Process(_));
+		let root = Self::root(client, item, options);
 		let counter = root.borrow().counter.clone();
 		let roots = vec![Root {
 			alternate: None,
@@ -2340,30 +2339,26 @@ impl Tree {
 		}
 	}
 
-	fn root(
-		client: &tg::Client,
-		referent: tg::Referent<Item>,
-		options: Options,
-	) -> Rc<RefCell<Node>> {
+	fn root(client: &tg::Client, item: tg::Named<Item>, options: Options) -> Rc<RefCell<Node>> {
 		let counter = UpdateCounter::new();
 		let expanded_nodes = Rc::new(RefCell::new(HashSet::new()));
 		let options = Rc::new(options);
 		let (update_sender, update_receiver) = std::sync::mpsc::channel();
-		let label = Self::item_label(&referent);
-		let title = Self::display_title(&referent, &options);
+		let label = Self::item_label(&item);
+		let title = Self::display_title(&item, &options);
 		let expand = options.depth.is_none_or(|max_depth| max_depth > 0)
-			&& (Self::should_expand(referent.node(), &options, &expanded_nodes)
-				|| (!options.inline && matches!(referent.node, Item::Process(_))));
+			&& (Self::should_expand(&item.node, &options, &expanded_nodes)
+				|| (!options.inline && matches!(item.node, Item::Process(_))));
 
 		let expand_task = if expand {
 			let counter = counter.clone();
 			let guard = counter.guard();
 			let client = client.clone();
-			let referent = referent.clone();
+			let item = item.clone();
 			let options = options.clone();
 			let update_sender = update_sender.clone();
 			let task: Task<()> = Task::spawn_local(move |_| async move {
-				Self::expand_task(&client, counter, referent, &options, update_sender).await;
+				Self::expand_task(&client, counter, item, &options, update_sender).await;
 				drop(guard);
 			});
 			Some(task)
@@ -2378,17 +2373,17 @@ impl Tree {
 			counter: counter.clone(),
 			depth: 0,
 			expand_task,
-			expanded: Self::expandable(referent.node()).then_some(expand),
+			expanded: Self::expandable(&item.node).then_some(expand),
 			expanded_nodes,
 			finished_at: None,
 			guard: displayed_at_least_once,
 			indicator: None,
+			item: Some(item),
 			label,
 			log: None,
 			log_task: None,
 			options: options.clone(),
 			parent: None,
-			referent: Some(referent),
 			started_at: None,
 			title,
 			update_receiver,
@@ -2500,7 +2495,7 @@ impl Tree {
 			options.graph = !options.graph;
 			options.depth = options.depth.map(|max| max.saturating_sub(node.depth));
 			(
-				Self::root(&self.client, node.referent.clone().unwrap(), options),
+				Self::root(&self.client, node.item.clone().unwrap(), options),
 				(0, 0),
 			)
 		});
@@ -2527,7 +2522,7 @@ impl Tree {
 				.borrow()
 				.children
 				.iter()
-				.find(|child| child.borrow().referent.is_none())
+				.find(|child| child.borrow().item.is_none())
 				.cloned();
 			let parent = group.unwrap_or_else(|| self.selected.clone());
 			parent.borrow_mut().expanded = Some(true);
@@ -2882,7 +2877,7 @@ impl Tree {
 		self.selection_updates = Some(receiver);
 		sender.send(SelectionUpdate::Clear).ok();
 
-		let Some(referent) = node.borrow().referent.clone() else {
+		let Some(item) = node.borrow().item.clone() else {
 			let children = node
 				.borrow()
 				.children
@@ -2903,7 +2898,7 @@ impl Tree {
 		let client = self.client.clone();
 		let refresh = Arc::new(Notify::new());
 		let task = Task::spawn_local_with_context(refresh.clone(), move |_| async move {
-			Self::load_selection(&client, referent.node, config, &refresh, &sender).await;
+			Self::load_selection(&client, item.node, config, &refresh, &sender).await;
 		});
 		self.selected_task = Some(task);
 	}
@@ -3068,18 +3063,20 @@ impl Tree {
 	}
 
 	fn yank(&self) {
-		let Some(referent) = self.selected.borrow().referent.clone() else {
+		let Some(item) = self.selected.borrow().item.clone() else {
 			return;
 		};
-		let contents = match referent.node() {
-			Item::Group(group) => group.specifier.to_string(),
-			Item::Organization(organization) => organization.specifier.to_string(),
-			Item::Process(process) => referent
-				.name()
+		let contents = match &item.node {
+			Item::Group(group) => group.data.specifier.to_string(),
+			Item::Organization(organization) => organization.data.specifier.to_string(),
+			Item::Process(process) => item
+				.name
+				.custom
+				.as_deref()
 				.map_or_else(|| process.id().to_string(), str::to_owned),
 			Item::Sandbox(sandbox) => sandbox.id().to_string(),
 			Item::Tag(tag) => tag.specifier.to_string(),
-			Item::User(user) => user.specifier.to_string(),
+			Item::User(user) => user.data.specifier.to_string(),
 			Item::Value(value) => {
 				if let tg::Value::Object(object) = value {
 					Self::object_id(object)
@@ -3523,7 +3520,7 @@ mod tests {
 		let _guard = local.enter();
 		let client = tg::Client::new(tg::Arg::default()).unwrap();
 		let process = || {
-			tg::Referent::with_node(super::Item::Process(tg::Process::new(
+			tg::Named::with_node(super::Item::Process(tg::Process::new(
 				tg::process::Id::new(),
 				tg::process::Options::default(),
 			)))
@@ -3563,7 +3560,7 @@ mod tests {
 		let _guard = local.enter();
 		let client = tg::Client::new(tg::Arg::default()).unwrap();
 		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
-		let root = tg::Referent::with_node(super::Item::Process(process));
+		let root = tg::Named::with_node(super::Item::Process(process));
 		let mut tree = Tree::new(&client, root, super::Options::default());
 		tree.ensure_root_selected();
 		tree.selected.borrow_mut().indicator = Some(Indicator::Started);
@@ -3591,7 +3588,7 @@ mod tests {
 		let client = tg::Client::new(tg::Arg::default()).unwrap();
 		let process = || {
 			let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
-			tg::Referent::with_node(super::Item::Process(process))
+			tg::Named::with_node(super::Item::Process(process))
 		};
 		let mut tree = Tree::new(&client, process(), super::Options::default());
 		assert_eq!(tree.title(80), "Tree (processes)");
@@ -3610,9 +3607,9 @@ mod tests {
 			format!("pcs_…{}", &id[id.len() - 5..])
 		);
 		let root = tree.selected.clone();
-		let mut referent = process();
-		referent.options.name = Some("compile".into());
-		let child = Tree::create_node(&client, &root, None, Some(referent.clone()));
+		let mut item = process();
+		item.name.custom = Some("compile".into());
+		let child = Tree::create_node(&client, &root, None, Some(item.clone()));
 		root.borrow_mut().children.push(child);
 		tree.search = super::Search::new("compile".into());
 		assert!(tree.find(false, false));
@@ -3622,7 +3619,7 @@ mod tests {
 
 		// Deliver the matching process after switching modes.
 		let graph = tree.selected.clone();
-		let child = Tree::create_node(&client, &graph, None, Some(referent));
+		let child = Tree::create_node(&client, &graph, None, Some(item));
 		graph.borrow_mut().children.push(child);
 		tree.follow_selection();
 		assert_eq!(tree.selected.borrow().title, "compile");

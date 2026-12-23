@@ -66,7 +66,7 @@ pub struct Process {
 #[derive(Clone, Debug)]
 pub struct NodeChildren {
 	pub complete: bool,
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::Named<tg::Id>>,
 }
 
 /// The set status of a process in the index.

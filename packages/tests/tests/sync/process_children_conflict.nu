@@ -14,7 +14,7 @@ let data = {
 	id: $parent,
 	status: "finished",
 }
-let parent_data = $data | update children [{ id: $child }]
+let parent_data = $data | update children [{ process: { node: $child } }]
 tg --url $remote.url process put ($data | update id $child | to json)
 tg --url $remote.url process put ($parent_data | to json)
 tg --url $remote.url index

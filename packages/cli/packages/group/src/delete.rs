@@ -6,16 +6,17 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	pub group: tg::Referent<tg::group::Selector>,
+	pub group: tg::group::Selector,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::group::delete::Arg {
-		location: args.location.get_for_options(&args.group),
+		location: args.location.get(),
 	};
-	client.delete_group(&args.group.node, arg).await.map_err(
-		|error| tg::error!(!error, group = %args.group.node, "failed to delete the group"),
-	)?;
+	client
+		.delete_group(&args.group, arg)
+		.await
+		.map_err(|error| tg::error!(!error, group = %args.group, "failed to delete the group"))?;
 	Ok(())
 }

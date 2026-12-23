@@ -11,9 +11,10 @@ impl Compiler {
 	/// Document a module.
 	pub async fn document(&self, module: &tg::module::Data) -> tg::Result<Output> {
 		// Create the arg.
-		let arg = Arg {
+		let mut arg = Arg {
 			module: module.clone(),
 		};
+		self.ancestry.remember(&mut arg.module);
 
 		// Get the output.
 		let output = self.backend(module.kind).document(self, arg).await?;

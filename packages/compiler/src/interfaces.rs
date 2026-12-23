@@ -79,9 +79,9 @@ pub(crate) struct Entry {
 impl Compiler {
 	/// Get the interface of a module, with the types that its checker infers.
 	pub async fn interface(&self, module: &tg::module::Data) -> tg::Result<tg::Interface> {
-		let mut errors = self
-			.prepare_interfaces_inner(vec![module.clone()], true)
-			.await;
+		let mut root = module.clone();
+		self.ancestry.remember(&mut root);
+		let mut errors = self.prepare_interfaces_inner(vec![root], true).await;
 		if let Some(error) = errors.remove(&key(module)) {
 			return Err(error);
 		}

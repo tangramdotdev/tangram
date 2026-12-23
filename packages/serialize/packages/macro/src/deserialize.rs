@@ -232,6 +232,8 @@ impl Struct<'_> {
 			.iter()
 			.filter_map(|p| {
 				if let syn::GenericParam::Type(tp) = p {
+					let mut tp = tp.clone();
+					tp.default = None;
 					Some(tp)
 				} else {
 					None
@@ -526,6 +528,8 @@ impl Enum<'_> {
 			.iter()
 			.filter_map(|p| {
 				if let syn::GenericParam::Type(tp) = p {
+					let mut tp = tp.clone();
+					tp.default = None;
 					Some(tp)
 				} else {
 					None

@@ -25,11 +25,15 @@ impl State {
 		&self,
 		root: &tg::sync::PutRootMessage,
 		subject: Option<tg::authorization::Subject>,
+		ancestors: &[tg::object::Id],
 	) -> tg::Result<()> {
 		let id = tg::Id::from(root.id.clone());
 
 		if let Some(subject) = &subject {
-			self.graph.lock().unwrap().retain_push(root, subject);
+			self.graph
+				.lock()
+				.unwrap()
+				.retain_push(root, subject, ancestors);
 		} else {
 			let mut roots = self.roots.lock().unwrap();
 			*roots.included.entry(id.clone()).or_default() |= root.availability.subtree;
@@ -52,7 +56,10 @@ impl State {
 	}
 
 	pub(super) fn submit(&self, submission: Submission) -> tg::Result<tg::sync::PutMessage> {
-		let Submission { completion, root } = submission;
+		let Submission {
+			completion,
+			mut root,
+		} = submission;
 		let key = (root.node.node.clone(), root.principal.to_subject());
 		let (sequence, priority) = {
 			let mut roots = self.roots.lock().unwrap();
@@ -70,9 +77,10 @@ impl State {
 			roots.completions.insert(sequence, completion);
 			(sequence, priority)
 		};
+		let ancestors = std::mem::take(&mut root.node.ancestors);
 		let mut message = crate::root::submitted(root, sequence);
 		message.priority = priority;
-		self.add_root(&message, Some(message.principal.to_subject()))?;
+		self.add_root(&message, Some(message.principal.to_subject()), &ancestors)?;
 
 		Ok(tg::sync::PutMessage::Root(message))
 	}

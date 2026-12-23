@@ -241,7 +241,7 @@ impl Component {
 		output: &mut Output,
 		connected_event: tangram_server_runner_core::process::ConnectedEvent,
 	) -> tg::Result<()> {
-		let id = connected_event.process.node;
+		let id = connected_event.process;
 		output.process.lease = connected_event.lease;
 
 		let now = session.server.clock.unix_timestamp();
@@ -253,7 +253,10 @@ impl Component {
 
 	async fn spawn_process_runner_arg(session: &Session, output: &Output) -> tg::Result<RunnerArg> {
 		// Verify the command without waiting for its objects to arrive.
-		let objects = output.process.command.objects();
+		let objects = output
+			.process
+			.command
+			.object_args(&output.process.command_ancestors);
 		let args = objects.iter().map(|object| {
 			tangram_server_core::verify::Arg::object_read(object.clone())
 				.search(false)
@@ -261,7 +264,11 @@ impl Component {
 		});
 		let authorizations = session.verify_batch(args).boxed().await?;
 
-		let authorizations = std::iter::zip(objects, authorizations).collect::<Vec<_>>();
+		let authorizations = std::iter::zip(
+			objects.into_iter().map(|object| object.node),
+			authorizations,
+		)
+		.collect::<Vec<_>>();
 		let command_permissions = authorizations
 			.iter()
 			.filter_map(|(object, authorization)| {
@@ -418,7 +425,7 @@ impl Component {
 					}
 					let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
 						lease: queued.lease,
-						process: tg::Referent::with_node(id.clone()),
+						process: id.clone(),
 					};
 					tg::sandbox::control::ClientResponseOutput::SpawnProcess(output)
 				},
@@ -494,10 +501,10 @@ impl Component {
 			.try_unwrap_spawn_process()
 			.map_err(|_| tg::error!("expected a spawn process response"))?;
 		if let Some(id) = id
-			&& output.process.node != *id
+			&& output.process != *id
 		{
 			return Err(tg::error!(
-				actual = %output.process.node,
+				actual = %output.process,
 				expected = %id,
 				"the runner returned an invalid process"
 			));

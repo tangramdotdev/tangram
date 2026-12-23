@@ -56,7 +56,7 @@ struct AttachCommand {
 	done: oneshot::Sender<tg::Result<()>>,
 	location: tg::Location,
 	nonce: tg::Nonce,
-	objects: Vec<tg::Referent<tg::object::Id>>,
+	objects: Vec<tg::node::Arg<tg::object::Id>>,
 	session: Session,
 }
 
@@ -67,9 +67,9 @@ struct Persisted {
 }
 
 struct ScheduledCommand {
-	header: oneshot::Sender<tg::Result<Vec<tg::Referent<tg::Id>>>>,
+	header: oneshot::Sender<tg::Result<Vec<tg::Id>>>,
 	location: tg::Location,
-	objects: Vec<tg::Referent<tg::object::Id>>,
+	objects: Vec<tg::node::Arg<tg::object::Id>>,
 	session: Session,
 }
 
@@ -173,7 +173,7 @@ impl Queue {
 		session: &Session,
 		priority: Priority,
 		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
 	) -> tg::Result<oneshot::Receiver<tg::Result<()>>> {
 		if Self::destination_runner(session, &location).is_none() {
 			return Err(tg::error!(
@@ -243,8 +243,8 @@ impl Queue {
 		&self,
 		session: &Session,
 		location: tg::Location,
-		objects: Vec<tg::Referent<tg::object::Id>>,
-	) -> tg::Result<Vec<tg::Referent<tg::Id>>> {
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
+	) -> tg::Result<Vec<tg::Id>> {
 		if Self::destination_runner(session, &location).is_some() {
 			self.enqueue_process_push(session, Priority::ScheduledCommand, location, objects)
 				.await?;
@@ -287,7 +287,7 @@ impl Queue {
 		session: &Session,
 		location: tg::Location,
 		nonce: tg::Nonce,
-		objects: Vec<tg::Referent<tg::object::Id>>,
+		objects: Vec<tg::node::Arg<tg::object::Id>>,
 	) -> oneshot::Receiver<tg::Result<()>> {
 		let (done_sender, done_receiver) = oneshot::channel();
 		let mut session = session.clone();
@@ -563,7 +563,7 @@ impl Queue {
 
 	// Retry each root independently, including when a disconnect drops the completion sender.
 	async fn submit_roots(
-		objects: &[tg::Referent<tg::object::Id>],
+		objects: &[tg::node::Arg<tg::object::Id>],
 		principal: &tg::Principal,
 		kind: tg::sync::PushKind,
 		submissions: impl Fn() -> tg::Result<mpsc::Sender<Submission>>,

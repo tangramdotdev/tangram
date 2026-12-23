@@ -411,7 +411,7 @@ impl File {
 	where
 		I: tg::Instance,
 	{
-		let reference = reference.clone();
+		let reference = reference.clone().without_ancestors();
 		let object = self.object_with_instance(instance).await?;
 		let dependency = match object.as_ref() {
 			Object::Pointer(pointer) => {

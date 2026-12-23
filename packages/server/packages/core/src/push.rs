@@ -84,7 +84,7 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: &'a tg::push::Arg,
-		get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+		get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 		source: tg::Location,
 		destination: tg::Location,
 	) -> BoxFuture<

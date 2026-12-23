@@ -15,7 +15,7 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let input = tangram_cli_reference::resolve_object(cli, &args.reference).await?;
-	let (input, blob) = match tg::Object::with_id(input.node) {
+	let (input, blob) = match tg::Object::with_referent(input) {
 		tg::Object::Blob(blob) => (tg::Either::Left(blob), true),
 		tg::Object::File(file) => (tg::Either::Right(file), false),
 		_ => return Err(tg::error!("expected a blob or file")),

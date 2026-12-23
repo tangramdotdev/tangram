@@ -9,7 +9,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub options: Options,
 
-	pub sandbox: tg::Referent<tg::sandbox::Id>,
+	pub sandbox: tg::sandbox::Id,
 }
 
 tangram_cli_core::fields!(error);
@@ -27,10 +27,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.options.print)?;
 
 	let entry = tg::sandbox::Options {
-		location: args.options.locations.get_for_options(&args.sandbox),
+		location: args.options.locations.get(),
 		..tg::sandbox::Options::default()
 	};
-	let sandbox = tg::Sandbox::new(args.sandbox.node, entry);
+	let sandbox = tg::Sandbox::new(args.sandbox, entry);
 	run_inner(cli, sandbox, args.options).await
 }
 

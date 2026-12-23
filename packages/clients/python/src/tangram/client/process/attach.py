@@ -15,7 +15,6 @@ from ...error import Error, ErrorData
 from ...http import Body, Request, Stream, Uri
 from ...http.body import SseEvent
 from ...location import ArgObject as LocationArgObject
-from ...referent import ReferentData
 from .cancel import Cancel
 from .signal import Signal
 from .spawn import ArgObject as SpawnArgObject
@@ -40,7 +39,7 @@ class AttachArgObject(Wait.Arg):
 
 
 class Header(TypedDict):
-    sync: NotRequired[ReferentData[str]]
+    nonce: NotRequired[str]
 
 
 class AttachOptions(Wait.Arg):

@@ -168,17 +168,17 @@ struct ArtifactState {
 struct NamedNodeInfo {
 	specifier: tg::Specifier,
 	suffix: Option<String>,
-	target: Option<tg::Referent<tg::Id>>,
+	target: Option<tg::Id>,
 }
 
 struct NamedNodeChild {
 	name: tg::specifier::Component,
-	target: Option<tg::Referent<tg::Id>>,
+	target: Option<tg::Id>,
 }
 
 enum NamedNodeEntry {
 	Directory,
-	Symlink(tg::Referent<tg::Id>),
+	Symlink(tg::Id),
 }
 
 struct PendingNodes<'a> {
@@ -632,7 +632,7 @@ impl Inner {
 			),
 			NamedNodeEntry::Directory => return Ok(None),
 			NamedNodeEntry::Symlink(target) => {
-				let target_path = render_tag(depth, &target.node, suffix);
+				let target_path = render_tag(depth, &target, suffix);
 				let size = target_path.len().to_u64().unwrap();
 				(
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false),
@@ -668,7 +668,7 @@ impl Inner {
 		let Some(output) = output else {
 			return Ok(None);
 		};
-		let tg::resolve::Edge::Id(id) = output.node else {
+		let tg::referent::Node::Id(id) = output.node else {
 			return Ok(None);
 		};
 		if id.kind() != tg::id::Kind::Tag {
@@ -690,15 +690,10 @@ impl Inner {
 		let Some(output) = output else {
 			return Ok(None);
 		};
-		let node = match output.data.target {
+		let target = match output.data.target {
 			tg::tag::data::Target::Object(target) => target.into(),
 			tg::tag::data::Target::Process(target) => target.into(),
 		};
-		let options = tg::referent::Options {
-			location: output.location,
-			..Default::default()
-		};
-		let target = tg::Referent::new(node, options);
 
 		Ok(Some(NamedNodeEntry::Symlink(target)))
 	}
@@ -727,11 +722,13 @@ impl Inner {
 				.ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?;
 			let node = node
 				.try_map(|node| match node {
-					tg::resolve::Edge::Id(id) => Ok(id),
-					tg::resolve::Edge::Pointer(_) => Err(tg::error!("the list node must be an ID")),
+					tg::referent::Node::Id(id) => Ok(id),
+					tg::referent::Node::Pointer(_) => {
+						Err(tg::error!("the list node must be an ID"))
+					},
 				})
 				.map_err(eio)?;
-			Some(node)
+			Some(node.node)
 		} else {
 			None
 		};
@@ -758,13 +755,9 @@ impl Inner {
 			.take(usize::try_from(length).unwrap_or(usize::MAX))
 			.filter_map(|entry| {
 				let name = entry.name().parse().ok()?;
-				let target = entry.target.map(|target| {
-					let tg::Referent { node, options } = target;
-					let node = match node {
-						tg::Either::Left(target) => target.into(),
-						tg::Either::Right(target) => target.into(),
-					};
-					tg::Referent::new(node, options)
+				let target = entry.target.map(|target| match target {
+					tg::Either::Left(target) => target.into(),
+					tg::Either::Right(target) => target.into(),
 				});
 				Some(NamedNodeChild { name, target })
 			})
@@ -889,8 +882,7 @@ impl Inner {
 
 		// Read through the client.
 		let arg = tg::read::Arg {
-			ancestors: Vec::new(),
-			blob: blob.clone(),
+			blob: tg::node::Arg::with_node(blob.clone()),
 			options: tg::read::Options {
 				length: Some(length),
 				position: Some(SeekFrom::Start(position)),
@@ -1116,7 +1108,7 @@ impl Inner {
 				.map_err(std::io::Error::other)?;
 				let target = child.target;
 				let attrs = if let Some(target) = &target {
-					let target_path = render_tag(depth + 1, &target.node, None);
+					let target_path = render_tag(depth + 1, target, None);
 					let size = target_path.len().to_u64().unwrap();
 					vfs::Attrs::new(vfs::AttrsInner::Symlink { size }).cacheable(false)
 				} else {
@@ -1162,11 +1154,7 @@ impl Inner {
 			else {
 				return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 			};
-			return Ok(render_tag(
-				depth,
-				&target.node,
-				named_node.suffix.as_deref(),
-			));
+			return Ok(render_tag(depth, &target, named_node.suffix.as_deref()));
 		}
 		let Some(artifact) = artifact else {
 			return Err(std::io::Error::other("expected a symlink"));

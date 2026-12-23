@@ -4,7 +4,7 @@ import type { Client } from "../../client.ts";
 
 export namespace Attach {
 	export type Header = {
-		sync?: tg.Referent.Data<string> | undefined;
+		nonce?: tg.Process.Nonce | undefined;
 	};
 	export type Mode = "run" | "spawn";
 	export type Options = tg.Process.Wait.Arg;

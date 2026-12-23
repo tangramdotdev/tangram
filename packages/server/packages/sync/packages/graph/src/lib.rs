@@ -22,6 +22,7 @@ pub use nodes::Nodes;
 
 /// The graph settles local proofs and derived metadata before each update returns; it publishes derived metadata only after the complete dependency set and the required facts are known.
 pub struct Graph {
+	ancestors: BTreeMap<tg::Id, Vec<tg::object::Id>>,
 	changed: Option<tokio::sync::mpsc::WeakUnboundedSender<Vec<tg::Id>>>,
 	checkout_contained_blobs: HashSet<tg::blob::Id, tg::id::BuildHasher>,
 	checkout_files: BTreeMap<tg::blob::Id, Vec<CheckoutFile>>,
@@ -219,6 +220,7 @@ impl Graph {
 	pub fn new(arg: &tg::sync::Arg, checkout_pointers: bool) -> Self {
 		// Create the graph.
 		let mut graph = Graph {
+			ancestors: BTreeMap::new(),
 			changed: None,
 			checkout_contained_blobs: HashSet::default(),
 			checkout_files: BTreeMap::new(),
@@ -245,6 +247,15 @@ impl Graph {
 			roots: roots::Roots::default(),
 		};
 
+		// Retain verification paths independently of the graph's proven edges.
+		for root in arg.get.iter().map(|root| &root.node).chain(&arg.roots) {
+			if let tg::Selector::Id(id) = &root.node
+				&& !root.ancestors.is_empty()
+			{
+				graph.ancestors.insert(id.clone(), root.ancestors.clone());
+			}
+		}
+
 		// Combine duplicate roots before either side starts the traversal.
 		for root in &arg.get {
 			if let (tg::Selector::Id(id), tg::Availability::Process(goal)) =
@@ -255,11 +266,20 @@ impl Graph {
 		}
 		for root in &arg.put {
 			if let tg::Availability::Process(goal) = &root.availability {
-				graph.require_remote_process(&root.node, goal);
+				graph.require_remote_process(&root.node.node, goal);
+			} else if !root.node.ancestors.is_empty() {
+				graph
+					.ancestors
+					.insert(root.node.node.clone(), root.node.ancestors.clone());
 			}
 		}
 
 		graph
+	}
+
+	#[must_use]
+	pub fn ancestors(&self, id: &tg::Id) -> &[tg::object::Id] {
+		self.ancestors.get(id).map_or(&[], Vec::as_slice)
 	}
 
 	#[must_use]
@@ -920,7 +940,7 @@ impl Graph {
 				children
 					.iter()
 					.filter_map(|child| {
-						let child = child.id.clone();
+						let child = child.process.node.clone();
 						let child_index = self.nodes.ensure(child.into());
 						let parent = Parent::Process(index);
 						self.insert_local_edge(parent, child_index);

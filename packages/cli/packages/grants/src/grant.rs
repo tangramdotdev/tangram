@@ -3,6 +3,10 @@ use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 /// Grant permissions to a subject on a resource.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// Supply an object ancestor for verification. Repeat in order from the root to the resource's parent.
+	#[usage(long = "ancestor", value_name = "ID")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	/// Create a new grant instead of adding to the creator's existing grant.
 	#[usage(long)]
 	pub create: bool,
@@ -17,7 +21,7 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 
 	#[usage(index = 3)]
-	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
+	pub resource: Option<tg::Selector<tg::Id>>,
 
 	#[usage(index = 1)]
 	pub subject: Option<tg::authorization::subject::Selector>,
@@ -40,7 +44,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let arg = tg::grant::grant::Arg {
 		create: args.create,
 		permissions,
-		resource: resource.clone(),
+		resource: tg::node::Arg::new(resource.clone(), args.ancestors),
 		subject: subject.clone(),
 	};
 	let output = client

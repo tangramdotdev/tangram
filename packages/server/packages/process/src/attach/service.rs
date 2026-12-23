@@ -31,7 +31,7 @@ pub(crate) struct Open {
 enum Event {
 	Location(tg::Location),
 	Open(Vec<Offer>),
-	Process(tg::Referent<tg::process::Id>),
+	Process(Process),
 }
 
 /// An open that an attach service offers to the first request for its streams.
@@ -54,7 +54,7 @@ struct State {
 	finished: bool,
 	location: Option<tg::Location>,
 	open: Vec<Offer>,
-	process: Option<tg::Referent<tg::process::Id>>,
+	process: Option<Process>,
 }
 
 /// A request for the attach's process.
@@ -82,7 +82,16 @@ pub(crate) struct Response {
 	pub open: Option<String>,
 
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
-	pub process: Option<tg::Referent<tg::process::Id>>,
+	pub process: Option<Process>,
+}
+
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+pub(crate) struct Process {
+	#[tangram_serialize(id = 0)]
+	id: tg::process::Id,
+
+	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
+	location: Option<tg::Location>,
 }
 
 impl Sender {
@@ -107,7 +116,8 @@ impl Sender {
 		self.sender.send(Event::Open(offers)).ok();
 	}
 
-	pub fn set_process(&self, process: tg::Referent<tg::process::Id>) {
+	pub fn set_process(&self, id: tg::process::Id, location: Option<tg::Location>) {
+		let process = Process { id, location };
 		self.sender.send(Event::Process(process)).ok();
 	}
 }
@@ -242,7 +252,7 @@ impl Component {
 		}
 		let Response {
 			open,
-			process: Some(referent),
+			process: Some(target),
 			..
 		} = response
 		else {
@@ -250,8 +260,8 @@ impl Component {
 		};
 
 		// Replace the nonce with the process's ID and route by the process's location.
-		*process = tg::Either::Right(referent.node);
-		*location = referent.options.location.map(Into::into);
+		*process = tg::Either::Right(target.id);
+		*location = target.location.map(Into::into);
 
 		let output = Output { open };
 

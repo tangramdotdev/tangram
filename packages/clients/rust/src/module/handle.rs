@@ -43,29 +43,25 @@ impl Module {
 	#[must_use]
 	pub fn to_data(&self) -> Data {
 		let kind = self.kind;
-		let referent = self.referent.clone().map(|source| match source {
+		let mut referent = self.referent.clone().map(|source| match source {
 			Source::Edge(edge) => tg::module::data::Source::Edge(edge.to_data()),
 			Source::Path(path) => tg::module::data::Source::Path(path),
 		});
+		if let Some(child) = self.children().first()
+			&& let Some(ancestor) = child.state().ancestor()
+		{
+			referent.options.ancestors = ancestor.ids();
+		}
 		tg::module::Data { kind, referent }
 	}
 
 	pub fn try_from_data(data: Data) -> tg::Result<Self> {
-		Self::try_from_data_with_ancestors(data, &[])
-	}
-
-	pub fn try_from_data_with_ancestors(
-		data: Data,
-		ancestors: &[tg::object::Id],
-	) -> tg::Result<Self> {
+		let ancestor = tg::object::Ancestor::from_ids(&data.referent.options.ancestors);
 		let kind = data.kind;
 		let referent = data.referent.try_map(|source| {
 			let source = match source {
 				tg::module::data::Source::Edge(edge) => {
-					let edge = tg::graph::Edge::try_from_data_with_ancestor(
-						edge,
-						tg::object::Ancestor::from_ids(ancestors),
-					)?;
+					let edge = tg::graph::Edge::try_from_data_with_ancestor(edge, ancestor)?;
 					tg::module::Source::Edge(edge)
 				},
 				tg::module::data::Source::Path(path) => tg::module::Source::Path(path),
@@ -133,5 +129,59 @@ impl std::fmt::Display for Location {
 			":{start_line}:{start_character}-{end_line}:{end_character}"
 		)?;
 		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use crate::prelude::*;
+
+	#[test]
+	fn preserve_literal_path_characters() {
+		let path = "a%20?b#c.ts";
+		let encoded = "./a%2520%3Fb%23c.ts";
+		let source = tg::module::data::Source::Path(path.into());
+		let module = tg::module::Data {
+			kind: tg::module::Kind::TypeScript,
+			referent: tg::Referent::with_node(source),
+		};
+		assert_eq!(module.referent.to_string(), encoded);
+		assert_eq!(
+			module.to_string().parse::<tg::module::Data>().unwrap(),
+			module
+		);
+		let json = serde_json::to_string(&module).unwrap();
+		assert_eq!(
+			serde_json::from_str::<tg::module::Data>(&json).unwrap(),
+			module
+		);
+		let reference = tg::Reference::with_node(tg::reference::Node::Path(path.into()));
+		assert_eq!(reference.to_string(), encoded);
+		assert_eq!(encoded.parse::<tg::Reference>().unwrap(), reference);
+	}
+
+	#[test]
+	fn preserve_ancestors_outside_module_identity() {
+		let root = tg::directory::Id::new(b"root");
+		let ancestors = vec![root.into()];
+		let file = tg::file::Id::new(b"file");
+		let object = tg::Object::with_id_and_ancestors(file.into(), &ancestors);
+		let source = tg::module::Source::Edge(tg::graph::Edge::Object(object));
+		let module = tg::Module {
+			kind: tg::module::Kind::TypeScript,
+			referent: tg::Referent::with_node(source),
+		};
+		let data = module.to_data();
+		let json = serde_json::to_value(&data).unwrap();
+		assert!(json["referent"].is_string());
+		let parsed: tg::module::Data = serde_json::from_value(json).unwrap();
+		let handle = tg::Module::try_from_data(parsed).unwrap();
+		assert_eq!(handle.children()[0].state().ancestors(), ancestors);
+		let stored = data.clone().without_location();
+		assert_eq!(
+			stored.referent.options.ancestors,
+			Vec::<tg::object::Id>::new()
+		);
+		assert!(stored.has_same_identity(&data));
 	}
 }

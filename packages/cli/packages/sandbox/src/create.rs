@@ -13,7 +13,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::ReferentOptions,
+	pub print: tangram_cli_core::print::StringOptions,
 
 	#[usage(flatten)]
 	pub time_to_live: TimeToLive,
@@ -93,16 +93,11 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to create the sandbox"))?;
 
-	// Print the sandbox referent.
+	// Print the sandbox ID.
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	let options = tg::referent::Options {
-		location: output.location,
-		..Default::default()
-	};
-	let referent = tg::Referent::new(output.data.id, options);
-	Cli::print_referent(&referent, &args.print)?;
+	Cli::print_string(output.data.id, &args.print)?;
 
 	Ok(())
 }

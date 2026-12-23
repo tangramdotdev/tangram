@@ -19,7 +19,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub time_to_live: tangram_cli_reference::TimeToLive,
 
-	pub user: tg::Referent<tg::user::Selector>,
+	pub user: tg::user::Selector,
 }
 
 tangram_cli_core::fields!(get tg::user::get::Output; id, emails, name, specifier);
@@ -30,13 +30,13 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let arg = tg::user::get::Arg {
 		cached: args.cached,
-		location: args.location.get_for_options(&args.user),
+		location: args.location.get(),
 		time_to_live: args.time_to_live.get(),
 	};
 	let output = client
-		.try_get_user(&args.user.node, arg)
+		.try_get_user(&args.user, arg)
 		.await
-		.map_err(|error| tg::error!(!error, user = %args.user.node, "failed to get the user"))?
-		.ok_or_else(|| tg::error!(user = %args.user.node, "failed to find the user"))?;
+		.map_err(|error| tg::error!(!error, user = %args.user, "failed to get the user"))?
+		.ok_or_else(|| tg::error!(user = %args.user, "failed to find the user"))?;
 	print_output(cli, &output, args.print).await
 }

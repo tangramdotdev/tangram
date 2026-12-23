@@ -2,7 +2,7 @@ use ../../util/test.nu *
 use ../../util/checkin.nu checkin-output
 use ../../util/vfs.nu
 
-# Checkin resolves a VFS store subpath to its artifact and a reference to the subpath.
+# Checkin resolves a VFS store subpath to its artifact and a store source.
 
 vfs skip_unless_supported
 
@@ -15,14 +15,11 @@ for name in [$directory $'($directory).tg.ts'] {
 	let path = vfs root $server_path $name | path join bin program
 	let output = checkin-output $local $path
 	assert equal $output.artifact $file
-	let params = $'http://localhost/($output.reference)' | url parse | get params
-	assert equal ($params | where key == id | first | get value) $directory
-	assert equal ($params | where key == path | first | get value) 'bin/program'
+	assert equal $output.source { kind: store, id: $directory, path: 'bin/program' }
 }
 
 # A module suffix is a store alias for the same artifact.
 let path = vfs root $server_path $'($file).tg.ts'
 let output = checkin-output $local $path
 assert equal $output.artifact $file
-let params = $'http://localhost/($output.reference)' | url parse | get params
-assert ($params | where key in [id path] | is-empty)
+assert equal $output.source { kind: store, id: $file }

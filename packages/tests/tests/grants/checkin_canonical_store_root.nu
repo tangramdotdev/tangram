@@ -33,4 +33,4 @@ assert $denied 'checkin must authorize the canonical root'
 # Once the target is authorized, the raw API path resolves to that root and its subpath.
 tg --token $alice.token grant $bob.user.id object_subtree $secret
 let output = checkin-output $local $path --token $bob.token
-assert equal (tg --token $bob.token read $output.reference) secret
+assert equal (tg --token $bob.token read $output.artifact) secret

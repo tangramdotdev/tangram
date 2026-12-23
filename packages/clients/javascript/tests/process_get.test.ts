@@ -29,3 +29,15 @@ test("process get verifies the returned process ID", async () => {
 		tg.encoding.utf8 = utf8;
 	}
 });
+
+test("named process children roundtrip through handles", () => {
+	const data: tg.Process.Data.Child = {
+		cached: true,
+		process: {
+			name: { custom: "compile", path: "src/main.ts" },
+			node: "pcs_00081061050r3gg28a1c60t3gf20",
+		},
+	};
+	const child = tg.Process.State.childFromData(data);
+	assert.deepEqual(tg.Process.State.childToData(child), data);
+});

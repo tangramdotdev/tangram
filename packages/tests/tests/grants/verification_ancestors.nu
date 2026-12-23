@@ -35,7 +35,7 @@ assert equal ($result.data.value.bytes | decode base64 | decode utf-8) hinted
 # Reading the blob as another user requires that user's own cached permission.
 let bob = tg login --raw --name bob | from json
 let headers = { Accept: 'application/octet-stream', Authorization: $'Bearer ($bob.token)' }
-let url = $'http://localhost/read?blob=($blob)&($query)'
+let url = $'http://localhost/read?blob[node]=($blob)&blob[ancestors][0]=($dir)&blob[ancestors][1]=($file)'
 let denied = http get --allow-errors --full --max-time 10sec --headers $headers --unix-socket $socket $url
 assert ($denied.status != 200)
 tg --token $token grant $bob.user.id object_subtree $root | ignore

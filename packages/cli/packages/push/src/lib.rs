@@ -26,7 +26,7 @@ pub struct Args {
 	pub organization_children: bool,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::ReferentOptions,
+	pub print: tangram_cli_core::print::StringOptions,
 
 	#[usage(long)]
 	pub process_children: bool,
@@ -170,10 +170,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.await?
 			.referent;
 		let node = referent.try_map(|node| match node {
-			tg::resolve::Edge::Id(id) => Ok(id),
-			tg::resolve::Edge::Pointer(_) => Err(tg::error!("expected a node id")),
+			tg::referent::Node::Id(id) => Ok(id),
+			tg::referent::Node::Pointer(_) => Err(tg::error!("expected a node id")),
 		})?;
-		nodes.push(node);
+		nodes.push(node.into());
 	}
 
 	// Push the nodes.
@@ -202,7 +202,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push"))?;
 	for node in &header.nodes {
-		cli.print_info_referent(node);
+		cli.print_info_message(&node.to_string());
 	}
 	let output = cli.render_progress_stream(stream).await?;
 	print_summary(cli, &output);
@@ -210,7 +210,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	Cli::print_referents(&output.nodes, &args.print)?;
+	Cli::print_ids(&output.nodes, &args.print)?;
 
 	Ok(())
 }

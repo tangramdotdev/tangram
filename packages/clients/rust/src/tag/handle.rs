@@ -47,17 +47,17 @@ impl From<tg::tag::get::Output> for Tag {
 			parent,
 			specifier,
 		} = data;
-		let options = tg::referent::Options {
-			location: location.clone(),
-			..tg::referent::Options::default()
-		};
 		let target = match target {
 			tg::tag::data::Target::Object(id) => {
 				let object = tg::Object::with_id(id);
 				tg::tag::Target::Object(object)
 			},
 			tg::tag::data::Target::Process(id) => {
-				let process = tg::Process::with_referent(tg::Referent::new(id, options));
+				let options = tg::process::Options {
+					location: location.clone().map(Into::into),
+					..Default::default()
+				};
+				let process = tg::Process::new(id, options);
 				tg::tag::Target::Process(process)
 			},
 		};

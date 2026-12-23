@@ -50,8 +50,7 @@ impl Cli {
 				),
 				severity: tg::diagnostic::Severity::Warning,
 			};
-			self.print_diagnostic(tg::Referent::with_node(diagnostic))
-				.await;
+			self.print_diagnostic(diagnostic).await;
 		}
 		if let Some(diagnostics) = self
 			.health
@@ -60,7 +59,6 @@ impl Cli {
 		{
 			for diagnostic in diagnostics {
 				let diagnostic: tg::Diagnostic = diagnostic.try_into()?;
-				let diagnostic = tg::Referent::with_node(diagnostic);
 				self.print_diagnostic(diagnostic).await;
 			}
 		}
@@ -136,8 +134,7 @@ impl Cli {
 						),
 						severity: tg::diagnostic::Severity::Warning,
 					};
-					self.print_diagnostic(tg::Referent::with_node(diagnostic))
-						.await;
+					self.print_diagnostic(diagnostic).await;
 					self.spawn_server(&client).await.map_err(
 						|error| tg::error!(!error, url = %client.url(), "failed to start the server"),
 					)?;

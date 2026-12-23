@@ -163,7 +163,7 @@ export class Command<
 	static async javascriptArg(
 		function_: Function,
 		args: Array<tg.Unresolved<tg.Command.Arg.Value>>,
-	): Promise<{ command: tg.Command.ResolvedArg; name: tg.Process.Name }> {
+	): Promise<{ command: tg.Command.ResolvedArg; name: tg.Name }> {
 		let args_ = await Promise.all(args.map(tg.resolve));
 		let target = tg.host.magic(function_);
 		let module = tg.Module.fromData(target.module);
@@ -175,9 +175,17 @@ export class Command<
 			});
 			const output = await tg.Progress.lastOutput(events);
 			tg.assert(output !== null, "the checkin stream ended without output");
+			let { source } = output;
+			let options: tg.Referent.Options = {};
+			if (source.path !== undefined) {
+				options.path = source.path;
+				if (source.kind === "store") {
+					options.id = source.id;
+				}
+			}
 			module.referent = {
-				node: tg.Object.withId(output.artifact.node),
-				options: output.artifact.options ?? {},
+				node: tg.Object.withId(output.artifact),
+				options,
 			};
 		}
 		let {

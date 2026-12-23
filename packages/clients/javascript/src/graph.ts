@@ -16,10 +16,16 @@ export class Graph {
 
 	constructor(arg: tg.Graph.ConstructorArg) {
 		this[Resolve.atomic] = null;
+		let value = arg.object;
+		if (value !== undefined && "nodes" in value) {
+			value = {
+				nodes: value.nodes.map((node) =>
+					node.kind === "file" ? tg.Graph.File.normalize(node) : node,
+				),
+			};
+		}
 		let object =
-			arg.object !== undefined
-				? { kind: "graph" as const, value: arg.object }
-				: undefined;
+			value === undefined ? undefined : { kind: "graph" as const, value };
 		this.#state = new tg.Object.State({
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
@@ -131,7 +137,11 @@ export class Graph {
 	/** Create a graph with nodes, splitting them into leaves and nesting the leaves in branches as checkin does when they do not fit in one object. */
 	static withNodes(nodes: Array<tg.Graph.Node>): tg.Graph {
 		// Get the number of nodes in each leaf.
-		let data = { nodes: nodes.map(tg.Graph.Node.toData) };
+		let data = {
+			nodes: nodes.map((node) =>
+				tg.Graph.Data.Node.withoutLocation(tg.Graph.Node.toData(node)),
+			),
+		};
 		let counts = tg.host.graphLeafCounts(data);
 
 		// Create a single leaf if the nodes fit in one.
@@ -733,6 +743,20 @@ export namespace Graph {
 	};
 
 	export namespace File {
+		export let normalize = <T extends tg.Graph.File>(file: T): T => {
+			let dependencies = normalizeDependencies(
+				file.dependencies,
+				(value) => value,
+				(dependency) =>
+					dependency === null
+						? null
+						: tg.Graph.Dependency.toDataString(
+								tg.Referent.withoutLocation(dependency),
+							),
+			);
+			return { ...file, dependencies };
+		};
+
 		export let toData = (object: tg.Graph.File): tg.Graph.Data.File => {
 			let data: tg.Graph.Data.File = {};
 			data.contents = object.contents.id;
@@ -764,18 +788,11 @@ export namespace Graph {
 				dependencies: globalThis.Object.fromEntries(
 					globalThis.Object.entries(data.dependencies ?? {}).map(
 						([reference, dependency]) => {
-							if (!dependency) {
-								return [reference, null];
-							}
 							return [
 								reference,
-								typeof dependency === "string"
-									? tg.Graph.Dependency.fromDataString(dependency)
-									: tg.Referent.fromData(dependency, (node) =>
-											node !== null
-												? tg.Graph.Edge.fromData(node, tg.Object.withId)
-												: null,
-										),
+								dependency === null
+									? null
+									: tg.Graph.Dependency.fromDataString(dependency),
 							];
 						},
 					),
@@ -801,95 +818,29 @@ export namespace Graph {
 
 	export namespace Dependency {
 		export let toDataString = (value: tg.Graph.Dependency): string => {
-			let node =
-				value.node !== null
-					? tg.Graph.Edge.toDataString(value.node, (node) => node.id)
-					: "";
-			let params = [];
-			if (value.options?.id !== undefined && value.options.id !== null) {
-				params.push(`id=${encodeURIComponent(value.options.id)}`);
-			}
-			if (
-				value.options?.location !== undefined &&
-				value.options.location !== null
-			) {
-				let location = tg.Location.toDataString(value.options.location);
-				params.push(`location=${encodeURIComponent(location)}`);
-			}
-			if (value.options?.name !== undefined && value.options.name !== null) {
-				params.push(`name=${encodeURIComponent(value.options.name)}`);
-			}
-			if (value.options?.path !== undefined && value.options.path !== null) {
-				params.push(`path=${encodeURIComponent(value.options.path)}`);
-			}
-			if (value.options?.store !== undefined && value.options.store !== null) {
-				params.push(`store=${encodeURIComponent(value.options.store)}`);
-			}
-			if (value.options?.tag !== undefined && value.options.tag !== null) {
-				params.push(`tag=${encodeURIComponent(value.options.tag)}`);
-			}
-			if (params.length > 0) {
-				node += "?";
-				node += params.join("&");
-			}
-			return node;
+			return tg.Referent.toDataString(value, (node) =>
+				node === null
+					? ""
+					: tg.Graph.Edge.toDataString(node, (object) => object.id),
+			);
 		};
 
 		export let fromDataString = (data: string): tg.Graph.Dependency => {
-			let [nodeString, params] = data.split("?");
-			let node: tg.Graph.Edge<tg.Object> | null = null;
-			if (nodeString !== undefined && nodeString !== "") {
-				node = tg.Graph.Edge.fromDataString(nodeString, tg.Object.withId);
+			let dependency = tg.Referent.fromDataString(data, (node) =>
+				node === ""
+					? null
+					: tg.Graph.Edge.fromDataString(node, tg.Object.withId),
+			);
+			if (dependency.node !== null) {
+				tg.Object.State.applyAncestors(
+					tg.Graph.Edge.children(dependency.node),
+					dependency.options?.ancestors,
+				);
 			}
-			let options: tg.Referent.Options = {};
-			if (params !== undefined) {
-				for (let param of params.split("&")) {
-					let [key, value] = param.split("=");
-					if (value === undefined) {
-						throw new Error("missing value");
-					}
-					switch (key) {
-						case "id": {
-							options.id = decodeURIComponent(value);
-							break;
-						}
-						case "location": {
-							options.location = tg.Location.fromDataString(
-								decodeURIComponent(value),
-							);
-							break;
-						}
-						case "name": {
-							options.name = decodeURIComponent(value);
-							break;
-						}
-						case "path": {
-							options.path = decodeURIComponent(value);
-							break;
-						}
-						case "store": {
-							options.store = decodeURIComponent(value);
-							break;
-						}
-						case "tag": {
-							options.tag = decodeURIComponent(value);
-							break;
-						}
-						default: {
-							throw new Error("invalid key");
-						}
-					}
-				}
-			}
-			return { node, options };
+			return dependency;
 		};
 
-		export type Data =
-			| string
-			| {
-					node: tg.Graph.Data.Edge<tg.Object.Id> | null;
-					options?: tg.Referent.Data.Options;
-			  };
+		export type Data = string;
 	}
 
 	export type Symlink = {
@@ -1279,15 +1230,13 @@ export namespace Graph {
 			): tg.Graph.Data.File => {
 				let output = { ...data };
 				if (data.dependencies !== undefined) {
-					output.dependencies = globalThis.Object.fromEntries(
-						globalThis.Object.entries(data.dependencies).map(
-							([reference, dependency]) => [
-								reference,
-								dependency === null
-									? null
-									: tg.Graph.Data.Dependency.withoutLocation(dependency),
-							],
-						),
+					output.dependencies = normalizeDependencies(
+						data.dependencies,
+						(dependency) =>
+							dependency === null
+								? null
+								: tg.Graph.Data.Dependency.withoutLocation(dependency),
+						(value) => value,
 					);
 				}
 				return output;
@@ -1374,34 +1323,37 @@ export namespace Graph {
 			export let children = (
 				data: tg.Graph.Dependency.Data,
 			): Array<tg.Object.Id> => {
-				if (typeof data === "string") {
-					let [node] = data.split("?");
-					if (node === undefined || node === "") {
-						return [];
-					}
-					return tg.Graph.Data.Edge.children(node);
-				} else if (data.node !== null) {
-					return tg.Graph.Data.Edge.children(data.node);
-				} else {
-					return [];
-				}
+				let [node] = data.split("?");
+				return node ? tg.Graph.Data.Edge.children(node) : [];
 			};
 
 			export let withoutLocation = (
 				data: tg.Graph.Dependency.Data,
 			): tg.Graph.Dependency.Data => {
-				if (typeof data === "string") {
-					let dependency = tg.Graph.Dependency.fromDataString(data);
-					dependency = tg.Referent.withoutLocation(dependency);
-					return tg.Graph.Dependency.toDataString(dependency);
-				}
-				let output = { ...data };
-				if (output.options !== undefined) {
-					output.options = { ...output.options };
-					delete output.options.location;
-				}
-				return output;
+				let dependency = tg.Graph.Dependency.fromDataString(data);
+				return tg.Graph.Dependency.toDataString(
+					tg.Referent.withoutLocation(dependency),
+				);
 			};
 		}
 	}
+}
+
+function normalizeDependencies<T, U>(
+	input: Record<string, T>,
+	convert: (dependency: T) => U,
+	identity: (dependency: U) => string | null,
+): Record<string, U> {
+	let dependencies = new Map<string, U>();
+	for (let [reference, value] of Object.entries(input)) {
+		let key = tg.Reference.withoutAncestors(reference);
+		let target = convert(value);
+		let previous = dependencies.get(key);
+		if (previous === undefined) {
+			dependencies.set(key, target);
+		} else if (previous !== target && identity(previous) !== identity(target)) {
+			throw new Error(`conflicting dependencies for ${key}`);
+		}
+	}
+	return Object.fromEntries(dependencies);
 }

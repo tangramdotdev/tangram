@@ -81,7 +81,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::pull::Arg,
-	) -> tg::Result<Option<Vec<tg::Referent<tg::Id>>>> {
+	) -> tg::Result<Option<Vec<tg::Id>>> {
 		if !arg
 			.nodes
 			.iter()
@@ -157,7 +157,7 @@ impl Component {
 
 		// Authorize the requested permissions.
 		let args = arg.nodes.iter().map(|node| {
-			tangram_server_core::verify::Arg::new(node.node.clone())
+			tangram_server_core::verify::Arg::new(node.clone())
 				.required(Self::pull_node_permissions(arg, &node.node))
 		});
 		let outputs = session.verify_batch(args).await?;
@@ -194,11 +194,7 @@ impl Component {
 			return Ok(None);
 		}
 
-		let nodes = arg
-			.nodes
-			.iter()
-			.map(|node| tg::Referent::with_node(node.node.clone()))
-			.collect();
+		let nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
 		Ok(Some(nodes))
 	}
 

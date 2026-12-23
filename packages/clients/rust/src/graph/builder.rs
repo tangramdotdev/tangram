@@ -25,12 +25,30 @@ impl Builder {
 
 	/// Build the graph, splitting its nodes into leaves and nesting the leaves in branches as checkin does when they do not fit in one object.
 	#[must_use]
-	pub fn build(self) -> tg::Graph {
+	pub fn build(mut self) -> tg::Graph {
+		// Normalize the keys for lookups on the in-memory graph. Keep conflicts intact so storage can report them.
+		for node in &mut self.nodes {
+			if let tg::graph::Node::File(file) = node
+				&& file
+					.dependencies
+					.keys()
+					.any(|reference| !reference.options().ancestors.is_empty())
+				&& let Ok(dependencies) =
+					tg::graph::File::normalize_dependencies(file.dependencies.clone())
+			{
+				file.dependencies = dependencies;
+			}
+		}
+
 		// Get the number of nodes in each leaf.
 		let data = self
 			.nodes
 			.iter()
-			.map(tg::graph::Node::to_data)
+			.map(|node| {
+				node.to_data()
+					.without_location()
+					.unwrap_or_else(|_| node.to_data())
+			})
 			.collect::<Vec<_>>();
 		let counts = tg::graph::data::Leaf::counts(&data);
 

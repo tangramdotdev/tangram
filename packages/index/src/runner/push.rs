@@ -54,7 +54,7 @@ pub struct Push {
 	pub nonce: tg::Nonce,
 
 	#[tangram_serialize(id = 3)]
-	pub objects: Vec<tg::Referent<tg::object::Id>>,
+	pub objects: Vec<tg::node::Arg<tg::object::Id>>,
 
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub principal: Option<tg::Principal>,

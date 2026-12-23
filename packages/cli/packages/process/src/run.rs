@@ -240,9 +240,10 @@ pub(crate) async fn run_inner(
 			let (view_sender, view_receiver) = tokio::sync::oneshot::channel();
 			let (view_ready_sender, view_ready_receiver) = tokio::sync::oneshot::channel();
 			let client = client.clone();
-			let root = process
-				.to_referent()
-				.map(|_| tangram_cli_viewer::Item::Process(process.clone()));
+			let root = tg::Named::new(
+				tangram_cli_viewer::Item::Process(process.clone()),
+				process.name().clone(),
+			);
 			let config = cli.viewer_config();
 			let config_path = cli.config_path();
 			let task = Task::spawn_blocking(move |stop| -> tg::Result<()> {
@@ -414,7 +415,7 @@ pub(crate) async fn run_inner(
 				}))
 			})
 			.map_right(|id| Box::new(tg::Error::with_id(id)));
-		let source = process.to_referent().map(|_| error);
+		let source = tg::Named::new(error, process.name().clone());
 
 		let error = tg::Error::with_object(tg::error::Object {
 			message: Some("the process failed".to_owned()),

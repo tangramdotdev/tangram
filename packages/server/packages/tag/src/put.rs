@@ -146,26 +146,26 @@ impl Component {
 
 	pub(crate) async fn verify_tag_targets<'a>(
 		session: &Session,
-		targets: impl IntoIterator<Item = &'a tg::tag::data::Target>,
+		targets: impl IntoIterator<Item = &'a tg::node::Arg<tg::tag::data::Target>>,
 	) -> tg::Result<Vec<tg::authorization::permission::Set>> {
 		// Collect the permissions each tag can capture.
 		let mut args = Vec::new();
 		for target in targets {
-			let id = match target {
+			let id = match &target.node {
 				tg::tag::data::Target::Object(id) => tg::Id::from(id.clone()),
 				tg::tag::data::Target::Process(id) => tg::Id::from(id.clone()),
 			};
 			let permissions = tangram_server_authorization_common::capturable_permissions(&id)?;
 			args.push(
 				tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
-					.optional(permissions)
+					.ancestors(target.ancestors.clone())
+					.required(permissions)
 					.search(false)
 					.syncs(false),
 			);
 		}
 
 		// Leave any search for missing permissions to the background capture.
-
 		let outputs = session.verify_batch(args).await?;
 		let permissions = outputs
 			.into_iter()
@@ -298,6 +298,7 @@ impl Component {
 		}
 		let mut batch = tangram_index::write::Arg::default();
 
+		let ancestors = arg.target.ancestors.clone();
 		let (data, version, groups, permissions) = match self
 			.put_tag_with_transaction(session, transaction, arg, &mut batch)
 			.await?
@@ -320,10 +321,13 @@ impl Component {
 			tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 			tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 		};
-		let resource = tg::Referent::with_node(match &target {
-			tg::Either::Left(id) => tg::Id::from(id.clone()),
-			tg::Either::Right(id) => tg::Id::from(id.clone()),
-		});
+		let resource = tg::node::Arg::new(
+			match &target {
+				tg::Either::Left(id) => tg::Id::from(id.clone()),
+				tg::Either::Right(id) => tg::Id::from(id.clone()),
+			},
+			ancestors,
+		);
 		let captures = session
 			.server
 			.components
@@ -475,7 +479,7 @@ impl Component {
 		};
 
 		// Put the tag.
-		let target = Self::tag_target_to_string(&arg.target);
+		let target = Self::tag_target_to_string(&arg.target.node);
 		let (id, version) = if let Some(id) = existing {
 			let id =
 				tg::tag::Id::try_from(id).map_err(|_| tg::error!("specifier is already in use"))?;
@@ -566,7 +570,7 @@ impl Component {
 						)
 						.into(),
 					),
-					resource: tg::Referent::with_node(tg::Selector::Id(id.clone().into())),
+					resource: tg::node::Arg::with_node(tg::Selector::Id(id.clone().into())),
 					subject: subject.into(),
 				};
 				match session
@@ -591,7 +595,7 @@ impl Component {
 					)
 					.into(),
 				),
-				resource: tg::Referent::with_node(tg::Selector::Id(id.clone().into())),
+				resource: tg::node::Arg::with_node(tg::Selector::Id(id.clone().into())),
 				subject: tg::authorization::Subject::Public.into(),
 			};
 			match session
@@ -610,7 +614,7 @@ impl Component {
 			name: arg.specifier.name().to_owned(),
 			parent,
 			specifier: arg.specifier,
-			target: arg.target,
+			target: arg.target.node,
 		};
 
 		// Collect the groups and the permissions, so that the index puts them with the tag in one write.

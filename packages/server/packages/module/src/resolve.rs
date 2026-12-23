@@ -12,12 +12,7 @@ impl Component {
 		session: &Session,
 		arg: tg::module::resolve::Arg,
 	) -> tg::Result<tg::module::resolve::Output> {
-		let tg::module::resolve::Arg {
-			ancestors,
-			import,
-			referrer,
-		} = arg;
-		let mut resolved = Vec::new();
+		let tg::module::resolve::Arg { import, referrer } = arg;
 
 		// Get the referent.
 		let referent = match referrer {
@@ -26,37 +21,27 @@ impl Component {
 			Some(referrer) => match referrer.referent.node() {
 				tg::module::data::Source::Edge(edge) => {
 					let referrer = referrer.referent.clone().map(|_| edge);
+					let ancestors = &referrer.options.ancestors;
 					let ancestor = if ancestors.len()
 						<= session.server.config.verification.permissions.max_ancestors
 					{
-						tg::object::Ancestor::from_ids(&ancestors)
+						tg::object::Ancestor::from_ids(ancestors)
 					} else {
 						None
 					};
-					self.resolve_module_with_edge_referrer(
-						session,
-						&referrer,
-						&import,
-						ancestor,
-						&mut resolved,
-					)
-					.await
-					.map_err(|error| {
-						tg::error!(!error, "failed to resolve module with edge referrer")
-					})?
+					self.resolve_module_with_edge_referrer(session, &referrer, &import, ancestor)
+						.await
+						.map_err(|error| {
+							tg::error!(!error, "failed to resolve module with edge referrer")
+						})?
 				},
 				tg::module::data::Source::Path(path) => {
 					let referrer = referrer.referent.clone().map(|_| path.as_ref());
-					self.resolve_module_with_path_referrer(
-						session,
-						&referrer,
-						&import,
-						&mut resolved,
-					)
-					.await
-					.map_err(|error| {
-						tg::error!(!error, "failed to resolve module with path referrer")
-					})?
+					self.resolve_module_with_path_referrer(session, &referrer, &import)
+						.await
+						.map_err(|error| {
+							tg::error!(!error, "failed to resolve module with path referrer")
+						})?
 				},
 			},
 		};
@@ -83,7 +68,7 @@ impl Component {
 					tg::object::Kind::File => {
 						let edge = tg::graph::Edge::<tg::Artifact>::try_from_data_with_ancestor(
 							edge.clone(),
-							tg::object::Ancestor::from_ids(&resolved),
+							tg::object::Ancestor::from_ids(&referent.options.ancestors),
 						)?;
 						let artifact = match edge {
 							tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
@@ -134,10 +119,7 @@ impl Component {
 		let module = tg::module::Data { kind, referent };
 
 		// Create the output.
-		let output = tg::module::resolve::Output {
-			ancestors: resolved,
-			module,
-		};
+		let output = tg::module::resolve::Output { module };
 
 		Ok(output)
 	}
@@ -162,6 +144,7 @@ impl Component {
 			.map(|location| session.local_location(Some(location)))
 			.transpose()?;
 		let options = tg::referent::Options {
+			ancestors: reference_options.ancestors.clone(),
 			id: reference_options.id.clone(),
 			location,
 			name: reference_options.name.clone(),
@@ -182,7 +165,6 @@ impl Component {
 		referrer: &tg::Referent<&tg::graph::data::Edge<tg::object::Id>>,
 		import: &tg::module::Import,
 		ancestor: Option<std::sync::Arc<tg::object::Ancestor>>,
-		resolved: &mut Vec<tg::object::Id>,
 	) -> tg::Result<tg::Referent<tg::module::data::Source>> {
 		// Create the referrer file and its authorization object.
 		let edge = tg::graph::Edge::<tg::Artifact>::try_from_data_with_ancestor(
@@ -212,7 +194,8 @@ impl Component {
 			.get_dependency_edge_with_instance(session, &import.reference)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the dependency edge"))?;
-		let authorization = tg::Referent::with_node(authorization.id());
+		let authorization =
+			tg::node::Arg::new(authorization.id(), authorization.state().ancestors());
 
 		// Cache the permissions for the dependency edge.
 		let edge = dependency
@@ -278,6 +261,7 @@ impl Component {
 						.path()
 						.map_or_else(|| path.into(), |p| p.join(path));
 					let options = tg::referent::Options {
+						ancestors: Vec::new(),
 						id: dependency.0.id().cloned(),
 						location: dependency.0.location().cloned(),
 						name: dependency.0.name().map(ToOwned::to_owned),
@@ -384,12 +368,15 @@ impl Component {
 		};
 
 		// Keep the path to the actual object or graph before converting the edge to data.
-		if let Some(child) = referent.node.children().first() {
-			*resolved = child.state().ancestors();
-		}
+		let ancestors = referent
+			.node
+			.children()
+			.first()
+			.map_or_else(Vec::new, |child| child.state().ancestors());
 
 		// Create the output referent and cache its permissions.
 		let mut referent = referent.map(|edge| tg::module::data::Source::Edge(edge.to_data()));
+		referent.options.ancestors = ancestors;
 		referent.inherit(referrer);
 		Self::cache_resolved_module_permissions(session, &referent, &authorization).await?;
 
@@ -399,7 +386,7 @@ impl Component {
 	async fn cache_resolved_module_permissions(
 		session: &Session,
 		referent: &tg::Referent<tg::module::data::Source>,
-		authorization: &tg::Referent<tg::object::Id>,
+		authorization: &tg::node::Arg<tg::object::Id>,
 	) -> tg::Result<()> {
 		let tg::module::data::Source::Edge(edge) = &referent.node else {
 			return Ok(());
@@ -417,7 +404,7 @@ impl Component {
 	async fn cache_module_permissions(
 		session: &Session,
 		resource: tg::Id,
-		authorization: &tg::Referent<tg::object::Id>,
+		authorization: &tg::node::Arg<tg::object::Id>,
 	) -> tg::Result<()> {
 		let authorization_resource: tg::Id = authorization.node.clone().into();
 		let permission = tg::authorization::Permission::Object(
@@ -426,8 +413,8 @@ impl Component {
 		if resource == authorization_resource {
 			return Ok(());
 		}
-		let arg = tangram_server_core::verify::Arg::new(authorization_resource)
-			.optional(permission)
+		let arg = tangram_server_core::verify::Arg::new(authorization.clone())
+			.required(permission)
 			.search(false)
 			.syncs(false);
 		let output = session.verify(arg).await?;
@@ -457,7 +444,6 @@ impl Component {
 		session: &Session,
 		referrer: &tg::Referent<&Path>,
 		import: &tg::module::Import,
-		resolved: &mut Vec<tg::object::Id>,
 	) -> tg::Result<tg::Referent<tg::module::data::Source>> {
 		let path = import.reference.options().source.as_ref().or(import
 			.reference
@@ -541,11 +527,11 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to check in the path"))?;
 
 			// Another watch can contain an older version of the same path.
-			let edge = tg::graph::data::Edge::Object(output.artifact.node.into());
+			let edge = tg::graph::data::Edge::Object(output.artifact.into());
 			let referrer = referrer.clone().map(|_| &edge);
 
 			let referent = self
-				.resolve_module_with_edge_referrer(session, &referrer, import, None, resolved)
+				.resolve_module_with_edge_referrer(session, &referrer, import, None)
 				.await
 				.map_err(|error| {
 					tg::error!(!error, "failed to resolve module with edge referrer")
@@ -567,12 +553,13 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the reference"))?;
 		let tg::Referent { node, options } = output;
 		let object = match node {
-			tg::resolve::Edge::Id(id) => {
+			tg::referent::Node::Id(id) => {
 				let id = tg::object::Id::try_from(id)?;
-				tg::Object::with_id(id)
+				tg::Object::with_id_and_ancestors(id, &options.ancestors)
 			},
-			tg::resolve::Edge::Pointer(pointer) => {
-				let graph = tg::Graph::with_id(pointer.graph.clone());
+			tg::referent::Node::Pointer(pointer) => {
+				let graph =
+					tg::Graph::with_id_and_ancestors(pointer.graph.clone(), &options.ancestors);
 				tg::Artifact::with_pointer(tg::graph::Pointer {
 					graph,
 					index: pointer.index,
@@ -617,6 +604,10 @@ impl Component {
 						.get_entry_edge_with_instance(session, path)
 						.await
 						.map_err(|error| tg::error!(!error, "failed to get the entry edge"))?;
+					let ancestors = edge
+						.children()
+						.first()
+						.map_or_else(Vec::new, |child| child.state().ancestors());
 					let edge = match edge {
 						tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 						tg::graph::Edge::Pointer(pointer) => {
@@ -642,6 +633,7 @@ impl Component {
 						.as_ref()
 						.map_or_else(|| path.into(), |p| p.join(path));
 					let options = tg::referent::Options {
+						ancestors,
 						id: options.id.clone(),
 						location: options.location.clone(),
 						name: options.name.clone(),

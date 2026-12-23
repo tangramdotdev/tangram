@@ -26,7 +26,7 @@ impl Component {
 
 		// Create the creator permission and the command captures from the data, so that the creator can access the process as soon as it is visible.
 		let (captures, permissions) = if permissions {
-			Self::create_queued_process_permissions(session, &id, &data, public).await?
+			Self::create_queued_process_permissions(session, &id, &data, process, public).await?
 		} else {
 			(tangram_index::capture::Captures::default(), Vec::new())
 		};
@@ -43,7 +43,7 @@ impl Component {
 			let name = process.name.clone();
 			(account, name)
 		} else {
-			(None, tg::process::Name::default())
+			(None, tg::Name::default())
 		};
 
 		// Create the record.
@@ -86,6 +86,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		data: &tg::process::Data,
+		process: &tg::runner::control::Process,
 		public: bool,
 	) -> tg::Result<(
 		tangram_index::capture::Captures,
@@ -103,9 +104,9 @@ impl Component {
 		)?;
 		let roots = data
 			.command
-			.objects()
+			.object_args(&process.command_ancestors)
 			.into_iter()
-			.map(|root| tg::Referent::with_node(root.into()))
+			.map(|root| root.map(Into::into))
 			.collect();
 		let captures = session
 			.server

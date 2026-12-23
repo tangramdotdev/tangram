@@ -81,13 +81,7 @@
   "modules": [
     {
       "kind": "javascript",
-      "referent": {
-        "node": "fil_01bgwk27jw6wgjncpfk8z1659v8gencbj5ywhzd402gfx206cbnt8g",
-        "options": {
-          "location": "local",
-          "path": "tangram.js"
-        }
-      }
+      "referent": "fil_01bgwk27jw6wgjncpfk8z1659v8gencbj5ywhzd402gfx206cbnt8g?location=local&path=tangram.js"
     }
   ]
 }

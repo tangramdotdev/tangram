@@ -41,7 +41,7 @@ impl Component {
 		let Some(location) = output.referent.options.location.clone() else {
 			return Err(tg::error!("expected a location"));
 		};
-		let tg::resolve::Edge::Id(id) = output.referent.node else {
+		let tg::referent::Node::Id(id) = output.referent.node else {
 			unreachable!();
 		};
 		let Ok(id) = tg::organization::Id::try_from(id) else {
@@ -67,10 +67,8 @@ impl Component {
 		);
 		let authorized = session
 			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
-					tg::organization::Selector::Id(id.clone()),
-				))
-				.required(permission),
+				tangram_server_core::verify::Arg::new(tg::organization::Selector::Id(id.clone()))
+					.required(permission),
 			)
 			.await?;
 

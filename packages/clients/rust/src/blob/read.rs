@@ -23,8 +23,7 @@ impl tg::Blob {
 		let id = self.store_with_instance(&instance).await?.clone();
 
 		let arg = tg::read::Arg {
-			ancestors: self.state().ancestors(),
-			blob: id,
+			blob: tg::node::Arg::new(id, self.state().ancestors()),
 			options,
 		};
 		let stream = instance.read(arg).boxed().await?.boxed();

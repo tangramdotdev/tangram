@@ -22,7 +22,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	pub sandbox: tg::Referent<tg::sandbox::Id>,
+	pub sandbox: tg::sandbox::Id,
 
 	#[usage(flatten)]
 	pub timeout: Timeout,
@@ -53,9 +53,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Get the status stream.
 	let client = cli.client().await?;
-	let id = args.sandbox.node.clone();
+	let id = args.sandbox;
 	let arg = tg::sandbox::status::Arg {
-		location: args.locations.get_for_options(&args.sandbox),
+		location: args.locations.get(),
 		timeout: args.timeout.get(args.until.is_some()),
 	};
 	let stream = client

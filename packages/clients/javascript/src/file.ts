@@ -26,10 +26,12 @@ export class File {
 
 	constructor(arg: tg.File.ConstructorArg) {
 		this[Resolve.atomic] = null;
+		let value = arg.object;
+		if (value !== undefined && !("index" in value)) {
+			value = tg.Graph.File.normalize(value);
+		}
 		let object =
-			arg.object !== undefined
-				? { kind: "file" as const, value: arg.object }
-				: undefined;
+			value === undefined ? undefined : { kind: "file" as const, value };
 		this.#state = new tg.Object.State({
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),

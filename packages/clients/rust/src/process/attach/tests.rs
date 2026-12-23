@@ -279,10 +279,8 @@ async fn spawn_metadata_uses_native_types() {
 		.unwrap();
 		let connection = connections.recv().await.unwrap();
 		assert_eq!(serde_json::to_value(&connection.arg).unwrap(), json);
-		arg.command = tg::Either::Right(tg::command::Id::new(b"command"));
-		arg.sandbox = Some(tg::Either::Right(tg::Referent::with_node(
-			tg::sandbox::Id::new(),
-		)));
+		arg.command = tg::Either::Right(tg::node::Arg::with_node(tg::command::Id::new(b"command")));
+		arg.sandbox = Some(tg::Either::Right(tg::sandbox::Id::new()));
 		arg.tty = Some(tg::Either::Left(true));
 	}
 }

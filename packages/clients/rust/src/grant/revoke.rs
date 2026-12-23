@@ -1,15 +1,12 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
-	#[serde_as(as = "DisplayFromStr")]
-	pub resource: tg::Referent<tg::Selector<tg::Id>>,
+	pub resource: tg::node::Arg<tg::Selector<tg::Id>>,
 	pub subject: tg::authorization::subject::Selector,
 }
 

@@ -1,22 +1,20 @@
 use {super::*, tangram_http::request::builder::Ext as _};
 
 #[tokio::test]
-async fn request_arg_preserves_list_and_node_options() {
+async fn request_arg_preserves_location_and_pagination() {
 	let location = tg::Location::Remote(tg::location::Remote {
 		name: "remote".into(),
 		region: Some("region".into()),
 	});
 	for length in [1, tangram_http::body::arg::THRESHOLD] {
-		let name = "x".repeat(length);
+		let cursor = "x".repeat(length);
 		let value = serde_json::json!({
 			"cached": true,
 			"groups": false,
 			"limit": 7,
 			"location": location,
-			"name": name,
 			"organizations": false,
-			"path": "child",
-			"cursor": "opaque",
+			"cursor": cursor,
 			"recursive": true,
 			"reverse": true,
 			"tags": false,
@@ -31,21 +29,19 @@ async fn request_arg_preserves_list_and_node_options() {
 		request
 			.extensions_mut()
 			.insert(tangram_http::body::arg::MaxLength::default());
-		let (arg, _) = request.arg::<Arg>().await.unwrap();
-		let Arg { arg, options } = arg.unwrap();
+		let (arg, _) = request.arg::<tg::list::Arg>().await.unwrap();
+		let arg = arg.unwrap();
 		assert!(arg.cached);
 		assert!(!arg.groups);
 		assert_eq!(arg.limit, Some(7));
 		assert_eq!(arg.location, Some(location.clone().into()));
-		assert_eq!(arg.cursor.as_deref(), Some("opaque"));
+		assert_eq!(arg.cursor, Some(cursor));
 		assert!(!arg.organizations);
 		assert!(arg.recursive);
 		assert!(arg.reverse);
 		assert!(!arg.tags);
 		assert_eq!(arg.time_to_live, tg::remote::cache::TimeToLive::Infinite);
 		assert!(!arg.users);
-		assert_eq!(options.name.as_deref(), Some(name.as_str()));
-		assert_eq!(options.path, Some("child".into()));
 	}
 }
 
@@ -96,9 +92,10 @@ fn item(specifier: &str) -> tg::list::Item {
 	let name = specifier.to_owned();
 	let specifier = specifier.parse().unwrap();
 	let target = tg::Either::Left(tg::file::Id::new(name.as_bytes()).into());
-	let target = Some(tg::Referent::with_node(target));
+	let target = Some(target);
 	tg::list::Item {
-		node: tg::Referent::with_node(id.into()),
+		id: id.into(),
+		location: None,
 		parent: None,
 		specifier,
 		target,

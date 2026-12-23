@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from .object import Object
     from .range import Range
 
-from .referent import Referent, ReferentData, ReferentOptions
+from .referent import Referent, ReferentOptions
 
 type ModuleSource = str | Object | Pointer | int
 
@@ -27,7 +27,7 @@ class ModuleConstructorArg(TypedDict):
 
 class ModuleDataObject(TypedDict):
     kind: Module.Kind
-    referent: ReferentData[str]
+    referent: str
 
 
 class ModuleLocationObject(TypedDict):
@@ -100,15 +100,30 @@ class Module:
             return edge_string(value)
 
     def to_data(self) -> ModuleDataObject:
-        from .object import edge_string
-
-        return {"kind": self.kind, "referent": self.referent.to_data(edge_string)}
+        referent = self.referent
+        if (children := self.children()) and (ancestors := children[0]._ancestors()):
+            options = (referent.options or {}).copy()
+            options["ancestors"] = ancestors
+            referent = Referent(referent.node, options)
+        return {
+            "kind": self.kind,
+            "referent": referent.to_data_string(self.source_to_data_string),
+        }
 
     @classmethod
     def from_data(cls, data: ModuleDataObject) -> Self:
-        return cls(
-            data["kind"], Referent.from_data(data["referent"], cls._decode_source)
+        module = cls(
+            data["kind"],
+            Referent.from_data_string(data["referent"], cls._decode_source),
         )
+        module._apply_ancestors()
+        return module
+
+    def _apply_ancestors(self) -> None:
+        ancestors = (self.referent.options or {}).get("ancestors")
+        if ancestors:
+            for child in self.children():
+                child._set_ancestors(ancestors)
 
     @staticmethod
     def _decode_source(source):
@@ -126,7 +141,7 @@ class Module:
     def to_data_string(self) -> str:
         from .referent import encode_uri_component
 
-        string = self.referent.to_data_string(self.source_to_data_string)
+        string = self.to_data()["referent"]
         return (
             string
             + ("&" if "?" in string else "?")
@@ -158,7 +173,9 @@ class Module:
         referent = Referent.from_data_string(
             node + ("?" + "&".join(options) if options else ""), cls._decode_source
         )
-        return cls(cast("Module.Kind", kind), referent)
+        module = cls(cast("Module.Kind", kind), referent)
+        module._apply_ancestors()
+        return module
 
     def children(self) -> list[Object]:
         from .object import objects
@@ -182,10 +199,7 @@ class Module:
         def children(data):
             from .graph import Pointer
 
-            referent = data["referent"]
-            if isinstance(referent, str):
-                referent = Referent.from_data_string(referent).to_data()
-            source = referent["node"]
+            source = Referent.from_data_string(data["referent"]).node
             if isinstance(source, str) and source.startswith((".", "/")):
                 children = []
             elif isinstance(source, int) or (
@@ -200,18 +214,8 @@ class Module:
 
         @staticmethod
         def without_location(data):
-            referent = (
-                Referent.from_data_string(data["referent"])
-                if isinstance(data["referent"], str)
-                else Referent.from_data(data["referent"])
-            )
-            referent = referent.without_location()
-            output = (
-                referent.to_data_string()
-                if isinstance(data["referent"], str)
-                else referent.to_data()
-            )
-            return {**data, "referent": output}
+            referent = Referent.from_data_string(data["referent"]).without_location()
+            return {**data, "referent": referent.to_data_string()}
 
     class Location(dict):
         @staticmethod

@@ -36,7 +36,7 @@ export class Process<O extends tg.Value = tg.Value> {
 	#id: number | tg.Process.Id;
 	#lease: string | null;
 	#location: tg.Location.Arg | null;
-	#name: tg.Process.Name;
+	#name: tg.Name;
 	#outcome: tg.Process.Outcome | null;
 	#owned: boolean;
 	#promise: Promise<tg.Process.Outcome> | null;
@@ -386,7 +386,7 @@ export class Process<O extends tg.Value = tg.Value> {
 	}
 
 	/** The name given to this process at spawn. */
-	get name(): tg.Process.Name {
+	get name(): tg.Name {
 		return this.#name;
 	}
 
@@ -666,17 +666,13 @@ export class Process<O extends tg.Value = tg.Value> {
 	/** Wait for this process to exit and return the output. */
 	async output(): Promise<O> {
 		let outcome = await this.wait();
-		const { custom, ...rest } = this.#name;
-		const options: tg.Referent.Options = {
-			...rest,
-			...(custom === undefined || custom === null ? {} : { name: custom }),
-		};
+		const { custom } = this.#name;
 		if (outcome.error !== null) {
 			let error = outcome.error;
 
 			const source = {
+				name: this.#name,
 				node: error,
-				options,
 			};
 			const values: { [key: string]: string } = {
 				id: String(this.id),
@@ -694,8 +690,8 @@ export class Process<O extends tg.Value = tg.Value> {
 				`the process exited with code ${outcome.exit}`,
 			);
 			const source = {
+				name: this.#name,
 				node: error,
-				options,
 			};
 			const values: { [key: string]: string } = {
 				id: String(this.id),
@@ -713,8 +709,8 @@ export class Process<O extends tg.Value = tg.Value> {
 				`the process exited with code ${outcome.exit}`,
 			);
 			const source = {
+				name: this.#name,
 				node: error,
-				options,
 			};
 			const values: { [key: string]: string } = {
 				id: String(this.id),
@@ -1211,7 +1207,7 @@ export namespace Process {
 		id: number | tg.Process.Id;
 		lease?: string | null;
 		location?: tg.Location.Arg | null;
-		name?: tg.Process.Name;
+		name?: tg.Name;
 		outcome?: tg.Process.Outcome | null;
 		promise?: Promise<tg.Process.Outcome> | null;
 		state?: State | null;
@@ -1293,7 +1289,7 @@ export namespace Process {
 		mounts?: Array<tg.Sandbox.Mount> | null;
 
 		/** The process's name. */
-		name?: string | tg.Process.Name | null;
+		name?: string | tg.Name | null;
 
 		/** Configure network. */
 		network?: boolean | tg.Sandbox.Network | null;
@@ -1352,12 +1348,6 @@ export namespace Process {
 		expected: tg.Checksum | null;
 	};
 
-	export type Name = {
-		custom?: string | null;
-		id?: tg.Object.Id | null;
-		path?: string | null;
-		tag?: tg.Tag | null;
-	};
 	export type Debug = {
 		addr?: string | null;
 		mode?: tg.Process.Debug.Mode | null;
@@ -1378,22 +1368,21 @@ export namespace Process {
 					: tg.Location.Arg.toLocation(child.location);
 			return {
 				cached: child.cached ?? false,
-				id,
 				...(location === null
 					? {}
 					: { location: tg.Location.toDataString(location) }),
-				name: child.name,
+				process: { name: child.name, node: id },
 			};
 		};
 		export let childFromData = (data: tg.Process.Data.Child): tg.Process =>
 			new tg.Process({
 				cached: data.cached ?? false,
-				id: data.id,
+				id: data.process.node,
 				location:
 					data.location === undefined || data.location === null
 						? null
 						: tg.Location.Arg.fromDataString(data.location),
-				name: data.name ?? {},
+				name: data.process.name ?? {},
 				stderr: new tg.Process.Stdio.Reader({ stream: "stderr" }),
 				stdin: new tg.Process.Stdio.Writer({ stream: "stdin" }),
 				stdout: new tg.Process.Stdio.Reader({ stream: "stdout" }),
@@ -1579,9 +1568,8 @@ export namespace Process {
 
 		export type Child = {
 			cached?: boolean;
-			id: tg.Process.Id;
 			location?: string | null;
-			name?: tg.Process.Name;
+			process: tg.Named<tg.Process.Id>;
 		};
 		export let withoutLocation = (data: tg.Process.Data): tg.Process.Data => {
 			let output = { ...data };

@@ -33,7 +33,7 @@ impl Component {
 		// Create a sync for the command objects when an upstream hop will push them.
 		let nonce = if options.arg.push
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
-			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
+			&& !tg::process::spawn::command_objects(&spawn.command)?.is_empty()
 		{
 			let nonce = options
 				.arg
@@ -592,9 +592,8 @@ impl Component {
 		tg::error::Data {
 			code: error.code(),
 			message: Some(error.to_string()),
-			source: Some(tg::Referent::new(
+			source: Some(tg::Named::with_node(
 				error.to_data_or_id().map_left(Box::new),
-				tg::referent::Options::default(),
 			)),
 			..Default::default()
 		}

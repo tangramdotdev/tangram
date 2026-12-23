@@ -1,4 +1,4 @@
-use crate::prelude::*;
+use {crate::prelude::*, std::collections::BTreeMap};
 
 #[cfg(test)]
 mod tests;
@@ -6,6 +6,18 @@ mod tests;
 pub trait CommandExt {
 	fn command_id(&self) -> tg::Result<tg::command::Id>;
 	fn objects(&self) -> Vec<tg::object::Id>;
+	fn object_args(
+		&self,
+		ancestors: &BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	) -> Vec<tg::node::Arg<tg::object::Id>> {
+		self.objects()
+			.into_iter()
+			.map(|id| {
+				let path = ancestors.get(&id).cloned().unwrap_or_default();
+				tg::node::Arg::new(id, path)
+			})
+			.collect()
+	}
 }
 
 impl tg::command::Data {
@@ -38,6 +50,7 @@ impl tg::command::Data {
 	#[must_use]
 	pub fn to_spawn_arg(&self) -> tg::process::spawn::CommandArg {
 		tg::process::spawn::CommandArg {
+			ancestors: BTreeMap::new(),
 			args: self.args.clone(),
 			cwd: self.cwd.clone(),
 			env: self.env.clone(),

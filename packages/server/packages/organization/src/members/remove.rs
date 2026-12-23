@@ -58,10 +58,7 @@ impl Component {
 		);
 		session
 			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
-					organization.clone(),
-				))
-				.required(permission),
+				tangram_server_core::verify::Arg::new(organization.clone()).required(permission),
 			)
 			.await?
 			.into_result()?;
@@ -297,7 +294,7 @@ impl Component {
 				)
 				.into(),
 			),
-			resource: tg::Referent::with_node(tg::Selector::Id(organization_id)),
+			resource: tg::node::Arg::with_node(tg::Selector::Id(organization_id)),
 			subject: subject.into(),
 		};
 		match session

@@ -8,16 +8,14 @@ export namespace Checkout {
 		extension?: string | null;
 		force?: boolean;
 		lock?: "auto" | "attr" | "file" | null;
-		nodes: Array<tg.Referent<string>>;
+		nodes: Array<tg.Node.Arg>;
 		path?: string | null;
 	};
 
 	export namespace Arg {
 		export let toJson = (arg: tg.Checkout.Arg): unknown => {
 			let output: { [key: string]: unknown } = {
-				nodes: arg.nodes.map((node) =>
-					tg.Referent.toDataString(node, (id) => id),
-				),
+				nodes: arg.nodes,
 			};
 			if (arg.dependencies !== undefined && !arg.dependencies) {
 				output.dependencies = arg.dependencies;

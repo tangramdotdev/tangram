@@ -21,7 +21,7 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::ReferentOptions,
+	pub print: tangram_cli_core::print::StringOptions,
 
 	/// Grant public read access.
 	#[usage(long)]
@@ -48,7 +48,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		input
 	};
 
-	let referent = if args.bytes {
+	let id = if args.bytes {
 		let bytes = Bytes::from(input);
 
 		// Compute the ID if necessary.
@@ -73,7 +73,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to put the object"))?;
 
-		tg::Referent::with_node(id)
+		id
 	} else {
 		// Parse the value.
 		let input = std::str::from_utf8(&input)
@@ -96,11 +96,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			return Err(tg::error!("expected an object value"));
 		};
 
-		tg::Referent::with_node(object.id())
+		object.id()
 	};
 
-	// Print the referent.
-	Cli::print_referent(&referent, &args.print)?;
+	// Print the object ID.
+	if args.print.raw {
+		return Cli::print_raw(&id).await;
+	}
+	Cli::print_string(id, &args.print)?;
 
 	Ok(())
 }

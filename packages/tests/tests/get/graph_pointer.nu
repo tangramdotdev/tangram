@@ -28,5 +28,5 @@ assert equal ($output.stdout | lines) [
 let pointer = $"graph=($graph)&index=0&kind=directory"
 let raw = tg get $pointer --raw | from json
 assert equal $raw {kind: pointer, value: ($output.stdout | from json)}
-assert equal (tg resolve $pointer --raw | from json | get referent.node) $raw.value
+assert equal (tg resolve $pointer --raw | from json | get referent | referent node) $pointer
 failure (tg get $pointer --metadata --raw | complete)

@@ -66,7 +66,7 @@ impl Component {
 				None => None,
 			};
 			if let (Some(sender), tg::Either::Right(id)) = (&sender, &arg.process) {
-				sender.set_process(tg::Referent::with_node(id.clone()));
+				sender.set_process(id.clone(), None);
 			}
 
 			// Attach.
@@ -91,11 +91,7 @@ impl Component {
 						) = message
 							&& let tg::Either::Right(id) = &output.process
 						{
-							let options = tg::referent::Options {
-								location: output.location.clone(),
-								..Default::default()
-							};
-							sender.set_process(tg::Referent::new(id.clone(), options));
+							sender.set_process(id.clone(), output.location.clone());
 						}
 					})
 					.boxed(),
@@ -274,7 +270,7 @@ impl Component {
 	fn push_process_attach_command(
 		&self,
 		session: &Session,
-		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
 		location: &tg::Location,
 		nonce: tg::Nonce,
 	) -> oneshot::Receiver<tg::Result<()>> {
@@ -285,7 +281,7 @@ impl Component {
 			.local_runner_id(&session.server)
 			.is_some()
 		{
-			let objects = match Self::spawn_process_command_objects(command) {
+			let objects = match tg::process::spawn::command_objects(command) {
 				Ok(objects) => objects,
 				Err(error) => {
 					let (sender, receiver) = oneshot::channel();
@@ -328,11 +324,11 @@ impl Component {
 	async fn push_process_attach_command_task(
 		&self,
 		session: &Session,
-		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
 		location: &tg::Location,
 		nonce: tg::Nonce,
 	) -> tg::Result<()> {
-		let objects = Self::spawn_process_command_objects(command)?;
+		let objects = tg::process::spawn::command_objects(command)?;
 		if objects.is_empty() {
 			return Ok(());
 		}

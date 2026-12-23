@@ -28,7 +28,10 @@ assert equal ($all | child_names) [a b c] "the children should be in spawn order
 # The raw stream retains each chunk and its absolute position.
 let chunks = tg process children --raw --size 1 $build.process | lines | each { from json }
 assert equal $chunks.position [0 1 2]
-assert equal ($chunks.data | flatten) $all
+let children = $chunks.data | flatten
+assert equal ($children | get process.node) $all.id
+assert equal ($children | get process.name) $all.name
+assert equal ($children | reject process) ($all | reject id name)
 assert equal (tg process children $build.process | from json | get id) $all.id
 
 # Select streamed columns without changing the order of the children.

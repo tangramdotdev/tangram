@@ -69,7 +69,7 @@ pub trait Component: crate::Component {
 	fn checkout_internal<'a>(
 		&'a self,
 		session: &'a Session,
-		artifacts: Vec<tg::Referent<tg::artifact::Id>>,
+		artifacts: Vec<tg::node::Arg<tg::artifact::Id>>,
 		destination: Destination,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
 }

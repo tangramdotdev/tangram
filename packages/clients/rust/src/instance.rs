@@ -254,9 +254,7 @@ pub trait Instance:
 		arg: tg::resolve::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			impl Stream<Item = tg::Result<tg::progress::Event<tg::Referent<tg::resolve::Edge>>>>
-			+ Send
-			+ 'static,
+			impl Stream<Item = tg::Result<tg::progress::Event<tg::Referent>>> + Send + 'static,
 		>,
 	> + Send {
 		async move {

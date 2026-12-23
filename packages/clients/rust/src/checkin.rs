@@ -102,13 +102,29 @@ pub enum Lock {
 	File,
 }
 
-#[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
 	/// The checked-in artifact.
-	/// For a store subpath, `options.id` names the containing root and `options.path` is relative to it.
-	#[serde_as(as = "DisplayFromStr")]
-	pub artifact: tg::Referent<tg::artifact::Id>,
+	pub artifact: tg::artifact::Id,
+
+	/// The canonical path or store entry from which the artifact was checked in.
+	pub source: Source,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Source {
+	Path {
+		path: PathBuf,
+	},
+	Store {
+		/// The root of the store entry.
+		id: tg::artifact::Id,
+
+		/// The path within the entry, omitted for the root itself.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		path: Option<PathBuf>,
+	},
 }
 
 pub async fn checkin(arg: tg::checkin::Arg) -> tg::Result<Output> {
@@ -217,6 +233,23 @@ impl Default for Options {
 			tag_time_to_live: tg::remote::cache::TimeToLive::default(),
 			unsolved_dependencies: false,
 			watch: None,
+		}
+	}
+}
+
+impl From<Source> for tg::referent::Options {
+	fn from(source: Source) -> Self {
+		match source {
+			Source::Path { path } => Self::with_path(path),
+			Source::Store {
+				id,
+				path: Some(path),
+			} => Self {
+				id: Some(id.into()),
+				path: Some(path),
+				..Default::default()
+			},
+			Source::Store { path: None, .. } => Self::default(),
 		}
 	}
 }

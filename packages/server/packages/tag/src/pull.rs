@@ -36,16 +36,13 @@ impl Component {
 				if entry.kind() != tg::id::Kind::Tag {
 					return None;
 				}
-				let location = entry.node.options.location;
-				let target = entry.target?;
-				let tg::Referent { node, options } = target;
-				let directory = node.left()?.try_unwrap_directory().ok()?;
+				let location = entry.location?;
+				let directory = entry.target?.left()?.try_unwrap_directory().ok()?;
 				let session = session.clone();
-				let location = options.location.clone().or(location)?;
 				Some(async move {
 					let arg = tg::pull::Arg {
+						nodes: vec![tg::node::Arg::with_node(directory.into())],
 						source: Some(location),
-						nodes: vec![tg::Referent::new(directory.into(), options)],
 						..Default::default()
 					};
 					let (_, stream) = session.pull(arg).await?;

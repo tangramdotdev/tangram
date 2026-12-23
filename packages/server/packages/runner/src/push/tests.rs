@@ -52,8 +52,12 @@ fn shared_submissions_do_not_wait_for_a_worker() {
 #[tokio::test]
 async fn retry_only_failed_or_unconfirmed_roots() {
 	let principal = tg::Principal::Process(tg::process::Id::new());
-	let objects = [b"a", b"b", b"c"]
-		.map(|bytes| tg::Referent::with_node(tg::object::Id::from(tg::blob::Id::new(bytes))));
+	let objects = [b"a", b"b", b"c"].map(|bytes| {
+		tg::node::Arg::new(
+			tg::object::Id::from(tg::blob::Id::new(bytes)),
+			vec![tg::file::Id::new(bytes).into()],
+		)
+	});
 	let (sender, mut receiver) = mpsc::channel(3);
 	let submit = Queue::submit_roots(
 		&objects,
@@ -64,7 +68,7 @@ async fn retry_only_failed_or_unconfirmed_roots() {
 	let remote = async {
 		for (index, object) in objects.iter().enumerate() {
 			let submission = receiver.recv().await.unwrap();
-			assert_eq!(submission.root.node.node, object.node);
+			assert_eq!(&submission.root.node, object);
 			match index {
 				0 => submission.completion.send(Ok(())).unwrap(),
 				1 => submission
@@ -75,10 +79,10 @@ async fn retry_only_failed_or_unconfirmed_roots() {
 			}
 		}
 		let mut expected =
-			std::collections::BTreeSet::from([objects[1].node.clone(), objects[2].node.clone()]);
+			std::collections::BTreeSet::from([objects[1].clone(), objects[2].clone()]);
 		while !expected.is_empty() {
 			let submission = receiver.recv().await.unwrap();
-			assert!(expected.remove(&submission.root.node.node));
+			assert!(expected.remove(&submission.root.node));
 			submission.completion.send(Ok(())).unwrap();
 		}
 	};

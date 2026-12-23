@@ -12,7 +12,7 @@ pub struct Args {
 	pub checkout_pointers: tangram_cli_checkin::CheckoutPointers,
 
 	#[usage(flatten)]
-	pub print: tangram_cli_core::print::ReferentOptions,
+	pub print: tangram_cli_core::print::StringOptions,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -39,6 +39,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	if args.print.raw {
 		return Cli::print_raw(&output).await;
 	}
-	Cli::print_referent(&tg::Referent::with_node(output.blob), &args.print)?;
+	Cli::print_string(output.blob, &args.print)?;
 	Ok(())
 }

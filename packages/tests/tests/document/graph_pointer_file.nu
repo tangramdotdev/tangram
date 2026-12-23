@@ -58,12 +58,7 @@ snapshot ($json | to json --indent 2) '
 	  "modules": [
 	    {
 	      "kind": "typescript",
-	      "referent": {
-	        "node": "graph=gph_015x47jbz5vyx04p9635q73syh4ermxzwkn6bd4w6dpfynnfsg73w0&index=0&kind=file",
-	        "options": {
-	          "path": "tangram.ts"
-	        }
-	      }
+	      "referent": "graph=gph_015x47jbz5vyx04p9635q73syh4ermxzwkn6bd4w6dpfynnfsg73w0&index=0&kind=file?path=tangram.ts"
 	    }
 	  ]
 	}

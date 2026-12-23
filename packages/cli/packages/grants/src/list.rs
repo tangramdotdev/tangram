@@ -7,6 +7,10 @@ pub struct Args {
 	#[usage(long)]
 	pub all: bool,
 
+	/// Supply an object ancestor for verification. Repeat in order from the root to the resource's parent.
+	#[usage(long = "ancestor", requires = "--resource", value_name = "ID")]
+	pub ancestors: Vec<tg::object::Id>,
+
 	#[usage(flatten)]
 	pub columns: Columns,
 
@@ -26,7 +30,7 @@ pub struct Args {
 
 	/// List the grants on this resource.
 	#[usage(long)]
-	pub resource: Option<tg::Referent<tg::Selector<tg::Id>>>,
+	pub resource: Option<tg::Selector<tg::Id>>,
 
 	/// List the grants held by this subject.
 	#[usage(conflicts = "--resource", long)]
@@ -48,12 +52,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let arg = tg::grant::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
-		location: args
+		location: args.location.get(),
+		resource: args
 			.resource
-			.as_ref()
-			.and_then(|resource| args.location.get_for_options(resource))
-			.or_else(|| args.location.get()),
-		resource: args.resource,
+			.map(|node| tg::node::Arg::new(node, args.ancestors)),
 		subject: args.subject,
 	};
 	let output = if args.all {

@@ -9,13 +9,7 @@
     {
       "kind": "file",
       "dependencies": {
-        "a": {
-          "node": null,
-          "options": {
-            "id": "dir_01z816gsm6wje8v0et6mffysr3w57d22hdyfy38fptejnpfprmeb40",
-            "tag": "a"
-          }
-        }
+        "a": "?id=dir_01z816gsm6wje8v0et6mffysr3w57d22hdyfy38fptejnpfprmeb40&tag=a"
       },
       "module": "typescript"
     }

@@ -28,7 +28,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
 
-	pub organization: tg::Referent<tg::organization::Selector>,
+	pub organization: tg::organization::Selector,
 
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
@@ -45,15 +45,15 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let arg = tg::organization::members::list::Arg {
 		cursor: args.cursor,
 		limit: args.limit,
-		location: args.location.get_for_options(&args.organization),
+		location: args.location.get(),
 	};
 	let output = if args.all {
 		client
-			.list_all_organization_members(&args.organization.node, arg)
+			.list_all_organization_members(&args.organization, arg)
 			.await
 	} else {
 		client
-			.list_organization_members(&args.organization.node, arg)
+			.list_organization_members(&args.organization, arg)
 			.await
 	}
 	.map_err(|error| tg::error!(!error, "failed to list the organization members"))?;

@@ -207,7 +207,7 @@ impl Component {
 		// Start a sync to the primary region, naming the tags to grant public read access to as its roots.
 		let roots = public
 			.iter()
-			.map(|id| tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
+			.map(|id| tg::node::Arg::with_node(tg::Selector::Id(id.clone().into())))
 			.collect();
 		let region_secret = if nodes
 			.iter()
@@ -492,7 +492,7 @@ impl Component {
 			let arg = tg::grant::grant::Arg {
 				create: false,
 				permissions: tg::Either::Left(permission.into()),
-				resource: tg::Referent::with_node(tg::Selector::Id(id.clone().into())),
+				resource: tg::node::Arg::with_node(tg::Selector::Id(id.clone().into())),
 				subject: tg::authorization::Subject::Public.into(),
 			};
 			match session
@@ -1618,7 +1618,7 @@ impl Component {
 					for permission in permissions {
 						proven.insert(permission.into());
 					}
-					let resource = tg::Referent::with_node(message.target.clone());
+					let resource = tg::node::Arg::with_node(message.target.clone());
 					let root = (resource, proven);
 					let destination = message.id.clone().into();
 					let captures = session

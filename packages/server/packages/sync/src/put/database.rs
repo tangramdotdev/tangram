@@ -18,7 +18,7 @@ pub struct Node {
 }
 
 struct Output {
-	children: Vec<tg::Referent<tg::Id>>,
+	children: Vec<tg::Id>,
 	message: Option<tg::sync::PutNodeMessage>,
 }
 
@@ -50,8 +50,6 @@ impl Component {
 		// Authorize the node.
 		let permission = Self::sync_put_database_read_permission(&node.id)?;
 		let resource = tg::Selector::Id(node.id.clone());
-
-		let resource = tg::Referent::with_node(resource);
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
 		let authorization = session
 			.verify(
@@ -108,7 +106,7 @@ impl Component {
 		};
 
 		if node.descendants {
-			state.include_children(&node.id, output.children.iter().map(|child| &child.node));
+			state.include_children(&node.id, output.children.iter());
 		}
 
 		// Complete the node in the graph.
@@ -146,13 +144,9 @@ impl Component {
 		// Update the graph and enqueue the children eagerly when requested.
 		if node.descendants {
 			if node.eager {
-				let children = output
-					.children
-					.iter()
-					.map(|child| child.node.clone())
-					.collect::<Vec<_>>();
-				for child in output.children {
-					state.queue.enqueue(node.eager, child.node)?;
+				let children = output.children;
+				for child in &children {
+					state.queue.enqueue(node.eager, child.clone())?;
 				}
 				state
 					.graph
@@ -264,7 +258,7 @@ impl Component {
 						},
 					}
 					.ok_or_else(|| tg::error!("failed to find the group"))?;
-					let children = children.iter().map(|child| child.node.clone()).collect();
+					let children = children.clone();
 					tg::sync::PutNodeMessage::Group(tg::sync::PutNodeGroupMessage {
 						children,
 						id,
@@ -288,7 +282,7 @@ impl Component {
 						},
 					}
 					.ok_or_else(|| tg::error!("failed to find the organization"))?;
-					let children = children.iter().map(|child| child.node.clone()).collect();
+					let children = children.clone();
 					tg::sync::PutNodeMessage::Organization(tg::sync::PutNodeOrganizationMessage {
 						children,
 						id,
@@ -359,7 +353,7 @@ impl Component {
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					}
 					.ok_or_else(|| tg::error!("failed to find the user"))?;
-					let children = children.iter().map(|child| child.node.clone()).collect();
+					let children = children.clone();
 					tg::sync::PutNodeMessage::User(tg::sync::PutNodeUserMessage {
 						children,
 						emails: user.emails,
@@ -385,8 +379,7 @@ impl Component {
 		id: &tg::Id,
 		enabled: bool,
 		permissions: tg::authorization::permission::Set,
-	) -> tg::Result<ControlFlow<Vec<tg::Referent<tg::Id>>, tangram_server_core::database::Error>>
-	{
+	) -> tg::Result<ControlFlow<Vec<tg::Id>, tangram_server_core::database::Error>> {
 		if !enabled {
 			return Ok(ControlFlow::Break(Vec::new()));
 		}
@@ -413,9 +406,7 @@ impl Component {
 				tg::tag::data::Target::Object(id) => id.into(),
 				tg::tag::data::Target::Process(id) => id.into(),
 			};
-			let node = tg::Referent::with_node(id);
-
-			return Ok(ControlFlow::Break(vec![node]));
+			return Ok(ControlFlow::Break(vec![id]));
 		}
 		#[derive(db::row::Deserialize)]
 		struct Row {
@@ -437,10 +428,7 @@ impl Component {
 			.query_all_into::<Row>(statement.into(), db::params![id.to_string()])
 			.await;
 		let rows = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		let children = rows
-			.into_iter()
-			.map(|row| tg::Referent::with_node(row.id))
-			.collect();
+		let children = rows.into_iter().map(|row| row.id).collect();
 
 		Ok(ControlFlow::Break(children))
 	}

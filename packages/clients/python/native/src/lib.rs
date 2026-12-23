@@ -42,6 +42,9 @@ fn graph_leaf_counts(input: &str) -> PyResult<Vec<usize>> {
 	let leaf = serde_json::from_str::<tg::graph::data::Leaf>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the graph leaf"))
 	})?;
+	let leaf = leaf
+		.without_location()
+		.map_err(|error| to_python_error(&error))?;
 	let counts = tg::graph::data::Leaf::counts(&leaf.nodes);
 	Ok(counts)
 }
@@ -51,7 +54,10 @@ fn normalize_object(input: &str) -> PyResult<String> {
 	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
-	let output = serde_json::to_string(&data.without_location()).map_err(|error| {
+	let data = data
+		.without_location()
+		.map_err(|error| to_python_error(&error))?;
+	let output = serde_json::to_string(&data).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to serialize the object data"))
 	})?;
 	Ok(output)
@@ -62,7 +68,9 @@ fn object_id(input: &str) -> PyResult<String> {
 	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
-	let data = data.without_location();
+	let data = data
+		.without_location()
+		.map_err(|error| to_python_error(&error))?;
 	let bytes = data.serialize().map_err(|error| to_python_error(&error))?;
 	data.check_limits(bytes.len())
 		.map_err(|error| to_python_error(&error))?;

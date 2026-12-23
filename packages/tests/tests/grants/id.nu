@@ -24,7 +24,7 @@ assert equal $got.permissions { kind: group, value: [read write] }
 let grants = tg --token $alice.token grant ls --resource team --columns id,location | from json
 assert ($grant.id in ($grants | get id)) "the grant should be listed by its ID"
 let listed = $grants | where id == $grant.id | first
-let got = tg --token $alice.token grant get $"($listed.id)?location=($listed.location)" | from json
+let got = tg --token $alice.token grant get --location $listed.location $listed.id | from json
 assert equal $got.id $grant.id "the grant should be found from its listed ID and location"
 
 # The grant's subject can get the grant that it lists, but cannot delete it.

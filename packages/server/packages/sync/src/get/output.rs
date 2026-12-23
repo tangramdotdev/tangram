@@ -15,7 +15,7 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		get: &[tg::sync::Root<tg::Referent<tg::Selector<tg::Id>>>],
+		get: &[tg::sync::Root<tg::node::Arg<tg::Selector<tg::Id>>>],
 	) -> tg::Result<()> {
 		if get.is_empty() {
 			return Ok(());
@@ -36,7 +36,7 @@ impl Component {
 		let mut nodes = Vec::with_capacity(outputs.len());
 		for (node, permissions) in outputs {
 			session
-				.cache_permissions(cache::Arg::new(node.node.clone(), permissions))
+				.cache_permissions(cache::Arg::new(node.clone(), permissions))
 				.await;
 			nodes.push(node);
 		}
@@ -55,7 +55,7 @@ impl Component {
 	fn sync_get_output_node(
 		graph: &Graph,
 		id: &tg::Id,
-	) -> tg::Result<(tg::Referent<tg::Id>, Vec<tg::authorization::Permission>)> {
+	) -> tg::Result<(tg::Id, Vec<tg::authorization::Permission>)> {
 		let permissions = match graph.nodes().get(id) {
 			Some(Node::Object(node)) => {
 				let proven = graph.object_local_permissions(&id.clone().try_into()?);
@@ -80,9 +80,9 @@ impl Component {
 				| Node::Tag(_)
 				| Node::User(_),
 			)
-			| None => return Ok((tg::Referent::with_node(id.clone()), Vec::new())),
+			| None => return Ok((id.clone(), Vec::new())),
 		};
-		let node = tg::Referent::with_node(id.clone());
+		let node = id.clone();
 
 		Ok((node, permissions.iter().collect()))
 	}

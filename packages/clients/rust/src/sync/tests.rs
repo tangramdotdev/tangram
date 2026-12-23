@@ -85,7 +85,7 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 	)
 	.unwrap();
 	assert_eq!(arg.get.len(), 2);
-	assert_eq!(arg.put[0].node, tg::Id::from(id));
+	assert_eq!(arg.put[0].node.node, tg::Id::from(id));
 	assert_eq!(
 		arg.get[0].availability,
 		tg::Availability::Process(tg::process::Availability::default())
@@ -98,11 +98,19 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 
 	arg.put[0].availability = tg::Availability::Object(tg::object::Availability::default());
 	arg.put[0].principal = Some(tg::Principal::Root);
+	arg.put[0]
+		.node
+		.ancestors
+		.push(tg::file::Id::new(b"file").into());
 	let value = serde_json::to_value(&arg).unwrap();
 	let decoded: Arg = serde_json::from_value(value).unwrap();
 	assert_eq!(arg.nonce, decoded.nonce);
 	assert_eq!(decoded.put[0].availability, arg.put[0].availability);
 	assert_eq!(decoded.put[0].principal, Some(tg::Principal::Root));
+	assert_eq!(decoded.put[0].node, arg.put[0].node);
+	let bytes = tangram_serialize::to_vec(&arg).unwrap();
+	let decoded: Arg = tangram_serialize::from_slice(&bytes).unwrap();
+	assert_eq!(decoded.put[0].node, arg.put[0].node);
 }
 
 #[test]

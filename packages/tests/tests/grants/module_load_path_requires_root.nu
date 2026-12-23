@@ -23,7 +23,7 @@ for token in [null $alice.token $root_token] {
 		{ 'Content-Type': application/json, Authorization: $'Bearer ($token)' }
 	}
 	for kind in [javascript typescript] {
-		let body = { module: { kind: $kind, referent: { node: $secret_path, options: {} } } }
+		let body = { module: { kind: $kind, referent: $secret_path } }
 		let response = ($body | to json --raw)
 			| http post --allow-errors --full --headers $headers --unix-socket $socket 'http://localhost/modules/load'
 		if $token == $root_token {
@@ -36,14 +36,14 @@ for token in [null $alice.token $root_token] {
 	}
 
 	# Declarations come from the embedded library, even for unauthenticated callers.
-	let body = { module: { kind: typescript_declaration, referent: { node: './lib.es5.d.ts', options: {} } } }
+	let body = { module: { kind: typescript_declaration, referent: './lib.es5.d.ts' } }
 	let response = ($body | to json --raw)
 		| http post --allow-errors --full --headers $headers --unix-socket $socket 'http://localhost/modules/load'
 	assert equal $response.status 200
 	assert ($response.body.text | str contains 'interface Object')
 
 	# Object-backed modules retain their normal resource authorization.
-	let body = { module: { kind: typescript, referent: { node: $object, options: {} } } }
+	let body = { module: { kind: typescript, referent: $object } }
 	let response = ($body | to json --raw)
 		| http post --allow-errors --full --headers $headers --unix-socket $socket 'http://localhost/modules/load'
 	if $token == null {
@@ -54,7 +54,7 @@ for token in [null $alice.token $root_token] {
 	}
 
 	# Labeling an arbitrary filesystem path as a declaration must not bypass the restriction.
-	let body = { module: { kind: typescript_declaration, referent: { node: $secret_path, options: {} } } }
+	let body = { module: { kind: typescript_declaration, referent: $secret_path } }
 	let response = ($body | to json --raw)
 		| http post --allow-errors --full --headers $headers --unix-socket $socket 'http://localhost/modules/load'
 	assert ($response.status != 200)
@@ -65,7 +65,7 @@ let port = port
 let url = $'http://127.0.0.1:($port)'
 let remote = server spawn --name tcp --url $url --config $config
 let headers = { 'Content-Type': application/json, Authorization: $'Bearer ($root_token)' }
-let body = { module: { kind: typescript, referent: { node: $secret_path, options: {} } } }
+let body = { module: { kind: typescript, referent: $secret_path } }
 let response = ($body | to json --raw)
 	| http post --allow-errors --full --headers $headers $'($remote.url)/modules/load'
 assert ($response.status != 200)

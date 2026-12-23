@@ -806,7 +806,7 @@ impl Component {
 				}
 				let tag = item.specifier;
 				let target = item.target?;
-				let object = target.node.left()?;
+				let object = target.left()?;
 
 				let index = None;
 				let candidate = Candidate { index, object, tag };

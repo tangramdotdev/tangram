@@ -12,10 +12,10 @@ from typing import Any, Literal, NotRequired
 
 from tangram.error import Error, ErrorData
 from tangram.http import Request, Stream
+from tangram.node import NodeArg
 
 
 class KeywordOptions(TypedDict, total=False):
-    ancestors: list[str]
     length: int | None
     position: int | str | None
     size: int | None
@@ -33,8 +33,7 @@ class Read:
         size: NotRequired[int | None]
 
     class Arg(Options):
-        ancestors: NotRequired[list[str]]
-        blob: str
+        blob: str | NodeArg
 
     class Event:
         Chunk = ReadChunk
@@ -78,7 +77,6 @@ async def try_read_stream(
     }
     request = Request("GET", "/read", {"accept": "application/octet-stream"}).arg(
         {
-            "ancestors": arg_.get("ancestors", []),
             "blob": arg_["blob"],
             "length": arg_.get("length"),
             "position": arg_.get("position"),

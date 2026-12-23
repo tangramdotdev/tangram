@@ -292,7 +292,7 @@ impl From<Box<dyn std::error::Error + Send + Sync + 'static>> for Error {
 							}))
 						})
 						.map_right(|id| Box::new(tg::Error::with_id(id)));
-					tg::Referent::with_node(node)
+					tg::Named::with_node(node)
 				});
 				let mut object = Object {
 					code: None,
@@ -327,7 +327,7 @@ impl From<&(dyn std::error::Error + 'static)> for Error {
 					}))
 				})
 				.map_right(|id| Box::new(tg::Error::with_id(id)));
-			tg::Referent::with_node(node)
+			tg::Named::with_node(node)
 		});
 		let mut object = Object {
 			code: None,

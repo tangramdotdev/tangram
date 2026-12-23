@@ -588,6 +588,7 @@ fn start(
 	finished: &tg::process::Data,
 ) -> tg::Result<tg::process::control::Mode> {
 	let shortcut = tg::process::control::Shortcut {
+		command_ancestors: std::collections::BTreeMap::new(),
 		parent: tg::process::control::Parent {
 			id: parent.clone(),
 			token: Some(String::new()),
@@ -602,7 +603,7 @@ fn start(
 		boot: 0,
 		data: started_data(finished),
 		lease: LEASE.parse()?,
-		name: tg::process::Name::default(),
+		name: tg::Name::default(),
 		sequence: 0,
 		shortcut: Some(shortcut),
 	};

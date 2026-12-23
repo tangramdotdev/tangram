@@ -38,6 +38,8 @@ pub use {
 		location::Location,
 		module::Handle as Module,
 		mutation::Handle as Mutation,
+		name::Name,
+		named::Named,
 		nonce::Nonce,
 		object::Handle as Object,
 		placeholder::Handle as Placeholder,
@@ -103,6 +105,8 @@ pub mod location;
 pub mod match_;
 pub mod module;
 pub mod mutation;
+pub mod name;
+pub mod named;
 pub mod node;
 pub mod nonce;
 pub mod object;

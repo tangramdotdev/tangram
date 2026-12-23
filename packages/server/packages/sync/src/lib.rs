@@ -182,7 +182,7 @@ impl Component {
 			}
 		}
 		for root in &arg.put {
-			if root.node.kind().is_object()
+			if root.node.node.kind().is_object()
 				!= matches!(root.availability, tg::Availability::Object(_))
 			{
 				return Err(tg::error!("the availability does not match the put root"));
@@ -210,7 +210,7 @@ impl Component {
 			if other && !session.context.principal.is_root() {
 				return Err(tg::error!(unauthorized, "invalid put principal"));
 			}
-			if !root.node.kind().is_object() && other {
+			if !root.node.node.kind().is_object() && other {
 				return Err(tg::error!("expected an object root"));
 			}
 			if arg.eager && other {

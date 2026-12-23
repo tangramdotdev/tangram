@@ -58,7 +58,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Secret(
 			tg::authorization::permission::secret::Permission::Read,
 		);
-		let resource = tg::Referent::with_node(tg::secret::Selector::Id(id.clone()));
+		let resource = tg::secret::Selector::Id(id.clone());
 		session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?

@@ -68,7 +68,7 @@ fn absent_and_null_outputs_roundtrip() {
 fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 	let mut data = process_data();
 	let id = tg::process::Id::new();
-	let name = tg::process::Name {
+	let name = tg::Name {
 		custom: Some("compile".into()),
 		id: Some(tg::file::Id::new(b"source").into()),
 		path: Some("src/main.ts".into()),
@@ -80,10 +80,13 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 	});
 	let child = Child {
 		cached: true,
-		id: id.clone(),
 		location: Some(location.clone()),
-		name: name.clone(),
+		process: tg::Named::new(id.clone(), name.clone()),
 	};
+	let json = serde_json::to_value(&child).unwrap();
+	assert_eq!(json["process"]["node"], id.to_string());
+	assert_eq!(json["process"]["name"]["custom"], "compile");
+	let child = serde_json::from_value(json).unwrap();
 	data.children = Some(vec![child]);
 	let state = tg::process::State::try_from(data).unwrap();
 	let child = &state.children.as_ref().unwrap()[0];
@@ -95,8 +98,8 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 	let bytes = tangram_serialize::to_vec(&data).unwrap();
 	let data: Data = tangram_serialize::from_slice(&bytes).unwrap();
 	let child = &data.children.unwrap()[0];
-	assert_eq!(child.name, name);
-	assert_eq!(child.id, id);
+	assert_eq!(child.process.name, name);
+	assert_eq!(child.process.node, id);
 	assert!(child.cached);
 	assert_eq!(child.location, None);
 }

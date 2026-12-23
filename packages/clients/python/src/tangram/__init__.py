@@ -43,6 +43,8 @@ from .http import Body, Headers, Request, Response, Uri
 from .location import Location
 from .module import Module
 from .mutation import Mutation, mutation
+from .named import Name, Named
+from .node import NodeArg
 from .object import Object
 from .placeholder import Placeholder, output, placeholder
 from .position import Position
@@ -107,6 +109,9 @@ __all__ = [
     "Module",
     "Mutation",
     "MutationMap",
+    "Name",
+    "Named",
+    "NodeArg",
     "NonValue",
     "Object",
     "Placeholder",

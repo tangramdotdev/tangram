@@ -7,10 +7,10 @@ impl Component {
 	pub(super) async fn spawn_process_push_command(
 		&self,
 		session: &Session,
-		command: &mut tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
+		command: &mut tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
 		location: &tg::Location,
 	) -> tg::Result<()> {
-		let objects = Self::spawn_process_command_objects(command)?;
+		let objects = tg::process::spawn::command_objects(command)?;
 		if objects.is_empty() {
 			return Ok(());
 		}
@@ -82,10 +82,10 @@ impl Component {
 	pub(crate) async fn cache_spawn_command_sync_permissions(
 		session: &Session,
 		principal: &tg::Principal,
-		command: &tg::Either<tg::process::spawn::CommandArg, tg::command::Id>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
 		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
-		let objects = Self::spawn_process_command_objects(command)?
+		let objects = tg::process::spawn::command_objects(command)?
 			.into_iter()
 			.map(|object| object.node)
 			.collect();

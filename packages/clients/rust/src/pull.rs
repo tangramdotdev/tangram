@@ -1,12 +1,10 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DisplayFromStr, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_default")]
@@ -24,8 +22,7 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub group_children: bool,
 
-	#[serde_as(as = "Vec<DisplayFromStr>")]
-	pub nodes: Vec<tg::Referent<tg::Id>>,
+	pub nodes: Vec<tg::node::Arg>,
 
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub metadata: bool,

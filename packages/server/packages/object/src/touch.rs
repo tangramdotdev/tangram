@@ -13,8 +13,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		arg: tg::object::touch::Arg,
+		mut arg: tg::object::touch::Arg,
 	) -> tg::Result<Option<()>> {
+		if arg.ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+			arg.ancestors.clear();
+		}
+
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
@@ -23,7 +27,7 @@ impl Component {
 		if let Some(local) = &locations.local {
 			if local.current
 				&& let Some(output) = self
-					.try_touch_object_local(session, id)
+					.try_touch_object_local(session, id, &arg.ancestors)
 					.await
 					.map_err(|error| tg::error!(!error, %id, "failed to touch the object"))?
 			{
@@ -31,7 +35,7 @@ impl Component {
 			}
 
 			if let Some(output) = self
-				.try_touch_object_regions(session, id, &local.regions)
+				.try_touch_object_regions(session, id, &arg.ancestors, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to touch the object in another region"),
@@ -41,7 +45,7 @@ impl Component {
 		}
 
 		if let Some(output) = self
-			.try_touch_object_remotes(session, id, &locations.remotes)
+			.try_touch_object_remotes(session, id, &arg.ancestors, &locations.remotes)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to touch the object in a remote"))?
 		{
@@ -55,6 +59,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 	) -> tg::Result<Option<()>> {
 		// Authorize the node permission, and get the subtree permission if the caller holds it.
 		let permission = tg::authorization::Permission::Object(
@@ -64,10 +69,11 @@ impl Component {
 		requested.insert(tg::authorization::permission::object::Set::NODE);
 		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let requested = tg::authorization::permission::Set::Object(requested);
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let output = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)
+					.ancestors(ancestors.to_vec())
 					.required(permission)
 					.optional(requested),
 			)
@@ -100,11 +106,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		regions: &[String],
 	) -> tg::Result<Option<()>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| self.try_touch_object_region(session, id, region))
+			.map(|region| self.try_touch_object_region(session, id, ancestors, region))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -129,6 +136,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		region: &str,
 	) -> tg::Result<Option<()>> {
 		let client = session.get_region_session(region).await.map_err(
@@ -138,6 +146,7 @@ impl Component {
 			region: Some(region.to_owned()),
 		});
 		let arg = tg::object::touch::Arg {
+			ancestors: Self::forward_object_ancestors(session, id, ancestors),
 			location: Some(location.clone().into()),
 		};
 		let Some(()) = client.try_touch_object(id, arg).await.map_err(
@@ -153,11 +162,12 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<()>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| self.try_touch_object_remote(session, id, remote))
+			.map(|remote| self.try_touch_object_remote(session, id, ancestors, remote))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -182,6 +192,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
+		ancestors: &[tg::object::Id],
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<()>> {
 		let client = session
@@ -195,6 +206,7 @@ impl Component {
 			)?;
 
 		let arg = tg::object::touch::Arg {
+			ancestors: Self::forward_object_ancestors(session, id, ancestors),
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),

@@ -63,11 +63,10 @@ impl File {
 		}
 	}
 
-	#[must_use]
-	pub fn without_location(self) -> Self {
-		match self {
-			Self::Node(node) => Self::Node(node.without_location()),
+	pub fn without_location(self) -> tg::Result<Self> {
+		Ok(match self {
+			Self::Node(node) => Self::Node(node.without_location()?),
 			Self::Pointer(pointer) => Self::Pointer(pointer),
-		}
+		})
 	}
 }

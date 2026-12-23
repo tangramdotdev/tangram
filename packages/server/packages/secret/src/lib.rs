@@ -62,7 +62,7 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let tg::resolve::Edge::Id(id) = output.referent.node else {
+		let tg::referent::Node::Id(id) = output.referent.node else {
 			return Err(tg::error!("expected an ID"));
 		};
 		let Ok(id) = tg::secret::Id::try_from(id) else {

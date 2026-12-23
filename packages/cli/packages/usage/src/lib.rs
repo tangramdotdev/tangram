@@ -17,7 +17,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
-	pub selector: Option<tg::Referent<tg::Selector<tg::Id>>>,
+	pub selector: Option<tg::Selector<tg::Id>>,
 }
 
 tangram_cli_core::fields!(
@@ -64,8 +64,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let mut arg = tg::usage::Arg::from(args.period);
 	arg.location = location;
 	let usage = if let Some(selector) = args.selector {
-		arg.location = args.location.get_for_options(&selector);
-		match selector.node {
+		match selector {
 			tg::Selector::Id(id) => match id.kind() {
 				tg::id::Kind::Organization => {
 					client

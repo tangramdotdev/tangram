@@ -95,9 +95,16 @@ impl Component {
 				.await;
 		}
 		let objects = {
+			let graph = state.graph.lock().unwrap();
 			nodes
 				.iter()
-				.map(|node| tg::Referent::with_node(node.id.clone()))
+				.map(|node| {
+					let ancestors = match &node.subject {
+						Some(subject) => graph.push_ancestors(&node.id, subject),
+						None => graph.ancestors(&node.id.clone().into()),
+					};
+					tg::node::Arg::new(node.id.clone(), ancestors.to_vec())
+				})
 				.collect::<Vec<_>>()
 		};
 		let permissions = nodes
@@ -300,7 +307,7 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		objects: &[tg::Referent<tg::object::Id>],
+		objects: &[tg::node::Arg<tg::object::Id>],
 		permissions: &[tg::authorization::permission::Set],
 		nodes: &[ObjectNode],
 	) -> tg::Result<Vec<Option<tg::object::get::Output>>> {
@@ -378,7 +385,7 @@ impl Component {
 							.object
 							.try_get_object_regions(
 								session,
-								&object.node,
+								object,
 								regions,
 								metadata,
 								false,
@@ -394,7 +401,7 @@ impl Component {
 							.server
 							.components
 							.object
-							.try_get_object_remotes(session, &object.node, remotes, metadata, false)
+							.try_get_object_remotes(session, object, remotes, metadata, false)
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %object.node, "failed to get the object from a remote"),
@@ -433,12 +440,7 @@ impl Component {
 			tangram_server_core::checkpoint!(session.server, "sync.put.store.process", id = %node.id)
 				.await;
 		}
-		let processes = {
-			nodes
-				.iter()
-				.map(|node| tg::Referent::with_node(node.id.clone()))
-				.collect::<Vec<_>>()
-		};
+		let processes = { nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>() };
 		let permissions = nodes
 			.iter()
 			.map(|node| node.permissions)
@@ -550,7 +552,7 @@ impl Component {
 			{
 				let mut graph = state.graph.lock().unwrap();
 				for child in children {
-					graph.require_remote_process(&child.id.clone().into(), &child_goal);
+					graph.require_remote_process(&child.process.node.clone().into(), &child_goal);
 				}
 			}
 			if goal.node_command_objects {
@@ -596,7 +598,7 @@ impl Component {
 			if !state.arg.put.is_empty() {
 				let mut roots = state.roots.lock().unwrap();
 				for child in children {
-					roots.include(child.id.clone().into());
+					roots.include(child.process.node.clone().into());
 				}
 				for (id, _) in &objects {
 					roots.include(id.clone().into());
@@ -660,7 +662,7 @@ impl Component {
 					let child = crate::queue::ProcessNode {
 						descendants: true,
 						eager: true,
-						id: child.id.clone(),
+						id: child.process.node.clone(),
 						parent: Some(node.id.clone()),
 					};
 					state.queue.enqueue_process(child)?;
@@ -696,7 +698,7 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		processes: &[tg::Referent<tg::process::Id>],
+		processes: &[tg::process::Id],
 		permissions: &[tg::authorization::permission::Set],
 		metadata: bool,
 	) -> tg::Result<Vec<Option<tg::process::get::Output>>> {
@@ -709,7 +711,7 @@ impl Component {
 						.process
 						.try_get_process_local_with_permissions(
 							session,
-							&process.node,
+							process,
 							*permissions,
 							metadata,
 						)
@@ -717,8 +719,7 @@ impl Component {
 					{
 						return Ok(Some(output));
 					}
-					self.sync_put_pending(state, process.node.clone().into())
-						.await?;
+					self.sync_put_pending(state, process.clone().into()).await?;
 					let local_future = async {
 						let required = tg::authorization::permission::Set::Process(
 							tg::authorization::permission::process::Set::NODE,
@@ -739,11 +740,11 @@ impl Component {
 						}
 						{
 							let mut graph = state.graph.lock().unwrap();
-							if graph.process_remote_available(&process.node) {
+							if graph.process_remote_available(process) {
 								return Ok(None);
 							}
 							graph.update_node_local_verified(
-								&process.node.clone().into(),
+								&process.clone().into(),
 								*permissions,
 								output.storage,
 							)?;
@@ -754,7 +755,7 @@ impl Component {
 							.process
 							.try_get_process_local_with_permissions(
 								session,
-								&process.node,
+								process,
 								*permissions,
 								metadata,
 							)
@@ -765,7 +766,7 @@ impl Component {
 							Self::sync_put_store_sources(session, state).await?;
 						let arg = tangram_server_core::process::TryGetProcessRegionsArg {
 							availability: false,
-							id: &process.node,
+							id: process,
 							metadata,
 							regions,
 						};
@@ -775,15 +776,14 @@ impl Component {
 							.process
 							.try_get_process_regions(session, arg)
 							.await
-							.map_err(|error| {
-								tg::error!(!error, id = %process.node, "failed to get the process from another region")
-							})?
-						{
+							.map_err(
+								|error| tg::error!(!error, id = %process, "failed to get the process from another region"),
+							)? {
 							return Ok(Some(output));
 						}
 						let arg = tangram_server_core::process::TryGetProcessRemotesArg {
 							availability: false,
-							id: &process.node,
+							id: process,
 							metadata,
 							remotes,
 						};
@@ -794,7 +794,7 @@ impl Component {
 							.try_get_process_remotes(session, arg)
 							.await
 							.map_err(
-								|error| tg::error!(!error, id = %process.node, "failed to get the process from a remote"),
+								|error| tg::error!(!error, id = %process, "failed to get the process from a remote"),
 							)
 					};
 					let future = await_first_found_of_local_regions_remotes_futures(
@@ -802,7 +802,7 @@ impl Component {
 						regions_and_remotes_future,
 					);
 					let available =
-						state.wait_remote(|graph| graph.process_remote_available(&process.node));
+						state.wait_remote(|graph| graph.process_remote_available(process));
 					let output = tokio::select! {
 						biased;
 						() = available => None,

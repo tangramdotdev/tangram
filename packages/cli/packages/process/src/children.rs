@@ -20,7 +20,7 @@ pub struct Args {
 	pub reference: tg::Reference,
 }
 
-tangram_cli_core::columns!(id, cached, location, name);
+tangram_cli_core::columns!(id, cached, location, name; aliases: &[("id", "/process/node"), ("name", "/process/name")]);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.columns.apply(&mut args.options.print)?;
@@ -71,10 +71,10 @@ pub(crate) async fn run_inner(
 			[("id", 58), ("cached", 6), ("location", 24), ("name", 24)],
 			|child| {
 				Row::new([
-					Cell::id(&child.id),
+					Cell::id(&child.process.node),
 					Cell::boolean(child.cached),
 					child.location.as_ref().map_or_else(Cell::empty, Cell::text),
-					name(&child.name),
+					name(&child.process.name),
 				])
 			},
 		)
@@ -85,13 +85,13 @@ pub(crate) async fn run_inner(
 		stream.boxed(),
 		options.print,
 		[("id", 58), ("cached", 6)],
-		|child| Row::new([Cell::id(&child.id), Cell::boolean(child.cached)]),
+		|child| Row::new([Cell::id(&child.process.node), Cell::boolean(child.cached)]),
 	)
 	.await?;
 	Ok(())
 }
 
-fn name(name: &tg::process::Name) -> Cell {
+fn name(name: &tg::Name) -> Cell {
 	if let Some(custom) = &name.custom {
 		return Cell::text(custom);
 	}

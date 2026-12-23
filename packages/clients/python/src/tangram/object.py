@@ -111,9 +111,13 @@ class Object:
         if type_ is None or (cls is not Object and cls is not type_):
             raise ValueError(f"invalid object id: {id}")
         object_ = cast(Self, type_(id=id))
-        for parent in ancestors or []:
-            object_._ancestor = _Ancestor(parent, object_._ancestor)
+        object_._set_ancestors(ancestors)
         return object_
+
+    def _set_ancestors(self, ancestors: list[str] | None) -> None:
+        self._ancestor = None
+        for parent in ancestors or []:
+            self._ancestor = _Ancestor(parent, self._ancestor)
 
     @classmethod
     def with_object(cls, value) -> Self:
@@ -475,28 +479,8 @@ class ObjectDataNamespace:
         kind = data["kind"]
         if kind in ("blob", "directory", "symlink"):
             return dict(data)
-        namespace = _kind_type(kind).__dict__.get("Data")
-        if namespace is not None and hasattr(namespace, "without_location"):
-            value = namespace.without_location(data["value"])
-        elif kind == "file":
-            value = _file_data_without_location(data["value"])
-        elif kind == "graph" and "nodes" not in data["value"]:
-            value = data["value"]
-        elif kind == "graph":
-            value = {
-                **data["value"],
-                "nodes": [
-                    _file_data_without_location(node)
-                    if node["kind"] == "file"
-                    else dict(node)
-                    for node in data["value"]["nodes"]
-                ],
-            }
-        elif kind == "error":
-            value = _error_data_without_location(data["value"])
-        else:
-            raise ValueError("invalid object kind")
-        return {**data, "value": value}
+        namespace = _kind_type(kind).Data
+        return {**data, "value": namespace.without_location(data["value"])}
 
 
 def _kind_type(kind):
@@ -518,67 +502,6 @@ def _kind_type(kind):
         "symlink": Symlink,
     }
     return types[kind]
-
-
-def _referent_without_location(data):
-    referent = (
-        Referent.from_data_string(data)
-        if isinstance(data, str)
-        else Referent.from_data(data)
-    ).without_location()
-    return referent.to_data_string() if isinstance(data, str) else referent.to_data()
-
-
-def _file_data_without_location(data):
-
-    if not isinstance(data, dict):
-        return data
-    output = dict(data)
-    if "dependencies" in data:
-        output["dependencies"] = {
-            reference: None
-            if dependency is None
-            else _referent_without_location(dependency)
-            for reference, dependency in data["dependencies"].items()
-        }
-    return output
-
-
-def _error_data_without_location(data):
-    from .diagnostic import Diagnostic
-
-    output = dict(data)
-    for field in ("diagnostics", "stack"):
-        if data.get(field) is not None:
-            output[field] = [
-                Diagnostic.Data.without_location(value)
-                if field == "diagnostics"
-                else _error_location_without_location(value)
-                for value in data[field]
-            ]
-    if data.get("location") is not None:
-        output["location"] = _error_location_without_location(data["location"])
-    if data.get("source") is not None:
-        source = data["source"]
-        if isinstance(source, str):
-            output["source"] = _referent_without_location(source)
-        else:
-            referent = (
-                Referent.from_data_string(source)
-                if isinstance(source, str)
-                else Referent.from_data(source)
-            ).without_location()
-            if not isinstance(referent.node, str):
-                referent.node = _error_data_without_location(referent.node)
-            output["source"] = referent.to_data()
-    return output
-
-
-def _error_location_without_location(data):
-    file = data["file"]
-    if file["kind"] == "module":
-        file = {**file, "value": Module.Data.without_location(file["value"])}
-    return {**data, "file": dict(file)}
 
 
 Object.Id = ObjectId

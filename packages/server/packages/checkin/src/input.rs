@@ -401,6 +401,7 @@ impl Component {
 		if let Some(references) = Self::checkin_read_dependencies_xattr(state.filesystem, &path)? {
 			// Create the dependencies and push items for path dependencies.
 			for reference in references {
+				let reference = reference.without_ancestors();
 				let reference_path = if state.arg.options.source_dependencies {
 					reference
 						.options()
@@ -490,7 +491,7 @@ impl Component {
 
 			// Create the dependencies and push items for path dependencies.
 			for import in analysis.imports {
-				let reference = import.reference;
+				let reference = import.reference.without_ancestors();
 				let reference_path = if state.arg.options.source_dependencies {
 					reference
 						.options()

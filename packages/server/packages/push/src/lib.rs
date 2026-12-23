@@ -24,7 +24,7 @@ pub struct Component {}
 struct PushOrPullInnerArg<'a> {
 	arg: &'a tg::push::Arg,
 	destination: tg::Location,
-	get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+	get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 	nonce: tg::Nonce,
 	process: bool,
 	received_specifiers: Option<Arc<Mutex<BTreeSet<tg::Specifier>>>>,
@@ -35,7 +35,7 @@ struct PushOrPullInnerArg<'a> {
 struct PushOrPullTaskArg {
 	arg: tg::push::Arg,
 	destination: tg::Location,
-	get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+	get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 	header_sender: HeaderSender,
 	nonce: tg::Nonce,
 	process: bool,
@@ -143,7 +143,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::push::Arg,
-		get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+		get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 		source: tg::Location,
 		destination: tg::Location,
 	) -> tg::Result<(
@@ -392,6 +392,7 @@ impl Component {
 					loop {
 						if let Ok(object) = tg::object::Id::try_from(node.node.clone()) {
 							let metadata_arg = tg::object::metadata::Arg {
+								ancestors: node.ancestors.clone(),
 								location: Some(source.clone().into()),
 							};
 							let metadata = session
@@ -729,7 +730,7 @@ impl Component {
 						};
 
 						// Send the header before transferring the nodes.
-						let nodes = arg.nodes.clone();
+						let nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
 						let header = tg::push::Header { nodes };
 						if let Some(sender) = header_sender.lock().unwrap().take() {
 							sender.send(Ok(header)).ok();
@@ -764,11 +765,7 @@ impl Component {
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					};
 					let mut output = output.lock().unwrap().clone();
-					output.nodes = arg
-						.nodes
-						.iter()
-						.map(|node| tg::Referent::with_node(node.node.clone()))
-						.collect();
+					output.nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
 					if !get_empty && get_output.is_none() {
 						return Err(tg::error!("the destination did not send the get output"));
 					}
@@ -1016,7 +1013,7 @@ impl tangram_server_core::push::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: &'a tg::push::Arg,
-		get: Vec<tg::Referent<tg::Selector<tg::Id>>>,
+		get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 		source: tg::Location,
 		destination: tg::Location,
 	) -> BoxFuture<

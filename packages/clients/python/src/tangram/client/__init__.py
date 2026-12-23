@@ -31,10 +31,10 @@ from ..http import Body, Request, Response, Stream
 from ..http.coalesce import coalesce
 from ..http.pool import Lease, Pool
 from ..http2 import TransportError
+from ..node import NodeArg
 from ..object import Object
 from ..progress import Event, progress
 from ..progress import last_output as last_output
-from ..referent import Referent
 
 if TYPE_CHECKING:
     from ..host import Http2Session
@@ -403,7 +403,7 @@ class Client:
 
     async def checkout(
         self,
-        arg: CheckoutArg | list[Referent[str] | str | Object],
+        arg: CheckoutArg | list[NodeArg | str | Object],
         **options: Unpack[CheckoutKeywordOptions],
     ) -> Stream[Event[CheckoutOutput]]:
         from .checkout import checkout

@@ -109,10 +109,12 @@ class File(Object):
             )
             value = {
                 "contents": contents,
-                "dependencies": {
-                    name: dependency(value)
-                    for name, value in (dependencies or {}).items()
-                },
+                "dependencies": tg.Graph.Dependency.normalize(
+                    {
+                        name: dependency(value)
+                        for name, value in (dependencies or {}).items()
+                    }
+                ),
                 "executable": executable,
                 "module": module,
             }
@@ -426,26 +428,11 @@ class FileDataNamespace:
     @staticmethod
     def without_location(data):
 
+        from ..graph import Graph
+
         if isinstance(data, str) or "index" in data:
             return dict(data) if isinstance(data, dict) else data
-        result = dict(data)
-        if "dependencies" not in data:
-            return result
-        result["dependencies"] = {
-            reference: None
-            if dependency is None
-            else (
-                (
-                    Referent.from_data_string(dependency)
-                    if isinstance(dependency, str)
-                    else Referent.from_data(dependency)
-                )
-                .without_location()
-                .to_data_string()
-            )
-            for reference, dependency in data.get("dependencies", {}).items()
-        }
-        return result
+        return Graph.Data.File.without_location(data)
 
 
 setattr(File, "Builder", FileBuilder)

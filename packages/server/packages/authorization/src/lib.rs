@@ -84,7 +84,7 @@ impl Component {
 		session: &Session,
 		resource: tg::Id,
 		version: Option<String>,
-		roots: Vec<tg::Referent<tg::Id>>,
+		roots: Vec<tg::node::Arg>,
 		principal: tg::Principal,
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures> {
@@ -107,7 +107,7 @@ impl Component {
 			);
 		}
 
-		// Check direct permissions as the source principal before scheduling background capture.
+		// Check direct permissions and hinted paths as the source principal before scheduling background capture.
 		let mut args = Vec::with_capacity(roots.len());
 		for root in &roots {
 			let requested =
@@ -115,7 +115,7 @@ impl Component {
 			args.push((
 				principal.to_subject(),
 				tangram_server_core::verify::Arg::new(root.clone())
-					.optional(requested)
+					.required(requested)
 					.search(false)
 					.syncs(false),
 			));
@@ -136,7 +136,7 @@ impl Component {
 		session: &Session,
 		resource: tg::Id,
 		version: Option<String>,
-		roots: impl IntoIterator<Item = (tg::Referent<tg::Id>, tg::authorization::permission::Set)>,
+		roots: impl IntoIterator<Item = (tg::node::Arg, tg::authorization::permission::Set)>,
 		principal: tg::Principal,
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures> {
@@ -153,7 +153,7 @@ impl Component {
 		};
 		let mut captures = tangram_index::capture::Captures::default();
 		let mut pending = Vec::new();
-		for (resource, mut proven) in roots {
+		for (mut resource, mut proven) in roots {
 			let requested =
 				tangram_server_authorization_common::capturable_permissions(&resource.node)?;
 			let accepted = proven;
@@ -209,6 +209,13 @@ impl Component {
 				};
 				captures.delegations.push(arg);
 			}
+			// Discard paths that verification would ignore before persisting the entry.
+			if !resource.node.kind().is_object()
+				|| resource.ancestors.len()
+					> session.server.config.verification.permissions.max_ancestors
+			{
+				resource.ancestors.clear();
+			}
 			pending.push(resource);
 		}
 		if session.server.config.indexer.capture.enabled {
@@ -227,7 +234,7 @@ impl tangram_server_core::authorization::Component for Component {
 		session: &'a Session,
 		resource: tg::Id,
 		version: Option<String>,
-		roots: Vec<tg::Referent<tg::Id>>,
+		roots: Vec<tg::node::Arg>,
 		principal: tg::Principal,
 		created_at: i64,
 	) -> BoxFuture<'a, tg::Result<tangram_index::capture::Captures>> {
@@ -239,7 +246,7 @@ impl tangram_server_core::authorization::Component for Component {
 		session: &Session,
 		resource: tg::Id,
 		version: Option<String>,
-		roots: Vec<(tg::Referent<tg::Id>, tg::authorization::permission::Set)>,
+		roots: Vec<(tg::node::Arg, tg::authorization::permission::Set)>,
 		principal: tg::Principal,
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures> {
@@ -278,7 +285,7 @@ fn enqueue_capture_args(
 	principal: tg::Principal,
 	resource: tg::Id,
 	version: Option<String>,
-	mut roots: Vec<tg::Referent<tg::Id>>,
+	mut roots: Vec<tg::node::Arg>,
 ) -> Vec<tangram_index::capture::enqueue::Arg> {
 	// Clone the shared fields for every root but the last, which takes them.
 	let Some(last) = roots.pop() else {

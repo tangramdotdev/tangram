@@ -6,7 +6,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub fields: Fields,
 
-	pub grant: tg::Referent<tg::grant::Id>,
+	pub grant: tg::grant::Id,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,
@@ -22,9 +22,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	let client = cli.client().await?;
 	let arg = tg::grant::get::Arg {
-		location: args.location.get_for_options(&args.grant),
+		location: args.location.get(),
 	};
-	let grant = args.grant.node;
+	let grant = args.grant;
 	let output = client
 		.try_get_grant(&grant, arg)
 		.await

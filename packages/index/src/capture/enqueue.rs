@@ -9,7 +9,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 2)]
 	pub resource: tg::Id,
 	#[tangram_serialize(id = 3)]
-	pub roots: Vec<tg::Referent<tg::Id>>,
+	pub roots: Vec<tg::node::Arg>,
 	#[tangram_serialize(id = 4)]
 	pub version: Option<String>,
 }

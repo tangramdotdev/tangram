@@ -6,7 +6,7 @@ use {
 		stream::{BoxStream, FuturesUnordered},
 	},
 	num::ToPrimitive as _,
-	std::{ops::ControlFlow, sync::Arc},
+	std::{collections::BTreeMap, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
@@ -32,8 +32,9 @@ pub(crate) struct ServerMessage(pub(crate) tg::process::control::ServerMessage);
 struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
 	data: tg::process::Data,
-	name: tg::process::Name,
+	name: tg::Name,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,
@@ -42,6 +43,7 @@ struct IndexProcessControlArg {
 
 /// The parent and the sandbox that a start's shortcut proof proves, and whether the start makes the process public.
 struct VerifyProcessControlStartOutput {
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,
@@ -195,6 +197,7 @@ impl Component {
 					.verify_process_control_start(session, &id, shortcut, shortcut_arg, &data)
 					.await;
 				let VerifyProcessControlStartOutput {
+					command_ancestors,
 					parent: start_parent,
 					public,
 					sandbox,
@@ -228,6 +231,7 @@ impl Component {
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,
 					boot,
+					command_ancestors,
 					data: data.clone(),
 					name,
 					parent: start_parent,
@@ -519,6 +523,7 @@ impl Component {
 		let IndexProcessControlArg {
 			assign,
 			boot,
+			command_ancestors,
 			data,
 			name,
 			parent,
@@ -528,7 +533,7 @@ impl Component {
 		} = arg;
 		let id = data.id.clone();
 		tangram_server_core::checkpoint!(session.server, "process.control.index.started", process = %id).await;
-		let command_objects = data.command.objects();
+		let command_objects = data.command.object_args(&command_ancestors);
 		let data = data.without_location();
 		let sandbox_id = data
 			.sandbox
@@ -585,9 +590,7 @@ impl Component {
 
 			// Give the process the parent's access to its command.
 			let destination = id.clone().into();
-			let roots = command_objects
-				.into_iter()
-				.map(|root| tg::Referent::with_node(root.into()));
+			let roots = command_objects.into_iter().map(|root| root.map(Into::into));
 			let source = tg::Principal::Process(parent.clone());
 			let command_captures = session
 				.server
@@ -687,6 +690,7 @@ impl Component {
 		match (shortcut, shortcut_arg) {
 			(true, Some(shortcut_arg)) => {
 				let tg::process::control::Shortcut {
+					command_ancestors,
 					parent,
 					public,
 					sandbox,
@@ -748,6 +752,7 @@ impl Component {
 				}
 
 				let output = VerifyProcessControlStartOutput {
+					command_ancestors,
 					parent: Some(parent.id),
 					public,
 					sandbox: sandbox.create,
@@ -763,6 +768,7 @@ impl Component {
 			)),
 			(false, None) => {
 				let output = VerifyProcessControlStartOutput {
+					command_ancestors: BTreeMap::new(),
 					parent: None,
 					public: false,
 					sandbox: None,
@@ -811,9 +817,8 @@ impl Component {
 				let error = tg::error::Data {
 					code: error.code(),
 					message: Some(error.to_string()),
-					source: Some(tg::Referent::new(
+					source: Some(tg::Named::with_node(
 						error.to_data_or_id().map_left(Box::new),
-						tg::referent::Options::default(),
 					)),
 					..Default::default()
 				};

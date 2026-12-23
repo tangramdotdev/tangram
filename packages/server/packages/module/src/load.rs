@@ -11,7 +11,7 @@ impl Component {
 	pub async fn load_module(
 		&self,
 		session: &Session,
-		arg: tg::module::load::Arg,
+		mut arg: tg::module::load::Arg,
 	) -> tg::Result<tg::module::load::Output> {
 		if arg.module.kind != tg::module::Kind::TypeScriptDeclaration
 			&& matches!(arg.module.referent.node, tg::module::data::Source::Path(_))
@@ -38,13 +38,11 @@ impl Component {
 			return Err(tg::error!("the javascript feature is not enabled"));
 		}
 
-		let ancestors = if arg.ancestors.len()
-			<= session.server.config.verification.permissions.max_ancestors
-		{
-			arg.ancestors
-		} else {
-			Vec::new()
-		};
+		// Separate the request path from the module identity.
+		let mut ancestors = std::mem::take(&mut arg.module.referent.options.ancestors);
+		if ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+			ancestors.clear();
+		}
 
 		// Generate the Python representation of object modules.
 		#[cfg(feature = "python")]

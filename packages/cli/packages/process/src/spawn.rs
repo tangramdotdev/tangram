@@ -187,7 +187,7 @@ pub struct Sandbox {
 		short = 's',
 		value_name = "SANDBOX"
 	)]
-	value: Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>>,
+	value: Option<tg::Either<bool, tg::sandbox::Id>>,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -371,7 +371,7 @@ pub(crate) async fn spawn(
 			location: location.clone(),
 			public: false,
 			specifier: specifier.clone(),
-			target: id.into(),
+			target: tg::node::Arg::with_node(id.into()),
 		};
 		client
 			.put_tag(arg)
@@ -463,21 +463,13 @@ pub(crate) async fn spawn_inner(
 		.await?
 		.referent;
 	let mut referent = match referent.node.clone() {
-		tg::resolve::Edge::Id(id) if id.kind() == tg::id::Kind::Process => {
+		tg::referent::Node::Id(id) if id.kind() == tg::id::Kind::Process => {
 			let id = tg::process::Id::try_from(id)?;
 			let process = tg::Process::<tg::Value>::with_referent(referent.map(|_| id));
 			let command = process.command_with_instance(&client).await?;
 			let command = match command {
 				tg::Either::Left(command) => {
-					let arg = tg::process::spawn::CommandArg {
-						args: command.args,
-						cwd: command.cwd,
-						env: command.env,
-						executable: command.executable,
-						host: Some(command.host),
-						stdin: command.stdin,
-						user: command.user,
-					};
+					let arg = command.to_spawn_arg();
 					tg::command::Builder::try_with_spawn_arg(arg)?.build()?
 				},
 				tg::Either::Right(command) => command,
@@ -708,7 +700,7 @@ pub(crate) async fn spawn_inner(
 					"sandbox options are not supported for existing sandboxes"
 				));
 			}
-			Some(tg::process::SandboxArg::Referent(id))
+			Some(tg::process::SandboxArg::Id(id))
 		} else {
 			let owner =
 				tangram_cli_sandbox::resolve_owner(&client, &options.sandbox.arg.owner).await?;
@@ -840,7 +832,7 @@ impl Debug {
 
 impl Sandbox {
 	#[must_use]
-	pub fn new(sandbox: Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>>) -> Self {
+	pub fn new(sandbox: Option<tg::Either<bool, tg::sandbox::Id>>) -> Self {
 		Self {
 			arg: tangram_cli_sandbox::Options::default(),
 			disabled: None,
@@ -851,13 +843,13 @@ impl Sandbox {
 	}
 
 	#[must_use]
-	pub fn get(&self) -> Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>> {
+	pub fn get(&self) -> Option<tg::Either<bool, tg::sandbox::Id>> {
 		self.value
 			.clone()
 			.or(self.disabled.map(|v| tg::Either::Left(!v)))
 	}
 
-	pub fn set(&mut self, sandbox: Option<tg::Either<bool, tg::Referent<tg::sandbox::Id>>>) {
+	pub fn set(&mut self, sandbox: Option<tg::Either<bool, tg::sandbox::Id>>) {
 		self.value = sandbox;
 		self.disabled = None;
 	}

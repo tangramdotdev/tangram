@@ -373,10 +373,10 @@ impl Component {
 				(host, tg::Either::Left(Box::new(command)))
 			},
 			tg::Either::Right(id) => {
-				let command = tg::Command::with_id(id.clone());
+				let command = tg::Command::with_id_and_ancestors(id.node.clone(), &id.ancestors);
 				self.spawn_process_load_command(session, &command).await?;
 				let data = command.data_with_instance(session).await?;
-				(data.host, tg::Either::Right(id.clone()))
+				(data.host, tg::Either::Right(id.node.clone()))
 			},
 		};
 
@@ -400,11 +400,10 @@ impl Component {
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
 		if session
 			.verify(
-				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
-					tg::object::Id::from(command.id()),
-				))
-				.required(permissions)
-				.storage(storage),
+				tangram_server_core::verify::Arg::new(tg::object::Id::from(command.id()))
+					.ancestors(command.state().ancestors())
+					.required(permissions)
+					.storage(storage),
 			)
 			.await?
 			.check_exhaustion()?
@@ -478,7 +477,7 @@ impl Component {
 				let origin_owner = session
 					.server
 					.try_get_request_origin_sandbox(session.context.origin)?
-					.filter(|origin| origin.id == sandbox.node)
+					.filter(|origin| &origin.id == sandbox)
 					.map(|origin| origin.owner.clone());
 				if let Some(owner) = origin_owner {
 					Some(owner)
@@ -498,7 +497,7 @@ impl Component {
 						.components
 						.runner
 						.state()
-						.try_get_sandbox(&sandbox.node)
+						.try_get_sandbox(sandbox)
 					{
 						sandbox
 					} else {
@@ -506,7 +505,7 @@ impl Component {
 							.server
 							.components
 							.sandbox
-							.try_get_sandbox_from_index(session, &sandbox.node)
+							.try_get_sandbox_from_index(session, sandbox)
 							.await?
 							.and_then(|sandbox| sandbox.data)
 							.ok_or_else(|| tg::error!("failed to find the sandbox"))?
@@ -614,7 +613,7 @@ impl Component {
 				};
 				(sandbox, Some(sandbox_arg), token)
 			},
-			Some(tg::Either::Right(sandbox)) => (Some(sandbox.node.clone()), None, None),
+			Some(tg::Either::Right(sandbox)) => (Some(sandbox.clone()), None, None),
 			None => return Err(tg::error!("expected the sandbox to be set")),
 		};
 		let tty = spawn_arg
@@ -633,10 +632,20 @@ impl Component {
 			actual: None,
 			expected: spawn_arg.checksum.clone(),
 		};
+		let command_ancestors = tg::process::spawn::command_objects(&spawn_arg.command)?
+			.into_iter()
+			.filter(|object| {
+				!object.ancestors.is_empty()
+					&& object.ancestors.len()
+						<= session.server.config.verification.permissions.max_ancestors
+			})
+			.map(|object| (object.node, object.ancestors))
+			.collect();
 		let process = tg::runner::control::Process {
 			cacheable,
 			checksum,
 			command: command.clone(),
+			command_ancestors,
 			command_permissions: BTreeMap::new(),
 			created_at: now,
 			creator: session.context.principal.clone(),

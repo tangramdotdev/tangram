@@ -299,14 +299,14 @@ export class Error {
 	}
 
 	/** Get this error's source. */
-	get source(): tg.Property<tg.Referent<tg.Error> | null> {
+	get source(): tg.Property<tg.Named<tg.Error> | null> {
 		return tg.property(async (client = tg.client) => {
 			let object = await this.object(client);
 			if (object.source === null) {
 				return null;
 			}
 			if (object.source.node instanceof tg.Error) {
-				return object.source as tg.Referent<tg.Error>;
+				return object.source as tg.Named<tg.Error>;
 			} else {
 				return {
 					...object.source,
@@ -420,7 +420,7 @@ export namespace Error {
 
 		source(
 			source: tg.Unresolved<tg.MaybeMutation<
-				tg.Referent<tg.Error.Object | tg.Error>
+				tg.Named<tg.Error.Object | tg.Error>
 			> | null>,
 		): this {
 			this.#args.push({ source });
@@ -464,7 +464,7 @@ export namespace Error {
 			kind?: tg.Error.Kind | null;
 			location?: tg.Error.Location | null;
 			message?: string | null;
-			source?: tg.Referent<tg.Error.Object | tg.Error> | null;
+			source?: tg.Named<tg.Error.Object | tg.Error> | null;
 			stack?: Array<tg.Error.Location> | null;
 			values?: { [key: string]: string } | null;
 		};
@@ -476,7 +476,7 @@ export namespace Error {
 		kind: tg.Error.Kind | null;
 		location: tg.Error.Location | null;
 		message: string | null;
-		source: tg.Referent<tg.Error.Object | tg.Error> | null;
+		source: tg.Named<tg.Error.Object | tg.Error> | null;
 		stack: Array<tg.Error.Location> | null;
 		values: { [key: string]: string };
 	};
@@ -516,7 +516,7 @@ export namespace Error {
 				data.message = object.message;
 			}
 			if (object.source !== null) {
-				data.source = tg.Referent.toData(object.source, (node) => {
+				data.source = tg.Named.map(object.source, (node) => {
 					if (node instanceof tg.Error) {
 						if (node.state.stored) {
 							return node.id;
@@ -554,7 +554,7 @@ export namespace Error {
 				message: data.message ?? null,
 				source:
 					data.source !== undefined && data.source !== null
-						? tg.Referent.fromData(data.source, (node) => {
+						? tg.Named.map(data.source, (node) => {
 								if (typeof node === "string") {
 									return tg.Error.withId(node);
 								} else {
@@ -608,7 +608,7 @@ export namespace Error {
 		kind?: tg.Error.Kind | null;
 		location?: tg.Error.Data.Location | null;
 		message?: string | null;
-		source?: tg.Referent.Data<tg.Error.Data | tg.Error.Id> | null;
+		source?: tg.Named<tg.Error.Data | tg.Error.Id> | null;
 		stack?: Array<tg.Error.Data.Location> | null;
 		values?: { [key: string]: string };
 	};
@@ -626,9 +626,6 @@ export namespace Error {
 			let source: Array<tg.Object.Id>;
 			if (data.source === undefined || data.source === null) {
 				source = [];
-			} else if (typeof data.source === "string") {
-				let [node] = data.source.split("?");
-				source = node !== undefined && node !== "" ? [node] : [];
 			} else if (typeof data.source.node === "string") {
 				source = [data.source.node];
 			} else {
@@ -648,23 +645,9 @@ export namespace Error {
 				output.location = tg.Error.Data.Location.withoutLocation(data.location);
 			}
 			if (data.source !== undefined && data.source !== null) {
-				if (typeof data.source === "string") {
-					let referent = tg.Referent.fromDataString(
-						data.source,
-						(node) => node as tg.Error.Id,
-					);
-					output.source = tg.Referent.toDataString(
-						tg.Referent.withoutLocation(referent),
-						(node) => node,
-					);
-				} else {
-					let source = tg.Referent.fromData(data.source, (node) => node);
-					source = tg.Referent.withoutLocation(source);
-					if (typeof data.source.node !== "string") {
-						source.node = tg.Error.Data.withoutLocation(data.source.node);
-					}
-					output.source = tg.Referent.toData(source, (node) => node);
-				}
+				output.source = tg.Named.map(data.source, (node) =>
+					typeof node === "string" ? node : tg.Error.Data.withoutLocation(node),
+				);
 			}
 			if (data.stack !== undefined && data.stack !== null) {
 				output.stack = data.stack.map(tg.Error.Data.Location.withoutLocation);

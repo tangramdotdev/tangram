@@ -55,8 +55,8 @@ let plan = tg publish --dry-run $main | from json
 for name in [main dep] {
 	let item = $plan | where tag == $'test-($name)/1.0.0' | first
 	assert equal $item.path ($root | path join packages $name)
-	assert equal $item.referent.options.id $id
-	assert equal $item.referent.options.path $'packages/($name)'
+	assert equal ($item.referent | referent option id) $id
+	assert equal ($item.referent | referent option path) $'packages/($name)'
 }
 tg publish $main
 for package in [

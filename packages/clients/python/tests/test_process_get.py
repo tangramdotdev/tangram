@@ -2,6 +2,7 @@ import unittest
 
 from tangram.client import Client
 from tangram.http import Body, Response
+from tangram.process import State
 
 
 class ProcessGetTests(unittest.IsolatedAsyncioTestCase):
@@ -26,3 +27,14 @@ class ProcessGetTests(unittest.IsolatedAsyncioTestCase):
         del data["id"]
         with self.assertRaisesRegex(ValueError, "wrong id"):
             await client.get_process(process)
+
+    def test_named_process_children_roundtrip_through_handles(self):
+        data = {
+            "cached": True,
+            "process": {
+                "name": {"custom": "compile", "path": "src/main.ts"},
+                "node": "pcs_00081061050r3gg28a1c60t3gf20",
+            },
+        }
+        child = State.child_from_data(data)
+        self.assertEqual(State.child_to_data(child), data)

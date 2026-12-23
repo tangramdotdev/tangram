@@ -27,6 +27,20 @@ impl Graph {
 	}
 
 	#[must_use]
+	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::object::Id]) -> Self {
+		let handle = Self::with_id(id);
+		handle
+			.state()
+			.set_ancestor(tg::object::Ancestor::from_ids(ancestors));
+		handle
+	}
+
+	#[must_use]
+	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
+		Self::with_id_and_ancestors(referent.node, &referent.options.ancestors)
+	}
+
+	#[must_use]
 	pub fn with_object(object: impl Into<Arc<Object>>) -> Self {
 		Self::with_state(tg::object::State::with_object(object.into()))
 	}

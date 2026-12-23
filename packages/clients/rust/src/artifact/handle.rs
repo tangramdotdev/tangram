@@ -45,6 +45,20 @@ impl Artifact {
 	}
 
 	#[must_use]
+	pub fn with_id_and_ancestors(id: Id, ancestors: &[tg::object::Id]) -> Self {
+		let handle = Self::with_id(id);
+		handle
+			.state()
+			.set_ancestor(tg::object::Ancestor::from_ids(ancestors));
+		handle
+	}
+
+	#[must_use]
+	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
+		Self::with_id_and_ancestors(referent.node, &referent.options.ancestors)
+	}
+
+	#[must_use]
 	pub fn with_pointer(pointer: tg::graph::Pointer) -> Self {
 		match pointer.kind {
 			tg::artifact::Kind::Directory => tg::Directory::with_pointer(pointer).into(),

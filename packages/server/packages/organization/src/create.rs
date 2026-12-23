@@ -324,7 +324,7 @@ impl Component {
 					)
 					.into(),
 				),
-				resource: tg::Referent::with_node(tg::Selector::Id(id.clone().into())),
+				resource: tg::node::Arg::with_node(tg::Selector::Id(id.clone().into())),
 				subject: subject.into(),
 			};
 			match session

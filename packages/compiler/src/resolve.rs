@@ -47,11 +47,10 @@ impl Compiler {
 
 		// Resolve the import.
 		let arg = tg::module::resolve::Arg {
-			ancestors: self.ancestry.ancestors(referrer),
 			import: import.clone(),
-			referrer: Some(referrer.clone()),
+			referrer: Some(self.ancestry.with_ancestors(referrer.clone())),
 		};
-		let output = self.instance.resolve_module(arg).await.map_err(|error| {
+		let mut output = self.instance.resolve_module(arg).await.map_err(|error| {
 			tg::error!(
 				source = error,
 				import = ?import.clone(),
@@ -60,7 +59,7 @@ impl Compiler {
 			)
 		})?;
 
-		self.ancestry.remember(&output);
+		self.ancestry.remember(&mut output.module);
 
 		// Store a resolution to an object, replacing the resolutions of an older version of the module. A resolution to a path depends on the file system, so it is not stored.
 		if let Some(version) = version

@@ -802,11 +802,11 @@ impl Component {
 		}
 
 		progress.spinner("dependencies", "checking out dependencies");
-		let mut referents = Vec::with_capacity(artifacts.len());
+		let mut nodes = Vec::with_capacity(artifacts.len());
 		for artifact in artifacts {
 			let id = tg::object::Id::from(artifact.clone());
 			let permissions = graph.object_permissions(&id);
-			let artifact = tg::Referent::with_node(artifact);
+			let artifact = tg::node::Arg::with_node(artifact);
 			if permissions.contains(tg::authorization::permission::object::Set::SUBTREE) {
 				let permission = tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
@@ -815,9 +815,9 @@ impl Component {
 					.cache_permissions(cache::Arg::new(id, [permission]))
 					.await;
 			}
-			referents.push(artifact);
+			nodes.push(artifact);
 		}
-		let artifacts = referents;
+		let artifacts = nodes;
 		let stream = session
 			.server
 			.components

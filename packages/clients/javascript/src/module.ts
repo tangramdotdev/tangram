@@ -54,145 +54,68 @@ export namespace Module {
 	}
 
 	export let toData = (value: tg.Module): tg.Module.Data => {
+		let referent = value.referent;
+		let ancestors = tg.Module.children(value)[0]?.state.ancestors;
+		if (ancestors?.length) {
+			referent = {
+				node: referent.node,
+				options: { ...referent.options, ancestors },
+			};
+		}
 		return {
 			kind: value.kind,
-			referent: tg.Referent.toData(value.referent, (source) =>
-				typeof source === "string"
-					? source
-					: tg.Graph.Edge.toDataString(source, (object) => object.id),
+			referent: tg.Referent.toDataString(
+				referent,
+				tg.Module.Source.toDataString,
 			),
 		};
 	};
 
 	export let fromData = (data: tg.Module.Data): tg.Module => {
-		return new tg.Module({
+		let module = new tg.Module({
 			kind: data.kind,
-			referent: tg.Referent.fromData(data.referent, (source) => {
+			referent: tg.Referent.fromDataString(data.referent, (source) => {
 				if (
 					typeof source === "string" &&
 					(source.startsWith(".") || source.startsWith("/"))
 				) {
 					return source;
 				} else {
-					return tg.Graph.Edge.fromData(source, tg.Object.withId);
+					return tg.Graph.Edge.fromDataString(source, tg.Object.withId);
 				}
 			}),
 		});
+		tg.Object.State.applyAncestors(
+			tg.Module.children(module),
+			module.referent.options?.ancestors,
+		);
+		return module;
 	};
 
 	export let toDataString = (value: tg.Module): string => {
-		let string = tg.Module.Source.toDataString(value.referent.node);
-		let params = [];
-		if (
-			value.referent.options?.id !== undefined &&
-			value.referent.options.id !== null
-		) {
-			params.push(`id=${encodeURIComponent(value.referent.options.id)}`);
-		}
-		if (
-			value.referent.options?.location !== undefined &&
-			value.referent.options.location !== null
-		) {
-			let location = tg.Location.toDataString(value.referent.options.location);
-			params.push(`location=${encodeURIComponent(location)}`);
-		}
-		if (
-			value.referent.options?.name !== undefined &&
-			value.referent.options.name !== null
-		) {
-			params.push(`name=${encodeURIComponent(value.referent.options.name)}`);
-		}
-		if (
-			value.referent.options?.path !== undefined &&
-			value.referent.options.path !== null
-		) {
-			params.push(`path=${encodeURIComponent(value.referent.options.path)}`);
-		}
-		if (
-			value.referent.options?.store !== undefined &&
-			value.referent.options.store !== null
-		) {
-			params.push(`store=${encodeURIComponent(value.referent.options.store)}`);
-		}
-		if (
-			value.referent.options?.tag !== undefined &&
-			value.referent.options.tag !== null
-		) {
-			params.push(`tag=${encodeURIComponent(value.referent.options.tag)}`);
-		}
-
-		params.push(`kind=${encodeURIComponent(value.kind)}`);
-		string += "?";
-		string += params.join("&");
-		return string;
+		let string = tg.Module.toData(value).referent;
+		return (
+			string +
+			(string.includes("?") ? "&" : "?") +
+			"kind=" +
+			encodeURIComponent(value.kind)
+		);
 	};
 
 	export let fromDataString = (data: string): tg.Module => {
-		let [nodeString, params] = data.split("?");
-		tg.assert(nodeString !== undefined);
+		let [node, params] = data.split("?");
 		let kind: tg.Module.Kind | undefined;
-		let source: tg.Module.Source;
-		if (
-			typeof nodeString === "string" &&
-			(nodeString.startsWith(".") || nodeString.startsWith("/"))
-		) {
-			source = nodeString;
-		} else {
-			source = tg.Graph.Edge.fromDataString(nodeString, tg.Object.withId);
-		}
-		let options: tg.Referent.Options = {};
-		if (params !== undefined) {
-			for (let param of params.split("&")) {
-				let [key, value] = param.split("=");
-				if (value === undefined) {
-					throw new Error("missing value");
-				}
-				switch (key) {
-					case "id": {
-						options.id = decodeURIComponent(value);
-						break;
-					}
-					case "location": {
-						options.location = tg.Location.fromDataString(
-							decodeURIComponent(value),
-						);
-						break;
-					}
-					case "name": {
-						options.name = decodeURIComponent(value);
-						break;
-					}
-					case "path": {
-						options.path = decodeURIComponent(value);
-						break;
-					}
-					case "store": {
-						options.store = decodeURIComponent(value);
-						break;
-					}
-					case "tag": {
-						options.tag = decodeURIComponent(value);
-						break;
-					}
-					case "kind": {
-						kind = decodeURIComponent(value) as Kind;
-						break;
-					}
-					default: {
-						throw new Error("invalid key");
-					}
-				}
+		let options = [];
+		for (let param of params?.split("&") ?? []) {
+			if (param.startsWith("kind=")) {
+				kind = decodeURIComponent(param.slice(5)) as Kind;
+			} else {
+				options.push(param);
 			}
 		}
-		tg.assert(kind !== undefined);
-		let module = new tg.Module({
-			kind,
-			referent: {
-				node: source,
-				options,
-			},
-		});
-		return module;
+		tg.assert(kind !== undefined && node !== undefined);
+		let referent = node + (options.length ? "?" + options.join("&") : "");
+		return tg.Module.fromData({ kind, referent });
 	};
 
 	export let children = (value: Module): Array<tg.Object> => {
@@ -205,19 +128,15 @@ export namespace Module {
 
 	export type Data = {
 		kind: Module.Kind;
-		referent: tg.Referent.Data<tg.Graph.Data.Edge<tg.Object.Id>>;
+		referent: string;
 	};
 
 	export namespace Data {
 		export let children = (data: tg.Module.Data): Array<tg.Object.Id> => {
-			let referent =
-				typeof data.referent === "string"
-					? tg.Referent.fromDataString(
-							data.referent,
-							(node) => node as tg.Graph.Data.Edge<tg.Object.Id>,
-						)
-					: data.referent;
-			let source = referent.node;
+			let source = tg.Referent.fromDataString(
+				data.referent,
+				(node) => node,
+			).node;
 			let children =
 				typeof source === "string" &&
 				(source.startsWith(".") || source.startsWith("/"))
@@ -227,23 +146,13 @@ export namespace Module {
 		};
 
 		export let withoutLocation = (data: tg.Module.Data): tg.Module.Data => {
-			if (typeof data.referent === "string") {
-				let referent = tg.Referent.fromDataString(
-					data.referent,
-					(source) => source,
-				);
-				return {
-					...data,
-					referent: tg.Referent.toDataString(
-						tg.Referent.withoutLocation(referent),
-						(source) => source,
-					),
-				};
-			}
-			let referent = tg.Referent.fromData(data.referent, (source) => source);
+			let referent = tg.Referent.fromDataString(
+				data.referent,
+				(source) => source,
+			);
 			return {
 				...data,
-				referent: tg.Referent.toData(
+				referent: tg.Referent.toDataString(
 					tg.Referent.withoutLocation(referent),
 					(source) => source,
 				),

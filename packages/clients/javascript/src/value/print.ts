@@ -518,11 +518,19 @@ export class Printer {
 		return this.call("error", this.map(entries));
 	}
 
-	private errorSource(source: tg.Referent<tg.Error.Object | tg.Error>): string {
-		if (this.hasReferentOptions(source.options)) {
-			return this.referent(source, (node) => this.errorSourceNode(node));
+	private errorSource(source: tg.Named<tg.Error.Object | tg.Error>): string {
+		let node = () => this.errorSourceNode(source.node);
+		let entries: { [key: string]: Print } = {};
+		for (let key of ["custom", "id", "path", "tag"] as const) {
+			let value = source.name?.[key];
+			if (value !== undefined && value !== null) {
+				entries[key] = () => this.value(value);
+			}
 		}
-		return this.errorSourceNode(source.node);
+		if (Object.keys(entries).length === 0) {
+			return node();
+		}
+		return this.map({ name: () => this.map(entries), node });
 	}
 
 	private errorSourceNode(node: tg.Error.Object | tg.Error): string {

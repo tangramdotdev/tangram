@@ -178,7 +178,7 @@ impl Component {
 		let get = specifier
 			.ancestors()
 			.map(tg::Selector::Specifier)
-			.map(tg::Referent::with_node)
+			.map(tg::node::Arg::with_node)
 			.collect::<Vec<_>>();
 		let mut remotes = session.locations(None).await?.remotes;
 		remotes.sort_by(|a, b| a.name.cmp(&b.name));

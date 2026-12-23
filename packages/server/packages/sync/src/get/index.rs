@@ -277,7 +277,13 @@ impl Component {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.object.wait", id = %node.id)
 						.await;
 
-					let resource = tg::Referent::with_node(node.id.clone());
+					let ancestors = state
+						.graph
+						.lock()
+						.unwrap()
+						.ancestors(&node.id.clone().into())
+						.to_vec();
+					let resource = tg::node::Arg::new(node.id.clone(), ancestors);
 					let permissions = tg::authorization::permission::Set::Object(
 						tg::authorization::permission::object::Set::NODE,
 					);
@@ -581,7 +587,7 @@ impl Component {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.process.wait", id = %node.id)
 						.await;
 
-					let resource = tg::Referent::with_node(node.id.clone());
+					let resource = node.id.clone();
 					let goal = state
 						.graph
 						.lock()
@@ -1145,7 +1151,7 @@ impl Component {
 				let (id, _) = graph.nodes().get_index(*index).unwrap();
 				let permissions = graph.object_local_permissions(&id.clone().try_into()?);
 
-				let resource = tg::Referent::with_node(id.clone());
+				let resource = tg::node::Arg::new(id.clone(), graph.ancestors(id).to_vec());
 				let root = (resource, permissions);
 				roots.push(root);
 			}
@@ -1414,7 +1420,7 @@ impl Component {
 							location: None,
 							log: Some(log_object.into()),
 							metadata,
-							name: tg::process::Name::default(),
+							name: tg::Name::default(),
 							output: Some(
 								(!output_objects.is_empty())
 									.then_some(output_objects)

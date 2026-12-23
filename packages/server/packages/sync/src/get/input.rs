@@ -129,7 +129,8 @@ impl Component {
 						tg::object::Data::deserialize(message.id.kind(), message.bytes.as_ref())?
 					};
 
-					// Check the object's limits.
+					// Check the object's dependency keys and limits.
+					data.check_dependency_keys()?;
 					data.check_limits(message.bytes.len())
 						.map_err(|error| tg::error!(!error, id = %message.id, "invalid object"))?;
 

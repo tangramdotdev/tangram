@@ -43,7 +43,7 @@ pub struct Args {
 	pub time_to_live: TimeToLive,
 }
 
-tangram_cli_core::columns!(id, parent, specifier, target; aliases: &[("id", "/node/node")]);
+tangram_cli_core::columns!(id, parent, specifier, target);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Entries {
@@ -140,8 +140,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		};
 		let output = tangram_cli_reference::resolve_with_arg(cli, &reference, arg).await?;
 		let node = output.referent.try_map(|node| match node {
-			tg::resolve::Edge::Id(id) => Ok(id),
-			tg::resolve::Edge::Pointer(_) => {
+			tg::referent::Node::Id(id) => Ok(id),
+			tg::referent::Node::Pointer(_) => {
 				Err(tg::error!(%reference, "the list node must be an ID"))
 			},
 		})?;
@@ -164,7 +164,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		groups: args.entries.groups(),
 		limit: args.limit,
 		location,
-		node,
+		node: node.map(|node| node.node),
 		organizations: args.entries.organizations(),
 		recursive: args.recursive,
 		reverse: args.reverse,

@@ -90,15 +90,6 @@ impl Sandbox {
 		&self.0.state
 	}
 
-	#[must_use]
-	pub fn to_referent(&self) -> tg::Referent<Id> {
-		let options = tg::referent::Options {
-			location: self.location().and_then(|location| location.to_location()),
-			..tg::referent::Options::default()
-		};
-		tg::Referent::new(self.id().clone(), options)
-	}
-
 	pub fn detach(&self) {
 		self.0.owned.store(false, Ordering::SeqCst);
 	}
@@ -117,7 +108,7 @@ impl Sandbox {
 		I: tg::Instance,
 	{
 		arg.location = self.location().or(arg.location);
-		arg.sandbox = Some(tg::process::SandboxArg::Referent(self.to_referent()));
+		arg.sandbox = Some(tg::process::SandboxArg::Id(self.id().clone()));
 
 		tg::Process::<tg::Value>::run_with_instance(instance, arg).await
 	}

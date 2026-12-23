@@ -12,7 +12,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		permission: tg::authorization::permission::sandbox::Permission,
 	) -> tg::Result<bool> {
-		let resource = tg::Referent::with_node(id.clone());
+		let resource = id.clone();
 		let permission = tg::authorization::Permission::Sandbox(permission);
 		let permissions = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))

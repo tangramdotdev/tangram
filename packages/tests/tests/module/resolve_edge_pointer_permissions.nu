@@ -52,7 +52,7 @@ let path = artifact {
 
 let case = tg --token $alice.token build $path | from json
 tg --token $alice.token index
-assert equal $case.module.referent.node $'graph=($case.graph)&index=0&kind=file'
+assert equal $case.module.referent $'graph=($case.graph)&index=0&kind=file'
 
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 

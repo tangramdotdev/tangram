@@ -165,7 +165,6 @@ async fn resolving_a_module_does_not_grant_access_to_a_private_dependency() -> t
 		reference: dependency.to_string().parse()?,
 	};
 	let arg = tg::module::resolve::Arg {
-		ancestors: Vec::new(),
 		import,
 		referrer: Some(referrer),
 	};

@@ -74,11 +74,11 @@ impl Component {
 			}
 		}
 
-		let mut referent = tg::Referent::with_node(id.clone());
-
 		// Resolve the path within the root.
-		if !path.as_os_str().is_empty() {
-			let directory = tg::Artifact::with_id(referent.node)
+		let (artifact, path) = if path.as_os_str().is_empty() {
+			(id.clone(), None)
+		} else {
+			let directory = tg::Artifact::with_id(id.clone())
 				.try_unwrap_directory()
 				.ok()
 				.ok_or_else(|| tg::error!("the root artifact is not a directory"))?;
@@ -90,17 +90,15 @@ impl Component {
 				.store_with_instance(session)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to store the resolved artifact"))?;
-			referent = tg::Referent::with_node(node);
-			referent.options.id = Some(id.into());
-			referent.options.path = Some(path.to_owned());
-		}
+			(node, Some(path.to_owned()))
+		};
 
 		// Grant public read access to the resolved artifact.
 		if public {
 			let subtree = tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			);
-			let arg = verify::Arg::new(referent.node.clone()).required(subtree);
+			let arg = verify::Arg::new(artifact.clone()).required(subtree);
 			let authorization = session.verify(arg).await?.check_exhaustion()?;
 			if !authorization.permissions.contains(subtree) {
 				return Err(tg::error!("unauthorized"));
@@ -116,7 +114,7 @@ impl Component {
 			let permission = tangram_index::permission::put::Arg {
 				created_at: now,
 				permissions: subtree.into(),
-				resource: referent.node.clone().into(),
+				resource: artifact.clone().into(),
 				source: tangram_index::permission::Source::Direct {
 					expires_at: Some(expires_at),
 				},
@@ -138,7 +136,8 @@ impl Component {
 				.await?;
 		}
 
-		let output = tg::checkin::Output { artifact: referent };
+		let source = tg::checkin::Source::Store { id, path };
+		let output = tg::checkin::Output { artifact, source };
 
 		Ok(output)
 	}

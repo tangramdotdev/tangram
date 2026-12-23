@@ -293,7 +293,7 @@ impl Component {
 					};
 
 				// Create and send the output.
-				let options = tg::referent::Options::with_path(path);
+				let source = tg::checkin::Source::Path { path };
 				let permission = if object_permissions.contains(Set::SUBTREE) {
 					tg::authorization::permission::object::Permission::Subtree
 				} else {
@@ -317,8 +317,10 @@ impl Component {
 						.expires_at(expires_at),
 					)
 					.await;
-				let referent = tg::Referent { node: id, options };
-				let output = tg::checkin::Output { artifact: referent };
+				let output = tg::checkin::Output {
+					artifact: id,
+					source,
+				};
 				progress.output(output);
 			}
 		});
@@ -347,7 +349,7 @@ impl Component {
 			if permissions.is_empty() {
 				continue;
 			}
-			let resource = tg::Referent::with_node(id.clone());
+			let resource = id.clone();
 			let permissions = tg::authorization::permission::Set::Object(permissions);
 			ids.push(id);
 			args.push(

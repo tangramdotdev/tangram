@@ -563,7 +563,10 @@ impl Component {
 						authorized[position] = required;
 						continue;
 					}
-					let resource = tg::Referent::with_node(node.id.clone());
+					let resource = tg::node::Arg::new(
+						node.id.clone(),
+						graph.push_ancestors(&node.id, subject).to_vec(),
+					);
 					let principal = subject.try_to_principal()?;
 					authorization_args.push((position, principal, resource, required));
 				}
@@ -580,10 +583,8 @@ impl Component {
 				continue;
 			}
 
-			let id = node.id.clone();
-			drop(graph);
-
-			let resource = tg::Referent::with_node(id.clone());
+			let ancestors = graph.ancestors(&node.id.clone().into()).to_vec();
+			let resource = tg::node::Arg::new(node.id.clone(), ancestors);
 			authorization_args.push((
 				position,
 				session.context.principal.clone(),
@@ -788,11 +789,7 @@ impl Component {
 				continue;
 			}
 
-			let id = node.id.clone();
-			drop(graph);
-
-			let resource = tg::Referent::with_node(id.clone());
-			authorization_args.push((resource, requested));
+			authorization_args.push((node.id.clone(), requested));
 		}
 
 		// Authorize only the nodes the destination still needs.
@@ -802,7 +799,7 @@ impl Component {
 					.graph
 					.lock()
 					.unwrap()
-					.process_remote_available(&resource.node)
+					.process_remote_available(resource)
 			});
 			if authorization_args.is_empty() {
 				break;
@@ -824,13 +821,13 @@ impl Component {
 				outputs
 			} else {
 				for (resource, _) in &authorization_args {
-					self.sync_put_pending(state, resource.node.clone().into())
+					self.sync_put_pending(state, resource.clone().into())
 						.await?;
 				}
 				let available = state.wait_remote(|graph| {
 					authorization_args
 						.iter()
-						.any(|(resource, _)| graph.process_remote_available(&resource.node))
+						.any(|(resource, _)| graph.process_remote_available(resource))
 				});
 				tokio::select! {
 					biased;
@@ -841,10 +838,10 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
 			for ((resource, _), output) in std::iter::zip(&authorization_args, outputs) {
 				let mut graph = state.graph.lock().unwrap();
-				if graph.process_remote_available(&resource.node) {
+				if graph.process_remote_available(resource) {
 					continue;
 				}
-				graph.update_process_local_permissions(&resource.node, output.permissions);
+				graph.update_process_local_permissions(resource, output.permissions);
 			}
 			break;
 		}
