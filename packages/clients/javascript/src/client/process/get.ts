@@ -10,7 +10,6 @@ export namespace Get {
 
 	export type Output = {
 		data: tg.Process.Data;
-		id: tg.Process.Id;
 		location?: tg.Location | null;
 		metadata?: unknown;
 		permissions: Array<string>;
@@ -62,6 +61,9 @@ export async function tryGetProcess(
 			location?: string | tg.Location | null;
 		}
 	>();
+	if (output.data.id !== id) {
+		throw new Error("the process data has the wrong id");
+	}
 	if (typeof output.location === "string") {
 		output.location = tg.Location.fromDataString(output.location);
 	}

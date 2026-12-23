@@ -33,7 +33,6 @@ struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
 	data: tg::process::Data,
-	id: tg::process::Id,
 	name: tg::process::Name,
 	parent: Option<tg::process::Id>,
 	public: bool,
@@ -193,7 +192,7 @@ impl Component {
 
 				// Require a process on the shortcut path to prove with their tokens that its runner runs its parent and hosts its sandbox, and require a scheduled process not to. Fail the requests that wait for a rejected shortcut start.
 				let proven = self
-					.verify_process_control_start(session, shortcut, shortcut_arg, &data)
+					.verify_process_control_start(session, &id, shortcut, shortcut_arg, &data)
 					.await;
 				let VerifyProcessControlStartOutput {
 					parent: start_parent,
@@ -230,7 +229,6 @@ impl Component {
 					assign: shortcut,
 					boot,
 					data: data.clone(),
-					id: id.clone(),
 					name,
 					parent: start_parent,
 					public,
@@ -522,13 +520,13 @@ impl Component {
 			assign,
 			boot,
 			data,
-			id,
 			name,
 			parent,
 			public,
 			sandbox,
 			sequence,
 		} = arg;
+		let id = data.id.clone();
 		tangram_server_core::checkpoint!(session.server, "process.control.index.started", process = %id).await;
 		let command_objects = data.command.objects();
 		let data = data.without_location();
@@ -680,10 +678,12 @@ impl Component {
 	async fn verify_process_control_start(
 		&self,
 		session: &Session,
+		id: &tg::process::Id,
 		shortcut: bool,
 		shortcut_arg: Option<tg::process::control::Shortcut>,
 		data: &tg::process::Data,
 	) -> tg::Result<VerifyProcessControlStartOutput> {
+		data.validate_id(id)?;
 		match (shortcut, shortcut_arg) {
 			(true, Some(shortcut_arg)) => {
 				let tg::process::control::Shortcut {

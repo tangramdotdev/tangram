@@ -21,10 +21,15 @@ snapshot $table '
 
 # Check the vertical and horizontal process layouts.
 let data = tg process get $process | from json
+assert equal $data.id $process
 assert equal $data.status finished
 let record = tg process get --table $process
+assert ($record | str contains "│ ID")
 assert ($record | str contains "│ Command")
 assert ($record | str contains "finished")
+let item = tg process list --expand --any-status --json | from json | first
+assert equal $item.data.id $process
+assert equal $item.id? null
 let rows = tg process list --expand --any-status --print=table
 assert ($rows | str contains "│ STATUS")
 assert ($rows | str contains "finished")

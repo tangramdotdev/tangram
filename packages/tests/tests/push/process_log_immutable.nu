@@ -15,10 +15,10 @@ assert ($data.log? | is-not-empty)
 tg push --eager $process
 assert equal (tg --url $remote.url --token $alice.token get $process | from json | get log) $data.log
 tg push --eager --process-log-objects $process
-tg --url $remote.url --token $alice.token process put $process ($data | to json)
-failure (tg --url $remote.url --token $alice.token process put $process ($data | reject log | to json) | complete)
+tg --url $remote.url --token $alice.token process put ($data | to json)
+failure (tg --url $remote.url --token $alice.token process put ($data | reject log | to json) | complete)
 let other = tg write "another log" | referent node
-failure (tg --url $remote.url --token $alice.token process put $process ($data | upsert log $other | to json) | complete)
+failure (tg --url $remote.url --token $alice.token process put ($data | upsert log $other | to json) | complete)
 assert equal (tg --url $remote.url --token $alice.token get $process | from json | get log) $data.log
 let output = tg --url $remote.url --token $alice.token log --no-timeout $process | complete
 success $output

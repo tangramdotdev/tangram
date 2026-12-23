@@ -234,6 +234,7 @@ impl Component {
 					};
 					let data: tg::process::Data = serde_json::from_slice(&message.bytes)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
+					data.validate_id(&message.id)?;
 					let data = data.without_location();
 					tangram_server_process_common::validate_process_data(&data)?;
 
@@ -252,7 +253,6 @@ impl Component {
 					let node = super::store::ProcessNode {
 						data,
 						eager,
-						id: message.id,
 						metadata: message.metadata,
 					};
 					store_process_sender

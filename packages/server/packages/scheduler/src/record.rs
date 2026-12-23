@@ -323,7 +323,7 @@ impl Scheduler {
 				.finish_queued_process(
 					&self.server,
 					process_id,
-					process.data.clone(),
+					process.to_data(process_id),
 					process_error,
 					0,
 				)

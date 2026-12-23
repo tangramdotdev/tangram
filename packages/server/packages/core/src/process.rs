@@ -116,7 +116,6 @@ pub trait Component: crate::Component {
 	fn put_process<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>>;
 
@@ -303,7 +302,6 @@ pub trait Component: crate::Component {
 	fn put_process_local<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 		options: tangram_server_process_core::put::Options,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>>;
@@ -311,7 +309,6 @@ pub trait Component: crate::Component {
 	fn put_process_local_inner<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 		principal: tg::Principal,
 		options: tangram_server_process_core::put::Options,

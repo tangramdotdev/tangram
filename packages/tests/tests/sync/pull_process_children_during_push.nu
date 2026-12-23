@@ -26,10 +26,11 @@ let data = {
 	created_at: 0,
 	finished_at: 0,
 	host: 'test',
+	id: $process,
 	sandbox: 'sbx_00041061050r3gg28a1c60t3gf20',
 	status: finished,
 }
-tg --url $alice_local.url process put $process ($data | to json)
+tg --url $alice_local.url process put ($data | to json)
 let blocker = tg --url $alice_local.url put 'tg.blob("later")' | referent node
 
 # Keep the push open after the process is stored, before its permissions can be indexed.

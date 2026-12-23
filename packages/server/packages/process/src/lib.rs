@@ -246,9 +246,7 @@ impl Component {
 				self.try_get_process_request(session, request, process)
 					.await
 			},
-			(http::Method::PUT, ["processes", process]) => {
-				self.put_process_request(session, request, process).await
-			},
+			(http::Method::PUT, ["processes"]) => self.put_process_request(session, request).await,
 			(http::Method::POST, ["processes", process, "cancel"]) => {
 				self.try_cancel_process_request(session, request, process)
 					.await
@@ -433,22 +431,20 @@ impl tangram_server_core::process::Component for Component {
 	fn put_process_local<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 		options: Options,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>> {
-		self.put_process_local(session, id, arg, options).boxed()
+		self.put_process_local(session, arg, options).boxed()
 	}
 
 	fn put_process_local_inner<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 		principal: tg::Principal,
 		options: Options,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>> {
-		self.put_process_local_inner(session, id, arg, principal, options)
+		self.put_process_local_inner(session, arg, principal, options)
 			.boxed()
 	}
 
@@ -692,10 +688,9 @@ impl tangram_server_core::process::Component for Component {
 	fn put_process<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		id: &'a tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>> {
-		self.put_process(session, id, arg).boxed()
+		self.put_process(session, arg).boxed()
 	}
 
 	fn try_cancel_process<'a>(

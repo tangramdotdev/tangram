@@ -185,10 +185,9 @@ impl tg::instance::Process for Instance {
 
 	fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> impl Future<Output = tg::Result<tg::process::put::Output>> {
-		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.put_process(id, arg)) }
+		unsafe { std::mem::transmute::<_, BoxFuture<'_, _>>(self.0.put_process(arg)) }
 	}
 
 	fn try_cancel_process(

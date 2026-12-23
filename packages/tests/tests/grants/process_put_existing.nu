@@ -13,26 +13,33 @@ let data = {
 	exit: 0,
 	finished_at: 1,
 	host: "x86_64-linux",
+	id: $process,
 	status: "finished",
 }
-tg --token $alice.token process put $process ($data | to json)
-success (tg --token $alice.token process get $process | complete)
-failure (tg --token $bob.token process put $process ($data | upsert exit 1 | to json) | complete)
+
+# Both commands require the ID in the data.
+let missing = $data | reject id | to json
+failure (tg --token $alice.token process put $missing | complete)
+failure ($missing | tg --token $alice.token put --kind process | complete)
+
+tg --token $alice.token process put ($data | to json)
+assert equal (tg --token $alice.token process get $process | from json | get id) $process
+failure (tg --token $bob.token process put ($data | upsert exit 1 | to json) | complete)
 failure (tg --token $bob.token process get $process | complete)
-tg --token $bob.token process put $process ($data | reject children | to json)
+tg --token $bob.token process put ($data | reject children | to json)
 failure (tg --token $bob.token process get $process | complete)
-tg --token $bob.token process put $process ($data | to json)
+$data | to json | tg --token $bob.token put --kind process
 success (tg --token $bob.token process get $process | complete)
 
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let response = http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } --content-type application/json $'http://localhost/processes/($process)' { data: $data } | from json
+let response = http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } --content-type application/json 'http://localhost/processes' { data: $data } | from json
 for token in [$alice.token $bob.token] {
-	failure (tg --token $token process put $process ($data | upsert exit 1 | to json) | complete)
+	failure (tg --token $token process put ($data | upsert exit 1 | to json) | complete)
 }
 let stored = tg --token $alice.token process get $process | from json
 assert equal $stored.exit 0
 
 # Root cannot modify a finished process.
-failure (tg --token $root_token process put $process ($data | upsert exit 1 | to json) | complete)
+failure (tg --token $root_token process put ($data | upsert exit 1 | to json) | complete)
 let stored = tg --token $alice.token process get $process | from json
 assert equal $stored.exit 0

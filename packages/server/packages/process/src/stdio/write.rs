@@ -39,7 +39,6 @@ struct PendingWrite {
 struct WriteProcessStdioWithControlArg<'a> {
 	control_sender: Option<tangram_server_process_core::control::local::Local>,
 	data: tg::process::Data,
-	id: &'a tg::process::Id,
 	input: InputStream,
 	open: Option<String>,
 	stopper: Option<Stopper>,
@@ -49,7 +48,6 @@ struct WriteProcessStdioWithControlArg<'a> {
 struct WriteProcessStdioLocalTaskArg<'a> {
 	control_sender: Option<&'a tangram_server_process_core::control::local::Local>,
 	data: &'a tg::process::Data,
-	id: &'a tg::process::Id,
 	input: InputStream,
 	open: Option<String>,
 	sender: &'a tokio::sync::mpsc::Sender<tg::Result<Output>>,
@@ -177,7 +175,6 @@ impl Component {
 		let write_arg = WriteProcessStdioWithControlArg {
 			control_sender: Some(control.control_sender),
 			data: control.data,
-			id,
 			input,
 			open: None,
 			stopper: session.context.stopper.clone(),
@@ -253,7 +250,6 @@ impl Component {
 		let arg = WriteProcessStdioWithControlArg {
 			control_sender: None,
 			data,
-			id,
 			input,
 			open,
 			stopper: session.context.stopper.clone(),
@@ -271,7 +267,6 @@ impl Component {
 		let WriteProcessStdioWithControlArg {
 			control_sender,
 			data,
-			id,
 			input,
 			open,
 			stopper,
@@ -281,13 +276,12 @@ impl Component {
 		let task = Task::spawn({
 			let component = self.clone();
 			let session = session.clone();
-			let id = id.clone();
+
 			let streams = streams.to_owned();
 			move |_| async move {
 				let arg = WriteProcessStdioLocalTaskArg {
 					control_sender: control_sender.as_ref(),
 					data: &data,
-					id: &id,
 					input,
 					open,
 					sender: &sender,
@@ -339,12 +333,12 @@ impl Component {
 		let WriteProcessStdioLocalTaskArg {
 			control_sender,
 			data,
-			id,
 			mut input,
 			open,
 			sender,
 			streams,
 		} = arg;
+		let id = &data.id;
 		let destination = get_stdin_destination(data)?;
 		let wait = if data.status.is_finished() {
 			future::ok(()).boxed()

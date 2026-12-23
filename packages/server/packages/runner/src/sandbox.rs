@@ -2725,7 +2725,7 @@ impl Component {
 			let Some(process_id) = &process.id else {
 				continue;
 			};
-			let data = process.data.without_location();
+			let data = process.to_data(process_id).without_location();
 			let result = session
 				.server
 				.components
@@ -2963,7 +2963,7 @@ impl Component {
 		let Some(id) = &process.id else {
 			return true;
 		};
-		let data = process.data.without_location();
+		let data = process.to_data(id).without_location();
 		let Some(sequence) = boot.next() else {
 			return false;
 		};
@@ -3683,7 +3683,7 @@ impl Component {
 			let Some(process_id) = &process.id else {
 				continue;
 			};
-			let data = process.data.clone().without_location();
+			let data = process.to_data(process_id).without_location();
 			let result = session
 				.server
 				.components
@@ -4116,8 +4116,8 @@ impl Component {
 		sandbox: &tg::sandbox::Id,
 	) -> tg::Result<tg::runner::control::Process> {
 		if arg.id.is_none() {
-			arg.data.sandbox = Some(sandbox.clone());
-		} else if arg.data.sandbox.as_ref() != Some(sandbox) {
+			arg.sandbox = Some(sandbox.clone());
+		} else if arg.sandbox.as_ref() != Some(sandbox) {
 			let process = arg.id.as_ref();
 			return Err(tg::error!(
 				?process,

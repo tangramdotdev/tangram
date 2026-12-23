@@ -12,13 +12,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
 		command: &tg::object::Id,
-	) -> tg::Result<
-		Vec<(
-			tg::process::Id,
-			tangram_index::process::Process,
-			tg::process::Data,
-		)>,
-	> {
+	) -> tg::Result<Vec<(tangram_index::process::Process, tg::process::Data)>> {
 		let processes = crate::page::collect(|after| {
 			Self::get_command_cacheable_processes_page_with_transaction(
 				db,
@@ -40,10 +34,12 @@ impl Index {
 			else {
 				continue;
 			};
-			output.push((process, record, data));
+			output.push((record, data));
 		}
-		output.sort_unstable_by(|(a_id, _, a), (b_id, _, b)| {
-			a.created_at.cmp(&b.created_at).then_with(|| a_id.cmp(b_id))
+		output.sort_unstable_by(|(_, a), (_, b)| {
+			a.created_at
+				.cmp(&b.created_at)
+				.then_with(|| a.id.cmp(&b.id))
 		});
 
 		Ok(output)

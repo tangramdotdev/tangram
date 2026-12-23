@@ -447,7 +447,7 @@ impl SchedulerState {
 			tg::process::control::ServerRequestArg::AcquireLease(_) => {
 				let lease = tg::process::Lease::new();
 				queued.leases.push(lease);
-				let data = queued.data.clone();
+				let data = queued.to_data(&process);
 				let request = request.clone();
 				let output = tg::process::control::ClientResponseOutput::AcquireLease(
 					tg::process::control::AcquireLeaseClientResponseOutput {

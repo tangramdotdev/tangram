@@ -30,7 +30,6 @@ pub struct ObjectNode {
 pub struct ProcessNode {
 	pub data: tg::process::Data,
 	pub eager: bool,
-	pub id: tg::process::Id,
 	pub metadata: Option<tg::process::Metadata>,
 }
 
@@ -279,9 +278,7 @@ impl Component {
 		let put_processes: Vec<_> = batch
 			.iter()
 			.map(|node| {
-				let ProcessNode {
-					data, id, metadata, ..
-				} = node;
+				let ProcessNode { data, metadata, .. } = node;
 				Ok(tangram_index::process::put::Arg {
 					account: None,
 					boot: None,
@@ -292,16 +289,19 @@ impl Component {
 					command_id: data.command.command_id()?.into(),
 					data: Some(data.clone()),
 					error: None,
-					id: id.clone(),
+					id: data.id.clone(),
 					location: None,
 					log: None,
 					metadata: metadata.clone().unwrap_or_default(),
 					name: tg::process::Name::default(),
 					output: None,
 					parent: None,
-					permissions: Self::sync_get_create_permission(session, &id.clone().into())?
-						.into_iter()
-						.collect(),
+					permissions: Self::sync_get_create_permission(
+						session,
+						&data.id.clone().into(),
+					)?
+					.into_iter()
+					.collect(),
 					principal: session.context.principal.clone(),
 					sandbox: None,
 					sequence: 0,
@@ -330,7 +330,7 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let args = batch.iter().map(|node| {
-			tangram_server_core::verify::Arg::new(node.id.clone())
+			tangram_server_core::verify::Arg::new(node.data.id.clone())
 				.required(permission)
 				.current_sync(Some(&state.id))
 		});
@@ -343,7 +343,7 @@ impl Component {
 				let mut graph = state.graph.lock().unwrap();
 				let arg = UpdateProcessLocalArg {
 					data: Some(&node.data),
-					id: &node.id,
+					id: &node.data.id,
 					marked: Some(true),
 					metadata: node.metadata.clone(),
 					permissions: Some(authorization.permissions),
@@ -353,7 +353,7 @@ impl Component {
 				graph.update_process_local(arg);
 				if node.eager {
 					if let Some(children) = &node.data.children {
-						let goal = graph.local_process_goal(&node.id.clone().into());
+						let goal = graph.local_process_goal(&node.data.id.clone().into());
 						let goal = crate::Graph::process_availability_for_child(&goal);
 						for child in children {
 							graph.require_local_process(&child.id.clone().into(), &goal);
@@ -361,22 +361,22 @@ impl Component {
 					}
 					continue;
 				}
-				graph.get_process_local_availability(&node.id)
+				graph.get_process_local_availability(&node.data.id)
 			};
-			Self::sync_get_enqueue_process_children(state, &node.id, &node.data, &availability);
+			Self::sync_get_enqueue_process_children(state, &node.data, &availability);
 		}
 
 		// Update the progress.
 		let processes = batch.len().to_u64().unwrap();
 		state.progress.increment_transferred(processes, 0, 0);
-		for ProcessNode { id, .. } in &batch {
-			tangram_server_core::checkpoint!(session.server, "sync.get.store.process", id = %id)
+		for ProcessNode { data, .. } in &batch {
+			tangram_server_core::checkpoint!(session.server, "sync.get.store.process", id = %data.id)
 				.await;
 		}
 
 		let end = state.graph.lock().unwrap().end_local();
-		for ProcessNode { id, .. } in &batch {
-			tangram_server_core::checkpoint!(session.server, "sync.get.store.process.end", end, id = %id).await;
+		for ProcessNode { data, .. } in &batch {
+			tangram_server_core::checkpoint!(session.server, "sync.get.store.process.end", end, id = %data.id).await;
 		}
 		if end {
 			state.queue.close();

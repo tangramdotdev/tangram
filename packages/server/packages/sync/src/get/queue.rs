@@ -518,12 +518,7 @@ impl Component {
 					if !node.eager
 						&& let Some(data) = data
 					{
-						Self::sync_get_enqueue_process_children(
-							state,
-							&node.id,
-							&data,
-							&availability,
-						);
+						Self::sync_get_enqueue_process_children(state, &data, &availability);
 					}
 				},
 
@@ -571,7 +566,7 @@ impl Component {
 					};
 
 					// Enqueue the children as necessary.
-					Self::sync_get_enqueue_process_children(state, &node.id, &data, &availability);
+					Self::sync_get_enqueue_process_children(state, &data, &availability);
 
 					// Increment the progress.
 					Self::sync_get_increment_skipped_process(
@@ -640,10 +635,12 @@ impl Component {
 
 	pub(super) fn sync_get_enqueue_process_children(
 		state: &State,
-		id: &tg::process::Id,
+
 		data: &tg::process::Data,
 		availability: &tg::process::Availability,
 	) {
+		let id = &data.id;
+
 		// Only the subtree requirements apply to the children.
 		let goal = state
 			.graph

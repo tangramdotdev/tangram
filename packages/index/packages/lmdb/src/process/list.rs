@@ -89,7 +89,7 @@ impl Index {
 			else {
 				continue;
 			};
-			data.push((position.process, process, process_data));
+			data.push((process, process_data));
 		}
 		let output = tangram_index::process::list::Output { data, next };
 

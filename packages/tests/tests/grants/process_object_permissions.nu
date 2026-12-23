@@ -68,12 +68,13 @@ let data = {
 	exit: 1
 	finished_at: 1
 	host: 'x86_64-linux'
+	id: $put_process
 	log: $log
 	output: { kind: object, value: $file }
 	owner: $eve.user.id
 	status: finished
 }
-tg --token $eve.token process put $put_process ($data | to json) | ignore
+tg --token $eve.token process put ($data | to json) | ignore
 tg --token $eve.token index
 let put = tg --token $eve.token process get --metadata $put_process | from json
 failure (read $stranger.token $put.output.value)

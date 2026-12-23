@@ -644,7 +644,7 @@ impl Component {
 				};
 				state.graph.lock().unwrap().update_process_local(arg);
 
-				Self::sync_get_enqueue_process_children(state, &node.id, data, &availability);
+				Self::sync_get_enqueue_process_children(state, data, &availability);
 			}
 		}
 

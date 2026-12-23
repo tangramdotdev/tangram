@@ -627,64 +627,73 @@ impl Component {
 		self.spawn_process_authorize_sandbox_owner(session, &arg)
 			.await?;
 
-		// Get or create the local process.
-		let mut output = self
-			.spawn_process_local_get_or_create_process(
-				session,
-				&arg,
-				&command,
-				parent_sandbox.as_ref(),
+		// Look up an existing process or prepare a new process for the runner.
+		let (output, sandbox) = if arg.cached == Some(true) {
+			let Some(output) = self
+				.try_get_cached_process_local(session, &arg, &command, None)
+				.boxed()
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get a cached process"))?
+			else {
+				return Ok(None);
+			};
+			let sandbox = output
+				.data
+				.sandbox
+				.clone()
+				.filter(|_| output.data.status.is_queued());
+			(Some(output.into_output()?), sandbox)
+		} else {
+			let (host, command_data) = self.spawn_process_get_command(session, &arg).await?;
+			let create_arg = local::SpawnProcessLocalCreateProcessArg {
 				cacheable,
+				command: &command_data,
+				host: &host,
+				parent_sandbox: parent_sandbox.as_ref(),
 				runner_derives_id,
-			)
-			.boxed()
-			.await?;
-		if matches!(arg.sandbox, Some(tg::Either::Left(_)))
-			&& let Some(output) = &mut output
-			&& !output.cached
-		{
-			output.allocation = allocation;
-			output.open = open;
-		}
-
-		// Get the sandbox of a cached process that is queued, which may borrow the capacity of the parent's sandbox.
-		let sandbox = output
-			.as_ref()
-			.filter(|output| output.cached && output.data.status.is_queued())
-			.and_then(|output| output.data.sandbox.clone());
-		let (output, sandbox) = if cacheable && arg.cached.is_none() {
-			let output = self
-				.spawn_process_local_in_sandbox_or_get_cached(
-					session,
-					&arg,
-					&command,
-					output,
-					cache_location,
-					&events,
-					enqueue_stopper,
-				)
+				spawn_arg: &arg,
+			};
+			let mut output = self
+				.spawn_process_local_create_process(session, create_arg)
 				.boxed()
 				.await?;
-			match output {
-				Some((output, cached)) => (Some(output), sandbox.or(cached)),
-				None => (None, None),
+			if matches!(arg.sandbox, Some(tg::Either::Left(_))) {
+				output.allocation = allocation;
+				output.open = open;
 			}
-		} else {
-			// Spawn the process in a sandbox.
-			let output = self
-				.spawn_process_local_in_new_or_existing_sandbox(
-					session,
-					&arg,
-					output,
-					None,
-					None,
-					enqueue_stopper,
-				)
-				.boxed()
-				.await?
-				.map(|output| Self::spawn_process_local_output(output, None))
-				.transpose()?;
-			(output, sandbox)
+			if cacheable && arg.cached.is_none() {
+				let Some((output, sandbox)) = self
+					.spawn_process_local_in_sandbox_or_get_cached(
+						session,
+						&arg,
+						&command,
+						output,
+						cache_location,
+						&events,
+						enqueue_stopper,
+					)
+					.boxed()
+					.await?
+				else {
+					return Ok(None);
+				};
+				(Some(output), sandbox)
+			} else {
+				let output = self
+					.spawn_process_local_in_new_or_existing_sandbox(
+						session,
+						&arg,
+						output,
+						None,
+						None,
+						enqueue_stopper,
+					)
+					.boxed()
+					.await?
+					.map(Self::spawn_process_local_output)
+					.transpose()?;
+				(output, None)
+			}
 		};
 		let Some(mut output) = output else {
 			return Ok(None);

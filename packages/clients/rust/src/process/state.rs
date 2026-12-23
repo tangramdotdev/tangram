@@ -13,6 +13,7 @@ pub struct State {
 	pub exit: Option<u8>,
 	pub finished_at: Option<i64>,
 	pub host: String,
+	pub id: tg::process::Id,
 	pub log: Option<tg::Blob>,
 	pub output: Option<tg::Value>,
 	pub owner: tg::Principal,
@@ -48,6 +49,7 @@ impl State {
 		let exit = self.exit;
 		let finished_at = self.finished_at;
 		let host = self.host.clone();
+		let id = self.id.clone();
 		let log = self.log.as_ref().map(tg::Blob::id);
 		let output = self.output.as_ref().map(tg::Value::to_data);
 		let owner = self.owner.clone();
@@ -71,6 +73,7 @@ impl State {
 			exit,
 			finished_at,
 			host,
+			id,
 			log,
 			output,
 			owner,
@@ -105,6 +108,7 @@ impl State {
 		let exit = value.exit;
 		let finished_at = value.finished_at;
 		let host = value.host;
+		let id = value.id;
 		let log = value.log.map(tg::Blob::with_id);
 		let output = value.output.map(tg::Value::try_from_data).transpose()?;
 		let owner = value.owner;
@@ -128,6 +132,7 @@ impl State {
 			exit,
 			finished_at,
 			host,
+			id,
 			log,
 			output,
 			owner,

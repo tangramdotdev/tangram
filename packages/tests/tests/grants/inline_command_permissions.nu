@@ -28,9 +28,10 @@ let data = {
 	exit: 0
 	finished_at: 1
 	host: 'x86_64-linux'
+	id: $process
 	status: finished
 }
-http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json $'http://localhost/processes/($process)' { data: $data } | ignore
+http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { data: $data } | ignore
 tg --token $root grant $alice.user.id process_parent $process | ignore
 tg --token $root index
 

@@ -8,7 +8,7 @@ fn inline_command_objects_are_distinct_process_children() {
 	for count in [0, 2] {
 		let id = tg::process::Id::new();
 		let command_id = tg::command::Id::new(b"unused");
-		let mut data = process_data(&command_id, Some(&[]));
+		let mut data = process_data(&id, &command_id, Some(&[]));
 		let objects = (0..count)
 			.map(|index| tg::object::Id::from(tg::blob::Id::new(&[index])))
 			.collect::<Vec<_>>();
@@ -154,12 +154,13 @@ fn process_facts_match_recomputation_in_every_arrival_order() {
 		serde_json::from_value(serde_json::json!({"executable": {}, "host": "test"})).unwrap(),
 	);
 	let error_data = tg::object::Data::Error(tg::error::Data::default());
-	let mut parent_data = process_data(&command, Some(std::slice::from_ref(&child)));
+	let mut parent_data = process_data(&parent, &command, Some(std::slice::from_ref(&child)));
 	parent_data.error = Some(tg::Either::Right(error.clone()));
 	parent_data.log = Some(log.clone());
 	parent_data.output = Some(tg::value::Data::Object(output.clone().into()));
 	let child_data = parent_data.clone();
 	let child_data = tg::process::Data {
+		id: child.clone(),
 		children: Some(vec![]),
 		..child_data
 	};
@@ -366,10 +367,10 @@ fn process_metadata_and_availability_settle_without_finalization() {
 	let child = tg::process::Id::new();
 	let command = tg::command::Id::new(b"command");
 	let output = tg::object::Id::from(tg::blob::Id::new(b"output"));
-	let mut parent_data = process_data(&command, Some(std::slice::from_ref(&child)));
+	let mut parent_data = process_data(&parent, &command, Some(std::slice::from_ref(&child)));
 	parent_data.output = Some(tg::value::Data::Object(output.clone()));
 	update_process(&mut graph, &parent, &parent_data);
-	let child_data = process_data(&command, None);
+	let child_data = process_data(&child, &command, None);
 	update_process(&mut graph, &child, &child_data);
 	assert_eq!(
 		graph.nodes()[&tg::Id::from(child.clone())]
@@ -387,7 +388,7 @@ fn process_metadata_and_availability_settle_without_finalization() {
 	let availability = graph.get_process_local_availability(&child);
 	assert!(availability.node_command_objects);
 	assert!(!availability.subtree_command_objects);
-	let child_data = process_data(&command, Some(&[]));
+	let child_data = process_data(&child, &command, Some(&[]));
 	update_process(&mut graph, &child, &child_data);
 	update_object(&mut graph, &output, &[]);
 	let permissions = tg::authorization::permission::Set::Object(
@@ -418,9 +419,9 @@ fn process_log_metadata_includes_the_finished_log() {
 	let parent = tg::process::Id::new();
 	let child = tg::process::Id::new();
 	let command = tg::command::Id::new(b"command");
-	let parent_data = process_data(&command, Some(std::slice::from_ref(&child)));
+	let parent_data = process_data(&parent, &command, Some(std::slice::from_ref(&child)));
 	update_process(&mut graph, &parent, &parent_data);
-	let mut child_data = process_data(&command, Some(&[]));
+	let mut child_data = process_data(&child, &command, Some(&[]));
 	child_data.stdout = tg::process::Stdio::Log;
 	let log = tg::blob::Id::new(b"log");
 	child_data.log = Some(log.clone());
@@ -659,7 +660,7 @@ fn process_data_and_permissions_do_not_prove_storage() {
 	let mut graph = Graph::new(&config, false);
 	let id = tg::process::Id::new();
 	let command = tg::command::Id::new(b"command");
-	let data = process_data(&command, Some(&[]));
+	let data = process_data(&id, &command, Some(&[]));
 	let permissions = tg::authorization::permission::Set::Process(
 		tg::authorization::permission::process::Set::all(),
 	);
@@ -804,7 +805,7 @@ fn process_command_permissions_aggregate_without_process_storage() {
 	let parent = tg::process::Id::new();
 	let child = tg::process::Id::new();
 	let command = tg::command::Id::new(b"command");
-	let data = process_data(&command, Some(std::slice::from_ref(&child)));
+	let data = process_data(&parent, &command, Some(std::slice::from_ref(&child)));
 	let update = UpdateProcessLocalArg {
 		data: Some(&data),
 		id: &parent,
@@ -1184,6 +1185,7 @@ fn update_object_data(graph: &mut Graph, id: &tg::object::Id, data: &tg::object:
 }
 
 fn process_data(
+	id: &tg::process::Id,
 	command: &tg::command::Id,
 	children: Option<&[tg::process::Id]>,
 ) -> tg::process::Data {
@@ -1198,6 +1200,7 @@ fn process_data(
 		"command": command.to_string(),
 		"created_at": 0,
 		"host": "test",
+		"id": id,
 		"sandbox": tg::sandbox::Id::new().to_string(),
 		"status": "finished"
 	}))
@@ -1231,7 +1234,7 @@ fn stored_process_data_does_not_grant_permissions() {
 	graph.require_local_process(&id.clone().into(), &goal);
 	graph.insert_local_root(id.clone().into());
 	let command = tg::command::Id::new(b"command");
-	let data = process_data(&command, Some(&[]));
+	let data = process_data(&id, &command, Some(&[]));
 	let update = UpdateProcessLocalArg {
 		data: Some(&data),
 		id: &id,
@@ -1451,7 +1454,7 @@ fn a_shared_process_can_gain_new_requirements_after_its_node_arrives() {
 	let id = tg::process::Id::new();
 	let node = tg::Id::from(id.clone());
 	let command = tg::command::Id::new(b"command");
-	let data = process_data(&command, Some(&[]));
+	let data = process_data(&id, &command, Some(&[]));
 	let mut graph = Graph::default();
 	graph.insert_local_root(node.clone());
 	assert!(!graph.end_local());

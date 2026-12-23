@@ -27,11 +27,12 @@ for kind in [object process] {
 			created_at: 0,
 			finished_at: 0,
 			host: 'test',
+			id: $process,
 			output: 5,
 			sandbox: 'sbx_00041061050r3gg28a1c60t3gf20',
 			status: finished,
 		}
-		tg --url $local.url --token $root_token process put $process ($data | to json)
+		tg --url $local.url --token $root_token process put ($data | to json)
 		$process
 	}
 	let blocker = tg --url $local.url --token $root_token put 'tg.blob("later")' | referent node

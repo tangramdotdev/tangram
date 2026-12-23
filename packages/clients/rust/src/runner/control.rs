@@ -326,12 +326,38 @@ pub struct Capacity {
 	tangram_serialize::Serialize,
 )]
 pub struct Process {
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 10, skip_serializing_if = "is_default")]
+	pub cacheable: bool,
+
+	#[serde(default, skip_serializing_if = "tg::process::Checksum::is_empty")]
+	#[tangram_serialize(
+		default,
+		id = 11,
+		skip_serializing_if = "tg::process::Checksum::is_empty"
+	)]
+	pub checksum: tg::process::Checksum,
+
+	#[tangram_serialize(id = 12)]
+	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
+
 	/// The permissions the spawner proved on the command roots.
 	#[tangram_serialize(id = 9)]
 	pub command_permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
 
-	#[tangram_serialize(id = 0)]
-	pub data: tg::process::Data,
+	#[tangram_serialize(id = 13)]
+	pub created_at: i64,
+
+	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
+	#[tangram_serialize(default, id = 14, skip_serializing_if = "tg::Principal::is_root")]
+	pub creator: tg::Principal,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 15, skip_serializing_if = "Option::is_none")]
+	pub debug: Option<tg::process::Debug>,
+
+	#[tangram_serialize(id = 16)]
+	pub host: String,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
@@ -359,13 +385,41 @@ pub struct Process {
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "Vec::is_empty")]
 	pub open: Vec<tg::process::control::ServerRequest>,
 
+	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
+	#[tangram_serialize(default, id = 17, skip_serializing_if = "tg::Principal::is_root")]
+	pub owner: tg::Principal,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 4, default, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::process::Id>,
 
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 18, skip_serializing_if = "is_default")]
+	pub retry: bool,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 19, skip_serializing_if = "Option::is_none")]
+	pub sandbox: Option<tg::sandbox::Id>,
+
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 20, skip_serializing_if = "is_default")]
+	pub stderr: tg::process::Stdio,
+
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 21, skip_serializing_if = "is_default")]
+	pub stdin: tg::process::Stdio,
+
+	#[serde(default, skip_serializing_if = "is_default")]
+	#[tangram_serialize(default, id = 22, skip_serializing_if = "is_default")]
+	pub stdout: tg::process::Stdio,
+
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "Option::is_none")]
 	pub token: Option<String>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 23, skip_serializing_if = "Option::is_none")]
+	pub tty: Option<tg::process::Tty>,
 }
 
 #[derive(
@@ -928,6 +982,37 @@ pub struct AbandonBoot {
 
 	#[tangram_serialize(id = 1)]
 	pub id: tg::sandbox::Id,
+}
+
+impl Process {
+	#[must_use]
+	pub fn to_data(&self, id: &tg::process::Id) -> tg::process::Data {
+		tg::process::Data {
+			cacheable: self.cacheable,
+			checksum: self.checksum.clone(),
+			children: None,
+			command: self.command.clone(),
+			created_at: self.created_at,
+			creator: self.creator.clone(),
+			debug: self.debug.clone(),
+			error: None,
+			exit: None,
+			finished_at: None,
+			host: self.host.clone(),
+			id: id.clone(),
+			log: None,
+			output: None,
+			owner: self.owner.clone(),
+			retry: self.retry,
+			sandbox: self.sandbox.clone(),
+			started_at: None,
+			status: tg::process::Status::Queued,
+			stderr: self.stderr.clone(),
+			stdin: self.stdin.clone(),
+			stdout: self.stdout.clone(),
+			tty: self.tty,
+		}
+	}
 }
 
 impl tg::Session {

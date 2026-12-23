@@ -90,7 +90,7 @@ impl Index {
 	pub async fn try_get_cached_processes(
 		&self,
 		command: &tg::object::Id,
-	) -> tg::Result<Vec<(tg::process::Id, index::process::Process, tg::process::Data)>> {
+	) -> tg::Result<Vec<(index::process::Process, tg::process::Data)>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
 			Self::Fdb(index) => index.try_get_cached_processes(command).await,
@@ -277,7 +277,7 @@ impl index::process::Index for Index {
 	async fn try_get_cached_processes(
 		&self,
 		command: &tg::object::Id,
-	) -> tg::Result<Vec<(tg::process::Id, index::process::Process, tg::process::Data)>> {
+	) -> tg::Result<Vec<(index::process::Process, tg::process::Data)>> {
 		self.try_get_cached_processes(command).await
 	}
 

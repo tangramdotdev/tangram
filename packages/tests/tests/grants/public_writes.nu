@@ -26,10 +26,11 @@ let data = {
 	created_at: 0,
 	exit: 0,
 	host: "x86_64-linux",
+	id: $process,
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-tg --token $alice.token put --public --id $process ($data | to json)
+tg --token $alice.token put --public --kind process ($data | to json)
 tg --token $alice.token tag put shared $directory
 tg --token $alice.token tag put --public shared $directory
 tg --token $alice.token index

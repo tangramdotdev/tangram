@@ -16,7 +16,6 @@ impl Component {
 	pub(crate) async fn put_process(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> tg::Result<tg::process::put::Output> {
 		let location = session.local_location(arg.location.as_ref())?;
@@ -25,7 +24,7 @@ impl Component {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-				self.put_process_region(session, id, arg, region).await?
+				self.put_process_region(session, arg, region).await?
 			},
 			tg::Location::Local(_) => {
 				let options = Options {
@@ -35,13 +34,13 @@ impl Component {
 					sequence: 0,
 					store_data: true,
 				};
-				self.put_process_local(session, id, arg, options).await?
+				self.put_process_local(session, arg, options).await?
 			},
 			tg::Location::Remote(tg::location::Remote {
 				name: remote,
 				region,
 			}) => {
-				self.put_process_remote(session, id, arg, remote, region)
+				self.put_process_remote(session, arg, remote, region)
 					.await?
 			},
 		};
@@ -52,14 +51,13 @@ impl Component {
 	pub async fn put_process_local(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 		options: Options,
 	) -> tg::Result<tg::process::put::Output> {
 		tangram_server_process_common::validate_process_data(&arg.data)?;
 		let principal = session.context.principal.clone();
 		let output = self
-			.put_process_local_inner(session, id, arg, principal, options)
+			.put_process_local_inner(session, arg, principal, options)
 			.await?;
 
 		Ok(output)
@@ -72,6 +70,7 @@ impl Component {
 		data: tg::process::Data,
 		options: Options,
 	) -> tg::Result<()> {
+		data.validate_id(id)?;
 		tangram_server_process_common::validate_process_data(&data)?;
 		let principal = tg::Principal::Process(id.clone());
 
@@ -80,7 +79,7 @@ impl Component {
 			location: None,
 			public: false,
 		};
-		self.put_process_local_inner(session, id, entry, principal, options)
+		self.put_process_local_inner(session, entry, principal, options)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to store the finished process"))?;
 
@@ -109,7 +108,6 @@ impl Component {
 	pub(crate) async fn put_process_local_inner(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		mut arg: tg::process::put::Arg,
 		principal: tg::Principal,
 		options: Options,
@@ -124,7 +122,7 @@ impl Component {
 		let now = session.server.clock.unix_timestamp();
 
 		// Associate the outcome objects with their sync for capture.
-		let process_principal = tg::Principal::Process(id.clone());
+		let process_principal = tg::Principal::Process(arg.data.id.clone());
 		if let Some(sync) = &outcome_sync {
 			Self::cache_process_outcome_sync_permissions(
 				session,
@@ -137,6 +135,7 @@ impl Component {
 
 		// Keep the complete referents for capture and strip locations from the stored data.
 		let process_data = arg.data.clone();
+		let id = &process_data.id;
 		let children = arg.data.children.take();
 		arg.data = arg.data.without_location();
 
@@ -308,12 +307,11 @@ impl Component {
 	async fn put_process_region(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 		region: String,
 	) -> tg::Result<tg::process::put::Output> {
 		let client = session.get_region_session(&region).await.map_err(
-			|error| tg::error!(!error, region = %region, %id, "failed to get the region client"),
+			|error| tg::error!(!error, region = %region, id = %arg.data.id, "failed to get the region client"),
 		)?;
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.clone()),
@@ -323,7 +321,7 @@ impl Component {
 			..arg
 		};
 		let output = client
-			.put_process(id, arg)
+			.put_process(arg)
 			.await
 			.map_err(|error| tg::error!(!error, region = %region, "failed to put the process"))?;
 		Ok(output)
@@ -332,7 +330,6 @@ impl Component {
 	async fn put_process_remote(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 		remote: String,
 		region: Option<String>,
@@ -344,7 +341,7 @@ impl Component {
 			.get_remote_session(session, &remote)
 			.await
 			.map_err(
-				|error| tg::error!(!error, remote = %remote, %id, "failed to get the remote client"),
+				|error| tg::error!(!error, remote = %remote, id = %arg.data.id, "failed to get the remote client"),
 			)?;
 
 		let location = region.as_deref().map_or_else(
@@ -360,7 +357,7 @@ impl Component {
 			..arg
 		};
 		let output = client
-			.put_process(id, arg)
+			.put_process(arg)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to put the process"))?;
 		Ok(output)
@@ -370,7 +367,6 @@ impl Component {
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
-		id: &str,
 	) -> tg::Result<http::Response<BoxBody>> {
 		// Get the accept header.
 		let accept = request
@@ -378,19 +374,15 @@ impl Component {
 			.transpose()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the accept header"))?;
 
-		// Parse the process id.
-		let id = id
-			.parse()
-			.map_err(|error| tg::error!(argument, !error, "failed to parse the process id"))?;
-
 		// Get the arg.
 		let arg = request
-			.json()
+			.json::<tg::process::put::Arg>()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
 
 		// Put the process.
-		let output = Box::pin(self.put_process(session, &id, arg))
+		let id = arg.data.id.clone();
+		let output = Box::pin(self.put_process(session, arg))
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
 

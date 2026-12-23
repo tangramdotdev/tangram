@@ -67,10 +67,9 @@ impl tg::instance::Process for tg::Session {
 
 	fn put_process(
 		&self,
-		id: &tg::process::Id,
 		arg: tg::process::put::Arg,
 	) -> impl Future<Output = tg::Result<tg::process::put::Output>> {
-		self.put_process(id, arg)
+		self.put_process(arg)
 	}
 
 	fn try_cancel_process(
