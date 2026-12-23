@@ -1,5 +1,12 @@
 use super::*;
 
+// Keep the registered buffers away from the randomized LMDB mappings on the next runner.
+// Use the lower range on machines with fewer virtual address bits.
+const BUFFER_RANGES: [std::ops::Range<usize>; 2] = [
+	(64_usize << 40)..(72_usize << 40),
+	(128_usize << 30)..(192_usize << 30),
+];
+
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct Detached {
 	pub(super) address: usize,
@@ -43,12 +50,12 @@ impl Handoff {
 		let len = stride
 			.checked_mul(config.queue_count)
 			.ok_or_else(|| Error::other("the buffer size overflowed"))?;
-		let (file, addr, flags, resume) = if let Some((addr, fd, requests)) = restore {
+		let (file, address, resume) = if let Some((addr, fd, requests)) = restore {
 			let file = std::fs::File::from(fd);
 			if file.metadata()?.len() != len as u64 || requests.len() != config.queue_count {
 				return Err(Error::other("the FUSE queue layout changed"));
 			}
-			(file, addr, libc::MAP_FIXED_NOREPLACE, Some(requests))
+			(file, Some(addr), Some(requests))
 		} else {
 			let fd = rustix::fs::memfd_create(
 				c"tangram-fuse",
@@ -62,32 +69,20 @@ impl Handoff {
 					| rustix::fs::SealFlags::GROW
 					| rustix::fs::SealFlags::SEAL,
 			)?;
-			(file, 0, 0, None)
+			(file, None, None)
 		};
-		// SAFETY: The sealed file has the checked length and MAP_FIXED_NOREPLACE never overwrites another mapping.
-		let ptr = unsafe {
-			libc::mmap(
-				addr as *mut _,
-				len,
-				libc::PROT_READ | libc::PROT_WRITE,
-				libc::MAP_SHARED | flags,
-				file.as_raw_fd(),
-				0,
-			)
+		let address = match address {
+			None => Buffers::allocate(&file, len, connection_id)?,
+			Some(address) => Buffers::map(&file, len, address)?,
 		};
-		if ptr == libc::MAP_FAILED {
-			return Err(Error::last_os_error());
-		}
 		let buffers = Arc::new(Buffers {
-			address: ptr as usize,
+			address,
 			file,
 			len,
 			payload,
 			stride,
 		});
-		if addr != 0 && buffers.address != addr {
-			return Err(Error::other("could not restore the FUSE buffer address"));
-		}
+
 		Ok(Self {
 			buffers,
 			connection_id,
@@ -103,6 +98,68 @@ impl Handoff {
 }
 
 impl Buffers {
+	fn allocate(file: &std::fs::File, len: usize, connection_id: u64) -> Result<usize> {
+		// Leave room for the default payload budget and queue headers without mapping unused pages.
+		let stride = len
+			.max(512 << 20)
+			.checked_next_power_of_two()
+			.ok_or_else(|| Error::other("the buffer size overflowed"))?;
+		let mut last_error = None;
+		for range in BUFFER_RANGES {
+			let slots = range.len() / stride;
+			if slots == 0 {
+				continue;
+			}
+
+			// Start each connection in its own slot so concurrent starts and restores need not run in order.
+			let first = usize::try_from(connection_id % slots as u64).unwrap();
+			for offset in 0..slots {
+				let address = range.start + (first + offset) % slots * stride;
+				match Self::map(file, len, address) {
+					Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
+						last_error = Some(error);
+					},
+					Err(error) if error.raw_os_error() == Some(libc::ENOMEM) => {
+						last_error = Some(error);
+						break;
+					},
+					result => return result,
+				}
+			}
+		}
+
+		Err(last_error
+			.unwrap_or_else(|| Error::other("the FUSE buffers exceed the address ranges")))
+	}
+
+	fn map(file: &std::fs::File, len: usize, address: usize) -> Result<usize> {
+		// SAFETY: The sealed file has the checked length and MAP_FIXED_NOREPLACE never overwrites another mapping.
+		let ptr = unsafe {
+			libc::mmap(
+				address as *mut _,
+				len,
+				libc::PROT_READ | libc::PROT_WRITE,
+				libc::MAP_SHARED | libc::MAP_FIXED_NOREPLACE,
+				file.as_raw_fd(),
+				0,
+			)
+		};
+		if ptr == libc::MAP_FAILED {
+			return Err(Error::last_os_error());
+		}
+		if ptr as usize != address {
+			// SAFETY: We own the mapping returned by a kernel that ignored MAP_FIXED_NOREPLACE.
+			unsafe {
+				libc::munmap(ptr, len);
+			}
+			return Err(Error::other(
+				"could not map the FUSE buffers at the requested address",
+			));
+		}
+
+		Ok(address)
+	}
+
 	pub(super) fn slot(&self, qid: u16) -> (*mut sys::fuse_uring_req_header, *mut [u8]) {
 		let offset = usize::from(qid) * self.stride;
 		assert!(offset + self.stride <= self.len);
@@ -179,5 +236,46 @@ impl<P: Provider + Send + Sync + 'static> Server<P> {
 			requests,
 		};
 		Ok((detached, files))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn restore_requires_the_original_slot() {
+		let len = rustix::param::page_size();
+		let config = ring::RingConfig {
+			limits: RequestLimits {
+				max_pages: 1,
+				max_write: len.try_into().unwrap(),
+				payload_size: len,
+				request_buffer_size: len,
+			},
+			queue_count: 1,
+			slots_per_queue: 1,
+			worker_count: 1,
+		};
+		let fd = Arc::new(rustix::event::eventfd(0, EventfdFlags::CLOEXEC).unwrap());
+		let first = Handoff::new(1, fd.clone(), config, None).unwrap();
+		let address = first.buffers.address;
+		assert!(BUFFER_RANGES.iter().any(|range| range.contains(&address)));
+		let file = first.buffers.file.try_clone().unwrap();
+
+		// A new mount can skip an occupied slot, but a restore must never replace it or move.
+		let second = Handoff::new(1, fd.clone(), config, None).unwrap();
+		assert_ne!(address, second.buffers.address);
+		let saved = (address, file.try_clone().unwrap().into(), vec![1]);
+		let error = Handoff::new(1, fd.clone(), config, Some(saved))
+			.err()
+			.unwrap();
+		assert_eq!(error.raw_os_error(), Some(libc::EEXIST));
+
+		// Reclaim the exact address once the old runner releases its mapping.
+		drop(first);
+		let saved = (address, file.into(), vec![1]);
+		let restored = Handoff::new(1, fd, config, Some(saved)).unwrap();
+		assert_eq!(restored.buffers.address, address);
 	}
 }
