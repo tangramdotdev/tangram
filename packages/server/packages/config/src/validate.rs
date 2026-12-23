@@ -46,13 +46,6 @@ impl Config {
 			.service
 			.validate()
 			.map_err(|source| tg::error!(!source, "invalid sync service configuration"))?;
-		if self.authorization.cache.batch_size == 0
-			|| self.authorization.cache.channel_capacity == 0
-		{
-			return Err(tg::error!(
-				"the authorization cache batch size and channel capacity must be greater than zero"
-			));
-		}
 		if self.authentication.cache.capacity != 0
 			&& self.authentication.cache.time_to_live.is_zero()
 		{
@@ -1248,6 +1241,7 @@ impl Config {
 			&self.indexer.archive_queue.write_retry,
 			"indexer archive queue write",
 		)?;
+		validate_retry(&self.node.write_retry, "node write")?;
 		validate_retry(
 			&self.object.put.concurrent_cache_retry,
 			"object put concurrent cache",
@@ -1268,7 +1262,6 @@ impl Config {
 		validate_retry(&self.scheduler.offer_retry, "scheduler offer")?;
 		validate_retry(&self.scheduler.request.retry, "scheduler request")?;
 		validate_retry(&self.sync.retry, "sync")?;
-		validate_retry(&self.verification.write_retry, "verification write")?;
 
 		Ok(())
 	}
@@ -1280,6 +1273,12 @@ impl Config {
 	}
 
 	fn validate_verification(&self) -> tg::Result<()> {
+		let cache = &self.verification.permissions.cache;
+		if cache.batch_size == 0 || cache.channel_capacity == 0 {
+			return Err(tg::error!(
+				"the permission cache batch size and channel capacity must be greater than zero"
+			));
+		}
 		super::verification_search_config(&self.verification.permissions.initial)
 			.validate()
 			.map_err(|error| tg::error!(!error, "invalid initial verification configuration"))?;

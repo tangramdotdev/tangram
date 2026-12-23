@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Revoking an object grant should succeed and remove the grantee's access.
 
-let remote = server spawn --now '2026-01-01T00:00:00Z' --cloud --name remote --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
+let remote = server spawn --now '2026-01-01T00:00:00Z' --cloud --name remote --config { verification: { permissions: { cache: { ttl: 1, named_ttl: 1 } } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json

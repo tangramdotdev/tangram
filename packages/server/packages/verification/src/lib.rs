@@ -59,7 +59,7 @@ impl Component {
 	#[must_use]
 	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
 		Self {
-			cache: store::Cache::new(arg.config.authorization.cache.capacity),
+			cache: store::Cache::new(arg.config.verification.permissions.cache.capacity),
 		}
 	}
 
@@ -166,7 +166,7 @@ impl Component {
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
-		let config = &session.server.config.authorization;
+		let config = &session.server.config.verification.permissions;
 		for item in items.iter_mut() {
 			// Apply unrestricted reads before checking the principal.
 			if (!config.objects || !config.processes)

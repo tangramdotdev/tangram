@@ -95,13 +95,7 @@ impl Component {
 		// Sort the nodes so that parents are written before their children.
 		nodes.sort_by_key(Self::sync_get_database_node_depth);
 
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 		let session = session.clone();
 		let _invalidated_specifiers = tangram_futures::retry(&options, || {

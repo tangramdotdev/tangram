@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Revoking group membership removes a group process grant while the builder keeps independent access.
 
-let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { verification: { permissions: { cache: { ttl: 1, named_ttl: 1 } } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

@@ -44,13 +44,7 @@ impl Component {
 		let component = self.clone();
 		let session = session.clone();
 		let now = session.server.clock.unix_timestamp();
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let user = tangram_futures::retry(&options, || {
 			let arg = arg.clone();
 			let component = component.clone();

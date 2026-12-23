@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A member who did not create a group-owned sandbox loses get, list, and destroy on it once their membership is revoked, while its creator keeps access.
 
-let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { verification: { permissions: { cache: { ttl: 1, named_ttl: 1 } } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

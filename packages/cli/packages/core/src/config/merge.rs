@@ -31,7 +31,6 @@ merge! {
 		advanced: section,
 		archive,
 		authentication: section,
-		authorization: section,
 		billing: section,
 		builtin: section,
 		cache,
@@ -49,6 +48,7 @@ merge! {
 		log,
 		manager,
 		messenger,
+		node: section,
 		object: section,
 		pagination: section,
 		primary_region,
@@ -100,12 +100,12 @@ merge! {
 	super::AuthenticationCache { capacity, time_to_live }
 	super::RootAuthentication { token }
 	super::TokenStrings { previous_secrets, secret, time_to_live }
-	super::Authorization { cache: section, objects, processes }
-	super::AuthorizationCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
+	super::Node { write_retry: section }
+	super::PermissionCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
 	super::Billing { stripe: section }
 	super::Secrets { keys }
-	super::Verification { permissions: section, write_retry: section }
-	super::VerificationPermissions { delay, final_, initial, max_ancestors }
+	super::Verification { delay, permissions: section }
+	super::VerificationPermissions { cache: section, final_, initial, max_ancestors, objects, processes }
 	super::Checkin { blob: section, checkout: section, copy, hash, solve: section }
 	super::CheckinBlob { concurrency }
 	super::CheckinCheckout { batch_size, concurrency }

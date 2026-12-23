@@ -228,7 +228,7 @@ impl Component {
 		authorization: &tangram_server_core::verify::Output,
 		output: &tg::object::get::Output,
 	) -> tg::Result<()> {
-		if !session.server.config.authorization.objects {
+		if !session.server.config.verification.permissions.objects {
 			return Ok(());
 		}
 		let permissions = authorization.permissions;
@@ -578,7 +578,7 @@ impl Component {
 		id: &tg::object::Id,
 		output: &tg::object::get::Output,
 	) -> tg::Result<()> {
-		if !session.server.config.authorization.objects {
+		if !session.server.config.verification.permissions.objects {
 			return Ok(());
 		}
 		let permissions = output

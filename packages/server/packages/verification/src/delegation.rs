@@ -81,7 +81,7 @@ pub(super) async fn verify(
 	let wait = search || !verification.requests.is_empty();
 
 	// Ask live syncs while polling the shared cache before searching any item in the batch.
-	let delay = session.server.config.verification.permissions.delay;
+	let delay = session.server.config.verification.delay;
 	if search && component.cache.shared() {
 		verification.wait_for_search(clock, start + delay).await;
 		verification.merge(items);

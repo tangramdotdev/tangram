@@ -54,18 +54,30 @@ impl Cache {
 			) {
 			return None;
 		}
-		let (sender, receiver) =
-			async_channel::bounded(server.config.authorization.cache.channel_capacity);
+		let (sender, receiver) = async_channel::bounded(
+			server
+				.config
+				.verification
+				.permissions
+				.cache
+				.channel_capacity,
+		);
 		self.sender.set(sender).unwrap();
-		let (reader, reads) =
-			async_channel::bounded(server.config.authorization.cache.channel_capacity);
+		let (reader, reads) = async_channel::bounded(
+			server
+				.config
+				.verification
+				.permissions
+				.cache
+				.channel_capacity,
+		);
 		self.reader.set(reader).unwrap();
 		let server = server.clone();
 		let task = Task::spawn(move |_| async move {
 			tokio::join!(
 				Self::read_task(
 					reads,
-					server.config.authorization.cache.batch_size,
+					server.config.verification.permissions.cache.batch_size,
 					|keys| server
 						.cache
 						.get_permissions_batch(keys, server.clock.unix_timestamp())
@@ -113,7 +125,7 @@ impl Cache {
 	}
 
 	async fn write_task(server: &Server, receiver: async_channel::Receiver<Write>) {
-		let config = &server.config.authorization.cache;
+		let config = &server.config.verification.permissions.cache;
 		let batches = tokio_stream::StreamExt::chunks_timeout(
 			receiver,
 			config.batch_size,
