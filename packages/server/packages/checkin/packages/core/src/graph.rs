@@ -1,7 +1,7 @@
 use {
 	smallvec::SmallVec,
 	std::{
-		collections::{BTreeMap, HashSet},
+		collections::{BTreeMap, BTreeSet, HashSet},
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
@@ -11,11 +11,11 @@ use {
 #[derive(Clone, Debug, Default)]
 pub struct Graph {
 	pub artifacts: im::HashMap<tg::artifact::Id, usize, tg::id::BuildHasher>,
+	pub dependencies: BTreeSet<tg::object::Id>,
 	pub ids: im::HashMap<tg::object::Id, SmallVec<[usize; 1]>, tg::id::BuildHasher>,
 	pub next: usize,
 	pub nodes: im::OrdMap<usize, Box<Node>>,
 	pub paths: PathTrie<usize>,
-	pub tokens: BTreeMap<tg::object::Id, tg::authorization::Tokens>,
 }
 
 #[derive(Clone, Debug)]

@@ -1,7 +1,7 @@
 use {
 	super::{Indexer, partition},
 	futures::{FutureExt as _, future},
-	std::{collections::BTreeMap, ops::ControlFlow},
+	std::{collections::BTreeSet, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_index::{
@@ -144,17 +144,14 @@ impl Indexer {
 		context.token = None;
 		let session = self.server.session(&context);
 
-		let mut pending = BTreeMap::new();
-		let mut stack = Vec::new();
-		let mut visited = BTreeMap::new();
-		for root in arg.roots.iter().rev().cloned() {
-			push_root(&mut pending, &mut stack, &visited, root);
-		}
+		let mut stack = arg.roots.iter().rev().cloned().collect::<Vec<_>>();
+		let mut visited = BTreeSet::new();
 		// Capture the permissions of each root, and descend into its children unless its permissions cover its subtree or its search is exhausted, in which case the capture keeps what the search found.
 		let mut error = None;
-		while let Some(id) = stack.pop() {
-			let root = pending.remove(&id).unwrap();
-			visited.insert(root.node.clone(), root.clone());
+		while let Some(root) = stack.pop() {
+			if !visited.insert(root.node.clone()) {
+				continue;
+			}
 			let requested = requested_permissions(&root.node)?;
 			let output = match session.authorize(root.clone(), requested).boxed().await {
 				Ok(output) => output,
@@ -184,10 +181,7 @@ impl Indexer {
 					continue;
 				},
 			};
-			for mut child in children.into_iter().rev() {
-				child.options.tokens.inherit(&root.options.tokens);
-				push_root(&mut pending, &mut stack, &visited, child);
-			}
+			stack.extend(children.into_iter().rev());
 		}
 		// Capture the entry again if reading or writing the index failed.
 		if let Some(error) = error {
@@ -277,28 +271,6 @@ impl Indexer {
 			tangram_server_core::checkpoint!(self.server, name, process = %arg.resource, %resource)
 				.await;
 		}
-	}
-}
-
-fn push_root(
-	pending: &mut BTreeMap<tg::Id, tg::Referent<tg::Id>>,
-	stack: &mut Vec<tg::Id>,
-	visited: &BTreeMap<tg::Id, tg::Referent<tg::Id>>,
-	mut root: tg::Referent<tg::Id>,
-) {
-	if let Some(previous) = visited.get(&root.node) {
-		let mut merged = previous.clone();
-		merged.options.tokens.inherit(&root.options.tokens);
-		if merged.options.tokens == previous.options.tokens {
-			return;
-		}
-		root = merged;
-	}
-	if let Some(previous) = pending.get_mut(&root.node) {
-		previous.options.tokens.inherit(&root.options.tokens);
-	} else {
-		stack.push(root.node.clone());
-		pending.insert(root.node.clone(), root);
 	}
 }
 

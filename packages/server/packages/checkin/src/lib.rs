@@ -294,7 +294,7 @@ impl Component {
 					};
 
 				// Create and send the output.
-				let mut options = tg::referent::Options::with_path(path);
+				let options = tg::referent::Options::with_path(path);
 				let permission = if object_permissions.contains(Set::SUBTREE) {
 					tg::authorization::permission::object::Permission::Subtree
 				} else {
@@ -317,21 +317,6 @@ impl Component {
 						Some(expires_at),
 					)
 					.await;
-				let token = match session.server.components.authorization.create_token(
-					&session,
-					id.clone().into(),
-					vec![tg::authorization::Permission::Object(permission)],
-					expires_at,
-				) {
-					Ok(token) => token,
-					Err(error) => {
-						progress.error(error);
-						return;
-					},
-				};
-				if let Some(token) = token {
-					options.tokens.insert_local_authorization(token);
-				}
 				let referent = tg::Referent { node: id, options };
 				let output = tg::checkin::Output { artifact: referent };
 				progress.output(output);
@@ -347,47 +332,6 @@ impl Component {
 		Ok(stream)
 	}
 
-	pub(crate) fn checkin_merge_object_token(
-		session: &Session,
-		graph: &mut Graph,
-		next: usize,
-		id: &tg::object::Id,
-		token: &tg::authorization::Token,
-	) {
-		if token.body.resource != tg::Id::from(id.clone())
-			|| !session
-				.server
-				.components
-				.authorization
-				.verify_token(session, token)
-		{
-			return;
-		}
-
-		// Verify tokens with a subject together before propagating permissions through the graph.
-		if token.body.has_subject() {
-			graph
-				.tokens
-				.entry(id.clone())
-				.or_default()
-				.insert_local_authorization(token.clone());
-			return;
-		}
-
-		let object_permissions = Self::checkin_object_token_permissions(token);
-		Self::checkin_merge_object_permissions(graph, next, id, object_permissions);
-	}
-
-	fn checkin_object_token_permissions(token: &tg::authorization::Token) -> Set {
-		let mut permissions = Set::empty();
-		for permission in &token.body.permissions {
-			if let tg::authorization::Permission::Object(permission) = permission {
-				permissions.insert(Set::from_permission(*permission));
-			}
-		}
-		permissions
-	}
-
 	async fn checkin_verify_object_permissions(
 		session: &Session,
 		graph: &mut Graph,
@@ -396,14 +340,14 @@ impl Component {
 	) -> tg::Result<()> {
 		let mut ids = Vec::new();
 		let mut args = Vec::new();
-		for (id, tokens) in std::mem::take(&mut graph.tokens) {
+		for id in std::mem::take(&mut graph.dependencies) {
 			let mut permissions = Set::NODE;
 			permissions.insert(Set::SUBTREE);
 			permissions.remove(graph.object_permissions(&id));
 			if permissions.is_empty() {
 				continue;
 			}
-			let resource = tg::Referent::with_node_and_tokens(id.clone(), tokens);
+			let resource = tg::Referent::with_node(id.clone());
 			let permissions = tg::authorization::permission::Set::Object(permissions);
 			ids.push(id);
 			args.push((

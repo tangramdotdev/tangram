@@ -119,14 +119,10 @@ impl Component {
 		};
 		let resources = children.iter().cloned().map(tg::Id::from).collect();
 		let subtrees = session.cached_subtrees(resources).await;
-		let permission = if Self::post_object_batch_authorize(
-			session,
-			&arg.children,
-			&subtrees,
-			&children,
-			&BTreeSet::new(),
-			&BTreeSet::new(),
-		) {
+		let permission = if children
+			.iter()
+			.all(|child| subtrees.contains(&tg::Id::from(child.clone())))
+		{
 			tg::authorization::permission::object::Permission::Subtree
 		} else {
 			tg::authorization::permission::object::Permission::Node

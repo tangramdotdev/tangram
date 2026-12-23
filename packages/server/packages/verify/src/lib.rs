@@ -37,7 +37,6 @@ struct Item {
 	stored: tg::storage::Set,
 	syncs: Vec<ProvenSync>,
 	target: tg::authorization::permission::Set,
-	tokens: Vec<tg::authorization::Token>,
 }
 
 impl Component {
@@ -123,28 +122,6 @@ impl Component {
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
 		for item in items.iter_mut() {
-			// Prove the permissions of the exact unconditional tokens.
-			if let tg::Selector::Id(id) = &item.resource {
-				let (exact, other) = std::mem::take(&mut item.tokens)
-					.into_iter()
-					.partition::<Vec<_>, _>(|token| {
-						token.body.resource == *id && !token.body.has_subject()
-					});
-				item.tokens = other;
-				for token in exact {
-					if !session
-						.server
-						.components
-						.authorization
-						.verify_token(session, &token)
-					{
-						continue;
-					}
-					item.insert_body(&token.body);
-					item.bodies.push(token.body);
-				}
-			}
-
 			// Prove the permissions that the principal has on every resource or on its own resource.
 			if subject.is_none()
 				&& (matches!(item.principal, tg::Principal::Root)
@@ -271,35 +248,16 @@ impl Component {
 		positions: &[usize],
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
-		// Collect the bodies of the remaining valid tokens of the unproven items.
 		if positions.is_empty() {
 			return Ok(());
 		}
 		for position in positions {
 			let item = &mut items[*position];
-			for token in std::mem::take(&mut item.tokens) {
-				if !token.body.has_subject()
-					&& session
-						.server
-						.components
-						.authorization
-						.verify_token(session, &token)
-				{
-					item.bodies.push(token.body);
-				}
-			}
-			let token_resource = item
-				.bodies
-				.iter()
-				.map(|body| body.resource.to_string())
-				.collect::<Vec<_>>()
-				.join(",");
 			tangram_server_core::checkpoint!(
 				session.server,
 				"verification.index",
 				resource = %item.resource,
 				storage = !item.stored.contains(item.storage),
-				token_resource,
 			)
 			.await;
 		}
@@ -735,7 +693,7 @@ impl Item {
 			principal,
 			resource,
 			storage,
-			tokens,
+			tokens: _,
 			trusted,
 		} = arg;
 		let required = required.unwrap_or(requested);
@@ -753,11 +711,7 @@ impl Item {
 		};
 
 		// Verification for a specified subject must not borrow the caller's authority.
-		let (tokens, trusted) = if subject.is_some() {
-			(Vec::new(), None)
-		} else {
-			(tokens, trusted)
-		};
+		let trusted = if subject.is_some() { None } else { trusted };
 
 		let mut item = Self {
 			bodies: Vec::new(),
@@ -773,7 +727,6 @@ impl Item {
 			stored: storage.empty_like(),
 			syncs: Vec::new(),
 			target,
-			tokens,
 		};
 
 		// Prove the empty permissions and the trusted permissions.

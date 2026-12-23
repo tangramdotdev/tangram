@@ -41,13 +41,6 @@ pub trait Component: crate::Component {
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures>;
 
-	fn add_permanent_token_to_object_reference<'a>(
-		&'a self,
-		session: &'a Session,
-		reference: &'a mut tg::Reference,
-		resource: &'a tg::artifact::Id,
-	) -> tg::Result<()>;
-
 	fn add_tokens_to_module_data<'a>(
 		&'a self,
 		module: &'a mut tg::module::Data,
@@ -65,20 +58,6 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		owner: Option<&'a tg::Principal>,
 	) -> BoxFuture<'a, tg::Result<()>>;
-
-	fn authorize_token<'a>(
-		&'a self,
-		session: &'a Session,
-		resource: &'a tg::Selector<tg::Id>,
-		permissions: tg::authorization::permission::Set,
-		token: &'a tg::authorization::Token,
-	) -> bool;
-
-	fn create_permanent_object_token<'a>(
-		&'a self,
-		session: &'a Session,
-		resource: &'a tg::artifact::Id,
-	) -> tg::Result<Option<tg::authorization::Token>>;
 
 	fn create_read_token<'a>(
 		&'a self,
