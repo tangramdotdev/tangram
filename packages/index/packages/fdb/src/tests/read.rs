@@ -45,22 +45,22 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		set.insert(tg::authorization::permission::object::Set::NODE);
 		set.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(set);
-		let grants = vec![
-			grant(
+		let entries = vec![
+			entry(
 				&granted,
 				tg::authorization::permission::object::Permission::Subtree,
 			),
-			grant(
+			entry(
 				&resource,
 				tg::authorization::permission::object::Permission::Node,
 			),
 		];
-		let arg = tangram_index::verify::Arg {
+		let arg = tangram_server_verification::Arg {
+			entries,
 			requested: permissions,
 			required: permissions,
 			resource: tg::Selector::Id(resource.into()),
 			subject: None,
-			grants,
 		};
 		let args = [arg];
 		let config = tangram_index::verify::Config::default();
@@ -131,20 +131,20 @@ fn tree(
 	(id, objects)
 }
 
-fn grant(
+fn entry(
 	resource: &tg::object::Id,
 	permission: tg::authorization::permission::object::Permission,
-) -> tg::authorization::Grant {
+) -> (tg::Id, tangram_server_verification::Entry) {
 	let permissions = vec![tg::authorization::Permission::Object(permission)];
 	let resource = resource.clone().into();
-	tg::authorization::Grant {
-		expires_at: i64::MAX,
-		permissions,
+	(
 		resource,
-		root: None,
-		subject: None,
-		sync: None,
-	}
+		tangram_server_verification::Entry {
+			expires_at: i64::MAX,
+			permissions,
+			sync: None,
+		},
+	)
 }
 
 async fn drain(index: &Index) {

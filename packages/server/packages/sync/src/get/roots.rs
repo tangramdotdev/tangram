@@ -10,13 +10,16 @@ use {
 		authorization::{Subject, permission::object::Set},
 		object::Id,
 		prelude::*,
+		sync::{GetMessage, PutRootMessage},
+	},
+	tangram_index::prelude::*,
+	tangram_server_core::{
+		Session,
 		sync::{
-			GetMessage, PutRootMessage,
+			Submission,
 			service::{ObjectOutput, Output, VerifyArg},
 		},
 	},
-	tangram_index::prelude::*,
-	tangram_server_core::{Session, sync::Submission},
 	tangram_server_service::Reply,
 	tokio::sync::{mpsc, oneshot},
 };
@@ -94,7 +97,7 @@ pub(crate) enum Event {
 #[derive(Default)]
 struct Roots {
 	changed: BTreeSet<Id>,
-	delegations: BTreeMap<Key, Vec<tg::authorization::Grant>>,
+	delegations: BTreeMap<Key, Vec<tangram_cache::permission::Entry>>,
 	dependents: BTreeMap<Id, BTreeSet<Key>>,
 	graph: Arc<Mutex<Graph>>,
 	lifetime: i64,
@@ -741,7 +744,7 @@ impl Roots {
 		}
 		let storage = self.graph.lock().unwrap().stored(&id);
 		let output = Output::Object(ObjectOutput {
-			grants: Vec::new(),
+			entries: Vec::new(),
 			permissions,
 			storage,
 		});
@@ -812,13 +815,13 @@ impl Roots {
 		let Ok(principal) = key.1.try_to_principal() else {
 			return;
 		};
-		let entries = sync_permissions(session, sync, &principal, &key.0, now).await;
-		let mut grants = Vec::new();
-		for grant in entries {
-			let Some(source) = &grant.subject else {
+		let permissions = sync_permissions(session, sync, &principal, &key.0, now).await;
+		let mut entries = Vec::new();
+		for entry in permissions {
+			let Some(sync) = &entry.sync else {
 				continue;
 			};
-			if !grant.authorizes(tg::authorization::Permission::Object(
+			if !entry.authorizes(tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)) {
 				continue;
@@ -827,42 +830,44 @@ impl Roots {
 				.graph
 				.lock()
 				.unwrap()
-				.delegated(&key.0, &grant, now)
+				.delegated(&key.0, &entry, now)
 				.contains(Set::SUBTREE)
 			{
 				self.finish(key.clone(), true, now);
 				return;
 			}
-			if source != &key.1 || grant.root.is_some() {
-				grants.push(grant);
+			if sync.subject != key.1 || sync.root.is_some() {
+				entries.push(entry);
 			}
 		}
-		if grants.is_empty() {
+		if entries.is_empty() {
 			return;
 		}
-		for id in
-			std::iter::once(&key.0).chain(grants.iter().filter_map(|grant| grant.root.as_ref()))
-		{
+		for id in std::iter::once(&key.0).chain(
+			entries
+				.iter()
+				.filter_map(|entry| entry.sync.as_ref()?.root.as_ref()),
+		) {
 			self.dependents
 				.entry(id.clone())
 				.or_default()
 				.insert(key.clone());
 		}
-		self.delegations.insert(key.clone(), grants);
+		self.delegations.insert(key.clone(), entries);
 	}
 
 	fn update_delegation(&mut self, key: &Key, now: i64) {
-		let Some(grants) = self.delegations.get(key) else {
+		let Some(entries) = self.delegations.get(key) else {
 			return;
 		};
-		let proven = grants.iter().any(|grant| {
+		let proven = entries.iter().any(|entry| {
 			self.graph
 				.lock()
 				.unwrap()
-				.delegated(&key.0, grant, now)
+				.delegated(&key.0, entry, now)
 				.contains(Set::SUBTREE)
 		});
-		if !proven && grants.iter().any(|grant| grant.expires_at >= now) {
+		if !proven && entries.iter().any(|entry| entry.expires_at >= now) {
 			return;
 		}
 		self.remove_delegation(key);
@@ -872,12 +877,14 @@ impl Roots {
 	}
 
 	fn remove_delegation(&mut self, key: &Key) {
-		let Some(grants) = self.delegations.remove(key) else {
+		let Some(entries) = self.delegations.remove(key) else {
 			return;
 		};
-		for id in
-			std::iter::once(&key.0).chain(grants.iter().filter_map(|grant| grant.root.as_ref()))
-		{
+		for id in std::iter::once(&key.0).chain(
+			entries
+				.iter()
+				.filter_map(|entry| entry.sync.as_ref()?.root.as_ref()),
+		) {
 			if let Some(keys) = self.dependents.get_mut(id) {
 				keys.remove(key);
 				if keys.is_empty() {
@@ -1008,7 +1015,7 @@ async fn sync_permissions(
 	principal: &tg::Principal,
 	id: &Id,
 	now: i64,
-) -> Vec<tg::authorization::Grant> {
+) -> Vec<tangram_cache::permission::Entry> {
 	let arg = tangram_server_core::verify::Arg::new(id.clone())
 		.optional(tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
@@ -1030,13 +1037,10 @@ async fn sync_permissions(
 		.syncs
 		.into_iter()
 		.filter(|entry| &entry.sync == sync && entry.expires_at > now)
-		.map(|entry| tg::authorization::Grant {
+		.map(|entry| tangram_cache::permission::Entry {
 			expires_at: entry.expires_at,
 			permissions: entry.permissions.iter().collect(),
-			resource: id.clone().into(),
-			root: entry.root,
-			subject: Some(entry.subject),
-			sync: Some(entry.sync),
+			sync: Some(entry.to_cache()),
 		})
 		.collect()
 }

@@ -42,11 +42,11 @@ async fn bounded(kind: Kind) {
 	let user = tg::authorization::Subject::User(tg::user::Id::new());
 	let permissions = tg::authorization::permission::Set::from_permission(node);
 	let arg = Arg {
+		entries: Vec::new(),
 		requested: permissions,
 		required: permissions,
 		resource: tg::Selector::Id(resource.clone()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let config = Config {
 		permissions: tangram_index::verify::PermissionsConfig {

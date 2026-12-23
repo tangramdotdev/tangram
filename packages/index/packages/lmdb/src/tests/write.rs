@@ -1200,12 +1200,12 @@ async fn concurrent_identical_process_puts_grant_both_callers() {
 	let (first, second) = tokio::join!(put_process(&index, first), put_process(&index, second));
 	first.unwrap();
 	second.unwrap();
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(id.into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let mut granted = 0;
 	for principal in [alice, bob] {
@@ -1247,12 +1247,12 @@ async fn identical_sandbox_put_grants_permissions_after_comparison() {
 		version: None,
 	}];
 	arg.principal = principal.clone();
-	let verify = tangram_index::verify::Arg {
+	let verify = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(id.into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 
 	for complete in [false, true] {
@@ -1509,12 +1509,12 @@ async fn sandbox_rejection_preserves_permissions_and_unrelated_writes() {
 			.as_deref(),
 		Some("conflict")
 	);
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(existing.into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let output = tangram_server_verification::verify_batch(
 		&index,
@@ -1650,12 +1650,12 @@ async fn process_rejection_skips_its_captures() {
 	assert!(matches!(&results[0], Ok(Err(_))));
 
 	// Verify that the subject did not receive the permission.
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(object.into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let output = tangram_server_verification::verify_batch(
 		&index,
@@ -1699,12 +1699,12 @@ async fn process_acceptance_puts_its_captures() {
 	assert!(matches!(&results[0], Ok(Ok(_))));
 
 	// Verify that the subject received the permission.
-	let arg = tangram_index::verify::Arg {
+	let arg = tangram_server_verification::Arg {
+		entries: Vec::new(),
 		requested: permission.into(),
 		required: permission.into(),
 		resource: tg::Selector::Id(object.into()),
 		subject: None,
-		grants: Vec::new(),
 	};
 	let output = tangram_server_verification::verify_batch(
 		&index,

@@ -8,7 +8,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::Outcome,
-		verify::{Arg, Output, Sync},
+		verify::{Arg as VerifyArg, Output, Sync},
 	},
 };
 
@@ -21,7 +21,10 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use self::batch::{verify_batch, verify_batch_with_principals};
+pub use {
+	self::batch::{Arg, verify_batch, verify_batch_with_principals},
+	tangram_cache::permission::Entry,
+};
 
 /// The component.
 pub struct Component {
@@ -37,9 +40,9 @@ struct Authorization {
 #[derive(Clone)]
 struct Item {
 	ancestors: Vec<tg::object::Id>,
+	entries: Vec<Entry>,
 	error: Option<tg::Error>,
 	exhausted: bool,
-	grants: Vec<tg::authorization::Grant>,
 	ignore_sync_errors: bool,
 	indexed: Proofs,
 	principal: tg::Principal,
@@ -63,7 +66,7 @@ impl Component {
 	async fn verify_batch(
 		&self,
 		session: &Session,
-		args: Vec<(tg::authorization::Subject, Arg)>,
+		args: Vec<(tg::authorization::Subject, VerifyArg)>,
 	) -> tg::Result<Vec<Output>> {
 		// Batch checks with the same search and sync settings, retaining the input order.
 		let mut groups = std::collections::BTreeMap::new();
@@ -371,7 +374,7 @@ impl Component {
 		items: &[Item],
 		positions: &[usize],
 		subject: Option<&tg::authorization::Subject>,
-	) -> (Vec<usize>, Vec<(tg::Principal, tangram_index::verify::Arg)>) {
+	) -> (Vec<usize>, Vec<(tg::Principal, Arg)>) {
 		// Search for the missing required permissions, and for the missing optional permissions in the same search.
 		let mut args = Vec::new();
 		let mut search_positions = Vec::new();
@@ -383,12 +386,12 @@ impl Component {
 			}
 			let mut requested = item.requested;
 			requested.remove(item.permissions());
-			let arg = tangram_index::verify::Arg {
+			let arg = Arg {
+				entries: item.search_entries(),
 				requested,
 				required,
 				resource: item.resource.clone(),
 				subject: subject.cloned(),
-				grants: item.grants.clone(),
 			};
 			args.push((item.principal.clone(), arg));
 			search_positions.push(*position);
@@ -589,12 +592,12 @@ impl Component {
 			);
 		}
 		let subtree = tg::authorization::permission::Set::Process(subtree);
-		let arg = tangram_index::verify::Arg {
+		let arg = Arg {
+			entries: item.search_entries(),
 			requested: subtree,
 			required: subtree,
 			resource: tg::Selector::Id(parent.into()),
 			subject: subject.cloned(),
-			grants: item.grants.clone(),
 		};
 		let output = batch::search(lookup, vec![(item.principal.clone(), arg)], config)
 			.await?
@@ -725,8 +728,8 @@ impl Component {
 }
 
 impl Item {
-	fn new(arg: Arg, principal: tg::Principal) -> tg::Result<Self> {
-		let Arg {
+	fn new(arg: VerifyArg, principal: tg::Principal) -> tg::Result<Self> {
+		let VerifyArg {
 			ancestors,
 			ignore_sync_errors,
 			optional,
@@ -758,9 +761,9 @@ impl Item {
 			storage.unwrap_or_else(|| tangram_server_core::verify::empty_storage(requested));
 		let mut item = Self {
 			ancestors,
+			entries: Vec::new(),
 			error: None,
 			exhausted: false,
-			grants: Vec::new(),
 			ignore_sync_errors,
 			indexed: Proofs::default(),
 			principal,
@@ -844,19 +847,30 @@ impl Item {
 		self.proofs.insert(self.requested, output);
 	}
 
-	fn insert_grant(&mut self, grant: &tg::authorization::Grant) {
+	fn search_entries(&self) -> Vec<(tg::Id, Entry)> {
+		let tg::Selector::Id(resource) = &self.resource else {
+			return Vec::new();
+		};
+		self.entries
+			.iter()
+			.cloned()
+			.map(|entry| (resource.clone(), entry))
+			.collect()
+	}
+
+	fn insert_entry(&mut self, entry: &Entry) {
 		let mut permissions = self.requested.empty_like();
 		for permission in self
 			.requested
 			.iter()
-			.filter(|permission| grant.authorizes(*permission))
+			.filter(|permission| entry.authorizes(*permission))
 		{
 			permissions.insert(tg::authorization::permission::Set::from_permission(
 				permission,
 			));
 		}
 		let output = Authorization {
-			expires_at: Some(grant.expires_at),
+			expires_at: Some(entry.expires_at),
 			permissions,
 		};
 		self.proofs.insert(self.requested, output);
@@ -912,7 +926,7 @@ impl tangram_server_core::verify::Component for Component {
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,
-		args: Vec<(tg::authorization::Subject, Arg)>,
+		args: Vec<(tg::authorization::Subject, VerifyArg)>,
 	) -> BoxFuture<'a, tg::Result<Vec<Output>>> {
 		self.verify_batch(session, args).boxed()
 	}

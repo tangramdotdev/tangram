@@ -14,8 +14,6 @@ use {
 #[cfg(test)]
 mod tests;
 
-pub mod service;
-
 pub const REGION_SECRET_HEADER: &str = "x-tangram-region-secret";
 
 pub const CONTENT_TYPE: &str = "application/vnd.tangram.sync";

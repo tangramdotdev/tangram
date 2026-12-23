@@ -87,8 +87,8 @@ pub(super) struct Search {
 	pending_nodes: HashMap<tg::Id, PendingAncestorNode>,
 	principal: tg::Principal,
 	queues: BTreeMap<usize, VecDeque<AncestorTask>>,
-	grant_subject: Option<tg::authorization::Subject>,
-	grants: Vec<tg::authorization::Grant>,
+	entry_subject: Option<tg::authorization::Subject>,
+	entries: Vec<(tg::Id, crate::Entry)>,
 	unresolved: HashSet<Key>,
 	visited: HashSet<Key>,
 	visited_delegations: HashSet<(Key, tg::Id)>,
@@ -133,7 +133,7 @@ impl Search {
 		config: crate::batch::SearchConfig,
 		principal: &tg::Principal,
 		roots: &[Key],
-		grants: Vec<tg::authorization::Grant>,
+		entries: Vec<(tg::Id, crate::Entry)>,
 		state: &mut State,
 	) -> Self {
 		let verification_revision = state.verification_revision();
@@ -167,8 +167,8 @@ impl Search {
 			pending_nodes: HashMap::new(),
 			principal: principal.clone(),
 			queues,
-			grant_subject: state.grant_subject().cloned(),
-			grants,
+			entry_subject: state.entry_subject().cloned(),
+			entries,
 			unresolved,
 			visited,
 			visited_delegations: HashSet::new(),
@@ -681,7 +681,7 @@ impl Search {
 	}
 
 	fn queue_node_checks(&mut self, depth: usize, key: &Key) -> tg::Result<()> {
-		if key.2 != self.grant_subject {
+		if key.2 != self.entry_subject {
 			self.queue_checks(depth, key, Vec::new());
 			return Ok(());
 		}
@@ -692,17 +692,17 @@ impl Search {
 				let parent_permission = tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				);
-				for grant in &self.grants {
-					let Ok(parent) = tg::object::Id::try_from(grant.resource.clone()) else {
+				for (id, entry) in &self.entries {
+					let Ok(parent) = tg::object::Id::try_from(id.clone()) else {
 						continue;
 					};
-					if !grant.authorizes(parent_permission) || parent == object {
+					if !entry.authorizes(parent_permission) || parent == object {
 						continue;
 					}
 					let dependency = (
 						tg::Id::from(parent.clone()),
 						parent_permission,
-						self.grant_subject.clone(),
+						self.entry_subject.clone(),
 					);
 					let check = crate::batch::Check::ObjectChild {
 						child: object.clone(),
@@ -1061,11 +1061,11 @@ impl Search {
 				},
 				_ => false,
 			};
-		let grant_permissions = key.2 == self.grant_subject
+		let entry_permissions = key.2 == self.entry_subject
 			&& self
-				.grants
+				.entries
 				.iter()
-				.any(|grant| &grant.resource == resource && grant.authorizes(*permission));
+				.any(|(id, entry)| id == resource && entry.authorizes(*permission));
 		if matches!(
 			permission,
 			tg::authorization::Permission::Process(_)
@@ -1089,7 +1089,7 @@ impl Search {
 				.is_some_and(|principal| matches!(principal, tg::Principal::Root))
 		{
 			state.verify_ancestor_or_descendant(key.clone());
-		} else if grant_permissions {
+		} else if entry_permissions {
 			let expires_at = self.source_expiration(key).unwrap();
 			state.verify_with_expiration(key.clone(), expires_at);
 		}
@@ -1577,8 +1577,8 @@ impl Search {
 		if let tg::Principal::Process(process) = &self.principal {
 			processes.insert(process.clone());
 		}
-		for grant in &self.grants {
-			if let Ok(process) = tg::process::Id::try_from(grant.resource.clone()) {
+		for (id, _) in &self.entries {
+			if let Ok(process) = tg::process::Id::try_from(id.clone()) {
 				processes.insert(process);
 			}
 		}
@@ -1591,7 +1591,7 @@ impl Search {
 	}
 
 	fn source_expiration(&self, key: &Key) -> Option<i64> {
-		if key.2 != self.grant_subject {
+		if key.2 != self.entry_subject {
 			return None;
 		}
 		if key.2.is_none()
@@ -1601,10 +1601,10 @@ impl Search {
 		{
 			return Some(i64::MAX);
 		}
-		self.grants
+		self.entries
 			.iter()
-			.filter(|grant| grant.resource == key.0 && grant.authorizes(key.1))
-			.map(|grant| grant.expires_at)
+			.filter(|(id, entry)| *id == key.0 && entry.authorizes(key.1))
+			.map(|(_, entry)| entry.expires_at)
 			.max()
 	}
 
