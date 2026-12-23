@@ -170,7 +170,7 @@ impl Queue {
 	pub fn resolve(&self, specifier: &tg::Specifier, id: Option<tg::Id>) -> tg::Result<()> {
 		let mut graph = self.graph.lock().unwrap();
 		let request = graph
-			.resolve_remote_selector(specifier)
+			.resolve_remote_selector(specifier, id.as_ref())
 			.ok_or_else(|| tg::error!(%specifier, "missing the selector request"))?;
 		let Some(id) = id else {
 			return Ok(());
@@ -583,8 +583,7 @@ impl Component {
 				continue;
 			}
 
-			let ancestors = graph.ancestors(&node.id.clone().into()).to_vec();
-			let resource = tg::node::Arg::new(node.id.clone(), ancestors);
+			let resource = graph.resource(node.id.clone());
 			authorization_args.push((
 				position,
 				session.context.principal.clone(),
@@ -789,7 +788,7 @@ impl Component {
 				continue;
 			}
 
-			authorization_args.push((node.id.clone(), requested));
+			authorization_args.push((graph.resource(node.id.clone()), requested));
 		}
 
 		// Authorize only the nodes the destination still needs.
@@ -799,7 +798,7 @@ impl Component {
 					.graph
 					.lock()
 					.unwrap()
-					.process_remote_available(resource)
+					.process_remote_available(&resource.node)
 			});
 			if authorization_args.is_empty() {
 				break;
@@ -821,13 +820,13 @@ impl Component {
 				outputs
 			} else {
 				for (resource, _) in &authorization_args {
-					self.sync_put_pending(state, resource.clone().into())
+					self.sync_put_pending(state, resource.node.clone().into())
 						.await?;
 				}
 				let available = state.wait_remote(|graph| {
 					authorization_args
 						.iter()
-						.any(|(resource, _)| graph.process_remote_available(resource))
+						.any(|(resource, _)| graph.process_remote_available(&resource.node))
 				});
 				tokio::select! {
 					biased;
@@ -838,10 +837,10 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
 			for ((resource, _), output) in std::iter::zip(&authorization_args, outputs) {
 				let mut graph = state.graph.lock().unwrap();
-				if graph.process_remote_available(resource) {
+				if graph.process_remote_available(&resource.node) {
 					continue;
 				}
-				graph.update_process_local_permissions(resource, output.permissions);
+				graph.update_process_local_permissions(&resource.node, output.permissions);
 			}
 			break;
 		}

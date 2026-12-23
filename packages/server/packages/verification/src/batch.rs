@@ -385,6 +385,26 @@ pub(crate) fn permissions_in_search_order(
 	ordered
 }
 
+pub(crate) fn permission_for_principal(
+	resource: &tg::Id,
+	permission: tg::authorization::Permission,
+) -> tg::Result<tg::authorization::Permission> {
+	// A read permission on a process or sandbox depends on read on a group or organization principal, and every other permission depends on write on the principal.
+	let read = match permission {
+		tg::authorization::Permission::Process(permission) => {
+			permission != tg::authorization::permission::process::Permission::Parent
+		},
+		tg::authorization::Permission::Sandbox(permission) => {
+			permission == tg::authorization::permission::sandbox::Permission::Node
+		},
+		_ => false,
+	};
+	if read && let Some(permission) = principal_read_permission_for_resource(resource) {
+		return Ok(permission);
+	}
+	write_permission_for_resource(resource)
+}
+
 pub(crate) fn permission_for_named_parent(
 	parent: &tg::Id,
 	permission: tg::authorization::Permission,

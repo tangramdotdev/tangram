@@ -61,9 +61,9 @@ impl Component {
 		arg: &tg::resolve::Arg,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let output = self
-			.try_resolve_with_selector(
+			.try_resolve_with_selector_inner(
 				session,
-				&tg::Selector::Id(id.clone()),
+				&tg::node::Arg::new(tg::Selector::Id(id.clone()), options.ancestors.clone()),
 				options.location.as_ref(),
 				arg.cached,
 				arg.time_to_live,
@@ -334,9 +334,12 @@ impl Component {
 		if !pattern.is_empty() && !pattern.contains_operators() {
 			let specifier = pattern.to_specifier();
 			let output = self
-				.try_resolve_with_selector(
+				.try_resolve_with_selector_inner(
 					session,
-					&tg::Selector::Specifier(specifier.clone()),
+					&tg::node::Arg::new(
+						tg::Selector::Specifier(specifier.clone()),
+						options.ancestors.clone(),
+					),
 					options.location.as_ref(),
 					cached,
 					time_to_live,

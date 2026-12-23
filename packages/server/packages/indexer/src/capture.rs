@@ -150,7 +150,7 @@ impl Indexer {
 		// Capture the permissions of each root, and descend into its children unless its permissions cover its subtree or its search is exhausted, in which case the capture keeps what the search found.
 		let mut error = None;
 		while let Some(root) = stack.pop() {
-			// Check another path to a shared object without repeating the permission search.
+			// Check another path to a shared node without repeating the permission search.
 			let previous = visited.get(&root.node).copied();
 			let Some(verification) = capture_verification(&root, previous)? else {
 				continue;
@@ -166,7 +166,11 @@ impl Indexer {
 			if previous.is_some_and(|permissions| permissions.contains(output.permissions)) {
 				continue;
 			}
-			visited.insert(root.node.clone(), output.permissions);
+			let mut permissions = output.permissions;
+			if let Some(previous) = previous {
+				permissions.insert(previous);
+			}
+			visited.insert(root.node.clone(), permissions);
 			if let ControlFlow::Continue(source) = self
 				.capture_permissions(arg, &root.node, output.permissions)
 				.await?
@@ -246,13 +250,13 @@ impl Indexer {
 		root: tg::node::Arg,
 	) -> tg::Result<Option<Vec<tg::node::Arg>>> {
 		let resource = &root.node;
+		let mut ancestors = root.ancestors;
+		ancestors.push(resource.clone());
+		let limit = self.server.config.verification.permissions.max_ancestors;
+		ancestors.drain(..ancestors.len().saturating_sub(limit));
 		if resource.kind().is_object() {
 			let id = tg::object::Id::try_from(resource.clone())?;
 			let children = self.server.index.try_get_object_children(&id).await?;
-			let mut ancestors = root.ancestors;
-			ancestors.push(id);
-			let limit = self.server.config.verification.permissions.max_ancestors;
-			ancestors.drain(..ancestors.len().saturating_sub(limit));
 			return Ok(children.map(|children| {
 				children
 					.into_iter()
@@ -272,7 +276,7 @@ impl Indexer {
 				children
 					.nodes
 					.into_iter()
-					.map(|child| tg::node::Arg::with_node(child.node))
+					.map(|child| tg::node::Arg::new(child.node, ancestors.clone()))
 					.collect()
 			}))
 	}
@@ -297,9 +301,7 @@ fn capture_verification(
 	previous: Option<tg::authorization::permission::Set>,
 ) -> tg::Result<Option<tangram_server_core::verify::Arg>> {
 	if let Some(permissions) = previous
-		&& (root.ancestors.is_empty()
-			|| !root.node.kind().is_object()
-			|| covers_subtree(&root.node, permissions))
+		&& (root.ancestors.is_empty() || covers_subtree(&root.node, permissions))
 	{
 		return Ok(None);
 	}
@@ -372,7 +374,7 @@ mod tests {
 	fn shared_objects_check_another_path_without_searching_again() {
 		let id = tg::Id::from(tg::blob::Id::new(b"shared"));
 		let bare = tg::node::Arg::with_node(id.clone());
-		let parent = tg::object::Id::from(tg::directory::Id::new(b"parent"));
+		let parent = tg::Id::from(tg::directory::Id::new(b"parent"));
 		let hinted = tg::node::Arg::new(id, vec![parent.clone()]);
 		let node = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,

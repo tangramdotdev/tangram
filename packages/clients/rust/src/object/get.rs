@@ -15,7 +15,7 @@ mod tests;
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::object::Id>,
+	pub ancestors: Vec<tg::Id>,
 
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_false")]

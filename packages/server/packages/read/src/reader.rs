@@ -22,7 +22,7 @@ impl Component {
 		&self,
 		session: &Session,
 		blob: tg::Blob,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 	) -> tg::Result<Reader> {
 		let ancestors =
 			if ancestors.len() <= session.server.config.verification.permissions.max_ancestors {

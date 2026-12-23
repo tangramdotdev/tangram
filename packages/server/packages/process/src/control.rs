@@ -32,7 +32,7 @@ pub(crate) struct ServerMessage(pub(crate) tg::process::control::ServerMessage);
 struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
-	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 	data: tg::process::Data,
 	name: tg::Name,
 	parent: Option<tg::process::Id>,
@@ -43,7 +43,7 @@ struct IndexProcessControlArg {
 
 /// The parent and the sandbox that a start's shortcut proof proves, and whether the start makes the process public.
 struct VerifyProcessControlStartOutput {
-	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 	parent: Option<tg::process::Id>,
 	public: bool,
 	sandbox: Option<tg::process::control::SandboxCreate>,

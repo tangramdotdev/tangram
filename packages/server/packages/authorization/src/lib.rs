@@ -210,9 +210,8 @@ impl Component {
 				captures.delegations.push(arg);
 			}
 			// Discard paths that verification would ignore before persisting the entry.
-			if !resource.node.kind().is_object()
-				|| resource.ancestors.len()
-					> session.server.config.verification.permissions.max_ancestors
+			if resource.ancestors.len()
+				> session.server.config.verification.permissions.max_ancestors
 			{
 				resource.ancestors.clear();
 			}

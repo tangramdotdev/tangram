@@ -122,9 +122,10 @@ impl Component {
 		);
 		let args = nodes
 			.iter()
-			.filter(|node| node.subject.is_none())
-			.map(|node| {
-				tangram_server_core::verify::Arg::new(node.id.clone())
+			.zip(&objects)
+			.filter(|(node, _)| node.subject.is_none())
+			.map(|(_, object)| {
+				tangram_server_core::verify::Arg::new(object.clone())
 					.optional(subtree)
 					.search(false)
 					.syncs(false)
@@ -728,7 +729,8 @@ impl Component {
 						if !permissions.contains(required) {
 							return Ok(None);
 						}
-						let arg = tangram_server_core::verify::Arg::new(process.clone())
+						let resource = state.graph.lock().unwrap().resource(process.clone());
+						let arg = tangram_server_core::verify::Arg::new(resource)
 							.storage(storage)
 							.current_sync(Some(&state.current_sync));
 						let output = session.verify(arg).await?;

@@ -22,7 +22,7 @@ pub use nodes::Nodes;
 
 /// The graph settles local proofs and derived metadata before each update returns; it publishes derived metadata only after the complete dependency set and the required facts are known.
 pub struct Graph {
-	ancestors: BTreeMap<tg::Id, Vec<tg::object::Id>>,
+	ancestors: BTreeMap<tg::Id, Vec<tg::Id>>,
 	changed: Option<tokio::sync::mpsc::WeakUnboundedSender<Vec<tg::Id>>>,
 	checkout_contained_blobs: HashSet<tg::blob::Id, tg::id::BuildHasher>,
 	checkout_files: BTreeMap<tg::blob::Id, Vec<CheckoutFile>>,
@@ -47,6 +47,7 @@ pub struct Graph {
 	remote_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
 	remote_selectors: HashMap<tg::Specifier, RemoteSelector, fnv::FnvBuildHasher>,
 	roots: roots::Roots,
+	selector_ancestors: BTreeMap<tg::Specifier, Vec<tg::Id>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -245,14 +246,23 @@ impl Graph {
 			remote_roots: HashSet::default(),
 			remote_selectors: HashMap::default(),
 			roots: roots::Roots::default(),
+			selector_ancestors: BTreeMap::new(),
 		};
 
 		// Retain verification paths independently of the graph's proven edges.
 		for root in arg.get.iter().map(|root| &root.node).chain(&arg.roots) {
-			if let tg::Selector::Id(id) = &root.node
-				&& !root.ancestors.is_empty()
-			{
-				graph.ancestors.insert(id.clone(), root.ancestors.clone());
+			if root.ancestors.is_empty() {
+				continue;
+			}
+			match &root.node {
+				tg::Selector::Id(id) => {
+					graph.ancestors.insert(id.clone(), root.ancestors.clone());
+				},
+				tg::Selector::Specifier(specifier) => {
+					graph
+						.selector_ancestors
+						.insert(specifier.clone(), root.ancestors.clone());
+				},
 			}
 		}
 
@@ -267,7 +277,8 @@ impl Graph {
 		for root in &arg.put {
 			if let tg::Availability::Process(goal) = &root.availability {
 				graph.require_remote_process(&root.node.node, goal);
-			} else if !root.node.ancestors.is_empty() {
+			}
+			if !root.node.ancestors.is_empty() {
 				graph
 					.ancestors
 					.insert(root.node.node.clone(), root.node.ancestors.clone());
@@ -278,7 +289,13 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn ancestors(&self, id: &tg::Id) -> &[tg::object::Id] {
+	pub fn resource<T: Clone + Into<tg::Id>>(&self, node: T) -> tg::node::Arg<T> {
+		let ancestors = self.ancestors(&node.clone().into()).to_vec();
+		tg::node::Arg::new(node, ancestors)
+	}
+
+	#[must_use]
+	pub fn ancestors(&self, id: &tg::Id) -> &[tg::Id] {
 		self.ancestors.get(id).map_or(&[], Vec::as_slice)
 	}
 
@@ -419,6 +436,7 @@ impl Graph {
 		if !self.local_selectors.remove(specifier) {
 			return false;
 		}
+		self.retain_selector_ancestors(specifier, &id);
 		self.insert_local_root(id);
 		true
 	}
@@ -427,8 +445,24 @@ impl Graph {
 		self.local_selectors.remove(specifier)
 	}
 
-	pub fn resolve_remote_selector(&mut self, specifier: &tg::Specifier) -> Option<RemoteSelector> {
-		self.remote_selectors.remove(specifier)
+	pub fn resolve_remote_selector(
+		&mut self,
+		specifier: &tg::Specifier,
+		id: Option<&tg::Id>,
+	) -> Option<RemoteSelector> {
+		let request = self.remote_selectors.remove(specifier)?;
+		if let Some(id) = id {
+			self.retain_selector_ancestors(specifier, id);
+		}
+		Some(request)
+	}
+
+	fn retain_selector_ancestors(&mut self, specifier: &tg::Specifier, id: &tg::Id) {
+		if let Some(ancestors) = self.selector_ancestors.get(specifier) {
+			self.ancestors
+				.entry(id.clone())
+				.or_insert_with(|| ancestors.clone());
+		}
 	}
 
 	#[must_use]

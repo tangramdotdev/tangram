@@ -59,14 +59,14 @@ pub fn node(referent: tg::Referent<tg::Id>) -> tg::Result<tg::node::Arg> {
 /// Keep only the ancestors above the requested artifact when checking out a module root.
 #[must_use]
 pub fn artifact(id: tg::artifact::Id, options: &tg::referent::Options) -> tg::node::Arg {
-	let id = tg::object::Id::from(id);
+	let id = tg::Id::from(id);
 	let ancestors = options
 		.ancestors
 		.iter()
 		.take_while(|ancestor| **ancestor != id)
 		.cloned()
 		.collect();
-	tg::node::Arg::new(id.into(), ancestors)
+	tg::node::Arg::new(id, ancestors)
 }
 
 pub async fn checkout(arg: Arg) -> tg::Result<Vec<PathBuf>> {

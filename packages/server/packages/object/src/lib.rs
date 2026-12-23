@@ -32,7 +32,7 @@ pub struct State {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct TaskKey {
-	ancestors: Vec<tg::object::Id>,
+	ancestors: Vec<tg::Id>,
 	availability: bool,
 	id: tg::object::Id,
 	location: tg::Location,
@@ -57,8 +57,8 @@ impl Component {
 	fn forward_object_ancestors(
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
-	) -> Vec<tg::object::Id> {
+		ancestors: &[tg::Id],
+	) -> Vec<tg::Id> {
 		if !ancestors.is_empty() {
 			return ancestors.to_vec();
 		}

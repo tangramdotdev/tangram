@@ -344,7 +344,7 @@ pub struct Process {
 	/// The paths supplied for the command roots.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 24, skip_serializing_if = "BTreeMap::is_empty")]
-	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::object::Id>>,
+	pub command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 
 	/// The permissions the spawner proved on the command roots.
 	#[tangram_serialize(id = 9)]

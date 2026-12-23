@@ -108,7 +108,7 @@ impl Component {
 		&self,
 		session: &Session,
 		module: &tg::module::Data,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 	) -> tg::Result<tg::module::load::Output> {
 		match module {
 			// Handle a declaration.

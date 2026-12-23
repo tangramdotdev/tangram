@@ -80,7 +80,7 @@ export namespace Spawn {
 	}
 
 	export type CommandArg = {
-		ancestors?: Record<tg.Object.Id, Array<tg.Object.Id>>;
+		ancestors?: Record<tg.Object.Id, Array<string>>;
 		args?: Array<tg.Command.Value.Data>;
 		cwd?: string | null;
 		env?: { [key: string]: tg.Command.Value.Data };

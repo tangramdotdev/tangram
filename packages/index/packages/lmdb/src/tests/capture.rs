@@ -82,7 +82,7 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	let first = object_id(b"partial");
 	let second = object_id(b"pending");
 	let process = tg::process::Id::new();
-	let first_root = tg::node::Arg::new(first.clone().into(), vec![object_id(b"ancestor")]);
+	let first_root = tg::node::Arg::new(first.clone().into(), vec![object_id(b"ancestor").into()]);
 	let arg = arg(
 		(process.clone().into(), None),
 		vec![first_root, root(second.clone())],

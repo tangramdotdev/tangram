@@ -1,9 +1,6 @@
 use tangram_client::prelude::*;
 
-pub fn object_module(
-	module: &tg::module::Data,
-	ancestors: &[tg::object::Id],
-) -> tg::Result<String> {
+pub fn object_module(module: &tg::module::Data, ancestors: &[tg::Id]) -> tg::Result<String> {
 	let class = match module.kind {
 		tg::module::Kind::Artifact => "Artifact",
 		tg::module::Kind::Blob => "Blob",

@@ -98,9 +98,9 @@ fn dependency_paths_round_trip_without_changing_object_identity() {
 		.unwrap();
 	assert_eq!(
 		reference.options().ancestors,
-		[tg::object::Id::from(parent.clone())]
+		[tg::Id::from(parent.clone())]
 	);
-	assert_eq!(dependency.options.ancestors, [tg::object::Id::from(parent)]);
+	assert_eq!(dependency.options.ancestors, [tg::Id::from(parent)]);
 	let json = serde_json::to_value(&dependency).unwrap();
 	assert!(json.is_string());
 	assert_eq!(
@@ -116,9 +116,9 @@ fn dependency_paths_round_trip_without_changing_object_identity() {
 	};
 	let stored = file.without_location().unwrap();
 	let (reference, dependency) = stored.dependencies.first_key_value().unwrap();
-	assert_eq!(reference.options().ancestors, Vec::<tg::object::Id>::new());
+	assert_eq!(reference.options().ancestors, Vec::<tg::Id>::new());
 	let dependency = dependency.as_ref().unwrap();
-	assert_eq!(dependency.options.ancestors, Vec::<tg::object::Id>::new());
+	assert_eq!(dependency.options.ancestors, Vec::<tg::Id>::new());
 	assert_eq!(dependency.path(), Some(std::path::Path::new("src/file")));
 }
 

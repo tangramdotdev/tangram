@@ -2732,7 +2732,7 @@ impl Provider {
 		let path = authority.path();
 		*artifact.authority.path.lock().unwrap() = path
 			.find(&graph)
-			.unwrap_or_else(|| tg::object::Ancestor::new(graph, Some(path)));
+			.unwrap_or_else(|| tg::object::Ancestor::new(graph.into(), Some(path)));
 		artifact.data = Some(data);
 		Ok(artifact)
 	}
@@ -3824,9 +3824,10 @@ impl Authority {
 		self.path.lock().unwrap().clone()
 	}
 
-	fn ancestors(&self, id: &tg::object::Id) -> Vec<tg::object::Id> {
+	fn ancestors(&self, id: &tg::object::Id) -> Vec<tg::Id> {
 		let mut ids = self.path().ids();
-		if let Some(index) = ids.iter().position(|ancestor| ancestor == id) {
+		let id = tg::Id::from(id.clone());
+		if let Some(index) = ids.iter().position(|ancestor| *ancestor == id) {
 			ids.truncate(index);
 		}
 		ids
@@ -3836,7 +3837,7 @@ impl Authority {
 		let id = graph.clone().into();
 		let mut path = self.path.lock().unwrap();
 		if path.find(&id).is_none() {
-			*path = tg::object::Ancestor::new(id, Some(path.clone()));
+			*path = tg::object::Ancestor::new(id.into(), Some(path.clone()));
 		}
 	}
 
@@ -4716,9 +4717,12 @@ mod tests {
 		let blob = tg::Blob::from("contents").id().into();
 		file.authority.release(&id);
 		assert!(file.authority.parent().is_none());
-		let mut expected = vec![root.authority.id.clone(), directory.authority.id.clone()];
+		let mut expected: Vec<tg::Id> = vec![
+			root.authority.id.clone().into(),
+			directory.authority.id.clone().into(),
+		];
 		assert_eq!(file.authority.ancestors(&id), expected);
-		expected.push(id);
+		expected.push(id.into());
 		assert_eq!(file.authority.ancestors(&blob), expected);
 	}
 
@@ -4734,7 +4738,8 @@ mod tests {
 		let loaded = artifact(b"target");
 		loaded.authority.release(&loaded.authority.id);
 		loaded.authority.adopt(&incoming.authority);
-		let expected = vec![root.authority.id.clone(), branch.into(), leaf.into()];
+		let expected: Vec<tg::Id> =
+			vec![root.authority.id.clone().into(), branch.into(), leaf.into()];
 		assert_eq!(loaded.authority.ancestors(&loaded.authority.id), expected);
 		assert!(loaded.authority.parent().is_none());
 

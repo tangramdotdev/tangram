@@ -12,7 +12,7 @@ export type Object =
 export namespace Object {
 	export namespace Get {
 		export type Arg = {
-			ancestors?: Array<tg.Object.Id>;
+			ancestors?: Array<string>;
 			location?: tg.Location.Arg | null;
 			metadata?: boolean;
 		};
@@ -86,7 +86,7 @@ export namespace Object {
 	}
 
 	type Ancestor = {
-		readonly id: tg.Object.Id;
+		readonly id: string;
 		readonly parent: Ancestor | null;
 	};
 
@@ -101,7 +101,7 @@ export namespace Object {
 
 		static withIdAndAncestors(
 			id: tg.Object.Id,
-			ancestors: ReadonlyArray<tg.Object.Id>,
+			ancestors: ReadonlyArray<string>,
 		): tg.Object {
 			let object = tg.Object.withId(id);
 			this.applyAncestors([object], ancestors);
@@ -110,7 +110,7 @@ export namespace Object {
 
 		static applyAncestors(
 			objects: Array<tg.Object>,
-			ancestors?: ReadonlyArray<tg.Object.Id>,
+			ancestors?: ReadonlyArray<string>,
 		) {
 			if (!ancestors?.length) {
 				return;
@@ -211,8 +211,8 @@ export namespace Object {
 			return await this.#loadPromise;
 		}
 
-		get ancestors(): Array<tg.Object.Id> {
-			let ids: Array<tg.Object.Id> = [];
+		get ancestors(): Array<string> {
+			let ids: Array<string> = [];
 			for (let node = this.#ancestor; node !== null; node = node.parent) {
 				ids.push(node.id);
 			}

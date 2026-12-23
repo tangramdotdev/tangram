@@ -44,6 +44,6 @@ fn module_ancestors_survive_graph_reconstruction() {
 	assert_eq!(graphs.ancestry.ancestors(&module), ancestors);
 	assert_eq!(
 		Graphs::default().ancestry.ancestors(&module),
-		Vec::<tg::object::Id>::new()
+		Vec::<tg::Id>::new()
 	);
 }

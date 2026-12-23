@@ -12,7 +12,7 @@ mod tests;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Scope {
-	ancestors: Box<[Id]>,
+	ancestors: Box<[tg::Id]>,
 	inherited: bool,
 	nodes: usize,
 	read: bool,
@@ -31,7 +31,7 @@ enum Change<'a> {
 	Inherit,
 	Read(bool),
 	Retain {
-		ancestors: &'a [Id],
+		ancestors: &'a [tg::Id],
 		inherited: bool,
 		subtree: bool,
 	},
@@ -42,7 +42,7 @@ impl Graph {
 		&mut self,
 		root: &tg::sync::PutRootMessage,
 		subject: &Subject,
-		ancestors: &[Id],
+		ancestors: &[tg::Id],
 	) {
 		self.retain(&root.id);
 		let index = self.nodes.get_index_of(&root.id.clone().into()).unwrap();
@@ -55,7 +55,7 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn push_ancestors(&self, id: &Id, subject: &Subject) -> &[Id] {
+	pub fn push_ancestors(&self, id: &Id, subject: &Subject) -> &[tg::Id] {
 		self.try_push_scope(&id.clone().into(), subject)
 			.map_or(&[], |scope| scope.ancestors.as_ref())
 	}

@@ -1173,16 +1173,6 @@ impl Search {
 		permission: tg::authorization::Permission,
 		dependencies: &mut Vec<Key>,
 	) -> tg::Result<()> {
-		// A read permission on a process or sandbox depends on read on a group or organization principal, and every other permission depends on write on the principal.
-		let read = match permission {
-			tg::authorization::Permission::Process(permission) => {
-				permission != tg::authorization::permission::process::Permission::Parent
-			},
-			tg::authorization::Permission::Sandbox(permission) => {
-				permission == tg::authorization::permission::sandbox::Permission::Node
-			},
-			_ => false,
-		};
 		for principal in facts.creator.iter().chain(&facts.owner) {
 			let resource = match principal {
 				tg::Principal::Group(id) => tg::Id::from(id.clone()),
@@ -1194,10 +1184,7 @@ impl Search {
 					continue;
 				},
 			};
-			let permission = match crate::batch::principal_read_permission_for_resource(&resource) {
-				Some(permission) if read => permission,
-				_ => crate::batch::write_permission_for_resource(&resource)?,
-			};
+			let permission = crate::batch::permission_for_principal(&resource, permission)?;
 			dependencies.push((resource, permission, None));
 		}
 

@@ -1523,3 +1523,47 @@ fn a_shared_tag_forwards_new_goals_to_its_target_once() {
 	assert_eq!(tag.target, target);
 	assert!(graph.require_local_process(&node, &goal).is_none());
 }
+
+#[test]
+fn process_availability_preserves_verification_paths() {
+	let parent = tg::Id::from(tg::group::Id::new());
+	for id in [
+		tg::Id::from(tg::process::Id::new()),
+		tg::Id::from(tg::sandbox::Id::new()),
+		tg::Id::from(tg::group::Id::new()),
+	] {
+		let node = tg::node::Arg::new(id.clone(), vec![parent.clone()]);
+		let arg = tg::sync::Arg {
+			put: vec![tg::sync::Root::new(node.clone())],
+			..Default::default()
+		};
+		let graph = Graph::new(&arg, false);
+		assert_eq!(graph.resource(id), node);
+	}
+}
+
+#[test]
+fn specifier_hints_follow_the_resolved_id() {
+	let parent = tg::Id::from(tg::group::Id::new());
+	let specifier = "team/project".parse::<tg::Specifier>().unwrap();
+	let node = tg::node::Arg::new(
+		tg::Selector::Specifier(specifier.clone()),
+		vec![parent.clone()],
+	);
+	let arg = tg::sync::Arg {
+		roots: vec![node],
+		..Default::default()
+	};
+	let mut graph = Graph::new(&arg, false);
+	let id = tg::Id::from(tg::group::Id::new());
+	assert!(graph.insert_remote_selector(
+		false,
+		false,
+		tg::process::Availability::default(),
+		specifier.clone()
+	));
+	graph
+		.resolve_remote_selector(&specifier, Some(&id))
+		.unwrap();
+	assert_eq!(graph.ancestors(&id), [parent]);
+}

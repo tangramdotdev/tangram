@@ -59,7 +59,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 	) -> tg::Result<Option<()>> {
 		// Authorize the node permission, and get the subtree permission if the caller holds it.
 		let permission = tg::authorization::Permission::Object(
@@ -106,7 +106,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		regions: &[String],
 	) -> tg::Result<Option<()>> {
 		let mut futures = regions
@@ -136,7 +136,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		region: &str,
 	) -> tg::Result<Option<()>> {
 		let client = session.get_region_session(region).await.map_err(
@@ -162,7 +162,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<()>> {
 		let mut futures = remotes
@@ -192,7 +192,7 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		ancestors: &[tg::object::Id],
+		ancestors: &[tg::Id],
 		remote: &tangram_server_core::location::Remote,
 	) -> tg::Result<Option<()>> {
 		let client = session

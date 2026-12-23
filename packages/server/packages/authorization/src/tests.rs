@@ -24,7 +24,7 @@ fn capture_entries_stay_bounded() {
 #[test]
 fn capture_preserves_distinct_paths_to_the_same_root() {
 	let id = tg::Id::from(tg::blob::Id::new(b"blob"));
-	let ancestors = vec![tg::object::Id::from(tg::directory::Id::new(b"directory"))];
+	let ancestors = vec![tg::Id::from(tg::directory::Id::new(b"directory"))];
 	let bare = tg::node::Arg::with_node(id.clone());
 	let hinted = tg::node::Arg::new(id, ancestors);
 	let roots = vec![bare, hinted];
