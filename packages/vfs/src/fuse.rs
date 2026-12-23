@@ -40,6 +40,7 @@ use {
 };
 
 mod connection;
+mod detach;
 mod protocol;
 mod read_write;
 mod request;
@@ -48,6 +49,8 @@ mod session;
 mod startup;
 #[cfg(test)]
 mod tests;
+
+pub use detach::Detached;
 
 pub mod sys;
 
@@ -225,6 +228,7 @@ pub struct Server<P>(Arc<State<P>>);
 pub struct State<P> {
 	active_requests: Mutex<HashMap<u64, CancellationToken>>,
 	auto_unmount: bool,
+	handoff: Option<detach::Handoff>,
 	no_opendir_support: bool,
 	options: Options,
 	owner: Option<Owner>,
@@ -238,18 +242,19 @@ pub struct State<P> {
 }
 
 /// The workload's UID and GID in the sandbox's user namespace.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Owner {
 	pub gid: u32,
 	pub uid: u32,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct PassthroughBackings {
 	handles: HashMap<u64, u64>,
 	nodes: HashMap<u64, PassthroughBacking>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct PassthroughBacking {
 	id: u32,
 	references: u64,
@@ -351,7 +356,7 @@ struct AsyncRequestContext {
 	worker_id: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Features {
 	no_opendir_support: bool,
 	over_io_uring: bool,

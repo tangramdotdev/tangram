@@ -26,6 +26,11 @@ impl Client {
 			.bytes()
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read the response"))?;
+		self.disconnect().await?;
+		Ok(())
+	}
+
+	pub(crate) async fn disconnect(&self) -> tg::Result<()> {
 		self.sender.lock().await.take();
 		if let Some(task) = self.connection.lock().await.take() {
 			task.abort();

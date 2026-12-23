@@ -106,6 +106,9 @@ pub enum Request {
 	TryGetRunner {
 		runner: tg::runner::Id,
 	},
+	TryGetRunnerScheduler {
+		runner: tg::runner::Id,
+	},
 	TryGetSandboxProcesses {
 		id: tg::sandbox::Id,
 		length: u64,
@@ -173,6 +176,7 @@ pub enum Response {
 	TryGetProcesses(Vec<Option<crate::process::Process>>),
 	TryGetProcessesWithData(Vec<Option<(crate::process::Process, Option<tg::process::Data>)>>),
 	TryGetRunner(Option<crate::runner::Runner>),
+	TryGetRunnerScheduler(Option<crate::runner::RunnerScheduler>),
 	TryGetSandboxProcesses(Option<Vec<tg::process::Id>>),
 	TryGetSandboxProcessesCount(Option<u64>),
 	TryGetSandboxScheduler(Option<tg::scheduler::Id>),

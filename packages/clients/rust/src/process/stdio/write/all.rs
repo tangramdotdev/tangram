@@ -27,14 +27,49 @@ pub(crate) async fn all<I: tg::Instance>(
 	instance: &I,
 	process: &tg::Either<tg::Nonce, tg::process::Id>,
 	arg: Arg,
-	mut input: BoxStream<'static, tg::Result<Input>>,
+	input: BoxStream<'static, tg::Result<Input>>,
 ) -> tg::Result<()> {
-	let mut combined_position = 0;
-	let mut stream_positions = arg
-		.streams
-		.iter()
-		.map(|stream| (*stream, 0))
-		.collect::<BTreeMap<_, _>>();
+	write(
+		instance,
+		process,
+		arg,
+		input,
+		BTreeMap::new(),
+		&tangram_futures::task::Stopper::new(),
+	)
+	.await
+}
+
+/// Resume writing at the saved stream positions. A paused writer waits for every acknowledgment and leaves the streams open.
+pub async fn resume<I: tg::Instance>(
+	instance: &I,
+	process: &tg::Either<tg::Nonce, tg::process::Id>,
+	arg: Arg,
+	input: BoxStream<'static, tg::Result<tg::process::stdio::Chunk>>,
+	stream_positions: BTreeMap<tg::process::stdio::Stream, u64>,
+	pause: &tangram_futures::task::Stopper,
+) -> tg::Result<()> {
+	let input = input
+		.map_ok(|chunk| Input {
+			chunk,
+			completion: None,
+		})
+		.boxed();
+	write(instance, process, arg, input, stream_positions, pause).await
+}
+
+async fn write<I: tg::Instance>(
+	instance: &I,
+	process: &tg::Either<tg::Nonce, tg::process::Id>,
+	arg: Arg,
+	mut input: BoxStream<'static, tg::Result<Input>>,
+	mut stream_positions: BTreeMap<tg::process::stdio::Stream, u64>,
+	pause: &tangram_futures::task::Stopper,
+) -> tg::Result<()> {
+	for stream in &arg.streams {
+		stream_positions.entry(*stream).or_default();
+	}
+	let mut combined_position = stream_positions.values().sum();
 	let mut connecting = None::<Connecting>;
 	let mut error = None::<tg::Error>;
 	let mut input_ended = false;
@@ -45,6 +80,10 @@ pub(crate) async fn all<I: tg::Instance>(
 	let stream_retry = instance.arg().stream_retry;
 	let mut written = 0;
 	loop {
+		if input_ended && pending.is_empty() {
+			return Ok(());
+		}
+
 		// Reconnect and resend the data the server has not reported written, writing the request body without waiting for the response headers.
 		if output.is_none() && connecting.is_none() {
 			// Fail with the last error once the retries are exhausted.
@@ -144,6 +183,9 @@ pub(crate) async fn all<I: tg::Instance>(
 			value = input.try_next(), if !input_ended && unsent.is_none() => {
 				let Some(value) = value? else {
 					input_ended = true;
+					if pause.stopped() {
+						continue;
+					}
 					let end = tg::process::stdio::End {
 						combined_position,
 						stream_positions: stream_positions.clone(),

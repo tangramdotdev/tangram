@@ -1,3 +1,4 @@
+import { resolveProcess } from "../attach.ts";
 import * as tg from "../../../index.ts";
 import { Body, Request, Response, percentEncode } from "../../../http.ts";
 import {
@@ -322,6 +323,11 @@ async function writeProcessStdioOnce(
 	arg: tg.Process.Stdio.Write.Stream.Arg,
 ): Promise<Connection | null> {
 	let input = new Channel<tg.Process.Stdio.Write.Data>();
+	let destination = resolveProcess(client, id);
+	if (destination !== undefined) {
+		id = destination.id;
+		arg = { ...arg, location: destination.location };
+	}
 	let uri = `/processes/${percentEncode(id)}/stdio/write`;
 	let request = new Request({
 		body: Body.sse(encodeData(input)),

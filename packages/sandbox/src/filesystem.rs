@@ -1,7 +1,6 @@
 use {
 	rustix::{
 		fd::{AsFd as _, OwnedFd},
-		io::FdFlags,
 		net::{
 			RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
 			SendAncillaryMessage, SendFlags,
@@ -191,12 +190,15 @@ pub fn prepare(fd: &OwnedFd, uid: libc::uid_t, gid: libc::gid_t) -> tg::Result<(
 }
 
 pub fn receive(fd: &OwnedFd) -> tg::Result<OwnedFd> {
+	receive_fd(fd).map_err(|error| tg::error!(!error, "failed to receive the sandbox descriptor"))
+}
+
+pub fn receive_fd(fd: impl std::os::fd::AsFd) -> std::io::Result<OwnedFd> {
 	let mut byte = [0u8; 1];
 	let mut iovecs = [IoSliceMut::new(&mut byte)];
 	let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(1))];
 	let mut control = RecvAncillaryBuffer::new(&mut space);
-	let message = rustix::net::recvmsg(fd, &mut iovecs, &mut control, RecvFlags::empty())
-		.map_err(|error| tg::error!(!error, "failed to receive the sandbox filesystem"))?;
+	let message = rustix::net::recvmsg(fd, &mut iovecs, &mut control, RecvFlags::CMSG_CLOEXEC)?;
 	let mut filesystem = None;
 	if message.bytes == 1 {
 		for message in control.drain() {
@@ -208,11 +210,12 @@ pub fn receive(fd: &OwnedFd) -> tg::Result<OwnedFd> {
 			}
 		}
 	}
-	let fd = filesystem.ok_or_else(|| tg::error!("failed to receive the sandbox filesystem fd"))?;
-	rustix::io::fcntl_setfd(&fd, FdFlags::CLOEXEC)
-		.map_err(|error| tg::error!(!error, "failed to configure the sandbox filesystem fd"))?;
-
-	Ok(fd)
+	filesystem.ok_or_else(|| {
+		std::io::Error::new(
+			std::io::ErrorKind::InvalidData,
+			"missing a sandbox descriptor",
+		)
+	})
 }
 
 pub fn send(socket: &OwnedFd, filesystem: &OwnedFd) -> tg::Result<()> {

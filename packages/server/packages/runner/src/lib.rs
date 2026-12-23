@@ -44,6 +44,18 @@ pub type RunnerSender = tangram_server_core::control::Sender<
 pub struct Component(Arc<State>);
 
 pub struct State {
+	#[cfg(target_os = "linux")]
+	detach_timeout: Mutex<std::time::Duration>,
+	#[cfg(target_os = "linux")]
+	detached: Mutex<
+		Vec<(
+			tangram_index::runner::DetachedSandbox,
+			tangram_sandbox::Sandbox,
+		)>,
+	>,
+	#[cfg(target_os = "linux")]
+	pending: Mutex<Vec<sandbox::detach::Pending>>,
+
 	pub control: tokio::sync::watch::Sender<Option<RunnerSender>>,
 
 	/// The replies to recent offers of boots, by request ID, so that an offer that the scheduler sends again is answered with its reply, even after the boot that it created ended. The replies outlast the scheduler's ttl of the runner, after which the scheduler no longer sends an offer again.
@@ -54,6 +66,8 @@ pub struct State {
 
 	/// The centralized queue that persists, prioritizes, and limits concurrent runner object pushes.
 	pub push_queue: crate::push::Queue,
+
+	pub(crate) process_io: dashmap::DashMap<tg::process::Id, Arc<process::Io>, tg::id::BuildHasher>,
 
 	pub sandbox_assets: crate::assets::Assets,
 
@@ -109,6 +123,13 @@ impl Component {
 			arg.config.control.request_timeout,
 		);
 		let state = State {
+			#[cfg(target_os = "linux")]
+			detach_timeout: Mutex::new(arg.config.scheduler.runner_time_to_live),
+			#[cfg(target_os = "linux")]
+			detached: Mutex::default(),
+			#[cfg(target_os = "linux")]
+			pending: Mutex::default(),
+
 			control,
 			offers,
 
@@ -117,6 +138,7 @@ impl Component {
 
 			push_queue,
 
+			process_io: dashmap::DashMap::default(),
 			sandbox_assets,
 
 			sandbox_pool,
@@ -434,12 +456,12 @@ impl Component {
 		runner: &tg::runner::Id,
 		scheduler: &tg::scheduler::Id,
 	) -> tg::Result<()> {
-		let arg = tangram_index::runner::put::Arg {
+		let arg = tangram_index::runner::put::SchedulerArg {
 			id: runner.clone(),
 			scheduler: scheduler.clone(),
 		};
 		let arg = tangram_index::write::Arg {
-			writes: vec![tangram_index::Write::PutRunner(Box::new(arg))],
+			writes: vec![tangram_index::Write::PutRunnerScheduler(Box::new(arg))],
 		};
 		session.server.index.write(arg).await??;
 		Ok(())
@@ -471,7 +493,11 @@ impl Component {
 			.replace(id.clone());
 
 		// Get the sandboxes that the previous run left directories for, before the pool starts, which the first connection keeps.
-		let previous = self.sandbox_directory_ids();
+		let previous = self
+			.sandbox_directory_ids()
+			.into_iter()
+			.filter(|id| self.state.boots.latest(id).is_none())
+			.collect::<Vec<_>>();
 		self.start_sandbox_pool(session);
 
 		// Report the stopped sandboxes' storage usage and destroy the expired ones periodically, until the runner stops.
@@ -526,7 +552,9 @@ impl Component {
 				match future::select(drain_future, run_future.as_mut()).await {
 					future::Either::Left(((), _)) => {
 						drained = true;
-						if let Some(sender) = self.control.borrow().clone() {
+						if self.state.boots.list().is_empty()
+							&& let Some(sender) = self.control.borrow().clone()
+						{
 							let message = tg::runner::control::ClientMessage::Notification(
 								tg::runner::control::ClientNotification::End,
 							);
@@ -601,6 +629,24 @@ impl Component {
 				.borrow()
 				.expect("the shutdown mode was not set");
 			self.shutdown_sandbox_tasks(shutdown).await;
+		}
+		#[cfg(target_os = "linux")]
+		{
+			// Commit the complete inventory before disconnecting any sandbox and starting its deadline.
+			let detached = std::mem::take(&mut *self.detached.lock().unwrap());
+			if detached.is_empty() {
+				return;
+			}
+			let (entries, sandboxes): (Vec<_>, Vec<_>) = detached.into_iter().unzip();
+			if let Err(error) = self.write_detached_sandboxes(session, &id, entries).await {
+				tracing::error!(error = %error.trace(), "failed to persist the detached sandboxes");
+				return;
+			}
+			for sandbox in sandboxes {
+				if let Err(error) = sandbox.detach().await {
+					tracing::error!(error = %error.trace(), "failed to disconnect a sandbox");
+				}
+			}
 		}
 	}
 
@@ -702,8 +748,11 @@ impl Component {
 		);
 
 		// Get the runner control stream, continuing if the scheduler could not be reached.
+		let restart = *first;
+		#[cfg(target_os = "linux")]
+		let restart = restart && self.pending.lock().unwrap().is_empty();
 		let (header, control) = match self
-			.run_get_runner_control_stream(session, id, &location, *first)
+			.run_get_runner_control_stream(session, id, &location, restart)
 			.boxed()
 			.await?
 		{
@@ -727,6 +776,11 @@ impl Component {
 		}
 		*first = false;
 		self.abandon_ended_boots(session, &header);
+		#[cfg(target_os = "linux")]
+		{
+			*self.detach_timeout.lock().unwrap() = header.runner_time_to_live;
+			self.reattach_sandboxes(session, id).await?;
+		}
 		tracing::info!(runner = %id, "the runner is ready to accept work");
 		session
 			.server
@@ -1487,6 +1541,9 @@ impl tangram_server_core::Component for Component {
 			// Load the directories of the sandboxes and persisted pushes on this runner before accepting work.
 			if let Some(runner) = self.local_runner_id(server) {
 				self.load_sandbox_directories(server).await;
+				#[cfg(target_os = "linux")]
+				self.load_detached_sandboxes(server, &runner).await?;
+
 				self.push_queue.start(server, runner).await?;
 			}
 

@@ -65,6 +65,8 @@ pub(super) struct SpawnProcessTaskArg<'a> {
 
 	pub public: bool,
 
+	pub resume: Option<crate::sandbox::detach::Process>,
+
 	pub sandbox: &'a tangram_sandbox::Sandbox,
 
 	pub sandbox_create: Option<tg::process::control::SandboxCreate>,
@@ -89,6 +91,7 @@ struct ProcessTaskArg {
 	process: tg::runner::control::Process,
 	processes: Arc<tangram_server_process_core::Processes>,
 	public: bool,
+	resume: Option<crate::sandbox::detach::Process>,
 	sandbox: tangram_sandbox::Sandbox,
 	sandbox_create: Option<tg::process::control::SandboxCreate>,
 	sandbox_ready_receiver: Option<tokio::sync::oneshot::Receiver<()>>,
@@ -148,6 +151,31 @@ struct IndexProcessTaskArg<'a> {
 	shortcut: bool,
 }
 
+pub(crate) struct Io {
+	pub(crate) log: tokio::sync::watch::Sender<Option<Log>>,
+
+	pub(crate) pause: Stopper,
+
+	pub(crate) pipe: tokio::sync::watch::Sender<Option<Pipe>>,
+
+	#[cfg(target_os = "linux")]
+	pub(crate) token: String,
+}
+
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+pub(crate) struct Log {
+	checkpoint: tangram_server_log_common::Checkpoint,
+	stderr: u64,
+	stdout: u64,
+}
+
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+pub(crate) struct Pipe {
+	chunks: std::collections::VecDeque<tg::process::stdio::Chunk>,
+	stderr: u64,
+	stdout: u64,
+}
+
 enum LogEvent {
 	Chunk {
 		bytes: Bytes,
@@ -200,6 +228,7 @@ struct RunProcessArg {
 	process_stopper: Stopper,
 	processes: Arc<tangram_server_process_core::Processes>,
 	progress_sender: tokio::sync::mpsc::UnboundedSender<Bytes>,
+	resume: Option<u64>,
 	sandbox: tangram_sandbox::Sandbox,
 	sandbox_process_sender: tokio::sync::watch::Sender<Option<Arc<tangram_sandbox::Process>>>,
 	state: tg::process::State,
@@ -209,6 +238,8 @@ struct RunProcessArg {
 
 struct WriteProcessLogTaskArg {
 	id: tg::process::Id,
+	io: Arc<Io>,
+	log: Log,
 	location: tg::Location,
 	receiver: tokio::sync::mpsc::Receiver<LogEvent>,
 	started_at: i64,
@@ -300,6 +331,7 @@ impl Component {
 					process,
 					processes,
 					public,
+					resume: arg.resume,
 					sandbox,
 					sandbox_create,
 					sandbox_ready_receiver,
@@ -326,6 +358,7 @@ impl Component {
 	#[tracing::instrument(name = "process.lifecycle", level = "info", skip_all, fields(parent = arg.process.parent.as_ref().map(ToString::to_string), process = arg.process.id.as_ref().map(ToString::to_string), runner = self.state.id().as_ref().map(ToString::to_string), sandbox = tracing::field::Empty), err(level = "debug"))]
 	async fn process_task(&self, session: &Session, arg: ProcessTaskArg) -> tg::Result<()> {
 		let ProcessTaskArg {
+			resume,
 			boot,
 			event_sender,
 			guest_url,
@@ -443,6 +476,9 @@ impl Component {
 		let mut data = unfinished.to_data(&id);
 		data.started_at = Some(session.server.clock.unix_timestamp());
 		data.status = tg::process::Status::Started;
+		let resuming = resume.is_some();
+		let resume_index = resume.as_ref().map(|process| process.index);
+		let data = resume.as_ref().map_or(data, |process| process.data.clone());
 		let state = tg::process::State::try_from_data(data)?;
 
 		// Remember a process whose ID the runner derived in its boot, which this server spawned, and start nothing in a boot that is over. Begin the process's finish, which is under way until a server answers it, so that the end of the boot waits for it, and keep the process to finish it as failed if no server answers its finish.
@@ -494,10 +530,13 @@ impl Component {
 		let mut children = indexmap::IndexMap::default();
 		for child in data.children.take().unwrap_or_default() {
 			let id = child.process.node.clone();
+			let saved = resume
+				.as_ref()
+				.and_then(|process| process.children.get(&id));
 			let child = tangram_server_process_core::Child {
 				data: child,
-				lease: None,
-				location: None,
+				lease: saved.and_then(|child| child.lease),
+				location: saved.and_then(|child| child.location.clone()),
 			};
 			if children.insert(id, child).is_some() {
 				return Err(tg::error!("the process children must be unique"));
@@ -528,7 +567,10 @@ impl Component {
 			finish: None,
 			index_task: index_task.clone(),
 			inner_token: inner_token.clone(),
-			leases: std::iter::once(lease).chain(leases).collect(),
+			leases: resume.as_ref().map_or_else(
+				|| std::iter::once(lease).chain(leases).collect(),
+				|resume| resume.leases.clone(),
+			),
 			parent: parent.clone(),
 			process: None,
 			stopper: process_stopper.clone(),
@@ -592,7 +634,10 @@ impl Component {
 
 		// Register the token before starting the process.
 		let token = loop {
-			let token = tg::token::String::generate().to_string();
+			let token = resume.as_ref().map_or_else(
+				|| tg::token::String::generate().to_string(),
+				|resume| resume.token.clone(),
+			);
 			match session
 				.server
 				.components
@@ -601,6 +646,9 @@ impl Component {
 				.process_for_token
 				.entry(token.clone())
 			{
+				dashmap::mapref::entry::Entry::Occupied(_) if resuming => {
+					return Err(tg::error!("the process token is already in use"));
+				},
 				dashmap::mapref::entry::Entry::Occupied(_) => {},
 				dashmap::mapref::entry::Entry::Vacant(entry) => {
 					entry.insert((sandbox_index, id.clone()));
@@ -661,6 +709,21 @@ impl Component {
 			.shared()
 		};
 
+		// Keep the process streams available for a graceful handoff.
+		let io = Arc::new(Io {
+			log: tokio::sync::watch::channel(None).0,
+			pause: Stopper::new(),
+			pipe: tokio::sync::watch::channel(None).0,
+			#[cfg(target_os = "linux")]
+			token: token.clone(),
+		});
+		self.process_io.insert(id.clone(), io.clone());
+		let _io = std::mem::DropGuard::new(id.clone(), |id| {
+			self.process_io.remove(&id);
+		});
+		let pipe = resume.as_ref().map_or_default(|state| state.pipe.clone());
+		let log = resume.as_ref().map_or_default(|state| state.log.clone());
+
 		// Create the progress and log streams.
 		let (progress_sender, progress_receiver) = tokio::sync::mpsc::unbounded_channel::<Bytes>();
 		let progress = UnboundedReceiverStream::new(progress_receiver)
@@ -702,6 +765,7 @@ impl Component {
 				None
 			},
 			Some(log_sender) => Some(Task::spawn({
+				let pause = io.pause.clone();
 				let log_streams = log_streams.clone();
 				let process_stopper = process_stopper.clone();
 				let sandbox = sandbox.clone();
@@ -745,7 +809,11 @@ impl Component {
 											)
 										})
 										.boxed();
-									futures::stream::select(input, progress).boxed()
+									futures::stream::select(
+										input,
+										progress.take_until(async move { pause.wait().await }),
+									)
+									.boxed()
 								},
 								None => input,
 							};
@@ -809,6 +877,7 @@ impl Component {
 						process_stopper,
 						processes,
 						progress_sender,
+						resume: resume_index,
 						sandbox,
 						sandbox_process_sender,
 						state,
@@ -833,6 +902,8 @@ impl Component {
 					.ok_or_else(|| tg::error!("expected the process to be started"))?;
 				let arg = WriteProcessLogTaskArg {
 					id: id.clone(),
+					io: io.clone(),
+					log,
 					location: location.clone(),
 					receiver,
 					started_at,
@@ -908,6 +979,8 @@ impl Component {
 			|_| {
 				async move {
 					let arg = RunProcessControlTaskArg {
+						io,
+						pipe,
 						boot,
 						control,
 						exited,
@@ -983,7 +1056,11 @@ impl Component {
 		let arg = tg::process::control::Arg {
 			id: id.clone(),
 			location: Some(location.clone().into()),
-			mode: tg::process::control::Mode::Start(start),
+			mode: if resuming {
+				tg::process::control::Mode::Resume { lease }
+			} else {
+				tg::process::control::Mode::Start(start)
+			},
 			proof,
 		};
 		let connect = if shortcut_start {
@@ -1686,22 +1763,33 @@ impl Component {
 	) -> tg::Result<Option<tg::blob::Id>> {
 		let WriteProcessLogTaskArg {
 			id,
+			io,
+			log,
 			location,
 			mut receiver,
 			started_at,
 			streams,
 		} = arg;
-		let mut writer = tangram_server_log_common::Writer::new(session);
+		let mut writer = tangram_server_log_common::Writer::resume(session, log.checkpoint);
+		let mut stderr_position = log.stderr;
+		let mut stdout_position = log.stdout;
 		let clock = session.server.clock.clone();
 
 		// Stream the log chunks to the process's location once the process writes a chunk.
 		let capacity = session.server.config.runner.log_channel_capacity;
 		let (sender, mut chunks) = tokio::sync::mpsc::channel(capacity);
 		let write = async {
-			let Some(first) = chunks.recv().await else {
+			let first = chunks.recv().await.transpose()?;
+			if first.is_none() && log.stderr == 0 && log.stdout == 0 {
 				return Ok(());
-			};
-			let first = first?;
+			}
+			let mut positions = BTreeMap::new();
+			if log.stdout > 0 {
+				positions.insert(tg::process::stdio::Stream::Stdout, log.stdout);
+			}
+			if log.stderr > 0 {
+				positions.insert(tg::process::stdio::Stream::Stderr, log.stderr);
+			}
 			let session = Self::try_get_process_session(session, &id)
 				.ok_or_else(|| tg::error!(%id, "failed to get the process session"))?;
 			let arg = tg::process::stdio::write::stream::Arg {
@@ -1709,19 +1797,17 @@ impl Component {
 				location: Some(location.into()),
 				streams,
 			};
-			let chunks = futures::stream::once(future::ready(Ok(first)))
+			let input = futures::stream::iter(first.map(Ok))
 				.chain(tokio_stream::wrappers::ReceiverStream::new(chunks))
 				.boxed();
-			session
-				.write_process_stdio_all(&tg::Either::Right(id.clone()), arg, chunks)
+			let process = tg::Either::Right(id.clone());
+			tg::process::stdio::write::resume(&session, &process, arg, input, positions, &io.pause)
 				.await
 		};
 		let produce = async {
 			let sender = sender;
 			let result = async {
-				let mut position = 0_u64;
-				let mut stderr_position = 0_u64;
-				let mut stdout_position = 0_u64;
+				let mut position = stderr_position + stdout_position;
 				while let Some(event) = receiver.recv().await {
 					let LogEvent::Chunk {
 						bytes,
@@ -1776,6 +1862,15 @@ impl Component {
 		// Commit the end only after every chunk has been written, reporting the write's error before the producer's.
 		write_result?;
 		produce_result?;
+		if io.pause.stopped() {
+			let log = Log {
+				checkpoint: writer.checkpoint().await?,
+				stderr: stderr_position,
+				stdout: stdout_position,
+			};
+			io.log.send_replace(Some(log));
+			return future::pending().await;
+		}
 		tangram_server_core::checkpoint!(session.server, "runner.process.log.finish").await;
 		let blob = writer.end().await?;
 
@@ -2009,6 +2104,7 @@ impl Component {
 		arg: RunProcessArg,
 	) -> tg::Result<RunProcessOutcome> {
 		let RunProcessArg {
+			resume,
 			command,
 			command_ancestors,
 			guest_url,
@@ -2030,192 +2126,198 @@ impl Component {
 
 		// Run the process.
 		let result = async {
-			// Validate the host.
-			let host = command.host.as_str();
-			match host {
-				#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-				"aarch64-darwin" => (),
-
-				#[cfg(all(target_arch = "x86_64", target_os = "macos"))]
-				"x86_64-darwin" => (),
-
-				#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
-				"aarch64-linux" => (),
-
-				#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-				"x86_64-linux" => (),
-
-				_ => {
-					return Err(tg::error!(%host, "cannot run process with host"));
-				},
-			}
-
-			// Check out the process's children.
-			self.checkout_process_artifacts(
-				session,
-				command,
-				&command_ancestors,
-				state
-					.sandbox
-					.as_ref()
-					.ok_or_else(|| tg::error!("the running process has no sandbox"))?,
-				progress_sender.clone(),
-				&state.stderr,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to check out the children"))?;
-
-			tracing::debug!(process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "checked out the process artifacts");
-			let sandbox_process = sandbox.create_process();
-			let guest_store_path = sandbox.guest_store_path();
-			let guest_output_path = sandbox.guest_output_path_for_process(&sandbox_process);
-			let host_output_path = sandbox.host_output_path_for_process(&sandbox_process);
-
-			// Read the values of the secrets that the command renders, as the process and from its sandbox.
-			let context = tangram_server_core::context::Context {
-				origin: tangram_server_core::context::Origin::Sandbox(sandbox.index()),
-				principal: tg::Principal::Process(id.clone()),
-				process: Some(id.clone()),
-				token: None,
-				..session.context.clone()
-			};
-			let process_session = session.server.session(&context);
-			let secrets = tg::secret::Values::read_with_instance(
-				&process_session,
-				command.rendered_secrets(),
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to read the secrets"))?;
-
-			// Render the args.
-			let args = render_args(
-				&command.args,
-				&guest_store_path,
-				&secrets,
-				&guest_output_path,
-			)?;
-
-			// Get the working directory. On macOS there is no chroot, so "/" is the host root and not writable. Default to the scratch directory instead.
-			let cwd = if let Some(cwd) = &command.cwd {
-				cwd.clone()
-			} else if cfg!(target_os = "macos") {
-				sandbox.host_scratch_path()
+			let sandbox_process = if let Some(index) = resume {
+				sandbox.reattach_process(index).await?
 			} else {
-				"/".into()
-			};
+				// Validate the host.
+				let host = command.host.as_str();
+				match host {
+					#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+					"aarch64-darwin" => (),
 
-			// Render the env.
-			let mut env = render_env(
-				&command.env,
-				&guest_store_path,
-				&secrets,
-				&guest_output_path,
-			)?;
-			let engine = match session.server.config.runner.javascript.engine {
-				tangram_server_core::config::JavaScriptEngine::Auto => "auto",
-				tangram_server_core::config::JavaScriptEngine::QuickJs => "quickjs",
-				tangram_server_core::config::JavaScriptEngine::V8 => "v8",
-			};
-			env.insert("TANGRAM_JAVASCRIPT_ENGINE".to_owned(), engine.to_owned());
-			for key in [
-				"TANGRAM_JAVASCRIPT_DEBUG",
-				"TANGRAM_JAVASCRIPT_DEBUG_ADDR",
-				"TANGRAM_JAVASCRIPT_DEBUG_MODE",
-			] {
-				env.remove(key);
-			}
-			if let Some(debug) = state.debug.as_ref() {
-				env.insert("TANGRAM_JAVASCRIPT_DEBUG".to_owned(), "true".to_owned());
-				if let Some(addr) = debug.addr {
-					env.insert("TANGRAM_JAVASCRIPT_DEBUG_ADDR".to_owned(), addr.to_string());
+					#[cfg(all(target_arch = "x86_64", target_os = "macos"))]
+					"x86_64-darwin" => (),
+
+					#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+					"aarch64-linux" => (),
+
+					#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+					"x86_64-linux" => (),
+
+					_ => {
+						return Err(tg::error!(%host, "cannot run process with host"));
+					},
 				}
-				if debug.mode != tg::process::debug::Mode::Normal {
-					env.insert(
-						"TANGRAM_JAVASCRIPT_DEBUG_MODE".to_owned(),
-						debug.mode.to_string(),
-					);
-				}
-			}
 
-			#[cfg(target_os = "macos")]
-			env.entry("TMPDIR".to_owned())
-				.or_insert_with(|| sandbox.host_scratch_path().to_string_lossy().into_owned());
-
-			// Render the executable.
-			let executable = if let Some(artifact) = &command.executable.artifact {
-				let mut path = guest_store_path.join(artifact.to_string());
-				if let Some(executable_path) = &command.executable.path {
-					path.push(executable_path);
-				}
-				path
-			} else if let Some(path) = &command.executable.path {
-				path.clone()
-			} else {
-				return Err(tg::error!("invalid executable"));
-			};
-			let stdin = match state.stdin {
-				tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
-				tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
-				tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
-				_ => {
-					return Err(tg::error!("invalid stdin"));
-				},
-			};
-			let stdout = match state.stdout {
-				tg::process::Stdio::Log | tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
-				tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
-				tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
-				_ => {
-					return Err(tg::error!("invalid stdout"));
-				},
-			};
-			let stderr = match state.stderr {
-				tg::process::Stdio::Log | tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
-				tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
-				tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
-				_ => {
-					return Err(tg::error!("invalid stderr"));
-				},
-			};
-
-			// Spawn.
-			let sandbox_command = tangram_sandbox::Command {
-				args,
-				cwd,
-				env,
-				executable,
-				stderr,
-				stdin,
-				stdout,
-			};
-			tangram_server_core::checkpoint!(
-				session.server,
-				"runner.process.start",
-				command = %command_id,
-				process = %id,
-			)
-			.await;
-			let entry = tangram_sandbox::SpawnArg {
-				command: sandbox_command,
-				token: token.clone(),
-				tty: state.tty,
-				url: guest_url.clone(),
-			};
-			sandbox
-				.spawn_process(&sandbox_process, entry)
+				// Check out the process's children.
+				self.checkout_process_artifacts(session,
+					command,
+					&command_ancestors,
+					state
+						.sandbox
+						.as_ref()
+						.ok_or_else(|| tg::error!("the running process has no sandbox"))?,
+					progress_sender.clone(),
+					&state.stderr,
+				)
 				.await
-				.map_err(|error| {
-					tg::error!(!error, "failed to spawn the process in the sandbox")
-				})?;
-			tracing::info!(command = %command_id, process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "started the process");
+				.map_err(|error| tg::error!(!error, "failed to check out the children"))?;
+
+				tracing::debug!(process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "checked out the process artifacts");
+				let sandbox_process = sandbox.create_process();
+				let guest_store_path = sandbox.guest_store_path();
+				let guest_output_path = sandbox.guest_output_path_for_process(&sandbox_process);
+
+
+				// Read the values of the secrets that the command renders, as the process and from its sandbox.
+				let context = tangram_server_core::context::Context {
+					origin: tangram_server_core::context::Origin::Sandbox(sandbox.index()),
+					principal: tg::Principal::Process(id.clone()),
+					process: Some(id.clone()),
+					token: None,
+					..session.context.clone()
+				};
+				let process_session = session.server.session(&context);
+				let secrets = tg::secret::Values::read_with_instance(
+					&process_session,
+					command.rendered_secrets(),
+				)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to read the secrets"))?;
+
+				// Render the args.
+				let args = render_args(
+					&command.args,
+					&guest_store_path,
+					&secrets,
+					&guest_output_path,
+				)?;
+
+				// Get the working directory. On macOS there is no chroot, so "/" is the host root and not writable. Default to the scratch directory instead.
+				let cwd = if let Some(cwd) = &command.cwd {
+					cwd.clone()
+				} else if cfg!(target_os = "macos") {
+					sandbox.host_scratch_path()
+				} else {
+					"/".into()
+				};
+
+				// Render the env.
+				let mut env = render_env(
+					&command.env,
+					&guest_store_path,
+					&secrets,
+					&guest_output_path,
+				)?;
+				let engine = match session.server.config.runner.javascript.engine {
+					tangram_server_core::config::JavaScriptEngine::Auto => "auto",
+					tangram_server_core::config::JavaScriptEngine::QuickJs => "quickjs",
+					tangram_server_core::config::JavaScriptEngine::V8 => "v8",
+				};
+				env.insert("TANGRAM_JAVASCRIPT_ENGINE".to_owned(), engine.to_owned());
+				for key in [
+					"TANGRAM_JAVASCRIPT_DEBUG",
+					"TANGRAM_JAVASCRIPT_DEBUG_ADDR",
+					"TANGRAM_JAVASCRIPT_DEBUG_MODE",
+				] {
+					env.remove(key);
+				}
+				if let Some(debug) = state.debug.as_ref() {
+					env.insert("TANGRAM_JAVASCRIPT_DEBUG".to_owned(), "true".to_owned());
+					if let Some(addr) = debug.addr {
+						env.insert("TANGRAM_JAVASCRIPT_DEBUG_ADDR".to_owned(), addr.to_string());
+					}
+					if debug.mode != tg::process::debug::Mode::Normal {
+						env.insert(
+							"TANGRAM_JAVASCRIPT_DEBUG_MODE".to_owned(),
+							debug.mode.to_string(),
+						);
+					}
+				}
+
+				#[cfg(target_os = "macos")]
+				env.entry("TMPDIR".to_owned())
+					.or_insert_with(|| sandbox.host_scratch_path().to_string_lossy().into_owned());
+
+				// Render the executable.
+				let executable = if let Some(artifact) = &command.executable.artifact {
+					let mut path = guest_store_path.join(artifact.to_string());
+					if let Some(executable_path) = &command.executable.path {
+						path.push(executable_path);
+					}
+					path
+				} else if let Some(path) = &command.executable.path {
+					path.clone()
+				} else {
+					return Err(tg::error!("invalid executable"));
+				};
+				let stdin = match state.stdin {
+					tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
+					tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
+					tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
+					_ => {
+						return Err(tg::error!("invalid stdin"));
+					},
+				};
+				let stdout = match state.stdout {
+					tg::process::Stdio::Log | tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
+					tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
+					tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
+					_ => {
+						return Err(tg::error!("invalid stdout"));
+					},
+				};
+				let stderr = match state.stderr {
+					tg::process::Stdio::Log | tg::process::Stdio::Pipe => tangram_sandbox::Stdio::Pipe,
+					tg::process::Stdio::Null => tangram_sandbox::Stdio::Null,
+					tg::process::Stdio::Tty => tangram_sandbox::Stdio::Tty,
+					_ => {
+						return Err(tg::error!("invalid stderr"));
+					},
+				};
+
+				// Spawn.
+				let sandbox_command = tangram_sandbox::Command {
+					args,
+					cwd,
+					env,
+					executable,
+					stderr,
+					stdin,
+					stdout,
+				};
+				tangram_server_core::checkpoint!(
+					session.server,
+					"runner.process.start",
+					command = %command_id,
+					process = %id,
+				)
+				.await;
+				let entry = tangram_sandbox::SpawnArg {
+					command: sandbox_command,
+					token: token.clone(),
+					tty: state.tty,
+					url: guest_url.clone(),
+				};
+				sandbox
+					.spawn_process(&sandbox_process, entry)
+					.await
+					.map_err(|error| {
+						tg::error!(!error, "failed to spawn the process in the sandbox")
+					})?;
+				tracing::info!(command = %command_id, process = %id, sandbox = state.sandbox.as_ref().map(ToString::to_string), "started the process");
+				sandbox_process
+			};
+			let host_output_path = sandbox.host_output_path_for_process(&sandbox_process);
 			let sandbox_process = Arc::new(sandbox_process);
 
 			// Provide the sandbox process to the control task.
 			sandbox_process_sender.send_replace(Some(sandbox_process.clone()));
-			processes
-				.get_mut(&id)
-				.expect("the process state was not found")
-				.process = Some(sandbox_process.as_ref().clone());
+			{
+				let mut process = processes.get_mut(&id).expect("the process state was not found");
+				process.process = Some(sandbox_process.as_ref().clone());
+				process.changed.send_replace(());
+			}
 
 			let arg = WaitForProcessArg {
 				process_stopper: process_stopper.clone(),
@@ -2224,6 +2326,9 @@ impl Component {
 				stopper: stopper.clone(),
 			};
 			let stdin = async {
+				if sandbox_process.stdin().1 {
+					return Ok(());
+				}
 				let result = self
 					.write_process_stdin_blob(session, command.stdin.as_ref(), &sandbox, &sandbox_process)
 					.await;
@@ -2289,7 +2394,13 @@ impl Component {
 		};
 		let blob = tg::Blob::with_id(blob.clone());
 		let reader = blob
-			.read_with_instance(session, tg::read::Options::default())
+			.read_with_instance(
+				session,
+				tg::read::Options {
+					position: Some(std::io::SeekFrom::Start(sandbox_process.stdin().0)),
+					..Default::default()
+				},
+			)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read process stdin blob"))?;
 		let stream = tokio_util::io::ReaderStream::new(reader)

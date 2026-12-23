@@ -64,8 +64,9 @@ impl Component {
 		if !matches!(stdin, tg::process::Stdio::Pipe | tg::process::Stdio::Tty) {
 			return Ok(());
 		}
-		let mut closed = false;
-		let mut position = 0_u64;
+		let (mut position, mut closed) = sandbox_process
+			.as_ref()
+			.map_or((0, true), |process| process.stdin());
 		while let Some(Write { data, sender }) = receiver.recv().await {
 			let request = match Self::process_control_stdin_chunk(data) {
 				Ok(chunk) => chunk,

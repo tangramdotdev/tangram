@@ -38,6 +38,7 @@ impl Server {
 			.ok_or_else(|| tg::error!(process = %index, "failed to find the process"))?;
 		let stdin_mode = process.command.stdin;
 		let stdin = process.stdin.clone();
+		let position = process.stdin_position.clone();
 		let pty = process.pty.clone();
 		drop(process);
 
@@ -65,7 +66,7 @@ impl Server {
 			(stream, writer, false),
 			move |(mut stream, mut writer, done)| {
 				let server = server.clone();
-				let index = index;
+				let position = position.clone();
 				async move {
 					if done {
 						return Ok(None);
@@ -88,7 +89,25 @@ impl Server {
 									let event = crate::stdio::write::Event::End;
 									return Ok(Some((event, (stream, writer, true))));
 								};
-								let result = w.write_all(&chunk.bytes).await;
+								// Count each successful kernel write even if the connection is lost before the acknowledgment.
+								let mut bytes = &chunk.bytes[..];
+								let result = async {
+									while !bytes.is_empty() {
+										let length = w.write(bytes).await?;
+										if length == 0 {
+											return Err(std::io::Error::from(
+												std::io::ErrorKind::WriteZero,
+											));
+										}
+										position.fetch_add(
+											length as u64,
+											std::sync::atomic::Ordering::Release,
+										);
+										bytes = &bytes[length..];
+									}
+									Ok(())
+								}
+								.await;
 								match result {
 									Ok(()) => {
 										let event =

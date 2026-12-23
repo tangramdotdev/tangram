@@ -23,6 +23,8 @@ mod command;
 #[cfg(target_os = "linux")]
 mod configuration;
 #[cfg(target_os = "linux")]
+mod detach;
+#[cfg(target_os = "linux")]
 mod filesystem;
 #[cfg(target_os = "linux")]
 mod ids;
@@ -39,6 +41,8 @@ mod stderr;
 mod usage;
 mod util;
 
+#[cfg(target_os = "linux")]
+pub use self::detach::Detached;
 #[cfg(target_os = "linux")]
 pub use self::mount::MountMapping;
 pub use {
@@ -87,6 +91,9 @@ pub struct State {
 	#[cfg(target_os = "linux")]
 	accounting: tokio::sync::Mutex<Option<usage::Accounting>>,
 
+	#[cfg(target_os = "linux")]
+	accounting_checkpoint: std::sync::Mutex<Option<usage::Checkpoint>>,
+
 	activated: AtomicBool,
 
 	arg: Arg,
@@ -99,14 +106,21 @@ pub struct State {
 
 	client: Client,
 
+	#[cfg(target_os = "linux")]
+	deadline: std::sync::OnceLock<std::time::SystemTime>,
+
 	destroy: tokio::sync::Mutex<()>,
 
-	exit: tokio::sync::watch::Receiver<Option<tg::Result<std::process::ExitStatus>>>,
+	exit: tokio::sync::watch::Receiver<Option<tg::Result<Option<std::process::ExitStatus>>>>,
 
 	#[cfg(target_os = "linux")]
 	filesystem: Option<crate::filesystem::Filesystem>,
 
+	/// Drop the sender to kill the launcher or send a message to leave it running.
 	kill: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+
+	#[cfg(target_os = "linux")]
+	launch_socket: std::sync::Mutex<Option<std::os::fd::OwnedFd>>,
 
 	#[cfg(target_os = "linux")]
 	namespaces: std::sync::Mutex<Option<configuration::Namespaces>>,
@@ -122,7 +136,7 @@ pub struct State {
 	#[cfg(target_os = "linux")]
 	root: std::sync::Mutex<Option<Arc<std::os::fd::OwnedFd>>>,
 
-	stderr: self::stderr::Stderr,
+	stderr: Option<self::stderr::Stderr>,
 
 	stopped: AtomicBool,
 
@@ -134,6 +148,7 @@ pub struct State {
 #[derive(Clone, Debug)]
 pub struct Process {
 	index: u64,
+	stdin: (u64, bool),
 }
 
 #[derive(Clone, derive_more::Debug)]
@@ -228,6 +243,9 @@ pub struct Arg {
 	pub tangram_image_path: PathBuf,
 
 	pub tangram_path: PathBuf,
+
+	#[cfg(target_os = "linux")]
+	pub tangram_socket: Option<Arc<std::os::fd::OwnedFd>>,
 
 	pub tangram_socket_path: Option<PathBuf>,
 }
@@ -432,10 +450,18 @@ impl Sandbox {
 		};
 
 		let (listener, url) = match arg.backend {
-			Backend::Builtin
-			| Backend::Bubblewrap { .. }
-			| Backend::Gvisor { .. }
-			| Backend::Seatbelt => {
+			#[cfg(target_os = "linux")]
+			Backend::Builtin => (
+				None,
+				Uri::builder()
+					.scheme("http+fd")
+					.path("")
+					.build()
+					.map_err(|error| tg::error!(!error, "failed to build the control URL"))?,
+			),
+			#[cfg(target_os = "macos")]
+			Backend::Builtin => unreachable!(),
+			Backend::Bubblewrap { .. } | Backend::Gvisor { .. } | Backend::Seatbelt => {
 				let uri = Uri::builder()
 					.scheme("http+stdio")
 					.path("")
@@ -606,26 +632,55 @@ impl Sandbox {
 			.id()
 			.ok_or_else(|| tg::error!("the sandbox process has exited"))?;
 		let stderr = stderr.ok_or_else(|| tg::error!("failed to take the sandbox stderr"))?;
+		#[cfg(target_os = "linux")]
+		let builtin = matches!(arg.backend, Backend::Builtin);
+		#[cfg(target_os = "linux")]
+		let launch_socket = if builtin {
+			Some(
+				stdin
+					.try_clone()
+					.map_err(|error| tg::error!(!error, "failed to retain the launch socket"))?
+					.into(),
+			)
+		} else {
+			None
+		};
 		let connect = match listener.as_ref() {
 			None => {
-				stdin
-					.set_nonblocking(true)
-					.map_err(|error| tg::error!(!error, "failed to configure the sandbox stdin"))?;
-				let stdin = tokio::net::UnixStream::from_std(stdin)
-					.map_err(|error| tg::error!(!error, "failed to register the sandbox stdin"))?;
-				let stdout = process
-					.stdout
-					.take()
-					.ok_or_else(|| tg::error!("failed to take the sandbox stdout"))?;
-				let stream = tokio::io::join(stdout, stdin);
-				Client::with_stream(stream, arg.http2, arg.request_timeout).left_future()
+				#[cfg(target_os = "linux")]
+				let stream = if builtin {
+					Some(detach::listen(&arg, &stdin)?)
+				} else {
+					None
+				};
+				#[cfg(target_os = "macos")]
+				let stream: Option<tokio::net::UnixStream> = None;
+				if let Some(stream) = stream {
+					Client::with_stream(stream, arg.http2, arg.request_timeout).boxed()
+				} else {
+					stdin.set_nonblocking(true).map_err(|error| {
+						tg::error!(!error, "failed to configure the sandbox stdin")
+					})?;
+					let stdin = tokio::net::UnixStream::from_std(stdin).map_err(|error| {
+						tg::error!(!error, "failed to register the sandbox stdin")
+					})?;
+					let stdout = process
+						.stdout
+						.take()
+						.ok_or_else(|| tg::error!("failed to take the sandbox stdout"))?;
+					Client::with_stream(
+						tokio::io::join(stdout, stdin),
+						arg.http2,
+						arg.request_timeout,
+					)
+					.boxed()
+				}
 			},
 			Some(listener) => {
 				drop(stdin);
-				Client::with_listener(listener, arg.http2, arg.request_timeout).right_future()
+				Client::with_listener(listener, arg.http2, arg.request_timeout).boxed()
 			},
 		};
-
 		let client = match tokio::time::timeout_at(deadline, async {
 			tokio::select! {
 				result = connect => result,
@@ -663,12 +718,18 @@ impl Sandbox {
 		tokio::spawn(async move {
 			let status = tokio::select! {
 				status = process.wait() => status,
-				_ = kill_receiver => match process.start_kill() {
-					Ok(()) => process.wait().await,
-					Err(error) => Err(error),
+				message = kill_receiver => {
+					if message.is_ok() {
+						return;
+					}
+					match process.start_kill() {
+						Ok(()) => process.wait().await,
+						Err(error) => Err(error),
+					}
 				},
 			};
 			let status = status
+				.map(Some)
 				.map_err(|error| tg::error!(!error, "failed to wait for the sandbox process"));
 			exit_sender.send_replace(Some(status));
 		});
@@ -743,6 +804,9 @@ impl Sandbox {
 			#[cfg(target_os = "linux")]
 			accounting: tokio::sync::Mutex::new(None),
 
+			#[cfg(target_os = "linux")]
+			accounting_checkpoint: std::sync::Mutex::new(None),
+
 			activated: AtomicBool::new(false),
 
 			arg,
@@ -755,6 +819,8 @@ impl Sandbox {
 
 			client,
 
+			#[cfg(target_os = "linux")]
+			deadline: std::sync::OnceLock::new(),
 			destroy: tokio::sync::Mutex::new(()),
 
 			exit,
@@ -764,6 +830,8 @@ impl Sandbox {
 
 			kill: std::sync::Mutex::new(Some(kill_sender)),
 
+			#[cfg(target_os = "linux")]
+			launch_socket: std::sync::Mutex::new(launch_socket),
 			#[cfg(target_os = "linux")]
 			namespaces: std::sync::Mutex::new(namespaces),
 
@@ -777,7 +845,7 @@ impl Sandbox {
 			#[cfg(target_os = "linux")]
 			root: std::sync::Mutex::new(root),
 
-			stderr,
+			stderr: Some(stderr),
 
 			stopped: AtomicBool::new(false),
 
@@ -821,6 +889,14 @@ impl Sandbox {
 
 		#[cfg(target_os = "linux")]
 		{
+			// Leave a pidfd for the launcher to stop pasta when the sandbox exits, even while detached.
+			if let Some(socket) = self.0.launch_socket.lock().unwrap().take()
+				&& let Some(network::Network::Pasta(network)) =
+					self.0.network.lock().unwrap().as_ref()
+			{
+				filesystem::send(&socket, &network.pidfd()?)?;
+			}
+
 			// Select the usage source.
 			let source = {
 				let cgroup = self.0.cgroup.lock().await;
@@ -850,17 +926,33 @@ impl Sandbox {
 				storage: self.0.arg.storage.unwrap_or_default(),
 			};
 			if let Some(source) = source {
-				*self.0.accounting.lock().await = Some(usage::Accounting::new(
+				let checkpoint = self.0.accounting_checkpoint.lock().unwrap().take();
+				let accounting = usage::Accounting::new(
 					source,
 					resources,
 					self.0.arg.memory_sampling_interval,
-				)?);
+					checkpoint,
+				)?;
+				*self.0.accounting.lock().await = Some(accounting);
 			}
 		}
 		self.0.activated.store(true, Ordering::Relaxed);
 
 		// Schedule the duration limit.
-		if let Some(duration) = self.0.arg.resources.max_duration {
+		let duration = self.0.arg.resources.max_duration;
+		#[cfg(target_os = "linux")]
+		let duration = {
+			let now = std::time::SystemTime::now();
+			if let Some(deadline) = duration.and_then(|duration| now.checked_add(duration)) {
+				self.0.deadline.set(deadline).ok();
+			}
+			self.0
+				.deadline
+				.get()
+				.map(|deadline| deadline.duration_since(now).unwrap_or_default())
+				.or(duration)
+		};
+		if let Some(duration) = duration {
 			let state = Arc::downgrade(&self.0);
 			tokio::spawn(async move {
 				tokio::time::sleep(duration).await;
@@ -1221,10 +1313,7 @@ impl Sandbox {
 		};
 
 		// Force the sandbox process to exit.
-		let sender = self.0.kill.lock().unwrap().take();
-		if let Some(sender) = sender {
-			sender.send(()).ok();
-		}
+		drop(self.0.kill.lock().unwrap().take());
 		self.wait_exit().await?;
 
 		// Wait for the sandbox's processes to exit, which the exit of the sandbox process does not imply.
@@ -1249,7 +1338,7 @@ impl Sandbox {
 		Ok(())
 	}
 
-	async fn wait_exit(&self) -> tg::Result<std::process::ExitStatus> {
+	async fn wait_exit(&self) -> tg::Result<Option<std::process::ExitStatus>> {
 		let mut exit = self.0.exit.clone();
 		let status = exit
 			.wait_for(Option::is_some)
@@ -1296,7 +1385,10 @@ impl Sandbox {
 		let index = self.0.next_process_index.fetch_add(1, Ordering::Relaxed);
 		assert_ne!(index, u64::MAX, "exhausted the process indexes");
 
-		Process { index }
+		Process {
+			index,
+			stdin: (0, false),
+		}
 	}
 
 	#[tracing::instrument(name = "sandbox.spawn_process", level = "debug", skip_all, fields(process_index = process.index, sandbox_index = self.index()), err(level = "debug"))]
@@ -1314,10 +1406,13 @@ impl Sandbox {
 				return Err(error);
 			};
 			let status = status?;
-			let stderr = self.0.stderr.tail(None).await;
+			let stderr = match &self.0.stderr {
+				Some(stderr) => stderr.tail(None).await,
+				None => String::new(),
+			};
 			let error = tg::error!(
 				!error,
-				%status,
+				?status,
 				%stderr,
 				"failed to spawn a process in the sandbox"
 			);
@@ -1374,8 +1469,11 @@ impl Sandbox {
 		if self.0.stopped.load(Ordering::SeqCst) {
 			return Ok(());
 		}
-		let stderr = self.0.stderr.tail(None).await;
-		let error = tg::error!(%status, %stderr, "the sandbox process exited");
+		let stderr = match &self.0.stderr {
+			Some(stderr) => stderr.tail(None).await,
+			None => String::new(),
+		};
+		let error = tg::error!(?status, %stderr, "the sandbox process exited");
 		let error = self.termination_error(error).await;
 		Err(error)
 	}
@@ -1428,6 +1526,18 @@ impl Sandbox {
 		error
 	}
 
+	pub async fn reattach_process(&self, index: u64) -> tg::Result<Process> {
+		let output = self
+			.try_get_process(index)
+			.await?
+			.ok_or_else(|| tg::error!(%index,"the process is missing from the sandbox"))?;
+		let process = Process {
+			index: output.index,
+			stdin: (output.stdin_position, output.stdin_closed),
+		};
+		Ok(process)
+	}
+
 	pub async fn try_get_process(
 		&self,
 		index: u64,
@@ -1437,6 +1547,11 @@ impl Sandbox {
 }
 
 impl Process {
+	#[must_use]
+	pub fn stdin(&self) -> (u64, bool) {
+		self.stdin
+	}
+
 	#[must_use]
 	pub fn index(&self) -> u64 {
 		self.index

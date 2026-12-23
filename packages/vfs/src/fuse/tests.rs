@@ -115,6 +115,7 @@ where
 	Server(Arc::new(State {
 		active_requests: Mutex::new(HashMap::new()),
 		auto_unmount: true,
+		handoff: None,
 		no_opendir_support: false,
 		options: Options::default(),
 		owner: None,

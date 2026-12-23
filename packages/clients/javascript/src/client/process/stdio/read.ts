@@ -1,3 +1,4 @@
+import { resolveProcess } from "../attach.ts";
 import * as tg from "../../../index.ts";
 import { Body, Request, Response, percentEncode } from "../../../http.ts";
 import {
@@ -286,6 +287,11 @@ async function readProcessStdioOnce(
 	arg: tg.Process.Stdio.Read.Arg,
 	acks: Acks,
 ): Promise<Connection | null> {
+	let destination = resolveProcess(client, id);
+	if (destination !== undefined) {
+		id = destination.id;
+		arg = { ...arg, location: destination.location };
+	}
 	let uri = `/processes/${percentEncode(id)}/stdio/read`;
 	let request = new Request({
 		body: Body.sse(acks.events()),

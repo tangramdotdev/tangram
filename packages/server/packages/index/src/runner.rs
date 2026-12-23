@@ -84,4 +84,16 @@ impl Index {
 			Self::Lmdb(index) => index.try_get_runner(runner).await,
 		}
 	}
+
+	pub async fn try_get_runner_scheduler(
+		&self,
+		runner: &tg::runner::Id,
+	) -> tg::Result<Option<tangram_index::runner::RunnerScheduler>> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.try_get_runner_scheduler(runner).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.try_get_runner_scheduler(runner).await,
+		}
+	}
 }

@@ -353,6 +353,14 @@ impl Index {
 						return Ok(ControlFlow::Break(Err(error)));
 					}
 				},
+				tangram_index::Write::PutRunnerScheduler(arg) => {
+					let result = crate::propagate!(
+						Self::put_runner_scheduler_with_transaction(txn, subspace, arg).await
+					);
+					if let Err(error) = result {
+						return Ok(ControlFlow::Break(Err(error)));
+					}
+				},
 				tangram_index::Write::PutRunnerPush(arg) => {
 					crate::propagate!(
 						Self::put_runner_push_with_transaction(txn, subspace, arg).await

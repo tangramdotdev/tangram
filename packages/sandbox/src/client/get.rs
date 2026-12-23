@@ -7,6 +7,8 @@ use {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Output {
 	pub index: u64,
+	pub stdin_closed: bool,
+	pub stdin_position: u64,
 }
 
 impl Client {

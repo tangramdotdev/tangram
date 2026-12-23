@@ -45,7 +45,7 @@ where
 		let mount = Self::receive_mount(recvfd).await?;
 		let connection_id = mount.connection_id;
 
-		let result = Self::start_inner(provider, path, options, mount).await;
+		let result = Self::start_inner(provider, path, options, mount, None).await;
 
 		// Unmount if we encounter an error. A sandbox's mount lives in its mount namespace and cannot be unmounted from the host.
 		if result.is_err() && connection_id.is_none() {
@@ -75,7 +75,30 @@ where
 		Ok(mount)
 	}
 
-	async fn start_inner(provider: P, path: &Path, options: Options, mount: Mount) -> Result<Self> {
+	pub async fn reattach(
+		provider: P,
+		path: &Path,
+		options: Options,
+		state: super::Detached,
+		fd: OwnedFd,
+		buffers: OwnedFd,
+	) -> Result<Self> {
+		let mount = Mount {
+			connection_id: Some(state.connection_id),
+			fd: Arc::new(fd),
+			owner: Some(state.owner),
+			ready: None,
+		};
+		Self::start_inner(provider, path, options, mount, Some((state, buffers))).await
+	}
+
+	async fn start_inner(
+		provider: P,
+		path: &Path,
+		options: Options,
+		mount: Mount,
+		restore: Option<(super::Detached, OwnedFd)>,
+	) -> Result<Self> {
 		// Identify an external connection, which requires an in-namespace remount for a fallback.
 		let external_mount = mount.connection_id.is_some();
 		let auto_unmount = !external_mount;
@@ -84,17 +107,51 @@ where
 		// Prepare the FUSE connection.
 		let supports_no_opendir = provider.supports_no_opendir();
 		let mut config = Self::startup_config(options, external_mount)?;
-		let (mut connection, mut sqpoll_ring) =
-			Self::prepare_connection(path, supports_no_opendir, &mut config, mount).await?;
+		let id = mount.connection_id;
+		let mut backings = PassthroughBackings::default();
+		let mut saved = None;
+		let restoring = restore.is_some();
+		let (mut connection, mut sqpoll_ring) = if let Some((state, buffers)) = restore {
+			if config.ring_config.is_none()
+				|| config.limits.payload_size != state.payload
+				|| options.passthrough == Passthrough::Required && !state.features.passthrough
+			{
+				return Err(Error::other("incompatible FUSE configuration"));
+			}
+			backings = state.backings;
+			saved = Some((state.address, buffers, state.requests));
+			let connection = Connection {
+				abort: Self::open_connection_abort(state.connection_id)?,
+				fd: mount.fd,
+				features: state.features,
+				ready: None,
+			};
+			(connection, None)
+		} else {
+			Self::prepare_connection(path, supports_no_opendir, &mut config, mount).await?
+		};
+		let handoff = if let Some(id) = id
+			&& connection.features.over_io_uring
+		{
+			Some(super::detach::Handoff::new(
+				id,
+				connection.fd.clone(),
+				config.ring_config.unwrap(),
+				saved,
+			)?)
+		} else {
+			None
+		};
 
 		// Create the server state.
 		let server = Self(Arc::new(State {
 			active_requests: Mutex::new(HashMap::new()),
 			auto_unmount,
+			handoff,
 			no_opendir_support: connection.features.no_opendir_support,
 			options: config.options,
 			owner,
-			passthrough_backings: Mutex::new(PassthroughBackings::default()),
+			passthrough_backings: Mutex::new(backings),
 			passthrough_enabled: connection.features.passthrough,
 			passthrough_permission_warning_emitted: AtomicBool::new(false),
 			passthrough_required: config.options.passthrough == Passthrough::Required,
@@ -122,7 +179,13 @@ where
 				sqpoll_wq_fd: sqpoll_ring.as_ref().map(std::os::fd::AsRawFd::as_raw_fd),
 			};
 			match server.start_ring_transport(context).await {
-				Err(failure) if config.options.io == Io::Auto => {
+				Err(failure) if !restoring && config.options.io == Io::Auto => {
+					if let Some(handoff) = &server.handoff {
+						handoff
+							.disabled
+							.store(true, std::sync::atomic::Ordering::Release);
+					}
+
 					// Reconnect with ReadWrite after the io_uring startup failure.
 					if !failure.disconnected {
 						return Err(Error::other(format!(
@@ -195,28 +258,35 @@ where
 		// Define the transport shutdown sequence.
 		let path = path.to_owned();
 		let shutdown_server = server.clone();
-		let shutdown = async move {
-			let Transport {
-				dispatcher,
-				mut threads,
-			} = transport;
-			shutdown_server.cancel_async_requests();
-			let disconnected = shutdown_server
-				.disconnect_transport(connection.abort.as_ref(), &path)
-				.await;
-			Self::join_transport_threads(&mut threads, disconnected);
-			if let Some(dispatcher) = dispatcher {
-				if !disconnected {
-					dispatcher.abort();
+		let shutdown =
+			async move {
+				let Transport {
+					dispatcher,
+					mut threads,
+				} = transport;
+				if shutdown_server.handoff.as_ref().is_some_and(|handoff| {
+					handoff.stopped.load(std::sync::atomic::Ordering::Acquire)
+				}) {
+					Self::join_transport_threads(&mut threads, true);
+					return;
 				}
-				dispatcher.await.ok();
-			}
-			if disconnected {
-				shutdown_server.rollback_all_response_resources(connection.fd.as_ref());
-			}
-			drop(connection);
-			drop(sqpoll_ring);
-		};
+				shutdown_server.cancel_async_requests();
+				let disconnected = shutdown_server
+					.disconnect_transport(connection.abort.as_ref(), &path)
+					.await;
+				Self::join_transport_threads(&mut threads, disconnected);
+				if let Some(dispatcher) = dispatcher {
+					if !disconnected {
+						dispatcher.abort();
+					}
+					dispatcher.await.ok();
+				}
+				if disconnected {
+					shutdown_server.rollback_all_response_resources(connection.fd.as_ref());
+				}
+				drop(connection);
+				drop(sqpoll_ring);
+			};
 
 		// Start the transport supervisor.
 		let task = tangram_futures::task::Shared::spawn(|stop| async move {

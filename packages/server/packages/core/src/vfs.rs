@@ -41,6 +41,14 @@ pub trait Component: crate::Component {
 	fn store_provider(&self) -> Option<std::sync::Arc<dyn tangram_server_vfs_core::Provider>>;
 
 	#[cfg(target_os = "linux")]
+	fn reattach<'a>(
+		&'a self,
+		server: &'a CoreServer,
+		arg: MountArg<'a>,
+		detached: tangram_server_vfs_core::Detached,
+	) -> BoxFuture<'a, tg::Result<Box<dyn Server>>>;
+
+	#[cfg(target_os = "linux")]
 	fn start_virtiofs<'a>(
 		&'a self,
 		server: &'a CoreServer,

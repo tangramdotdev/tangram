@@ -385,7 +385,7 @@ impl Component {
 			session
 				.server
 				.index
-				.try_get_runner(runner)
+				.try_get_runner_scheduler(runner)
 				.await
 				.map_err(|error| tg::error!(!error, %runner, "failed to get the runner"))?
 				.and_then(|runner| runner.scheduler)

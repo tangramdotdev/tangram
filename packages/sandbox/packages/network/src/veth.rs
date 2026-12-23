@@ -19,6 +19,7 @@ pub struct Network {
 	gateway_ip: Ipv4Addr,
 	guest: ip::Lease,
 	port_forwarding_rules: Vec<host::FirewallRuleGuard>,
+	recovered: Option<host::Rules>,
 }
 
 #[derive(Debug)]
@@ -32,7 +33,70 @@ pub struct Pair {
 	pub netlink: Netlink,
 }
 
+#[derive(Debug)]
+pub struct Reservation {
+	addr: Ipv4Addr,
+	pool: ip::Pool,
+	rules: Option<host::Rules>,
+}
+
+impl Reservation {
+	#[must_use]
+	pub fn new(
+		pool: &ip::Pool,
+		addr: Ipv4Addr,
+		firewall: crate::Firewall,
+		identity: &Path,
+		index: u64,
+		ports: bool,
+	) -> Self {
+		pool.reserve(addr);
+		let rules = ports.then(|| host::Rules::reserve(firewall, identity, index));
+		Self {
+			addr,
+			pool: pool.clone(),
+			rules,
+		}
+	}
+
+	pub fn reclaim(
+		mut self,
+		lock: std::os::fd::OwnedFd,
+		dns: Vec<Ipv4Addr>,
+	) -> tg::Result<Network> {
+		let guest = self.pool.reclaim(self.addr, lock)?;
+		Ok(Network {
+			bridge_name: BRIDGE_NAME.to_owned(),
+			dns,
+			gateway_ip: gateway_ip(),
+			guest,
+			port_forwarding_rules: Vec::new(),
+			recovered: self.rules.take(),
+		})
+	}
+}
+
+impl Drop for Reservation {
+	fn drop(&mut self) {
+		self.rules.take();
+		self.pool.release(self.addr);
+	}
+}
+
 impl Network {
+	pub fn lock(&self) -> tg::Result<std::os::fd::OwnedFd> {
+		self.guest.lock()
+	}
+
+	pub fn detach(&mut self) {
+		for rule in &mut self.port_forwarding_rules {
+			rule.disarm();
+		}
+		if let Some(rules) = self.recovered.take() {
+			rules.disarm();
+		}
+	}
+
 	pub fn new(
 		index: u64,
 		identity: &Path,
@@ -59,6 +123,7 @@ impl Network {
 			gateway_ip: gateway_ip(),
 			guest,
 			port_forwarding_rules,
+			recovered: None,
 		})
 	}
 
@@ -166,6 +231,7 @@ impl Drop for Network {
 	fn drop(&mut self) {
 		// Remove the port forwarding rules before the guest address lease is released.
 		self.port_forwarding_rules.clear();
+		self.recovered.take();
 	}
 }
 

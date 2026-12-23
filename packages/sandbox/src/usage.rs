@@ -14,14 +14,27 @@ pub(crate) struct Accounting {
 		tokio::sync::mpsc::Sender<tokio::sync::oneshot::Sender<tg::Result<tg::sandbox::Usage>>>,
 	result: Option<tg::Result<tg::sandbox::Usage>>,
 	stop: tokio::sync::watch::Sender<bool>,
-	task: Option<tokio::task::JoinHandle<tg::Result<tg::sandbox::Usage>>>,
+	task: Option<tokio::task::JoinHandle<tg::Result<Accumulator>>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Snapshot {
 	pub(crate) cpu: u64,
 	pub(crate) memory: u64,
 	pub(crate) storage: u64,
+}
+
+/// The last sample of a running sandbox, including its unfinished CPU window.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub(crate) struct Checkpoint {
+	consumption: u128,
+	cpu: u128,
+	cpu_duration: u128,
+	elapsed: Duration,
+	memory: u128,
+	previous: Snapshot,
+	sampled_at: std::time::SystemTime,
+	storage: u128,
 }
 
 struct Accumulator {
@@ -41,15 +54,9 @@ impl Accounting {
 		source: Source,
 		resources: tg::runner::Capacity,
 		interval: Duration,
+		checkpoint: Option<Checkpoint>,
 	) -> tg::Result<Self> {
-		Self::with_source(move || source.snapshot(), resources, interval)
-	}
-
-	fn with_source(
-		source: impl Fn() -> tg::Result<Snapshot> + Send + 'static,
-		resources: tg::runner::Capacity,
-		interval: Duration,
-	) -> tg::Result<Self> {
+		let source = move || source.snapshot();
 		// Validate the sampling interval.
 		if interval.is_zero() {
 			return Err(tg::error!(
@@ -60,7 +67,29 @@ impl Accounting {
 		// Initialize the usage accumulator.
 		let initial = source()?;
 		let started_at = Instant::now();
-		let mut accumulator = Accumulator::new(resources, initial, started_at);
+		let mut accumulator = if let Some(checkpoint) = checkpoint {
+			let previous_at = started_at
+				.checked_sub(checkpoint.sampled_at.elapsed().unwrap_or_default())
+				.ok_or_else(|| tg::error!("invalid usage sample time"))?;
+			let allocated_at = previous_at
+				.checked_sub(checkpoint.elapsed)
+				.ok_or_else(|| tg::error!("invalid allocation time"))?;
+			let mut accumulator = Accumulator {
+				allocated_at,
+				consumption: checkpoint.consumption,
+				cpu: checkpoint.cpu,
+				cpu_duration: checkpoint.cpu_duration,
+				memory: checkpoint.memory,
+				previous: checkpoint.previous,
+				previous_at,
+				resources,
+				storage: checkpoint.storage,
+			};
+			accumulator.sample(initial, started_at)?;
+			accumulator
+		} else {
+			Accumulator::new(resources, initial, started_at)
+		};
 
 		// Create the control channels.
 		let (requests, mut request_receiver) = tokio::sync::mpsc::channel::<
@@ -85,9 +114,7 @@ impl Accounting {
 				}
 			}
 			accumulator.sample(source()?, Instant::now())?;
-			accumulator.finish_cpu()?;
-			let usage = accumulator.usage()?;
-			Ok(usage)
+			Ok(accumulator)
 		});
 
 		Ok(Self {
@@ -112,13 +139,42 @@ impl Accounting {
 		result
 	}
 
+	pub(crate) async fn checkpoint(&mut self) -> tg::Result<Checkpoint> {
+		let task = self
+			.task
+			.take()
+			.ok_or_else(|| tg::error!("the accounting task ended"))?;
+		self.stop.send_replace(true);
+		let accumulator = task
+			.await
+			.map_err(|error| tg::error!(!error, "the sandbox accounting task panicked"))??;
+		self.result = Some(accumulator.usage());
+		let checkpoint = Checkpoint {
+			consumption: accumulator.consumption,
+			cpu: accumulator.cpu,
+			cpu_duration: accumulator.cpu_duration,
+			elapsed: accumulator
+				.previous_at
+				.duration_since(accumulator.allocated_at),
+			memory: accumulator.memory,
+			previous: accumulator.previous,
+			sampled_at: std::time::SystemTime::now(),
+			storage: accumulator.storage,
+		};
+		Ok(checkpoint)
+	}
+
 	pub(crate) async fn finish(&mut self) -> tg::Result<tg::sandbox::Usage> {
 		if let Some(task) = self.task.as_mut() {
 			self.stop.send_replace(true);
 			let result = task
 				.await
 				.map_err(|error| tg::error!(!error, "the sandbox accounting task panicked"))
-				.and_then(std::convert::identity);
+				.and_then(|result| {
+					let mut accumulator = result?;
+					accumulator.finish_cpu()?;
+					accumulator.usage()
+				});
 			self.task.take();
 			self.result = Some(result);
 		}

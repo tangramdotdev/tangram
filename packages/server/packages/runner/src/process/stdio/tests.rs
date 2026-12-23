@@ -2,6 +2,7 @@ use super::*;
 
 fn pipe() -> Pipe {
 	Pipe {
+		io: None,
 		buffer_chunks: 16 * 1024,
 		buffer_size: 8 * 1024 * 1024,
 		buffered: BTreeMap::new(),

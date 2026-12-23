@@ -11332,6 +11332,7 @@ dependencies = [
 name = "tangram_server_log_common"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",

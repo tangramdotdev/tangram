@@ -1,3 +1,4 @@
+import { rememberProcess } from "../client/process/attach.ts";
 import { readError, readOutcome, readOutput } from "../file/xattrs.ts";
 import * as tg from "../index.ts";
 import { Connection } from "./attach.ts";
@@ -704,6 +705,14 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 			: null;
 	if (typeof output.process !== "string") {
 		throw new Error("expected a sandboxed process id");
+	}
+	if (nonce !== null && stdioPromise !== null) {
+		rememberProcess(
+			tg.client,
+			nonce,
+			{ id: output.process, location },
+			stdioPromise,
+		);
 	}
 	let process = new tg.Process<O>({
 		connection,

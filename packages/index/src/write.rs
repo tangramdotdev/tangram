@@ -93,8 +93,11 @@ pub enum Write {
 	#[tangram_serialize(id = 15)]
 	PutProcess(Box<crate::process::put::Arg>),
 
-	#[tangram_serialize(id = 32)]
+	#[tangram_serialize(id = 48)]
 	PutRunner(Box<crate::runner::put::Arg>),
+
+	#[tangram_serialize(id = 32)]
+	PutRunnerScheduler(Box<crate::runner::put::SchedulerArg>),
 
 	#[tangram_serialize(id = 47)]
 	PutRunnerPush(Box<crate::runner::push::put::Arg>),
@@ -286,6 +289,7 @@ impl Write {
 			Self::PutPermission(_) => "put_permission",
 			Self::PutProcess(_) => "put_process",
 			Self::PutRunner(_) => "put_runner",
+			Self::PutRunnerScheduler(_) => "put_runner_scheduler",
 			Self::PutRunnerPush(_) => "put_runner_push",
 			Self::PutSandbox(_) => "put_sandbox",
 			Self::PutScheduler(_) => "put_scheduler",

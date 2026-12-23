@@ -12,10 +12,16 @@ impl Server {
 		&self,
 		index: u64,
 	) -> tg::Result<Option<crate::client::get::Output>> {
-		if !self.processes.contains_key(&index) {
+		let Some(process) = self.processes.get(&index) else {
 			return Ok(None);
-		}
-		let output = crate::client::get::Output { index };
+		};
+		let output = crate::client::get::Output {
+			index,
+			stdin_closed: process.stdin.is_none() && process.pty.is_none(),
+			stdin_position: process
+				.stdin_position
+				.load(std::sync::atomic::Ordering::Acquire),
+		};
 		Ok(Some(output))
 	}
 

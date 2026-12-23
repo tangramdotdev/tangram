@@ -27,6 +27,7 @@ struct IptablesRule {
 
 #[derive(Debug)]
 pub struct IptablesRuleGuard {
+	detached: bool,
 	rule: IptablesRule,
 }
 
@@ -60,10 +61,17 @@ impl IptablesRule {
 }
 
 impl IptablesRuleGuard {
+	pub(super) fn disarm(&mut self) {
+		self.detached = true;
+	}
+
 	fn new(rule: IptablesRule) -> tg::Result<Self> {
 		let rule_args = rule.rule.iter().map(String::as_str).collect::<Vec<_>>();
 		insert_iptables_rule(rule.table, &rule_args)?;
-		Ok(Self { rule })
+		Ok(Self {
+			detached: false,
+			rule,
+		})
 	}
 }
 
@@ -71,7 +79,9 @@ impl CommentMatcher<'_> {
 	fn matches(&self, comment: &str) -> bool {
 		match self {
 			Self::Exact(expected) => comment == *expected,
-			Self::Prefix(prefix) => comment.starts_with(prefix),
+			Self::Prefix(prefix) => {
+				comment.starts_with(prefix) && !super::PRESERVED.lock().unwrap().contains(comment)
+			},
 		}
 	}
 }
@@ -618,7 +628,18 @@ fn append_comment(rule: &mut Vec<String>, comment: &str) {
 	]);
 }
 
-fn sandbox_rule_comment(identity: &str, index: u64) -> String {
+pub(super) fn remove(comment: &str) -> tg::Result<()> {
+	for (table, chain) in [
+		(NAT_TABLE, TANGRAM_DNAT_CHAIN),
+		(NAT_TABLE, TANGRAM_SNAT_CHAIN),
+		(FILTER_TABLE, TANGRAM_FORWARD_CHAIN),
+	] {
+		delete_iptables_rules_by_comment(table, chain, CommentMatcher::Exact(comment))?;
+	}
+	Ok(())
+}
+
+pub(super) fn sandbox_rule_comment(identity: &str, index: u64) -> String {
 	format!("{}sandbox_index={index}", rule_comment_prefix(identity))
 }
 
@@ -871,6 +892,9 @@ fn is_iptables_chain_exists(stderr: &str) -> bool {
 
 impl Drop for IptablesRuleGuard {
 	fn drop(&mut self) {
+		if self.detached {
+			return;
+		}
 		let rule_args = self
 			.rule
 			.rule

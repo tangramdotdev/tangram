@@ -275,6 +275,7 @@ where
 
 			// Confirm that the kernel can dispatch through io_uring.
 			match &ready {
+				None if self.handoff.is_some() => {},
 				None => Self::probe_io_uring(path).await?,
 				Some(ready) => {
 					Self::wait_for_mount_ready(ready.clone(), self.options.mount_ready_timeout)

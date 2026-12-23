@@ -143,8 +143,17 @@ impl Server {
 			outputs.push(stream.chain(cleanup).boxed());
 		}
 
-		let stream = stream::select_all(outputs)
-			.chain(stream::once(future::ok(crate::stdio::read::Event::End)));
+		let stream = stream::select_all(outputs);
+
+		// End the current reads without closing the process pipes, leaving subsequent bytes in the kernel.
+		#[cfg(target_os = "linux")]
+		let stream = {
+			let mut detach = self.detach.subscribe();
+			stream.take_until(async move {
+				detach.wait_for(Option::is_some).await.ok();
+			})
+		};
+		let stream = stream.chain(stream::once(future::ok(crate::stdio::read::Event::End)));
 
 		Ok(stream)
 	}

@@ -2,6 +2,33 @@ import * as tg from "../../index.ts";
 import { Body, Request, Uri } from "../../http.ts";
 import type { Client } from "../../client.ts";
 
+// An attach nonce only names the process while the server that accepted it is running.
+type Destination = { id: tg.Process.Id; location: tg.Location.Arg | null };
+const destinations = new WeakMap<Client, Map<tg.Process.Nonce, Destination>>();
+
+export function rememberProcess(
+	client: Client,
+	nonce: tg.Process.Nonce,
+	destination: Destination,
+	stdio: Promise<unknown>,
+): void {
+	let processes = destinations.get(client);
+	if (processes === undefined) {
+		processes = new Map();
+		destinations.set(client, processes);
+	}
+	processes.set(nonce, destination);
+	let forget = () => processes.delete(nonce);
+	void stdio.then(forget, forget);
+}
+
+export function resolveProcess(
+	client: Client,
+	nonce: tg.Process.Nonce,
+): Destination | undefined {
+	return destinations.get(client)?.get(nonce);
+}
+
 export namespace Attach {
 	export type Header = {
 		nonce?: tg.Process.Nonce | undefined;

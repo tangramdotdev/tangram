@@ -34,11 +34,13 @@ pub struct Arg {
 pub struct Server(Arc<State>);
 
 pub struct State {
+	#[cfg(target_os = "linux")]
+	pub(crate) detach: tokio::sync::watch::Sender<Option<crate::detach::Disconnect>>,
 	http2: tangram_http::http2::Config,
 	library_paths: Vec<std::path::PathBuf>,
 	output_path: std::path::PathBuf,
 	processes: DashMap<u64, Process>,
-	stopper: Stopper,
+	pub(crate) stopper: Stopper,
 	tangram_path: std::path::PathBuf,
 }
 
@@ -48,6 +50,7 @@ struct Process {
 	pty: Option<Arc<pty::Pty>>,
 	stderr: Option<Arc<tokio::sync::Mutex<tokio::process::ChildStderr>>>,
 	stdin: Option<Arc<tokio::sync::Mutex<tokio::process::ChildStdin>>>,
+	stdin_position: Arc<std::sync::atomic::AtomicU64>,
 	stdout: Option<Arc<tokio::sync::Mutex<tokio::process::ChildStdout>>>,
 	task: tangram_futures::task::Shared<tg::Result<u8>>,
 }
@@ -74,6 +77,8 @@ pub(crate) enum Stream {
 impl Server {
 	pub fn new(arg: Arg) -> Self {
 		Self(Arc::new(State {
+			#[cfg(target_os = "linux")]
+			detach: tokio::sync::watch::channel(None).0,
 			http2: arg.http2,
 			library_paths: arg.library_paths,
 			output_path: arg.output_path,
@@ -279,6 +284,8 @@ impl Server {
 		let path = request.uri().path().to_owned();
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		let response = match (method, path_components.as_slice()) {
+			#[cfg(target_os = "linux")]
+			(http::Method::POST, ["detach"]) => self.detach_request(request).boxed(),
 			(http::Method::POST, ["shutdown"]) => self.shutdown_request().boxed(),
 			(http::Method::POST, ["processes", "spawn"]) => {
 				self.handle_spawn_request(request).boxed()

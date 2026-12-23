@@ -40,6 +40,7 @@ struct NftRule {
 
 #[derive(Debug)]
 pub struct FirewallRuleGuard {
+	detached: bool,
 	rule: NftRule,
 }
 
@@ -81,9 +82,16 @@ impl NftRule {
 }
 
 impl FirewallRuleGuard {
+	pub(super) fn disarm(&mut self) {
+		self.detached = true;
+	}
+
 	fn new(rule: NftRule) -> tg::Result<Self> {
 		run_nft_checked(&rule.args)?;
-		Ok(Self { rule })
+		Ok(Self {
+			detached: false,
+			rule,
+		})
 	}
 }
 
@@ -618,12 +626,31 @@ impl CommentMatcher<'_> {
 	fn matches(&self, line: &str) -> bool {
 		match self {
 			Self::Exact(comment) => line.contains(&format!("comment {}", quote(comment))),
-			Self::Prefix(prefix) => line.contains(&format!("comment \"{prefix}")),
+			Self::Prefix(prefix) => {
+				line.contains(&format!("comment \"{prefix}"))
+					&& !super::PRESERVED
+						.lock()
+						.unwrap()
+						.iter()
+						.any(|comment| CommentMatcher::Exact(comment).matches(line))
+			},
 		}
 	}
 }
 
-fn sandbox_rule_comment(identity: &str, index: u64) -> String {
+pub(super) fn remove(comment: &str) -> tg::Result<()> {
+	for chain in [
+		PREROUTING_CHAIN,
+		OUTPUT_CHAIN,
+		POSTROUTING_CHAIN,
+		FORWARD_CHAIN,
+	] {
+		delete_rules_by_comment(chain, CommentMatcher::Exact(comment))?;
+	}
+	Ok(())
+}
+
+pub(super) fn sandbox_rule_comment(identity: &str, index: u64) -> String {
 	format!(
 		"{}sandbox_index={index}",
 		dynamic_rule_comment_prefix(DYNAMIC_RULE_COMMENT_PREFIX, identity)
@@ -708,6 +735,9 @@ fn is_nft_missing_table_or_chain_error(stderr: &str) -> bool {
 
 impl Drop for FirewallRuleGuard {
 	fn drop(&mut self) {
+		if self.detached {
+			return;
+		}
 		if let Err(error) =
 			delete_rules_by_comment(self.rule.chain, CommentMatcher::Exact(&self.rule.comment))
 		{
