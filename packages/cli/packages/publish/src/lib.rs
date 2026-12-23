@@ -3,7 +3,7 @@ use {
 	petgraph::algo::tarjan_scc,
 	radix_trie::TrieCommon as _,
 	std::{
-		collections::{BTreeMap, BTreeSet, HashMap},
+		collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 		path::{Path, PathBuf},
 	},
 	tangram_cli_core::{
@@ -66,7 +66,7 @@ pub struct Args {
 }
 
 tangram_cli_core::columns!(
-	id, builds, path, tag;
+	id, builds, name, path, tag;
 	rows: tangram_cli_core::print::selection::Rows::Flatten
 );
 
@@ -90,19 +90,19 @@ struct Graph {
 }
 
 pub struct Node {
-	package: tg::Referent<tg::Object>,
 	incoming: Vec<usize>,
 	outgoing: Vec<usize>,
+	package: tg::Named<tg::Object>,
 }
 
 #[derive(Default)]
 struct State {
-	all_packages: Vec<tg::Referent<tg::Object>>,
-	file_trees: BTreeMap<Option<tg::object::Id>, radix_trie::Trie<PathBuf, tg::Artifact>>,
+	all_packages: Vec<tg::Named<tg::Object>>,
+	file_trees: BTreeMap<Option<tg::object::Id>, radix_trie::Trie<PathBuf, Vec<tg::object::Id>>>,
 	graph: Graph,
 	roots: Vec<tg::object::Id>,
-	source_packages: Vec<tg::Referent<tg::Object>>,
-	tags: Vec<(tg::Specifier, tg::Referent<tg::object::Id>)>,
+	source_packages: Vec<tg::Named<tg::Object>>,
+	tags: Vec<(tg::Specifier, tg::node::Arg<tg::object::Id>)>,
 }
 
 /// A build of an export of a published package on a host, whose process gets the tag.
@@ -127,8 +127,8 @@ struct Item {
 	#[serde(skip_serializing_if = "Vec::is_empty")]
 	builds: Vec<Build>,
 	id: tg::object::Id,
+	name: tg::Name,
 	path: Option<PathBuf>,
-	referent: tg::Referent<tg::object::Id>,
 	tag: tg::Specifier,
 }
 
@@ -160,13 +160,25 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			|error| tg::error!(!error, path = %absolute_path.display(), "failed to check in the root package"),
 		)?;
 		let artifact = tg::Artifact::with_id(output.artifact);
-		let mut options: tg::referent::Options = output.source.into();
-		if options.id.is_none() {
-			options.path = Some(path.clone());
-		}
-		let referent = tg::Referent::new(artifact.into(), options);
+		let name = match output.source {
+			tg::checkin::Source::Store {
+				id,
+				path: Some(path),
+			} => tg::Name {
+				id: Some(id.into()),
+				path: Some(path),
+				..Default::default()
+			},
+			tg::checkin::Source::Path { .. } | tg::checkin::Source::Store { path: None, .. } => {
+				tg::Name {
+					path: Some(path.clone()),
+					..Default::default()
+				}
+			},
+		};
+		let package = tg::Named::new(artifact.into(), name);
 		state
-			.visit_objects(&client, &referent)
+			.visit_objects(&client, &package)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to analyze objects"))?;
 		absolute_paths.push(absolute_path);
@@ -176,10 +188,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	}
 
 	// Create the graph.
-	state
-		.create_graph(&client)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to create package graph"))?;
+	state.create_graph();
 
 	// Create the plan.
 	let tag = args
@@ -227,8 +236,13 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	// Print the plan if this is a dry run.
 	if args.dry_run {
 		let pretty = args.print.style.pretty_table();
+		let selected = args.print.selection.is_explicit();
 		cli.print_table(&plan, args.print, |plan| {
-			let mut table = Table::new(["Tag", "ID", "Path", "Builds"]);
+			let mut table = if selected {
+				Table::new(["ID", "Builds", "Name", "Path", "Tag"])
+			} else {
+				Table::new(["ID", "Builds", "Path", "Tag"])
+			};
 			for step in plan {
 				let items = match step {
 					Step::Cycle(items) => items.as_slice(),
@@ -236,14 +250,19 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 				};
 				for item in items {
 					let builds = Cell::structured(&item.builds, pretty)?;
-					table.push(Row::new([
-						Cell::text(&item.tag),
-						Cell::id(&item.id),
-						item.path
-							.as_ref()
-							.map_or_else(Cell::empty, |path| Cell::text(path.display())),
-						builds,
-					]));
+					let id = Cell::id(&item.id);
+					let path = item
+						.path
+						.as_ref()
+						.map_or_else(Cell::empty, |path| Cell::text(path.display()));
+					let tag = Cell::text(&item.tag);
+					let row = if selected {
+						let name = Cell::structured(&item.name, pretty)?;
+						Row::new([id, builds, name, path, tag])
+					} else {
+						Row::new([id, builds, path, tag])
+					};
+					table.push(row);
 				}
 			}
 			Ok(table)
@@ -273,25 +292,21 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let mut tags = state
 		.tags
 		.into_iter()
-		.map(|(tag, node)| (tag, tg::node::Arg::from(node).map(Into::into)))
+		.map(|(tag, node)| (tag, node.map(Into::into)))
 		.collect::<Vec<_>>();
 
 	// Execute the plan.
 	for step in plan {
 		match step {
 			Step::Item(item) => {
-				let Item {
-					path,
-					referent,
-					tag,
-					..
-				} = item;
+				let Item { id, path, tag, .. } = item;
 				let node = if let Some(path) = path {
 					publish_checkin(&client, path, true).await?
 				} else {
-					referent
+					let package = state.graph.package(&id);
+					tg::node::Arg::new(id, package.node.state().ancestors())
 				};
-				let target = tg::node::Arg::from(node.clone()).map(tg::tag::data::Target::from);
+				let target = node.clone().map(tg::tag::data::Target::from);
 				items.push(node);
 				tags.push((tag.clone(), target.clone()));
 				let arg = tg::tag::put::Arg {
@@ -318,7 +333,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 						.clone()
 						.ok_or_else(|| tg::error!("cycle items must have paths"))?;
 					let checked_in = publish_checkin(&client, path, false).await?;
-					let target = tg::node::Arg::from(checked_in).map(Into::into);
+					let target = checked_in.map(Into::into);
 					let arg = tg::tag::put::Arg {
 						ancestors: tg::node::Ancestors {
 							create: true,
@@ -339,7 +354,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 					let Item { path, tag, .. } = item;
 					let path = path.ok_or_else(|| tg::error!("cycle items must have paths"))?;
 					let node = publish_checkin(&client, path, true).await?;
-					let target = tg::node::Arg::from(node.clone()).map(tg::tag::data::Target::from);
+					let target = node.clone().map(tg::tag::data::Target::from);
 					items.push(node);
 					tags.push((tag.clone(), target.clone()));
 					let arg = tg::tag::put::Arg {
@@ -379,7 +394,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		force: args.force,
 		nodes: items
 			.into_iter()
-			.map(|node| node.map(tg::Id::from).into())
+			.map(|node| node.map(tg::Id::from))
 			.collect(),
 		metadata: false,
 		process_error_objects: true,
@@ -455,8 +470,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		let result = result.ok_or_else(|| tg::error!("expected a build result"))?;
 		match result {
 			Ok(process) => {
-				build_tags.push((build.tag.clone(), process.node.clone()));
-				processes.push(process.map(tg::Id::from).into());
+				build_tags.push((build.tag.clone(), process.clone()));
+				processes.push(tg::node::Arg::with_node(process.into()));
 			},
 			Err(error) => {
 				let message = format!(
@@ -527,27 +542,124 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	Ok(())
 }
 
+impl Graph {
+	fn package(&self, id: &tg::object::Id) -> &tg::Named<tg::Object> {
+		&self.nodes[self.indices[id]].package
+	}
+}
+
 impl State {
 	async fn visit_objects(
 		&mut self,
 		client: &impl tg::Instance,
-		root: &tg::Referent<tg::Object>,
+		root: &tg::Named<tg::Object>,
 	) -> tg::Result<()> {
 		// Record the root, and make sure that it is added if it is on the local file system.
-		let id = root.node().id();
+		let id = root.node.id();
 		if !self.roots.contains(&id) {
 			self.roots.push(id);
 		}
-		if root.path().is_some() {
+		if root.name.path.is_some() {
 			self.source_packages.push(root.clone());
 			self.add_package(root);
 		}
 
-		// Visit all the objects.
-		tg::object::visit(client, self, root, false).await
+		// Visit each named object in depth-first order.
+		let mut stack = vec![root.clone()];
+		let mut visited = HashSet::new();
+		while let Some(object) = stack.pop() {
+			let name = &object.name;
+			if !visited.insert(tg::Named::new(object.node.id(), name.clone())) {
+				continue;
+			}
+			if object.node.is_artifact()
+				&& name
+					.path
+					.as_ref()
+					.is_some_and(|path| path.as_os_str().is_empty())
+			{
+				return Err(tg::error!(id = ?object.node.id(), "invalid path"));
+			}
+			if !matches!(&object.node, tg::Object::Error(_)) {
+				self.add_tag(name, &object.node.state());
+			}
+
+			// Collect the children and record the dependencies for the package graph.
+			let start = stack.len();
+			match &object.node {
+				tg::Object::Blob(_)
+				| tg::Object::Command(_)
+				| tg::Object::Error(_)
+				| tg::Object::Graph(_) => (),
+				tg::Object::Directory(directory) => {
+					if let Some(path) = &name.path {
+						self.file_trees
+							.entry(name.id.clone())
+							.or_default()
+							.insert(path.clone(), Vec::new());
+						if tg::module::try_get_root_module_file_name_with_instance(
+							client,
+							tg::Either::Left(directory),
+						)
+						.await?
+						.is_some()
+						{
+							self.add_package(&object);
+						}
+					}
+					for (entry, child) in directory.entries_with_instance(client).await? {
+						let path = name
+							.path
+							.as_deref()
+							.map_or_else(|| entry.clone().into(), |path| path.join(&entry));
+						let name = tg::Name {
+							id: name.id.clone(),
+							path: Some(path),
+							..Default::default()
+						};
+						stack.push(tg::Named::new(child.into(), name));
+					}
+				},
+				tg::Object::File(file) => {
+					let mut dependencies = Vec::new();
+					for (reference, dependency) in file.dependencies_with_instance(client).await? {
+						let Some(child) =
+							dependency.and_then(|dependency| dependency.into_named_object(name))
+						else {
+							continue;
+						};
+						if name.path.is_some() {
+							dependencies.push(child.node.id());
+							if reference.options().source.is_some() {
+								self.source_packages.push(child.clone());
+								self.add_package(&child);
+							}
+						}
+						stack.push(child);
+					}
+					if let Some(path) = &name.path {
+						self.file_trees
+							.entry(name.id.clone())
+							.or_default()
+							.insert(path.clone(), dependencies);
+					}
+				},
+				tg::Object::Symlink(_) => {
+					let children = object
+						.node
+						.children_with_instance(client, tg::object::get::Options::default())
+						.await?;
+					stack.extend(children.into_iter().map(tg::Named::with_node));
+				},
+			}
+			stack[start..].reverse();
+			object.node.unload();
+		}
+
+		Ok(())
 	}
 
-	async fn create_graph(&mut self, client: &impl tg::Instance) -> tg::Result<()> {
+	fn create_graph(&mut self) {
 		for package in self.all_packages.clone() {
 			let Self {
 				all_packages,
@@ -558,27 +670,24 @@ impl State {
 			let index = Self::get_package_index(graph, package.clone());
 
 			// Update the entry for this package.
+			let Some(path) = package.name.path.as_deref() else {
+				continue;
+			};
 			let mut stack = file_trees
-				.get(&package.options.id)
-				.and_then(|tree| tree.subtrie(package.path().unwrap()))
+				.get(&package.name.id)
+				.and_then(|tree| tree.subtrie(path))
 				.into_iter()
 				.collect::<Vec<_>>();
 
 			while let Some(subtrie) = stack.pop() {
-				if let Some(tg::Artifact::File(file)) = subtrie.value() {
-					let dependencies = file
-						.dependencies_with_instance(client)
-						.await?
-						.values()
-						.filter_map(|option| {
-							let dependency = option.as_ref()?;
-							let node = dependency.0.node.as_ref()?;
-							let package =
-								all_packages.iter().find(|r| r.node().id() == node.id())?;
-							Some(Self::get_package_index(graph, package.clone()))
-						})
-						.collect::<Vec<_>>();
-					for dependency in dependencies {
+				if let Some(dependencies) = subtrie.value() {
+					for id in dependencies {
+						let Some(package) =
+							all_packages.iter().find(|package| package.node.id() == *id)
+						else {
+							continue;
+						};
+						let dependency = Self::get_package_index(graph, package.clone());
 						graph.nodes[index].outgoing.push(dependency);
 						graph.nodes[dependency].incoming.push(index);
 					}
@@ -586,7 +695,6 @@ impl State {
 				stack.extend(subtrie.children());
 			}
 		}
-		Ok(())
 	}
 
 	async fn create_plan(
@@ -602,9 +710,9 @@ impl State {
 			.iter()
 			.map(|node| {
 				(
-					node.package.node().id(),
-					node.package.node().clone(),
-					node.package.path().map(ToOwned::to_owned),
+					node.package.node.id(),
+					node.package.node.clone(),
+					node.package.name.path.clone(),
 				)
 			})
 			.collect();
@@ -628,22 +736,23 @@ impl State {
 				let node = &self.graph.nodes[index];
 				node.package.node.unload();
 
-				let root = self.roots.contains(&node.package.node().id());
+				let root = self.roots.contains(&node.package.node.id());
 				let publishable =
-					root || self.source_packages.iter().any(|referent| {
-						referent.clone().map(|r| r.id()) == node.package.clone().map(|r| r.id())
+					root || self.source_packages.iter().any(|package| {
+						package.node.id() == node.package.node.id()
+							&& package.name == node.package.name
 					}) || !node
 						.incoming
 						.iter()
 						.copied()
-						.any(|incoming| self.graph.nodes[incoming].package.node().is_directory());
+						.any(|incoming| self.graph.nodes[incoming].package.node.is_directory());
 				if !publishable {
 					continue;
 				}
 
 				// Check if this package has a tag.
 				let override_ = root.then_some(()).and(tag.take());
-				let metadata = tags.get(&node.package.node().id()).cloned().flatten();
+				let metadata = tags.get(&node.package.node.id()).cloned().flatten();
 				let (original, builds) = metadata.unzip();
 				let Some(tag) = override_.or(original) else {
 					continue;
@@ -654,15 +763,15 @@ impl State {
 				let path = if node.outgoing.is_empty() {
 					None
 				} else {
-					let path = publish_path(client, &node.package.options).await?;
+					let path = publish_path(client, &node.package).await?;
 					Some(path)
 				};
 
 				items.push(Item {
 					builds,
 					id: node.package.node.id(),
+					name: node.package.name.clone(),
 					path,
-					referent: node.package.clone().map(|object| object.id()),
 					tag,
 				});
 			}
@@ -672,7 +781,7 @@ impl State {
 				// Cycles must have paths for all items.
 				for item in &mut items {
 					if item.path.is_none() {
-						let path = publish_path(client, &item.referent.options).await?;
+						let path = publish_path(client, self.graph.package(&item.id)).await?;
 						item.path = Some(path);
 					}
 				}
@@ -696,174 +805,34 @@ impl State {
 			.retain(|(tag, node)| seen.insert((tag.to_string(), node.node.clone())));
 	}
 
-	fn get_package_index(graph: &mut Graph, referent: tg::Referent<tg::Object>) -> usize {
-		*graph.indices.entry(referent.node.id()).or_insert_with(|| {
+	fn get_package_index(graph: &mut Graph, package: tg::Named<tg::Object>) -> usize {
+		*graph.indices.entry(package.node.id()).or_insert_with(|| {
 			let index = graph.nodes.len();
 			graph.nodes.push(Node {
-				package: referent,
 				incoming: Vec::new(),
 				outgoing: Vec::new(),
+				package,
 			});
 			index
 		})
 	}
 
-	fn add_package(&mut self, referent: &tg::Referent<tg::Object>) {
+	fn add_tag(&mut self, name: &tg::Name, state: &tg::object::State) {
+		if let Some(tag) = &name.tag {
+			let node = tg::node::Arg::new(state.id(), state.ancestors());
+			self.tags.push((tag.clone(), node));
+		}
+	}
+
+	fn add_package(&mut self, package: &tg::Named<tg::Object>) {
 		if self
 			.all_packages
 			.iter()
-			.any(|package| package.node.id() == referent.node.id())
+			.any(|existing| existing.node.id() == package.node.id())
 		{
 			return;
 		}
-		self.all_packages.push(referent.clone());
-	}
-}
-
-impl<I> tg::object::Visitor<I> for State
-where
-	I: tg::Instance,
-{
-	async fn visit_blob(
-		&mut self,
-		_instance: &I,
-		blob: tg::Referent<&tg::Blob>,
-	) -> tg::Result<bool> {
-		if let Some(tag) = blob.tag() {
-			let node = blob.clone().map(|blob| blob.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-		Ok(false)
-	}
-
-	async fn visit_directory(
-		&mut self,
-		client: &I,
-		directory: tg::Referent<&tg::Directory>,
-	) -> tg::Result<bool> {
-		if directory
-			.options
-			.path
-			.as_ref()
-			.is_some_and(|p| p.as_os_str().is_empty())
-		{
-			return Err(tg::error!(id = ?directory.id(), "invalid path"));
-		}
-
-		if let Some(tag) = directory.tag() {
-			let node = directory.clone().map(|directory| directory.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-		let Some(path) = directory.path() else {
-			return Ok(true);
-		};
-		self.file_trees
-			.entry(directory.options.id.clone())
-			.or_default()
-			.insert(path.to_owned(), directory.node.clone().into());
-
-		// Keep track of files.
-		if tg::module::try_get_root_module_file_name_with_instance(
-			client,
-			tg::Either::Left(directory.node()),
-		)
-		.await?
-		.is_some()
-		{
-			self.add_package(&directory.clone().map(|d| d.clone().into()));
-		}
-
-		Ok(true)
-	}
-
-	async fn visit_file(&mut self, client: &I, file: tg::Referent<&tg::File>) -> tg::Result<bool> {
-		if file
-			.options
-			.path
-			.as_ref()
-			.is_some_and(|p| p.as_os_str().is_empty())
-		{
-			return Err(tg::error!(id = ?file.id(), "invalid path"));
-		}
-
-		if let Some(tag) = file.tag() {
-			let node = file.clone().map(|file| file.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-
-		let Some(path) = file.path() else {
-			return Ok(true);
-		};
-		self.file_trees
-			.entry(file.options.id.clone())
-			.or_default()
-			.insert(path.to_owned(), file.node.clone().into());
-
-		// Mark the packages that come from source overrides.
-		for (reference, option) in file.node.dependencies_with_instance(client).await? {
-			let Some(mut dependency) = option else {
-				continue;
-			};
-
-			// Make sure to inherit the dependency.
-			dependency.0.inherit(&file);
-			if reference.options().source.is_some() {
-				let Some(node) = dependency.0.node.clone() else {
-					continue;
-				};
-				let referent = tg::Referent {
-					node,
-					options: dependency.0.options.clone(),
-				};
-				self.source_packages.push(referent.clone());
-				self.add_package(&referent);
-			}
-		}
-		Ok(true)
-	}
-
-	async fn visit_symlink(
-		&mut self,
-		_instance: &I,
-		symlink: tg::Referent<&tg::Symlink>,
-	) -> tg::Result<bool> {
-		if symlink
-			.options
-			.path
-			.as_ref()
-			.is_some_and(|p| p.as_os_str().is_empty())
-		{
-			return Err(tg::error!("invalid path"));
-		}
-		if let Some(tag) = symlink.tag() {
-			let node = symlink.clone().map(|symlink| symlink.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-		Ok(true)
-	}
-
-	async fn visit_command(
-		&mut self,
-		_instance: &I,
-		command: tg::Referent<&tg::Command>,
-	) -> tg::Result<bool> {
-		if let Some(tag) = command.tag() {
-			let node = command.clone().map(|command| command.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-		Ok(false)
-	}
-
-	async fn visit_graph(
-		&mut self,
-		_instance: &I,
-		graph: tg::Referent<&tg::Graph>,
-	) -> tg::Result<bool> {
-		if let Some(tag) = graph.tag() {
-			let node = graph.clone().map(|graph| graph.id().into());
-			self.tags.push((tag.clone(), node));
-		}
-		Ok(false)
+		self.all_packages.push(package.clone());
 	}
 }
 
@@ -1414,7 +1383,7 @@ async fn publish_build_spawn(
 	build: &Build,
 	public: bool,
 	retry: bool,
-) -> tg::Result<tg::Referent<tg::process::Id>> {
+) -> tg::Result<tg::process::spawn::Output> {
 	let reference = format!("{}#{}", build.package, build.export)
 		.parse::<tg::Reference>()
 		.map_err(|error| tg::error!(!error, "failed to parse the reference"))?;
@@ -1433,44 +1402,42 @@ async fn publish_build_spawn(
 	let output = tangram_cli_process::build::build(cli, args)
 		.boxed_local()
 		.await?;
-	let output = output
-		.try_unwrap_string()
-		.map_err(|_| tg::error!("expected a string"))?;
-	let process = output
-		.parse::<tg::Referent<tg::Either<u32, tg::process::Id>>>()
-		.map_err(|error| tg::error!(!error, "failed to parse the process referent"))?
-		.try_map(|node| {
-			node.right()
-				.ok_or_else(|| tg::error!("expected a process id"))
-		})?;
+	let tangram_cli_process::build::Output::Detached(output) = output else {
+		return Err(tg::error!("expected a detached build"));
+	};
 
-	Ok(process)
+	Ok(output)
 }
 
 /// Wait for the build of an export of a published package to succeed, and tag the process.
 async fn publish_build_wait(
 	client: &tg::Client,
 	build: &Build,
-	process: tg::Referent<tg::process::Id>,
+	output: tg::process::spawn::Output,
 	force: bool,
 	public: bool,
-) -> tg::Result<tg::Referent<tg::process::Id>> {
+) -> tg::Result<tg::process::Id> {
 	// Wait for the build to succeed.
+	let process = output
+		.process
+		.right()
+		.ok_or_else(|| tg::error!("expected a process ID"))?;
 	let arg = tg::process::wait::Arg {
-		location: process.options.location.clone().map(Into::into),
+		location: output.location.map(Into::into),
 		..Default::default()
 	};
-	let outcome = client.wait_process(&process.node, arg).await.map_err(
-		|error| tg::error!(!error, process = %process.node, "failed to wait for the build"),
-	)?;
+	let outcome = client
+		.wait_process(&process, arg)
+		.await
+		.map_err(|error| tg::error!(!error, %process, "failed to wait for the build"))?;
 	if let Some(tg::Either::Left(error)) = outcome.error {
 		let source = tg::Error::try_from(error)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
-		return Err(tg::error!(!source, process = %process.node, "the build failed"));
+		return Err(tg::error!(!source, %process, "the build failed"));
 	}
 	if outcome.error.is_some() || outcome.exit != 0 {
 		let exit = outcome.exit;
-		return Err(tg::error!(process = %process.node, %exit, "the build failed"));
+		return Err(tg::error!(%process, %exit, "the build failed"));
 	}
 
 	// Tag the process.
@@ -1483,7 +1450,7 @@ async fn publish_build_wait(
 		location: None,
 		public,
 		specifier: build.tag.clone(),
-		target: tg::node::Arg::with_node(process.node.clone().into()),
+		target: tg::node::Arg::with_node(process.clone().into()),
 	};
 	client
 		.put_tag(arg)
@@ -1495,11 +1462,12 @@ async fn publish_build_wait(
 
 async fn publish_path(
 	client: &impl tg::Instance,
-	options: &tg::referent::Options,
+	package: &tg::Named<tg::Object>,
 ) -> tg::Result<PathBuf> {
 	// Resolve the artifact-relative path through its root.
-	let path = if let Some(id) = &options.id {
-		let node = tg::checkout::artifact(id.clone().try_into()?, options);
+	let path = if let Some(id) = &package.name.id {
+		let node =
+			tg::checkout::artifact(id.clone().try_into()?, &package.node.state().ancestors());
 		let arg = tg::checkout::Arg {
 			dependencies: true,
 			extension: None,
@@ -1511,9 +1479,10 @@ async fn publish_path(
 		let root = tg::checkout::checkout_one_with_instance(client, arg)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to check out the package root"))?;
-		root.join(options.path.as_deref().unwrap_or(Path::new("")))
+		root.join(package.name.path.as_deref().unwrap_or(Path::new("")))
 	} else {
-		options
+		package
+			.name
 			.path
 			.clone()
 			.ok_or_else(|| tg::error!("missing path"))?
@@ -1531,7 +1500,7 @@ async fn publish_checkin(
 	client: &impl tg::Instance,
 	path: PathBuf,
 	solve: bool,
-) -> tg::Result<tg::Referent<tg::object::Id>> {
+) -> tg::Result<tg::node::Arg<tg::object::Id>> {
 	// Resolve dependencies again after earlier steps have updated their tags.
 	let options = tg::checkin::Options {
 		lock: None,
@@ -1550,6 +1519,6 @@ async fn publish_checkin(
 	let output = tg::checkin::checkin_with_instance(client, args)
 		.await
 		.map_err(|error| tg::error!(!error, path = %path_display, "failed to checkin"))?;
-	let node = tg::Referent::new(output.artifact.into(), output.source.into());
+	let node = tg::node::Arg::with_node(output.artifact.into());
 	Ok(node)
 }

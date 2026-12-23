@@ -81,15 +81,3 @@ impl From<tg::referent::Options> for Name {
 		}
 	}
 }
-
-impl From<Name> for tg::referent::Options {
-	fn from(name: Name) -> Self {
-		Self {
-			id: name.id,
-			name: name.custom,
-			path: name.path,
-			tag: name.tag,
-			..Default::default()
-		}
-	}
-}

@@ -17,6 +17,11 @@ pub struct Args {
 	pub trailing: Vec<String>,
 }
 
+pub enum Output {
+	Detached(tg::process::spawn::Output),
+	Value(tg::Value),
+}
+
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let options = args.options.clone();
 	let output = build(cli, args).await?;
@@ -26,29 +31,23 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 pub async fn print_build_output(
 	cli: &mut Cli,
 	options: &Options,
-	output: tg::Value,
+	output: Output,
 ) -> tg::Result<()> {
-	if options.print.raw {
-		return Ok(());
-	}
-	if options.detach {
-		let string = output
-			.try_unwrap_string()
-			.ok()
-			.ok_or_else(|| tg::error!("expected a string"))?;
-		let referent = string
-			.parse::<tg::Referent<tg::Either<u32, tg::process::Id>>>()
-			.map_err(|error| tg::error!(!error, "failed to parse the process referent"))?;
-		Cli::print_referent(&referent, &options.print.referent_options()?)?;
-	} else if !output.is_null() || options.print.format().is_some() {
-		cli.print_value(&output, options.print.clone(), None)
-			.await?;
+	match output {
+		Output::Detached(output) => {
+			Cli::print_id(&output.process, &output, &options.print.string_options()?).await?;
+		},
+		Output::Value(value) => {
+			if !value.is_null() || options.print.format().is_some() {
+				cli.print_value(&value, options.print.clone(), None).await?;
+			}
+		},
 	}
 
 	Ok(())
 }
 
-pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<tg::Value> {
+pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
 	match args.options.spawn.sandbox.get() {
 		Some(tg::Either::Left(false)) => {
 			return Err(tg::error!("a build must be sandboxed"));
@@ -97,4 +96,13 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<tg::Value> {
 	.await?;
 
 	Ok(output)
+}
+
+impl Output {
+	pub fn into_value(self) -> tg::Result<tg::Value> {
+		match self {
+			Self::Detached(_) => Err(tg::error!("expected a build value")),
+			Self::Value(value) => Ok(value),
+		}
+	}
 }

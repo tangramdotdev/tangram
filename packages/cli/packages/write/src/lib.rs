@@ -36,9 +36,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write the blob"))?
 	};
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	Cli::print_string(output.blob, &args.print)?;
+	Cli::print_id(&output.blob, &output, &args.print).await?;
 	Ok(())
 }

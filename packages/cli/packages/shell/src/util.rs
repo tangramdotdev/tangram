@@ -289,7 +289,7 @@ pub(super) async fn build_shell_executable(
 		trailing: Vec::new(),
 	};
 	let output = tangram_cli_process::build::build(cli, args).boxed().await?;
-	let path = output.unwrap_string();
+	let path = output.into_value()?.unwrap_string();
 	let path = PathBuf::from(path);
 	Ok(path)
 }

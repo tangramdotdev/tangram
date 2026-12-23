@@ -10,7 +10,6 @@ pub use self::{
 	object::Object,
 	state::{Ancestor, State},
 	storage::Storage,
-	visit::{Visitor, visit},
 };
 
 pub mod availability;
@@ -27,7 +26,6 @@ pub mod put;
 pub mod state;
 pub mod storage;
 pub mod touch;
-pub mod visit;
 
 /// The maximum number of unique children of an object.
 pub const MAX_CHILDREN: usize = 1_024;

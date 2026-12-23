@@ -20,11 +20,7 @@ impl Cli {
 				.object()
 				.map(|object| object.unwrap_error())
 			else {
-				let mut referent = tg::Referent::with_node(error_handle.id());
-				referent.options.inherit_name(&named_error.name);
-				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
-				let string = Self::format_referent(&referent, color);
-				eprintln!("{} {string}", "->".red());
+				eprintln!("{} {}", "->".red(), Self::format_error_source(&named_error));
 				continue;
 			};
 
@@ -92,6 +88,31 @@ impl Cli {
 				stack.push(named_source);
 			}
 		}
+	}
+
+	fn format_error_source(source: &tg::Named<tg::Error>) -> String {
+		let mut message = source.node.id().to_string();
+		let name = &source.name;
+		let mut labels = Vec::new();
+		if let Some(custom) = &name.custom {
+			labels.push(custom.clone());
+		}
+		let root = name
+			.tag
+			.as_ref()
+			.map(ToString::to_string)
+			.or_else(|| name.id.as_ref().map(ToString::to_string));
+		match (root, &name.path) {
+			(Some(root), Some(path)) => labels.push(format!("{root}:{}", path.display())),
+			(Some(root), None) => labels.push(root),
+			(None, Some(path)) => labels.push(path.display().to_string()),
+			(None, None) => {},
+		}
+		if !labels.is_empty() {
+			write!(message, " ({})", labels.join(", ")).unwrap();
+		}
+
+		message
 	}
 
 	fn print_error_location_basic(location: &tg::error::Location, internal: bool) {
@@ -173,11 +194,7 @@ impl Cli {
 			} {
 				error
 			} else {
-				let mut referent = tg::Referent::with_node(named_error.node.id());
-				referent.options.inherit_name(&named_error.name);
-				let color = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
-				let string = Self::format_referent(&referent, color);
-				eprintln!("{} {string}", "->".red());
+				eprintln!("{} {}", "->".red(), Self::format_error_source(&named_error));
 				continue;
 			};
 
@@ -394,5 +411,24 @@ impl Cli {
 		write!(string, "{report:?}").unwrap();
 		let string = &string[string.find('\n').unwrap() + 1..].trim_end();
 		eprintln!("{string}");
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::Cli, tangram_client::prelude::*};
+
+	#[test]
+	fn unloaded_error_names() {
+		let id = tg::error::Id::new(b"unloaded");
+		let mut error = tg::Named::with_node(tg::Error::with_id(id.clone()));
+		assert_eq!(Cli::format_error_source(&error), id.to_string());
+		error.name.custom = Some("compile".into());
+		error.name.path = Some("src/main.ts".into());
+		error.name.tag = Some("example".parse().unwrap());
+		assert_eq!(
+			Cli::format_error_source(&error),
+			format!("{id} (compile, example:src/main.ts)")
+		);
 	}
 }

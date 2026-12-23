@@ -1,10 +1,10 @@
 use {
-	std::{collections::HashSet, path::PathBuf},
+	std::{collections::BTreeSet, path::PathBuf},
 	tangram_cli_core::{
 		Cli,
 		print::{Cell, Row, Table},
 	},
-	tangram_cli_update::{find_root, normalize_root, try_read_lock},
+	tangram_cli_update::{Dependency, dependencies, find_root, normalize_root, try_read_lock},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -24,30 +24,12 @@ pub struct Args {
 
 tangram_cli_core::columns!(compatible, current, latest, referrer);
 
-#[derive(Debug, Default)]
-pub struct Graph {
-	nodes: Vec<Node>,
-}
-
-#[derive(Clone, Debug)]
-struct Node {
-	edges: Vec<(Option<tg::specifier::Pattern>, Edge)>,
-	options: tg::referent::Options,
-	path: Vec<usize>,
-}
-
-#[derive(Clone, Debug)]
-enum Edge {
-	Node(usize),
-	Tag(tg::Specifier),
-}
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
 struct Entry {
-	current: tg::Specifier,
 	compatible: Option<tg::Specifier>,
+	current: tg::Specifier,
 	latest: Option<tg::Specifier>,
-	referrer: tg::referent::Options,
+	referrer: tg::Name,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -66,81 +48,66 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Collect dependencies.
 	let client = cli.client().await?;
-	let graph = lock
+	let dependencies = lock
 		.as_ref()
-		.filter(|lock| !lock.nodes.is_empty())
-		.map_or_default(|lock| create_graph(lock, root));
-	let mut output: HashSet<Entry> = HashSet::new();
-	for node in &graph.nodes {
-		for (pattern, edge) in &node.edges {
-			let Some(pattern) = pattern else {
-				continue;
-			};
-			let current = match edge {
-				Edge::Node(node) => {
-					let Some(tag) = graph.nodes[*node].options.tag.clone() else {
-						continue;
-					};
-					tag
-				},
-				Edge::Tag(tag) => tag.clone(),
-			};
-			let arg = tg::match_::Arg {
-				cached: false,
-				cursor: None,
-				groups: false,
-				limit: Some(1),
-				location: None,
-				organizations: false,
-				pattern: pattern.clone(),
-				reverse: true,
-				secrets: false,
-				tags: true,
-				time_to_live: tg::remote::cache::TimeToLive::default(),
-				users: false,
-			};
-			let compatible = client
-				.match_(arg)
-				.await?
-				.items
-				.into_iter()
-				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
+		.map_or_default(|lock| dependencies(lock, &root));
+	let mut output = BTreeSet::new();
+	for (Dependency { pattern, referrer }, current) in dependencies {
+		let arg = tg::match_::Arg {
+			cached: false,
+			cursor: None,
+			groups: false,
+			limit: Some(1),
+			location: None,
+			organizations: false,
+			pattern: pattern.clone(),
+			reverse: true,
+			secrets: false,
+			tags: true,
+			time_to_live: tg::remote::cache::TimeToLive::default(),
+			users: false,
+		};
+		let compatible = client
+			.match_(arg)
+			.await?
+			.items
+			.into_iter()
+			.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 
-			let pattern = tg::specifier::Pattern::any_in_parent(pattern.parent.clone());
-			let arg = tg::match_::Arg {
-				cached: false,
-				cursor: None,
-				groups: false,
-				limit: Some(1),
-				location: None,
-				organizations: false,
-				pattern,
-				reverse: true,
-				secrets: false,
-				tags: true,
-				time_to_live: tg::remote::cache::TimeToLive::default(),
-				users: false,
-			};
-			let latest = client
-				.match_(arg)
-				.await?
-				.items
-				.into_iter()
-				.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
+		let pattern = tg::specifier::Pattern::any_in_parent(pattern.parent.clone());
+		let arg = tg::match_::Arg {
+			cached: false,
+			cursor: None,
+			groups: false,
+			limit: Some(1),
+			location: None,
+			organizations: false,
+			pattern,
+			reverse: true,
+			secrets: false,
+			tags: true,
+			time_to_live: tg::remote::cache::TimeToLive::default(),
+			users: false,
+		};
+		let latest = client
+			.match_(arg)
+			.await?
+			.items
+			.into_iter()
+			.find_map(|entry| (entry.kind() == tg::id::Kind::Tag).then_some(entry.specifier));
 
-			let entry = Entry {
-				current,
-				compatible,
-				latest,
-				referrer: node.options.clone(),
-			};
+		let entry = Entry {
+			compatible,
+			current,
+			latest,
+			referrer,
+		};
 
-			if entry.latest.as_ref() == Some(&entry.current) {
-				continue;
-			}
-
-			output.insert(entry);
+		if entry.latest.as_ref() == Some(&entry.current) {
+			continue;
 		}
+
+		output.insert(entry);
 	}
 
 	let mut output = output.into_iter().collect::<Vec<_>>();
@@ -183,75 +150,4 @@ fn render(output: &[Entry]) -> Table {
 	}
 
 	table
-}
-
-fn create_graph(lock: &tg::graph::data::Leaf, path: PathBuf) -> Graph {
-	let mut nodes = vec![None; lock.nodes.len()];
-	let mut stack = vec![(0, tg::referent::Options::with_path(path), Vec::new())];
-	while let Some((index, options, path)) = stack.pop() {
-		if nodes[index].is_some() {
-			continue;
-		}
-		let mut node = Node {
-			edges: Vec::new(),
-			options,
-			path,
-		};
-		match &lock.nodes[index] {
-			tg::graph::data::Node::Directory(directory) => {
-				let entries = tangram_cli_update::flatten_directory(directory, &lock.nodes);
-				for (name, child) in entries {
-					let child_options =
-						tangram_cli_update::directory_entry_options(&node.options, &name);
-					let mut path = node.path.clone();
-					path.push(index);
-					node.edges.push((None, Edge::Node(child)));
-					stack.push((child, child_options, path));
-				}
-			},
-			tg::graph::data::Node::File(file) => {
-				for (reference, dependency) in &file.dependencies {
-					let pattern = reference
-						.node()
-						.try_unwrap_specifier_ref()
-						.ok()
-						.and_then(|pattern| pattern.to_string().parse().ok());
-					let Some(dependency) = dependency else {
-						continue;
-					};
-					match (dependency.node(), dependency.tag()) {
-						(Some(tg::graph::data::Edge::Index(target_index)), _) => {
-							let reference = reference
-								.node()
-								.try_unwrap_specifier_ref()
-								.ok()
-								.and_then(|pattern| pattern.to_string().parse().ok());
-							node.edges.push((reference, Edge::Node(*target_index)));
-							let mut child_options = dependency.options.clone();
-							let mut path = node.path.clone();
-							path.push(index);
-							child_options.inherit(&node.options);
-							stack.push((*target_index, child_options, path));
-						},
-						(_, Some(tag)) => node.edges.push((pattern, Edge::Tag(tag.clone()))),
-						_ => (),
-					}
-				}
-			},
-			tg::graph::data::Node::Symlink(symlink) => {
-				let Some(tg::graph::data::Edge::Index(target_index)) = &symlink.artifact else {
-					continue;
-				};
-				node.edges.push((None, Edge::Node(*target_index)));
-				let child_options = tg::referent::Options::default();
-				let mut path = node.path.clone();
-				path.push(index);
-				stack.push((*target_index, child_options, path));
-			},
-		}
-		nodes[index].replace(node);
-	}
-
-	let nodes = nodes.into_iter().map(Option::unwrap).collect::<Vec<_>>();
-	Graph { nodes }
 }

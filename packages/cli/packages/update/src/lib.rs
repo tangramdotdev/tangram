@@ -1,6 +1,6 @@
 use {
 	std::{
-		collections::{BTreeMap, BTreeSet, HashMap},
+		collections::{BTreeMap, BTreeSet},
 		path::{Path, PathBuf},
 	},
 	tangram_cli_core::{
@@ -30,31 +30,20 @@ pub struct Args {
 	pub updates: Option<Vec<tg::specifier::Pattern>>,
 }
 
-tangram_cli_core::columns!(new, old, pattern);
+tangram_cli_core::columns!(new, old, pattern, referrer);
 
-#[derive(Clone, Debug)]
-struct Graph {
-	nodes: Vec<Node>,
-}
-
-#[derive(Clone, Debug)]
-struct Node {
-	edges: Vec<(Option<tg::specifier::Pattern>, Edge)>,
-	options: tg::referent::Options,
-	path: Vec<usize>,
-}
-
-#[derive(Clone, Debug)]
-enum Edge {
-	Node(usize),
-	Tag(tg::Specifier),
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Dependency {
+	pub pattern: tg::specifier::Pattern,
+	pub referrer: tg::Name,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
 struct Update {
-	pattern: tg::Referent<tg::specifier::Pattern>,
-	old: Option<tg::Specifier>,
 	new: Option<tg::Specifier>,
+	old: Option<tg::Specifier>,
+	pattern: tg::specifier::Pattern,
+	referrer: tg::Name,
 }
 
 pub async fn find_root(path: PathBuf) -> tg::Result<PathBuf> {
@@ -128,73 +117,87 @@ pub async fn try_read_lock(path: PathBuf) -> tg::Result<Option<tg::graph::data::
 	.map_err(|error| tg::error!(!error, "the lockfile task panicked"))?
 }
 
-pub fn directory_entry_options(
-	parent: &tg::referent::Options,
-	name: impl AsRef<Path>,
-) -> tg::referent::Options {
-	let name = name.as_ref();
-	let path = parent.path.as_ref().map_or_else(
-		|| name.to_owned(),
-		|path| tangram_util::path::normalize(path.join(name)),
-	);
-	tg::referent::Options {
-		path: Some(path),
-		..parent.clone()
-	}
-}
-
 #[must_use]
-pub fn flatten_directory(
-	directory: &tg::graph::data::Directory,
-	nodes: &[tg::graph::data::Node],
-) -> BTreeMap<String, usize> {
-	match directory {
-		tg::graph::data::Directory::Leaf(leaf) => leaf
-			.entries
-			.iter()
-			.filter_map(|(name, edge)| {
-				let target_index = edge.try_unwrap_index_ref().ok()?;
-				Some((name.clone(), *target_index))
-			})
-			.collect(),
-		tg::graph::data::Directory::Branch(branch) => branch
-			.children
-			.iter()
-			.filter_map(|child| {
-				let target_index = child.directory.try_unwrap_index_ref().ok()?;
-				let node = nodes.get(*target_index)?;
-				let child_directory = node.try_unwrap_directory_ref().ok()?;
-				Some(flatten_directory(child_directory, nodes))
-			})
-			.fold(BTreeMap::new(), |mut acc, entries| {
-				acc.extend(entries);
-				acc
-			}),
-	}
-}
-
-#[must_use]
-pub fn format_referrer(referrer: &tg::referent::Options) -> String {
-	let tg::referent::Options {
-		ancestors: _,
-		id,
-		location: _,
-		name,
-		path,
-		store,
-		tag,
-	} = referrer;
-	let mut name = name
+pub fn format_referrer(referrer: &tg::Name) -> String {
+	let root = referrer
+		.custom
 		.clone()
-		.or_else(|| store.as_ref().map(tg::artifact::Id::to_string))
-		.or_else(|| tag.as_ref().map(ToString::to_string))
+		.or_else(|| referrer.tag.as_ref().map(ToString::to_string))
+		.or_else(|| referrer.id.as_ref().map(ToString::to_string))
 		.unwrap_or_default();
-	if let Some(path) = path {
-		name = PathBuf::from(name).join(path).to_str().unwrap().to_owned();
-	} else if let Some(id) = id {
-		name = id.to_string();
+	let Some(path) = &referrer.path else {
+		return root;
+	};
+	PathBuf::from(root).join(path).display().to_string()
+}
+
+#[must_use]
+pub fn dependencies(
+	lock: &tg::graph::data::Leaf,
+	root: &Path,
+) -> BTreeMap<Dependency, tg::Specifier> {
+	let root = tg::Name {
+		path: Some(root.to_owned()),
+		..Default::default()
+	};
+	let mut stack = vec![(0, root)];
+	let mut visited = vec![false; lock.nodes.len()];
+	let mut dependencies = BTreeMap::new();
+	while let Some((index, referrer)) = stack.pop() {
+		let Some(node) = lock.nodes.get(index) else {
+			continue;
+		};
+		if std::mem::replace(&mut visited[index], true) {
+			continue;
+		}
+		match node {
+			tg::graph::data::Node::Directory(directory) => {
+				for (entry, child) in flatten_directory(directory, &lock.nodes) {
+					let path = referrer
+						.path
+						.as_deref()
+						.unwrap_or(Path::new(""))
+						.join(entry);
+					let name = tg::Name {
+						path: Some(tangram_util::path::normalize(path)),
+						..referrer.clone()
+					};
+					stack.push((child, name));
+				}
+			},
+			tg::graph::data::Node::File(file) => {
+				for (reference, dependency) in &file.dependencies {
+					let Some(dependency) = dependency else {
+						continue;
+					};
+					if let Some(tg::graph::data::Edge::Index(child)) = dependency.node() {
+						let mut name = tg::Name::from(dependency.options.clone());
+						name.inherit(&referrer);
+						stack.push((*child, name));
+					}
+
+					// Record the tag on the import independently of the name inherited by its target.
+					let (tg::reference::Node::Specifier(pattern), Some(tag)) =
+						(reference.node(), dependency.tag())
+					else {
+						continue;
+					};
+					let key = Dependency {
+						pattern: pattern.clone(),
+						referrer: referrer.clone(),
+					};
+					dependencies.insert(key, tag.clone());
+				}
+			},
+			tg::graph::data::Node::Symlink(symlink) => {
+				if let Some(tg::graph::data::Edge::Index(child)) = &symlink.artifact {
+					stack.push((*child, tg::Name::default()));
+				}
+			},
+		}
 	}
-	name
+
+	dependencies
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -242,15 +245,32 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Print the updates.
 	let updates = create_updates(old_lock.as_ref(), new_lock.as_ref(), &root);
-	cli.print_table(updates.as_slice(), args.print, |items| Ok(render(items)))
-		.await?;
+	let selected = args.print.selection.is_explicit();
+	cli.print_table(updates.as_slice(), args.print, |items| {
+		Ok(render(items, selected))
+	})
+	.await?;
 
 	Ok(())
 }
 
-fn render(updates: &[Update]) -> Table {
+fn render(updates: &[Update], selected: bool) -> Table {
 	if updates.is_empty() {
 		return Table::default();
+	}
+
+	if selected {
+		let mut table = Table::new(["New", "Old", "Pattern", "Referrer"]);
+		for update in updates {
+			table.push(Row::new([
+				update.new.as_ref().map_or_else(Cell::empty, Cell::text),
+				update.old.as_ref().map_or_else(Cell::empty, Cell::text),
+				Cell::text(&update.pattern),
+				Cell::muted(format_referrer(&update.referrer)),
+			]));
+		}
+
+		return table;
 	}
 
 	let mut table = Table::new(["Change", "From", "To", "Required by"]);
@@ -265,7 +285,7 @@ fn render(updates: &[Update]) -> Table {
 			change,
 			update.old.as_ref().map_or_else(Cell::empty, Cell::text),
 			update.new.as_ref().map_or_else(Cell::empty, Cell::text),
-			Cell::muted(format_referrer(update.pattern.options())),
+			Cell::muted(format_referrer(&update.referrer)),
 		]));
 	}
 
@@ -294,113 +314,76 @@ fn create_updates(
 	new: Option<&tg::graph::data::Leaf>,
 	root: &Path,
 ) -> Vec<Update> {
-	let old_deps =
-		old.map_or_default(|lock| graph_dependencies(&create_graph(lock, root.to_owned())));
-	let new_deps =
-		new.map_or_default(|lock| graph_dependencies(&create_graph(lock, root.to_owned())));
-	let all_patterns: BTreeSet<_> = old_deps
-		.keys()
-		.cloned()
-		.chain(new_deps.keys().cloned())
-		.collect();
+	let old = old.map_or_default(|lock| dependencies(lock, root));
+	let new = new.map_or_default(|lock| dependencies(lock, root));
+	let keys = old.keys().chain(new.keys()).collect::<BTreeSet<_>>();
 	let mut updates = Vec::new();
-	for pattern in all_patterns {
-		let old = old_deps.get(&pattern).cloned();
-		let new = new_deps.get(&pattern).cloned();
+	for key in keys {
+		let old = old.get(key);
+		let new = new.get(key);
 		if old != new {
-			updates.push(Update { pattern, old, new });
+			updates.push(Update {
+				new: new.cloned(),
+				old: old.cloned(),
+				pattern: key.pattern.clone(),
+				referrer: key.referrer.clone(),
+			});
 		}
 	}
+
 	updates
 }
 
-fn create_graph(lock: &tg::graph::data::Leaf, path: PathBuf) -> Graph {
-	let mut nodes = vec![None; lock.nodes.len()];
-	let mut stack = vec![(0, tg::referent::Options::with_path(path), Vec::new())];
-	while let Some((index, options, path)) = stack.pop() {
-		if nodes[index].is_some() {
-			continue;
-		}
-		let mut node = Node {
-			edges: Vec::new(),
-			options,
-			path,
-		};
-		match &lock.nodes[index] {
-			tg::graph::data::Node::Directory(directory) => {
-				let entries = flatten_directory(directory, &lock.nodes);
-				for (name, child) in entries {
-					let child_options = directory_entry_options(&node.options, &name);
-					let mut path = node.path.clone();
-					path.push(index);
-					node.edges.push((None, Edge::Node(child)));
-					stack.push((child, child_options, path));
-				}
-			},
-			tg::graph::data::Node::File(file) => {
-				for (reference, dependency) in &file.dependencies {
-					let pattern = reference
-						.node()
-						.try_unwrap_specifier_ref()
-						.ok()
-						.and_then(|pattern| pattern.to_string().parse().ok());
-					let Some(dependency) = dependency else {
-						continue;
-					};
-					match (dependency.node(), dependency.tag()) {
-						(Some(tg::graph::data::Edge::Index(target_index)), _) => {
-							let reference = reference
-								.node()
-								.try_unwrap_specifier_ref()
-								.ok()
-								.and_then(|pattern| pattern.to_string().parse().ok());
-							node.edges.push((reference, Edge::Node(*target_index)));
-							let mut child_options = dependency.options.clone();
-							let mut path = node.path.clone();
-							path.push(index);
-							child_options.inherit(&node.options);
-							stack.push((*target_index, child_options, path));
-						},
-						(_, Some(tag)) => node.edges.push((pattern, Edge::Tag(tag.clone()))),
-						_ => (),
-					}
-				}
-			},
-			tg::graph::data::Node::Symlink(symlink) => {
-				let Some(tg::graph::data::Edge::Index(target_index)) = &symlink.artifact else {
-					continue;
-				};
-				node.edges.push((None, Edge::Node(*target_index)));
-				let child_options = tg::referent::Options::default();
-				let mut path = node.path.clone();
-				path.push(index);
-				stack.push((*target_index, child_options, path));
-			},
-		}
-		nodes[index].replace(node);
+fn flatten_directory(
+	directory: &tg::graph::data::Directory,
+	nodes: &[tg::graph::data::Node],
+) -> BTreeMap<String, usize> {
+	match directory {
+		tg::graph::data::Directory::Leaf(leaf) => leaf
+			.entries
+			.iter()
+			.filter_map(|(name, edge)| {
+				let target_index = edge.try_unwrap_index_ref().ok()?;
+				Some((name.clone(), *target_index))
+			})
+			.collect(),
+		tg::graph::data::Directory::Branch(branch) => branch
+			.children
+			.iter()
+			.filter_map(|child| {
+				let target_index = child.directory.try_unwrap_index_ref().ok()?;
+				let node = nodes.get(*target_index)?;
+				let child_directory = node.try_unwrap_directory_ref().ok()?;
+				Some(flatten_directory(child_directory, nodes))
+			})
+			.fold(BTreeMap::new(), |mut acc, entries| {
+				acc.extend(entries);
+				acc
+			}),
 	}
-
-	let nodes = nodes.into_iter().map(Option::unwrap).collect::<Vec<_>>();
-	Graph { nodes }
 }
 
-fn graph_dependencies(
-	graph: &Graph,
-) -> HashMap<tg::Referent<tg::specifier::Pattern>, tg::Specifier> {
-	graph
-		.nodes
-		.iter()
-		.flat_map(|node| {
-			node.edges.iter().filter_map(|(pattern, edge)| {
-				let options = node.options.clone();
-				let pattern = pattern.clone()?;
-				let tag = match edge {
-					Edge::Node(index) => graph.nodes[*index].options.tag.clone()?,
-					Edge::Tag(tag) => tag.clone(),
-				};
-				let key = tg::Referent::new(pattern, options);
-				Some((key, tag))
-			})
-		})
-		.collect()
+#[cfg(test)]
+mod tests {
+	use {super::create_updates, std::path::Path, tangram_client::prelude::*};
+
+	#[test]
+	fn routing_does_not_change_the_referrer() {
+		let lock = |query: &str| {
+			let dependency = format!("1?path=child.tg.ts{query}");
+			let value = serde_json::json!({
+				"nodes": [
+					{"kind": "file", "dependencies": {"./child.tg.ts": dependency}},
+					{"kind": "file", "dependencies": {"dep/^1": "?tag=dep/1.0.0"}}
+				]
+			});
+			serde_json::from_value::<tg::graph::data::Leaf>(value).unwrap()
+		};
+		let old = lock("");
+		let id = tg::directory::Id::new(b"root");
+		let new = lock(&format!("&location=local&ancestors[0]={id}"));
+		let root = Path::new("tangram.ts");
+		assert_eq!(create_updates(None, Some(&old), root).len(), 1);
+		assert!(create_updates(Some(&old), Some(&new), root).is_empty());
+	}
 }

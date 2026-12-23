@@ -100,10 +100,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	};
 
 	// Print the object ID.
-	if args.print.raw {
-		return Cli::print_raw(&id).await;
-	}
-	Cli::print_string(id, &args.print)?;
+	Cli::print_id(&id, &id, &args.print).await?;
 
 	Ok(())
 }

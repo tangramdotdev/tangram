@@ -1,4 +1,7 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, tangram_uri::Uri, usage_rs as usage};
+use {
+	tangram_cli_core::Cli, tangram_cli_process::build::Output, tangram_client::prelude::*,
+	tangram_uri::Uri, usage_rs as usage,
+};
 
 /// Download a blob or an artifact.
 #[derive(Clone, Debug, usage::Args)]
@@ -43,18 +46,21 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		options.spawn.sandbox.arg.network =
 			tangram_cli_sandbox::Network::with_network(tg::sandbox::Network::default());
 	}
-	let transform = !options.detach && options.checkout.is_none();
+	let transform = options.checkout.is_none();
 	let args = tangram_cli_process::build::Args {
 		options: options.clone(),
 		reference: Some(reference),
 		trailing: Vec::new(),
 	};
 	let output = tangram_cli_process::build::build(cli, args).await?;
-	let output = if transform && matches!(mode, tg::DownloadMode::Raw) && !output.is_null() {
-		let file: tg::File = output.try_into()?;
-		file.contents_with_instance(&client).await?.into()
-	} else {
-		output
+	let output = match output {
+		Output::Value(value)
+			if transform && matches!(mode, tg::DownloadMode::Raw) && !value.is_null() =>
+		{
+			let file: tg::File = value.try_into()?;
+			Output::Value(file.contents_with_instance(&client).await?.into())
+		},
+		output => output,
 	};
 	tangram_cli_process::build::print_build_output(cli, &options, output).await
 }
