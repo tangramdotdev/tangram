@@ -97,8 +97,6 @@ pub trait Component: crate::Component {
 		arg: tangram_server_scheduler_core::RequestArg,
 	) -> BoxFuture<'a, tg::Result<tg::Result<tangram_server_scheduler_core::ResponseOutput>>>;
 
-	fn started(&self) -> BoxFuture<'_, ()>;
-
 	/// Enqueue a sandbox with a scheduler that accepts its host. Sandboxes with a parent bypass the queue capacity limit. When every accepting scheduler's queue is full, other sandboxes wait for room or fail according to `wait`.
 	fn try_enqueue_sandbox<'a>(
 		&'a self,

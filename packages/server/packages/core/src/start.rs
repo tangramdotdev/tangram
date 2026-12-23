@@ -1,6 +1,6 @@
 use {
 	crate::{
-		Components, Config, Owned, Server, State,
+		Components, Config, Guard, Owned, Server, State,
 		context::{Context, Origin},
 		database::Database,
 		http::Listener,
@@ -55,17 +55,18 @@ impl Server {
 			.boxed()
 			.await?;
 		let server = Self(Arc::new(state));
+		let guard = Guard { server };
 
 		// Initialize the server.
-		server.start_initialize().await?;
+		guard.server.start_initialize().await?;
 
 		// Spawn the tasks.
-		let tasks = server.start_tasks().await?;
+		let tasks = guard.server.start_tasks().await?;
 
 		// Spawn the shutdown task.
-		let task = server.spawn_shutdown_task(tasks);
+		let task = guard.server.spawn_shutdown_task(tasks);
 
-		let owned = Owned { server, task };
+		let owned = Owned { guard, task };
 
 		Ok(owned)
 	}
@@ -97,10 +98,14 @@ impl Server {
 			.map_err(|error| tg::error!(!error, "failed to open the lock file"))?;
 		let ret = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
 		if ret != 0 {
-			return Err(tg::error!(
-				source = std::io::Error::last_os_error(),
-				"failed to lock the lock file"
-			));
+			let error = std::io::Error::last_os_error();
+			if error.kind() == std::io::ErrorKind::WouldBlock {
+				return Err(tg::error!(
+					directory = %path.display(),
+					"another server is running or shutting down"
+				));
+			}
+			return Err(tg::error!(!error, "failed to lock the lock file"));
 		}
 
 		// Let members of the server's group read the lock file if the server's access is `group`.
@@ -386,6 +391,7 @@ impl Server {
 			notifications,
 			path,
 			regions,
+			requests: tangram_futures::task::Stopper::new(),
 			shutdown,
 			tangram_image_path,
 			tangram_path,
@@ -959,7 +965,7 @@ impl Server {
 		let Tasks {
 			authorization_cache,
 			diagnostics: diagnostics_task,
-			http: http_task,
+			http: mut http_task,
 		} = tasks;
 
 		tracing::trace!("started");
@@ -967,24 +973,13 @@ impl Server {
 		// Stop the runner task while the indexer continues accepting its writes.
 		self.components.runner.stop_runner_task();
 
-		// Hit the shutdown checkpoint while the HTTP task still accepts requests.
+		// Keep the checkpoint API available to tests until the components have stopped.
+		if self.checkpoints.is_none()
+			&& let Some(task) = http_task.take()
+		{
+			Self::stop_http_task(task).await;
+		}
 		crate::checkpoint!(self, "server.shutdown").await;
-
-		// Stop the HTTP task while the indexer continues accepting writes.
-		if let Some(task) = &http_task {
-			task.stop();
-		}
-
-		// Await the HTTP task.
-		if let Some(task) = http_task {
-			let result = task.wait().await;
-			if let Err(error) = result
-				&& !error.is_cancelled()
-			{
-				tracing::error!(?error, "the http task panicked");
-			}
-			tracing::trace!("http task");
-		}
 
 		// Stop the runner component.
 		self.components.runner.stop(self).await;
@@ -1045,6 +1040,11 @@ impl Server {
 			.await;
 		tracing::trace!("temps");
 
+		// Close any remaining checkpoint connections before releasing the directory.
+		if let Some(task) = http_task {
+			Self::stop_http_task(task).await;
+		}
+
 		// Unlock.
 		let lock = self.lock.lock().unwrap().take();
 		if let Some(lock) = lock {
@@ -1053,5 +1053,15 @@ impl Server {
 		}
 
 		tracing::trace!("finished");
+	}
+
+	async fn stop_http_task(task: Task<()>) {
+		task.stop();
+		if let Err(error) = task.wait().await
+			&& !error.is_cancelled()
+		{
+			tracing::error!(?error, "the http task panicked");
+		}
+		tracing::trace!("http task");
 	}
 }

@@ -1,6 +1,9 @@
 use ../../util/test.nu *
 
-# The scheduler keeps the boot alive while its runner restarts or waits for the process to finish.
+# The scheduler keeps the boot alive while its runner restarts.
+if $nu.os-info.name != 'linux' {
+	skip_test 'this test requires the Linux builtin backend'
+}
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -58,21 +61,16 @@ checkpoint continue $attach 0
 checkpoint unwatch $attach
 tg --url $remote.url --token $root_token process status --until started $process | ignore
 
-# Interrupt the runner while the process is blocked.
-kill --signal 2 $runner.pid
-if $nu.os-info.name == 'linux' {
-	wait_for_exit --timeout 30sec $runner.pid
-	server start $runner | ignore
-}
+# Restart the runner while the process is blocked.
+^kill -USR1 $runner.pid
+wait_for_exit --timeout 30sec $runner.pid
+server start $runner | ignore
 assert equal (tg --url $remote.url --token $root_token process status --timeout 0 $process | from json | get status) [started] "the scheduler should not end the running process's boot"
 
 # Release the process and verify that it keeps its real outcome.
 success (timeout 30s sh -c 'echo go > "$1"' _ $trigger | complete) "the process should resume"
-if $nu.os-info.name != 'linux' {
-	wait_for_exit --timeout 30sec $runner.pid
-}
 let run_output = job recv --tag $run --timeout 30sec
-success $run_output "the process should finish successfully during the runner's shutdown"
+success $run_output "the process should finish successfully after the runner restarts"
 let outcome = tg --url $remote.url --token $root_token wait $process | from json
-assert equal $outcome.exit 0 "the process should finish successfully during the runner's shutdown"
-assert equal $outcome.output 'late output' "the process's output should survive the runner's shutdown"
+assert equal $outcome.exit 0 "the process should finish successfully after the runner restarts"
+assert equal $outcome.output 'late output' "the process's output should survive the restart"

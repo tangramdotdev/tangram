@@ -554,6 +554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 	private var logTailTimer: Timer?
 	private var lastError: String?
 	private var isStopping = false
+	private var isTerminating = false
+	private var serverTask: Task<Void, Never>?
 	// The lock of a running server that another manager started, which the app leaves running.
 	private var otherServer: ServerLock?
 	private var vfsBroker: VfsBroker?
@@ -604,7 +606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		installMenuBarItem()
 		installMainMenu()
 		installActions()
-		startServer()
+		enqueueServerAction { await self.startServer() }
 		showWindow(nil)
 		refreshLaunchAtLoginStatus()
 		promptForLaunchAtLoginIfNeeded()
@@ -621,9 +623,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		false
 	}
 
-	func applicationWillTerminate(_ notification: Notification) {
-		stopTailingLog()
-		stopServer()
+	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+		guard !isTerminating else { return .terminateLater }
+		isTerminating = true
+		Task { @MainActor in
+			await serverTask?.value
+			stopTailingLog()
+			await stopServer()
+			sender.reply(toApplicationShouldTerminate: true)
+		}
+		return .terminateLater
 	}
 
 	func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -661,25 +670,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		}
 	}
 
+	// Serialize server actions while the main actor services the UI and process callbacks.
+	private func enqueueServerAction(_ action: @escaping @MainActor () async -> Void) {
+		guard !isTerminating else { return }
+		let previous = serverTask
+		serverTask = Task { @MainActor in
+			await previous?.value
+			await action()
+		}
+	}
+
 	private func installActions() {
 		model.startServer = { [weak self] in
-			self?.startServer()
+			self?.enqueueServerAction { await self?.startServer() }
 		}
 		model.stopServer = { [weak self] in
-			self?.stopServer()
-			self?.updateStatus()
+			self?.enqueueServerAction { await self?.stopServer() }
 		}
 		model.restartServer = { [weak self] in
-			self?.stopServer()
-			self?.startServer()
+			self?.enqueueServerAction {
+				await self?.stopServer()
+				await self?.startServer()
+			}
 		}
 		model.setLaunchAtLogin = { [weak self] enabled in
 			self?.setLaunchAtLogin(enabled)
 		}
 	}
 
-	private func startServer() {
-		guard process?.isRunning != true else {
+	private func startServer() async {
+		guard !isTerminating, process?.isRunning != true else {
 			return
 		}
 
@@ -694,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
 		// Stop a server that the app started in an earlier launch, and leave running a server that another manager started, along with its VFS state.
 		do {
-			otherServer = try stopExistingServer()
+			otherServer = try await stopExistingServer()
 		} catch {
 			appendDiagnostic("failed to stop the existing server: \(error.localizedDescription)")
 			lastError = error.localizedDescription
@@ -735,7 +755,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 				try Data("{\"vfs\":{}}\n".utf8).write(to: configFile)
 				appendDiagnostic("created the config file")
 			}
-			cleanupExistingVfsState()
+			await cleanupExistingVfsState()
+			guard !isTerminating else { return }
 			appendDiagnostic("stopped any existing server and VFS")
 			let process = Process()
 			let vfsBroker = VfsBroker(socketDirectory: dataDirectory)
@@ -783,7 +804,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 			process.standardError = logPipe
 			process.terminationHandler = { [weak self] process in
 				Task { @MainActor in
-					self?.serverDidExit(process)
+					self?.enqueueServerAction { await self?.serverDidExit(process) }
 				}
 			}
 
@@ -796,23 +817,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		} catch {
 			self.process = nil
 			self.logPipe = nil
-			self.vfsBroker?.stop()
-			self.vfsBroker = nil
-			cleanupExistingVfsState()
+			await cleanupExistingVfsState()
 			appendDiagnostic("failed to start the server: \(error.localizedDescription)")
 			lastError = error.localizedDescription
 		}
 		updateStatus()
 	}
 
-	private func stopServer() {
+	private func stopServer() async {
 		// Without a server that the app started, clean up the VFS state only if no other manager's server is running, so that the app never tears down a server that it did not start.
 		guard let process else {
 			if let lock = try? readHeldServerLock(), lock.manager != "app" {
 				otherServer = lock
 			} else {
 				otherServer = nil
-				cleanupExistingVfsState()
+				await cleanupExistingVfsState()
 			}
 			updateStatus()
 			return
@@ -820,18 +839,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
 		isStopping = true
 		do {
-			try stopProcess(process.processIdentifier) {
+			try await stopProcess(process.processIdentifier) {
 				process.isRunning
 			}
 		} catch {
 			lastError = error.localizedDescription
 		}
-		serverDidExit(process)
+		if !process.isRunning {
+			await serverDidExit(process)
+		}
 		isStopping = false
 	}
 
 	// Stop a running server whose manager is the app, and return the lock of a running server that another manager or no manager started, which the app leaves running.
-	private func stopExistingServer() throws -> ServerLock? {
+	private func stopExistingServer() async throws -> ServerLock? {
 		guard let lock = try readHeldServerLock(), lock.pid != getpid() else {
 			return nil
 		}
@@ -839,7 +860,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 			return lock
 		}
 		let pid = lock.pid
-		try stopProcess(pid) {
+		try await stopProcess(pid) {
 			self.processIsRunning(pid)
 		}
 		return nil
@@ -861,41 +882,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		}
 	}
 
-	private func cleanupExistingVfsState() {
-		unmountStoreIfNeeded()
-		terminateLingeringFSKitExtensions()
-	}
-
-	private func unmountStoreIfNeeded() {
-		let output = runForCleanup(executable: URL(filePath: "/sbin/umount"), arguments: [storePath.path()])
-		if output.status == 0 {
+	private func cleanupExistingVfsState() async {
+		if let broker = vfsBroker {
+			vfsBroker = nil
+			await Task.detached { broker.stop() }.value
+		}
+		if await runForCleanup("/sbin/umount", arguments: [storePath.path()]) {
 			appendDiagnostic("unmounted the store VFS")
 		}
-	}
-
-	private func terminateLingeringFSKitExtensions() {
-		let output = runForCleanup(executable: URL(filePath: "/usr/bin/pkill"), arguments: ["-f", fskitExecutable.path()])
-		if output.status == 0 {
+		if await runForCleanup("/usr/bin/pkill", arguments: ["-f", fskitExecutable.path()]) {
 			appendDiagnostic("stopped lingering FSKit extension instances")
 		}
 	}
 
-	private func runForCleanup(executable: URL, arguments: [String]) -> (status: Int32, message: String) {
-		let process = Process()
-		let pipe = Pipe()
-		process.executableURL = executable
-		process.arguments = arguments
-		process.standardOutput = pipe
-		process.standardError = pipe
-		do {
-			try process.run()
-		} catch {
-			return (1, error.localizedDescription)
-		}
-		let data = pipe.fileHandleForReading.readDataToEndOfFile()
-		process.waitUntilExit()
-		let message = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-		return (process.terminationStatus, message)
+	private func runForCleanup(_ path: String, arguments: [String]) async -> Bool {
+		await Task.detached {
+			let process = Process()
+			process.executableURL = URL(filePath: path)
+			process.arguments = arguments
+			process.standardOutput = FileHandle.nullDevice
+			process.standardError = FileHandle.nullDevice
+			do {
+				try process.run()
+			} catch {
+				return false
+			}
+			process.waitUntilExit()
+			return process.terminationStatus == 0
+		}.value
 	}
 
 	private func serverArguments() -> [String] {
@@ -904,15 +918,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		return arguments
 	}
 
-	private func serverDidExit(_ exitedProcess: Process) {
+	private func serverDidExit(_ exitedProcess: Process) async {
 		guard process === exitedProcess else {
 			return
 		}
 		appendDiagnostic("server process exited with status \(exitedProcess.terminationStatus)")
 		process = nil
-		vfsBroker?.stop()
-		vfsBroker = nil
-		cleanupExistingVfsState()
+		await cleanupExistingVfsState()
 		logPipe?.fileHandleForReading.readabilityHandler = nil
 		logPipe = nil
 		if !isStopping, exitedProcess.terminationStatus != 0 {
@@ -1026,18 +1038,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		return errno != ESRCH
 	}
 
-	private func stopProcess(_ pid: pid_t, isRunning: () -> Bool) throws {
+	private func stopProcess(_ pid: pid_t, isRunning: () -> Bool) async throws {
 		if isRunning() {
-			try sendSignal(SIGINT, to: pid)
-			waitBriefly(while: isRunning)
+			try sendSignal(SIGTERM, to: pid)
+			try await waitBriefly(while: isRunning, attempts: 200)
 		}
 		if isRunning() {
 			try sendSignal(SIGTERM, to: pid)
-			waitBriefly(while: isRunning)
+			try await waitBriefly(while: isRunning)
 		}
 		if isRunning() {
 			try sendSignal(SIGKILL, to: pid)
-			waitBriefly(while: isRunning)
+			try await waitBriefly(while: isRunning)
 		}
 		if isRunning() {
 			throw AppError.failedToStopServer
@@ -1055,9 +1067,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EPERM)
 	}
 
-	private func waitBriefly(while isRunning: () -> Bool) {
-		for _ in 0..<40 where isRunning() {
-			usleep(50_000)
+	private func waitBriefly(while isRunning: () -> Bool, attempts: Int = 40) async throws {
+		for _ in 0..<attempts {
+			guard isRunning() else { return }
+			try await Task.sleep(for: .milliseconds(50))
 		}
 	}
 

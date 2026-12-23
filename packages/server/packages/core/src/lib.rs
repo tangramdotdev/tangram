@@ -101,8 +101,13 @@ pub mod write;
 pub struct Shared(Arc<Owned>);
 
 pub struct Owned {
-	server: Server,
+	guard: Guard,
 	task: tangram_futures::task::Shared<()>,
+}
+
+/// Abort the component tasks if startup fails or is canceled, or when the running server is dropped.
+struct Guard {
+	server: Server,
 }
 
 #[derive(Clone)]
@@ -126,6 +131,7 @@ pub struct State {
 	pub notifications: Notifications,
 	pub path: PathBuf,
 	pub regions: DashMap<String, tg::Client, fnv::FnvBuildHasher>,
+	pub(crate) requests: tangram_futures::task::Stopper,
 	pub shutdown: tokio::sync::watch::Sender<Option<Shutdown>>,
 	pub tangram_image_path: PathBuf,
 	pub tangram_path: PathBuf,
@@ -182,8 +188,8 @@ pub struct Components {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Shutdown {
-	Interrupt,
-	Terminate,
+	Graceful,
+	Restart,
 }
 
 pub struct AuthenticationSecrets {
@@ -194,12 +200,13 @@ pub struct AuthenticationSecrets {
 impl Owned {
 	#[must_use]
 	pub fn instance(&self) -> impl tg::Instance {
-		self.server.clone()
+		self.guard.server.clone()
 	}
 
 	pub fn shutdown(&self, shutdown: Shutdown) {
-		self.server.shutdown.send_replace(Some(shutdown));
-		self.server.components.runner.stop_runner_task();
+		self.guard.server.shutdown.send_replace(Some(shutdown));
+		self.guard.server.requests.stop();
+		self.guard.server.components.runner.stop_runner_task();
 		self.task.stop();
 	}
 
@@ -373,7 +380,7 @@ impl Deref for Shared {
 	}
 }
 
-impl Drop for Owned {
+impl Drop for Guard {
 	fn drop(&mut self) {
 		self.server.components.sync.abort();
 		self.server.components.process.abort();

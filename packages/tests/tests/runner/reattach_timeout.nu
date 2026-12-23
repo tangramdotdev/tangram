@@ -8,7 +8,7 @@ if $nu.os-info.name != 'linux' {
 let vfs = if (fuse_io_uring_available) { { kind: fuse, io: io_uring } } else { false }
 let local = server spawn --config { vfs: $vfs, scheduler: { runner_ttl: 1 }, runner: { sandbox_pool_size: 0, heartbeat_interval: 0.1 } }
 let sandbox = tg sandbox create --wait --network --no-ttl | referent node
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit --timeout 30sec $local.pid
 
 # The disconnected sandbox server uses a real-time deadline independent of the runner's virtual clock.

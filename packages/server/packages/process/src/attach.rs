@@ -501,15 +501,12 @@ impl Component {
 		input: &mut Option<Input>,
 		prepare_output: Option<spawn::PrepareOutput>,
 	) -> tg::Result<Option<(tg::process::attach::Header, Output)>> {
-		let mut wait_session = session.clone();
-		wait_session.context.stopper = None;
 		let wait_future = if let tg::Either::Right(id) = &arg.process {
-			let Some(wait_future) = self.try_wait_process_local(&wait_session, id, true).await?
-			else {
+			let Some(wait_future) = self.try_wait_process_local(session, id, true).await? else {
 				return Ok(None);
 			};
 			let location = tg::Location::Local(tg::location::Local {
-				region: wait_session.server.config.region.clone(),
+				region: session.server.config.region.clone(),
 			});
 			Some((wait_future, location))
 		} else {

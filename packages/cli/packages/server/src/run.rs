@@ -128,6 +128,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
 		let mut terminate =
 			tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+		let mut restart =
+			tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1()).unwrap();
 
 		// Start the server.
 		let server: Server = tokio::select! {
@@ -158,10 +160,13 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				None
 			},
 			_ = interrupt.recv() => {
-				Some(Shutdown::Interrupt)
+				Some(Shutdown::Graceful)
 			},
 			_ = terminate.recv() => {
-				Some(Shutdown::Terminate)
+				Some(Shutdown::Graceful)
+			},
+			_ = restart.recv() => {
+				Some(Shutdown::Restart)
 			},
 		};
 

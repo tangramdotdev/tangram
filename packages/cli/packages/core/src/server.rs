@@ -34,7 +34,7 @@ pub(crate) enum Action {
 	Stop,
 }
 
-/// The outcome of an attempt to terminate the server with SIGINT and then SIGTERM.
+/// The outcome of an attempt to terminate the server for a stop or restart.
 enum Terminate {
 	/// The server was left running, because `tangram server start` did not start it.
 	Refused {
@@ -372,7 +372,7 @@ impl Cli {
 		Ok(Stop::Stopped)
 	}
 
-	/// Send SIGINT and then SIGTERM to the server if `tangram server start` started it, and return the server's process if it is still running.
+	/// Send SIGTERM for graceful shutdown and again to force exit if `tangram server start` started it, and return the server's process if it is still running.
 	async fn try_stop_server_inner(&self) -> tg::Result<Terminate> {
 		// Refuse to stop a server that the config declares another manager for, whose lock file may not be in this directory or readable by this user.
 		if let Some(manager) = self.server_manager()
@@ -413,8 +413,8 @@ impl Cli {
 			return Ok(terminate);
 		}
 
-		// Send SIGINT to the server.
-		if let Err(error) = process.signal(libc::SIGINT) {
+		// Ask the server to shut down gracefully.
+		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
 				return Ok(Terminate::Stopped);
 			}
@@ -427,7 +427,7 @@ impl Cli {
 					"permission denied to stop the server"
 				));
 			}
-			return Err(tg::error!(!error, "failed to send SIGINT to the server"));
+			return Err(tg::error!(!error, "failed to send SIGTERM to the server"));
 		}
 
 		// Wait for the server to exit.
@@ -440,7 +440,7 @@ impl Cli {
 			return Ok(Terminate::Stopped);
 		}
 
-		// If the server has still not exited, then send SIGTERM to the server.
+		// Send a second SIGTERM to force the server to exit.
 		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
 				return Ok(Terminate::Stopped);

@@ -337,7 +337,7 @@ impl Component {
 					sandbox_ready_receiver,
 					sandbox_stopper,
 				};
-				let result = if session.server.shutdown.borrow().is_some() {
+				let result = if arg.resume.is_none() && session.server.shutdown.borrow().is_some() {
 					Err(tg::error!("the server is shutting down"))
 				} else {
 					component.process_task(&session, arg).boxed().await
@@ -1018,17 +1018,19 @@ impl Component {
 		}
 
 		// Wait for sandbox control to be ready before connecting process control.
-		if let Some(receiver) = sandbox_ready_receiver
-			&& let Err(error) = receiver.await
-		{
-			process_stopper.stop();
-			drop(index_sender);
-			drop(ready_sender);
-			finish_task.wait().await.ok();
-			return Err(tg::error!(
-				!error,
-				"the sandbox failed before becoming ready"
-			));
+		if let Some(receiver) = sandbox_ready_receiver {
+			let ready = tokio::select! {
+				biased;
+				result = receiver => result.map_err(|error| tg::error!(!error, "the sandbox failed before becoming ready")),
+				() = sandbox_stopper.wait() => Err(tg::error!(code = tg::error::Code::Cancellation, "the sandbox stopped before becoming ready")),
+			};
+			if let Err(error) = ready {
+				process_stopper.stop();
+				drop(index_sender);
+				drop(ready_sender);
+				finish_task.wait().await.ok();
+				return Err(error);
+			}
 		}
 
 		// Allow finish to proceed once the sandbox control connection is ready.
@@ -1073,7 +1075,7 @@ impl Component {
 				async move {
 					tangram_server_core::checkpoint!(server, "runner.process.control.start.sent", process = %process).await;
 					let result = component
-						.connect_process_control(&session, arg, control_sender)
+						.connect_process_control(&session, arg, control_sender, &sandbox_stopper)
 						.await
 						.and_then(|(header, requests)| {
 							requests_sender.send(requests).map_err(|_| {
@@ -1097,7 +1099,7 @@ impl Component {
 			task.detach();
 			Ok(())
 		} else {
-			self.connect_process_control(&session, arg, control_sender)
+			self.connect_process_control(&session, arg, control_sender, &sandbox_stopper)
 				.await
 				.and_then(|(_, requests)| {
 					requests_sender
@@ -1200,40 +1202,49 @@ impl Component {
 		session: &Session,
 		arg: tg::process::control::Arg,
 		sender: tg::process::control::Sender,
+		stopper: &Stopper,
 	) -> tg::Result<ControlConnection> {
-		tangram_server_core::checkpoint!(
-			session.server,
-			"runner.process.control.connect",
-			process = %arg.id
-		)
-		.await;
+		// Let the boot finish the process if the sandbox stops before control connects.
+		let connect = async {
+			tangram_server_core::checkpoint!(
+				session.server,
+				"runner.process.control.connect",
+				process = %arg.id
+			)
+			.await;
 
-		// Tell the server when this runner controls a local process, whose outcome it stores directly.
-		let location = session.local_location(arg.location.as_ref())?;
-		let local_process_control = Self::is_local_process_location(session, &location);
-		let context = tangram_server_core::context::Context {
-			local_process_control,
-			..session.context.clone()
-		};
-		let session = session.server.session(&context);
-		let reconnect_server = session.server.clone();
-		let id = arg.id.clone();
-		let reconnect = move |header: &tg::process::control::Header| {
-			let token = header.token.clone().or(context.token.clone());
+			// Tell the server when this runner controls a local process, whose outcome it stores directly.
+			let location = session.local_location(arg.location.as_ref())?;
+			let local_process_control = Self::is_local_process_location(session, &location);
 			let context = tangram_server_core::context::Context {
-				principal: tg::Principal::Process(id),
-				token,
-				..context
+				local_process_control,
+				..session.context.clone()
 			};
-			reconnect_server.session(&context)
+			let session = session.server.session(&context);
+			let reconnect_server = session.server.clone();
+			let id = arg.id.clone();
+			let reconnect = move |header: &tg::process::control::Header| {
+				let token = header.token.clone().or(context.token.clone());
+				let context = tangram_server_core::context::Context {
+					principal: tg::Principal::Process(id),
+					token,
+					..context
+				};
+				reconnect_server.session(&context)
+			};
+			let (header, requests) =
+				tg::process::control::Connection::open_stream(&session, arg, sender, reconnect)
+					.boxed()
+					.await
+					.map_err(|source| tg::error!(!source, "failed to create the control stream"))?
+					.ok_or_else(|| tg::error!("expected a control stream"))?;
+			Ok((header, requests.boxed()))
 		};
-		let (header, requests) =
-			tg::process::control::Connection::open_stream(&session, arg, sender, reconnect)
-				.boxed()
-				.await
-				.map_err(|source| tg::error!(!source, "failed to create the control stream"))?
-				.ok_or_else(|| tg::error!("expected a control stream"))?;
-		Ok((header, requests.boxed()))
+		tokio::select! {
+			biased;
+			result = connect => result,
+			() = stopper.wait() => Err(tg::error!(code = tg::error::Code::Cancellation, "the sandbox stopped before process control connected")),
+		}
 	}
 
 	#[tracing::instrument(name = "process.finish", level = "debug", skip_all, fields(process = %arg.id, sandbox = arg.state.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]

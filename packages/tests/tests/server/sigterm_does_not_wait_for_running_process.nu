@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# SIGTERM shuts the server down immediately, so it does not wait for a running process to finish.
+# SIGTERM cancels a running process and records its outcome before exiting.
 
 let local = server spawn
 
@@ -23,3 +23,8 @@ kill --signal 15 $pid
 
 # The server must exit rather than wait for the process to finish.
 wait_for_exit --timeout 20sec $pid "the server must exit without waiting for the running process"
+
+let local = server start $local
+let outcome = timeout 30s tg wait $process | from json
+assert equal $outcome.exit 1
+assert ($outcome.error? | is-not-empty)

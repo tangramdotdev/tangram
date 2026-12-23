@@ -62,8 +62,7 @@ impl Component {
 		let (low, receiver_low) = mpsc::channel(config.low_priority_channel_capacity);
 		// The connection owns its lease until completion, detachment, or client disconnect.
 		let component = self.clone();
-		let mut session = session.clone();
-		session.context.stopper = None;
+		let session = session.clone();
 		let task = Task::spawn(move |_| async move {
 			if let Err(error) = component
 				.run_process_attach_local_task(&session, options, input, &high, &low)

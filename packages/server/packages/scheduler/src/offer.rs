@@ -427,7 +427,7 @@ impl SchedulerState {
 
 	pub(super) fn try_offer_boot(&mut self, scheduler: &Scheduler, id: &tg::sandbox::Id) -> bool {
 		// Offer nothing while a restarted scheduler waits for its runners to report, because a runner may hold a boot that the scheduler would otherwise offer again.
-		if self.recovery.is_some() {
+		if scheduler.server.shutdown.borrow().is_some() || self.recovery.is_some() {
 			return false;
 		}
 		let Some(sandbox) = self.sandboxes.entries.get(id) else {

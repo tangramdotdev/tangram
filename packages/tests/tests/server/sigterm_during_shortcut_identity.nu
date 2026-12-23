@@ -37,12 +37,15 @@ for kind in [sandbox process] {
 			export function child() { return 0; }
 		',
 	}
-	let build = job spawn { tg --url $local.url build --remote $path | complete | ignore }
+	let build = job spawn {
+		let id = job id
+		tg --url $local.url build --remote $path | complete | job send --tag $id 0
+	}
 
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
 	tg --url $runner.url checkpoint continue runner.sandbox.pool.take $pool_watch 0
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
-	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
+	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 	if $kind == 'process' {
 		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
 		tg --url $runner.url checkpoint continue $checkpoint $control_watch 0
@@ -55,7 +58,7 @@ for kind in [sandbox process] {
 	let pid = server_pid $runner.directory
 	kill --signal 15 $pid
 	wait_for_exit --timeout 20sec $pid "the runner should exit without waiting for the shortcut handshake"
-	job kill $build
+	failure (job recv --tag $build --timeout 30sec) "stopping the runner should cancel the build"
 	server stop $local
 	server stop $remote
 }

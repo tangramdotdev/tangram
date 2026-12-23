@@ -3,7 +3,7 @@ use {
 		Context, Origin, Server,
 		context::{Client, Credentials},
 	},
-	futures::{FutureExt as _, future},
+	futures::{FutureExt as _, StreamExt as _, future},
 	std::{
 		path::Path,
 		pin::{Pin, pin},
@@ -238,15 +238,15 @@ impl Server {
 				};
 				Ok::<_, std::io::Error>(stream)
 			};
-			let stream = match future::select(pin!(accept), pin!(stopper.wait())).await {
-				future::Either::Left((result, _)) => match result {
+			let stream = match future::select(pin!(stopper.wait()), pin!(accept)).await {
+				future::Either::Right((result, _)) => match result {
 					Ok(stream) => stream,
 					Err(error) => {
 						tracing::error!(?error, "failed to accept a connection");
 						continue;
 					},
 				},
-				future::Either::Right(((), _)) => {
+				future::Either::Left(((), _)) => {
 					break;
 				},
 			};
@@ -278,7 +278,11 @@ impl Server {
 							let service = server.service(origin, client, stopper.clone());
 							#[cfg(feature = "tls")]
 							if let Some(tls) = tls {
-								match tls.accept(stream).await {
+								let result = tokio::select! {
+									() = stopper.wait() => return,
+									result = tls.accept(stream) => result,
+								};
+								match result {
 									Ok(stream) => {
 										server
 											.serve_connection(
@@ -339,7 +343,8 @@ impl Server {
 			});
 		}
 
-		// Log that the listener stopped accepting connections.
+		// Refuse new connections before waiting for the existing ones to close.
+		drop(listener);
 		tracing::info!("stopped listening on {}", config.url);
 
 		// Wait for all tasks to finish.
@@ -405,6 +410,10 @@ impl Server {
 						tangram_http::body::arg::MaxLength(server.config.http.max_arg_length);
 					request.extensions_mut().insert(max_length);
 
+					// Only the checkpoint API may keep serving requests during shutdown.
+					let ordinary = server.checkpoints.is_some() && matches!(origin, Origin::Host)
+						&& !request.uri().path().starts_with("/checkpoints/");
+					let stopper = if ordinary { server.requests.clone() } else { stopper };
 					let context = Context {
 						billing_ready: false,
 						client: Some(client),
@@ -417,7 +426,16 @@ impl Server {
 						stopper: Some(stopper),
 						token: None,
 					};
-					let response = server.handle_request(request, context).await;
+					let response = server.handle_request(request, context);
+					let response = if ordinary {
+						tokio::select! {
+							biased;
+							() = server.requests.wait() => shutdown_response(),
+							response = response => response.map(|body| BoxBody::with_stream(body.into_stream().take_until(server.requests.wait()))),
+						}
+					} else {
+						response.await
+					};
 					Ok::<_, !>(response)
 				}
 			}
@@ -490,30 +508,20 @@ impl Server {
 		let stream = hyper_util::rt::TokioIo::new(stream);
 		let connection = builder.serve_connection_with_upgrades(stream, service);
 
-		let result = match future::select(
-			pin!(connection),
-			future::select(pin!(idle.wait()), pin!(stopper.wait())),
-		)
-		.await
-		{
-			future::Either::Left((result, _)) => result,
-			future::Either::Right((reason, mut connection)) => {
-				// Drop the connection immediately on terminate shutdown so leased waits and attaches do not block exit.
-				if matches!(reason, future::Either::Right(_))
-					&& matches!(*self.shutdown.borrow(), Some(crate::Shutdown::Terminate))
-				{
-					Ok(())
-				} else {
-					connection.as_mut().graceful_shutdown();
-					let result = connection.await;
-
-					// Hit a checkpoint when the connection closed because it was idle.
-					if matches!(reason, future::Either::Left(_)) {
-						crate::checkpoint!(self, "http.connection.idle").await;
-					}
-
-					result
-				}
+		// Cancel requests and streams on shutdown, including connections already closing for idleness.
+		tokio::pin!(connection);
+		let result = tokio::select! {
+			biased;
+			() = stopper.wait() => return,
+			result = &mut connection => result,
+			() = idle.wait() => {
+				connection.as_mut().graceful_shutdown();
+				let result = tokio::select! {
+					() = stopper.wait() => return,
+					result = connection => result,
+				};
+				crate::checkpoint!(self, "http.connection.idle").await;
+				result
 			},
 		};
 		result
@@ -853,14 +861,27 @@ impl AsyncWrite for Stream {
 	}
 }
 
+fn shutdown_response() -> http::Response<BoxBody> {
+	error_response(
+		http::StatusCode::SERVICE_UNAVAILABLE,
+		&tg::error!(unavailable, "the server is shutting down"),
+	)
+}
+
 fn request_timeout_response() -> http::Response<BoxBody> {
-	let error = tg::error!("the request timed out");
+	error_response(
+		http::StatusCode::REQUEST_TIMEOUT,
+		&tg::error!("the request timed out"),
+	)
+}
+
+fn error_response(status: http::StatusCode, error: &tg::Error) -> http::Response<BoxBody> {
 	let bytes = match error.to_data_or_id() {
 		tg::Either::Left(data) => serde_json::to_string(&data).unwrap(),
 		tg::Either::Right(id) => id.to_string(),
 	};
 	http::Response::builder()
-		.status(http::StatusCode::REQUEST_TIMEOUT)
+		.status(status)
 		.bytes(bytes)
 		.unwrap()
 		.boxed_body()

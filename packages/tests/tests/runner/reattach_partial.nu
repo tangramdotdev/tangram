@@ -14,7 +14,7 @@ let first = tg sandbox create --wait --no-ttl | referent node
 # The sandbox lifetime runs on the host clock, so stagger the two deadlines in real time.
 sleep 7sec
 let second = tg sandbox create --wait --no-ttl | referent node
-kill --signal 2 $local.pid
+^kill -USR1 $local.pid
 wait_for_exit --timeout 30sec $local.pid
 
 # The detached sandbox servers enforce their deadlines in real time while the runner is offline.

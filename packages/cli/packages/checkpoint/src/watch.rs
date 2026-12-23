@@ -27,7 +27,7 @@ tangram_cli_core::fields!(watch);
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
-	let client = cli.client().await?;
+	let client = cli.create_client()?;
 	let mode = if args.count {
 		tg::checkpoint::watch::Mode::Count
 	} else if args.panic {

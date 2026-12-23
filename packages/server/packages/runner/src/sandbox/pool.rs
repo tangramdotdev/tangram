@@ -4,7 +4,7 @@ use {
 	std::{collections::VecDeque, sync::Mutex},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
-	tangram_server_core::{Session, Shutdown, temp::Temp},
+	tangram_server_core::{Session, temp::Temp},
 	tangram_server_runner_core::sandbox::directory,
 };
 
@@ -14,7 +14,7 @@ pub struct Pool {
 }
 
 pub struct Queue {
-	abort_on_terminate: bool,
+	abort_on_shutdown: bool,
 	key: Key,
 	tasks: VecDeque<Task<tg::Result<CreateSandboxOutput>>>,
 }
@@ -104,16 +104,16 @@ impl Pool {
 		}
 	}
 
-	pub async fn shutdown(&self, shutdown: Shutdown) {
+	pub async fn shutdown(&self) {
 		let Some(queue) = self.inner.lock().unwrap().take() else {
 			return;
 		};
 		let Queue {
-			abort_on_terminate,
+			abort_on_shutdown,
 			key: _,
 			tasks,
 		} = queue;
-		if shutdown == Shutdown::Terminate && abort_on_terminate {
+		if abort_on_shutdown {
 			for task in &tasks {
 				task.abort();
 			}
@@ -157,13 +157,13 @@ impl Pool {
 			session.server.config.runner.backend.storage_limits(),
 		);
 		// Let FSKit mounts finish warming so shutdown can unmount them before removing their directories.
-		let abort_on_terminate = !(cfg!(target_os = "macos")
+		let abort_on_shutdown = !(cfg!(target_os = "macos")
 			&& session.server.config.vfs.as_ref().is_some_and(|config| {
 				matches!(config.kind, tangram_server_core::config::VfsKind::Fskit)
 			}));
 		let tasks = (0..self.size).map(|_| spawn(component, session)).collect();
 		*queue = Some(Queue {
-			abort_on_terminate,
+			abort_on_shutdown,
 			key,
 			tasks,
 		});

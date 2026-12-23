@@ -1,4 +1,4 @@
-use super::*;
+use {super::wait_for_other_sender, std::pin::pin};
 
 #[test]
 fn a_report_waits_for_a_sender_other_than_the_lost_one() {

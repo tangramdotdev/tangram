@@ -43,6 +43,8 @@ mod request;
 mod runner;
 mod sandbox;
 mod spawn;
+#[cfg(test)]
+mod tests;
 
 /// The ID of the only scheduler of a single server, which multi-server mode replaces with a configured ID.
 const SINGLE_SERVER_ID: &str = "sch_0000000000000000000000000000";
@@ -75,8 +77,6 @@ pub struct State {
 	pub(crate) scheduler_cache_task: Mutex<Option<Task<()>>>,
 
 	pub(crate) schedulers: tangram_server_core::service::Cache<request::Kind>,
-
-	pub(crate) started: tokio::sync::watch::Sender<bool>,
 
 	pub(crate) task: Mutex<Option<Task<()>>>,
 }
@@ -260,13 +260,6 @@ struct Config {
 impl Component {
 	#[must_use]
 	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
-		// Create the started signal, which is already set when this server runs no scheduler task.
-		let started = !arg
-			.config
-			.roles
-			.contains(&tangram_server_core::config::Role::Scheduler);
-		let (started, _) = tokio::sync::watch::channel(started);
-
 		// Create the cache of the ancestors of sandbox owners.
 		let time_to_live = arg.config.scheduler.owner_ancestors_time_to_live;
 		let owner_ancestors = (!time_to_live.is_zero()).then(|| {
@@ -289,29 +282,26 @@ impl Component {
 			runner_syncs,
 			scheduler_cache_task,
 			schedulers,
-			started,
 			task,
 		};
 
 		Self(Arc::new(state))
 	}
 
-	fn spawn_scheduler_task(&self, server: &Server) -> Option<Task<()>> {
-		if !server
-			.config
-			.roles
-			.contains(&tangram_server_core::config::Role::Scheduler)
-		{
-			return None;
-		}
-		let config = server.config.scheduler.clone();
+	async fn spawn_scheduler_task(&self, server: &Server) -> tg::Result<Task<()>> {
+		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let component = self.clone();
 		let server = server.clone();
 		let task = Task::spawn(|stopper| async move {
-			component.scheduler_task(&server, &config, stopper).await;
+			let restart_delay = server.config.scheduler.restart_delay;
+			let start = || Scheduler::start(&component, &server, stopper.clone());
+			Self::scheduler_task(start, &stopper, restart_delay, sender).await;
 		});
+		receiver
+			.await
+			.map_err(|error| tg::error!(!error, "the scheduler stopped during startup"))??;
 
-		Some(task)
+		Ok(task)
 	}
 
 	fn spawn_scheduler_cache_task(&self, server: &Server) -> Task<()> {
@@ -357,11 +347,6 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to register the scheduler"))?;
 
 		Ok(())
-	}
-
-	pub(crate) async fn started(&self) {
-		let mut receiver = self.started.subscribe();
-		receiver.wait_for(|started| *started).await.ok();
 	}
 
 	/// Ask the scheduler that a deleted runner belongs to to declare the runner dead and end its boots. A runner that never connected belongs to no scheduler and has no boots.
@@ -725,50 +710,60 @@ impl Component {
 		}
 	}
 
-	pub(crate) async fn scheduler_task(
-		&self,
-		server: &Server,
-		config: &tangram_server_core::config::Scheduler,
-		stopper: Stopper,
-	) {
-		loop {
-			let result = self.scheduler_task_inner(server, config, &stopper).await;
-			let Err(error) = result else {
-				break;
-			};
+	async fn scheduler_task<F>(
+		mut start: impl FnMut() -> F,
+		stopper: &Stopper,
+		restart_delay: Duration,
+		ready: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	) where
+		F: Future<Output = tg::Result<Owned>>,
+	{
+		// Report the first startup result to the server.
+		let mut owned = match start().await {
+			Ok(owned) => owned,
+			Err(error) => {
+				ready.send(Err(error)).ok();
+				return;
+			},
+		};
+		ready.send(Ok(())).ok();
+
+		// Retry later failures until the server stops, including during recovery.
+		while let Err(error) = Self::wait_for_scheduler(owned, stopper).await {
 			tracing::error!(error = %error.trace(), "the scheduler task failed");
-			tokio::select! {
-				() = stopper.wait() => break,
-				() = tokio::time::sleep(config.restart_delay) => {},
-			}
+			owned = loop {
+				let result = tokio::select! {
+					biased;
+					() = stopper.wait() => return,
+					result = async {
+						tokio::time::sleep(restart_delay).await;
+						start().await
+					} => result,
+				};
+				match result {
+					Ok(owned) => break owned,
+					Err(error) => {
+						tracing::error!(error = %error.trace(), "failed to restart the scheduler");
+					},
+				}
+			};
 		}
 	}
 
-	async fn scheduler_task_inner(
-		&self,
-		server: &Server,
-		config: &tangram_server_core::config::Scheduler,
-		stopper: &Stopper,
-	) -> tg::Result<()> {
-		// Start the scheduler.
-		let id = Self::scheduler_id(config)?;
+	async fn wait_for_scheduler(owned: Owned, stopper: &Stopper) -> tg::Result<()> {
 		let Owned {
 			available,
 			request,
 			task,
-		} = Scheduler::start(self, server, config, id).await?;
-
-		// Report that the scheduler is subscribed to its requests, which wait for the recovery.
-		self.started.send_replace(true);
-		if let Err(error) = self.schedulers.refresh(server).await {
-			tracing::error!(error = %error.trace(), "failed to refresh the scheduler cache");
-		}
+		} = owned;
 
 		// Wait for the scheduler to fail or for the stop.
 		let result = tokio::select! {
-			result = task.wait() => Err(Self::scheduler_error(result)),
+			result = task.wait() => match result {
+				Ok(Ok(())) if stopper.stopped() => Ok(()),
+				result => Err(Self::scheduler_error(result)),
+			},
 			result = request.wait() => Err(Self::scheduler_error(result)),
-			() = stopper.wait() => Ok(()),
 		};
 
 		// Stop accepting requests, so that callers fail over or retry until the scheduler restarts.
@@ -787,13 +782,10 @@ impl Component {
 }
 
 impl Scheduler {
-	async fn start(
-		component: &Component,
-		server: &Server,
-		config: &tangram_server_core::config::Scheduler,
-		id: tg::scheduler::Id,
-	) -> tg::Result<Owned> {
+	async fn start(component: &Component, server: &Server, stopper: Stopper) -> tg::Result<Owned> {
 		// Create the config.
+		let config = &server.config.scheduler;
+		let id = Component::scheduler_id(config)?;
 		let request_config = config.request.clone();
 		let config = Config {
 			default_capacity: config.default_capacity(),
@@ -839,6 +831,21 @@ impl Scheduler {
 			server: server.clone(),
 		};
 
+		if let Err(error) = component.schedulers.refresh(server).await {
+			tracing::error!(error = %error.trace(), "failed to refresh the scheduler cache");
+		}
+
+		let mut state = SchedulerState::new();
+
+		// Remember the boots that the end of the previous run ended, if the scheduler is not durable.
+		let ended = std::mem::take(&mut *component.ended.lock().unwrap());
+		for message in ended {
+			state.handle_sandbox_holder_message(&scheduler, message);
+		}
+
+		// Recover the accepted requests before handling messages.
+		scheduler.recover(&mut state).await?;
+
 		// Spawn the request task, which sends the accepted requests to the scheduling task through a bounded channel.
 		let available = Arc::new(AtomicBool::new(true));
 		let (request_sender, request_receiver) =
@@ -860,7 +867,13 @@ impl Scheduler {
 		// Spawn the scheduling task.
 		let task = Task::spawn(move |_| async move {
 			scheduler
-				.message_handler_task(notifications, request_receiver, holder_receiver)
+				.message_handler_task(
+					state,
+					notifications,
+					request_receiver,
+					holder_receiver,
+					stopper,
+				)
 				.await
 		});
 
@@ -875,33 +888,25 @@ impl Scheduler {
 
 	async fn message_handler_task(
 		&self,
+		mut state: SchedulerState,
 		mut notifications: NotificationStream,
 		mut requests: tokio::sync::mpsc::Receiver<request::Request>,
 		mut holder_messages: tokio::sync::mpsc::UnboundedReceiver<HolderMessage>,
+		stopper: Stopper,
 	) -> tg::Result<()> {
-		let mut state = SchedulerState::new();
-
-		// Remember the boots that the end of the previous run ended, if the scheduler is not durable.
-		let ended = std::mem::take(&mut *self.component.ended.lock().unwrap());
-		for message in ended {
-			state.handle_sandbox_holder_message(self, message);
-		}
-
-		// Recover the accepted requests before handling messages.
-		self.recover(&mut state).await?;
-
 		let mut cleaner_interval = self.server.clock.interval(self.config.runner_time_to_live);
 		cleaner_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
-			let event = self
-				.next_event(
-					&mut state,
-					&mut notifications,
-					&mut requests,
-					&mut holder_messages,
-					&mut cleaner_interval,
-				)
-				.await?;
+			let event = tokio::select! {
+				biased;
+				() = stopper.wait() => {
+					if *self.server.shutdown.borrow() == Some(tangram_server_core::Shutdown::Graceful) {
+						self.cancel_queued_sandboxes(&mut state).await?;
+					}
+					return Ok(());
+				},
+				result = self.next_event(&mut state, &mut notifications, &mut requests, &mut holder_messages, &mut cleaner_interval) => result?,
+			};
 			match event {
 				Event::CleanerTick => {
 					self.handle_cleaner_tick(&mut state);
@@ -923,6 +928,32 @@ impl Scheduler {
 				},
 			}
 		}
+	}
+
+	async fn cancel_queued_sandboxes(&self, state: &mut SchedulerState) -> tg::Result<()> {
+		// Only cancel boots the scheduler still holds. A runner may have accepted an unanswered offer.
+		let ids = state
+			.sandboxes
+			.entries
+			.iter()
+			.filter(|(id, entry)| {
+				matches!(entry.state, sandbox::State::Queued) && !state.is_recovering(id)
+			})
+			.map(|(id, _)| id.clone())
+			.collect::<Vec<_>>();
+		let error = tg::error!(
+			code = tg::error::Code::Cancellation,
+			"the server is shutting down"
+		);
+		let mut writes = ids
+			.iter()
+			.map(|id| state.discard_sandbox(self, id, &error).write)
+			.collect::<FuturesUnordered<_>>();
+		while let Some(result) = writes.next().await {
+			result?;
+		}
+
+		Ok(())
 	}
 
 	async fn next_event(
@@ -1260,20 +1291,23 @@ impl tangram_server_core::Component for Component {
 			// Register the scheduler as unavailable until it recovers.
 			Self::register_scheduler(server).await?;
 
-			// End what the previous run left before the server accepts requests if the scheduler is not durable, because such a scheduler does not recover its requests.
-			if !server.config.scheduler.durable
-				&& server
-					.config
-					.roles
-					.contains(&tangram_server_core::config::Role::Scheduler)
+			if !server
+				.config
+				.roles
+				.contains(&tangram_server_core::config::Role::Scheduler)
 			{
+				return Ok(());
+			}
+
+			// End what the previous run left if the scheduler does not recover its requests.
+			if !server.config.scheduler.durable {
 				let ended = self.end_boots(server).await?;
 				*self.ended.lock().unwrap() = ended;
 			}
 
-			// Spawn the scheduler task.
-			let task = self.spawn_scheduler_task(server);
-			*self.task.lock().unwrap() = task;
+			// Wait for the scheduler to load its saved state before starting the HTTP listeners and runner.
+			let task = self.spawn_scheduler_task(server).await?;
+			self.task.lock().unwrap().replace(task);
 
 			Ok(())
 		}
@@ -1401,10 +1435,6 @@ impl tangram_server_core::scheduler::Component for Component {
 	) -> BoxFuture<'a, tg::Result<tg::Result<ResponseOutput>>> {
 		self.send_scheduler_request_to(session, scheduler, arg)
 			.boxed()
-	}
-
-	fn started(&self) -> BoxFuture<'_, ()> {
-		self.started().boxed()
 	}
 
 	fn try_enqueue_sandbox<'a>(
