@@ -1,6 +1,5 @@
 use {
 	tangram_client::prelude::*,
-	tangram_server_authentication_common::token,
 	tangram_tests_util::{Config, Temp, cli::Server},
 };
 
@@ -50,8 +49,8 @@ async fn principal_self() -> tg::Result<()> {
 	assert_ne!(sandbox, other_sandbox);
 
 	// Sign authentication tokens for the first process and its sandbox.
-	let process_token = sign(&secret, token::Principal::Process(process.parse()?))?;
-	let sandbox_token = sign(&secret, token::Principal::Sandbox(sandbox.parse()?))?;
+	let process_token = sign(&secret, tg::Principal::Process(process.parse()?))?;
+	let sandbox_token = sign(&secret, tg::Principal::Sandbox(sandbox.parse()?))?;
 
 	// The process and the sandbox can read their own nodes, and the sandbox can read its process.
 	for (token, args, message) in [
@@ -118,15 +117,12 @@ async fn build(server: &Server, token: &str, args: &[&str]) -> tg::Result<(Strin
 }
 
 /// Sign an authentication token for the principal that expires in a minute.
-fn sign(secret: &tg::authentication::Secret, principal: token::Principal) -> tg::Result<String> {
+fn sign(secret: &tg::authentication::Secret, principal: tg::Principal) -> tg::Result<String> {
 	let now = std::time::SystemTime::now()
 		.duration_since(std::time::UNIX_EPOCH)
 		.map_err(|error| tg::error!(!error, "failed to get the time"))?
 		.as_secs();
-	let body = token::Body {
-		expires_at: i64::try_from(now).unwrap() + 60,
-		principal,
-	};
-	let signed = token::Signed::sign(body, secret)?;
-	Ok(token::Token::Signed(signed).to_string())
+	let expires_at = i64::try_from(now).unwrap() + 60;
+	let token = tg::authentication::Token::sign(principal, expires_at, secret)?;
+	Ok(token.to_string())
 }

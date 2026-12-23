@@ -298,7 +298,7 @@ impl Component {
 		server: &Server,
 		id: tg::process::Id,
 	) -> tg::Result<String> {
-		Self::create_authentication_token(server, token::Principal::Process(id))
+		Self::create_authentication_token(server, tg::Principal::Process(id))
 	}
 
 	pub fn create_sandbox_authentication_token(
@@ -306,12 +306,12 @@ impl Component {
 		server: &Server,
 		id: tg::sandbox::Id,
 	) -> tg::Result<String> {
-		Self::create_authentication_token(server, token::Principal::Sandbox(id))
+		Self::create_authentication_token(server, tg::Principal::Sandbox(id))
 	}
 
 	fn create_authentication_token(
 		server: &Server,
-		principal: token::Principal,
+		principal: tg::Principal,
 	) -> tg::Result<String> {
 		let now = server.clock.unix_timestamp();
 		let time_to_live =
@@ -325,11 +325,7 @@ impl Component {
 			.secret
 			.as_ref()
 			.ok_or_else(|| tg::error!("missing the authentication token signing secret"))?;
-		let body = token::Body {
-			expires_at,
-			principal,
-		};
-		let token = token::Token::Signed(token::Signed::sign(body, secret)?);
+		let token = tg::authentication::Token::sign(principal, expires_at, secret)?;
 
 		Ok(token.to_string())
 	}
@@ -431,9 +427,9 @@ impl Component {
 		}
 
 		// Authenticate the token according to its kind.
-		let token = value.and_then(|value| value.parse::<token::Token>().ok());
+		let token = value.and_then(|value| value.parse::<tg::authentication::Token>().ok());
 		match value.zip(token) {
-			Some((value, token::Token::Signed(signed))) => {
+			Some((value, signed @ tg::authentication::Token::Signed { .. })) => {
 				let principal = Self::authenticate_signed_token(server, value, &signed)
 					.unwrap_or(tg::Principal::Anonymous);
 				return Ok(Entry {
@@ -441,27 +437,13 @@ impl Component {
 					principal,
 				});
 			},
-			Some((value, token::Token::Unsigned(unsigned))) => match unsigned.kind {
-				tg::principal::Kind::Process => {
-					if let Some(entry) =
-						Self::authenticate_runner_process_token(server, value).await?
-					{
-						return Ok(entry);
-					}
-				},
-				tg::principal::Kind::Runner | tg::principal::Kind::User => {
-					if let Some(entry) = self
-						.authenticate_token_cached(server, value, unsigned.kind)
-						.await?
-					{
-						return Ok(entry);
-					}
-				},
-				tg::principal::Kind::Anonymous
-				| tg::principal::Kind::Group
-				| tg::principal::Kind::Organization
-				| tg::principal::Kind::Root
-				| tg::principal::Kind::Sandbox => (),
+			Some((value, tg::authentication::Token::Secret(_))) => {
+				if let Some(entry) = Self::authenticate_runner_process_token(server, value).await? {
+					return Ok(entry);
+				}
+				if let Some(entry) = self.authenticate_token_cached(server, value).await? {
+					return Ok(entry);
+				}
 			},
 			None => (),
 		}
@@ -550,13 +532,22 @@ impl Component {
 	fn authenticate_signed_token(
 		server: &Server,
 		value: &str,
-		token: &token::Signed,
+		token: &tg::authentication::Token,
 	) -> Option<tg::Principal> {
 		let now = server.clock.unix_timestamp();
-		if now > token.body.expires_at {
+		let tg::authentication::Token::Signed {
+			expires_at,
+			principal,
+			secret,
+			..
+		} = token
+		else {
+			return None;
+		};
+		if now > *expires_at {
 			return None;
 		}
-		let principal = token.body.principal.clone().into();
+		let principal = principal.clone();
 		let matches = match &principal {
 			tg::Principal::Process(id) => server
 				.components
@@ -600,9 +591,7 @@ impl Component {
 		if matches {
 			return Some(principal);
 		}
-		let secret = server
-			.authentication_tokens
-			.verification_secret(token.secret_id)?;
+		let secret = server.authentication_tokens.verification_secret(*secret)?;
 		token.verify_at(secret, now).ok()?;
 
 		Some(principal)
@@ -612,15 +601,12 @@ impl Component {
 		&self,
 		server: &Server,
 		token: &str,
-		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
 		let hash = token::hash(token);
 		if let Some(entry) = self.cache.get(&hash).await {
 			return Ok(Some(entry));
 		}
-		let entry = self
-			.authenticate_token_from_database(server, &hash, kind)
-			.await?;
+		let entry = self.authenticate_token_from_database(server, &hash).await?;
 		if let Some(entry) = &entry {
 			self.cache.insert(hash, entry.clone()).await;
 		}
@@ -632,13 +618,11 @@ impl Component {
 		&self,
 		server: &Server,
 		hash: &str,
-		kind: tg::principal::Kind,
 	) -> tg::Result<Option<Entry>> {
 		// Read the token from the read connection.
 		let options = db::ConnectionOptions::default();
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
-				.await?;
+			Self::authenticate_token_from_database_with_options(server, hash, options).await?;
 		if entry.is_some() {
 			return Ok(entry);
 		}
@@ -649,8 +633,7 @@ impl Component {
 			..Default::default()
 		};
 		let entry =
-			Self::authenticate_token_from_database_with_options(server, hash, kind, options)
-				.await?;
+			Self::authenticate_token_from_database_with_options(server, hash, options).await?;
 
 		Ok(entry)
 	}
@@ -658,7 +641,6 @@ impl Component {
 	async fn authenticate_token_from_database_with_options(
 		server: &Server,
 		hash: &str,
-		kind: tg::principal::Kind,
 		options: db::ConnectionOptions,
 	) -> tg::Result<Option<Entry>> {
 		let entry = server
@@ -666,12 +648,8 @@ impl Component {
 			.run_with_options(options, |transaction| {
 				let hash = hash.to_owned();
 				async move {
-					Self::authenticate_token_from_database_with_transaction(
-						transaction,
-						&hash,
-						kind,
-					)
-					.await
+					Self::authenticate_token_from_database_with_transaction(transaction, &hash)
+						.await
 				}
 				.boxed()
 			})
@@ -683,7 +661,6 @@ impl Component {
 	async fn authenticate_token_from_database_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		hash: &str,
-		kind: tg::principal::Kind,
 	) -> tg::Result<ControlFlow<Option<Entry>, tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
@@ -691,32 +668,17 @@ impl Component {
 			id: String,
 		}
 
-		// Look up the token and its principal.
+		// Look up the principal and the user's billing status.
 		let p = transaction.p();
-		let statement = match kind {
-			tg::principal::Kind::Runner => formatdoc!(
-				r"
-					select false as billing_ready, tokens.principal as id
-					from tokens join runners on runners.id = tokens.principal
-					where tokens.hash = {p}1;
-				"
-			),
-			tg::principal::Kind::User => formatdoc!(
-				r"
-					select users.billing_ready, users.id
-					from tokens join users on users.id = tokens.principal
-					where tokens.hash = {p}1;
-				"
-			),
-			tg::principal::Kind::Anonymous
-			| tg::principal::Kind::Group
-			| tg::principal::Kind::Organization
-			| tg::principal::Kind::Process
-			| tg::principal::Kind::Root
-			| tg::principal::Kind::Sandbox => {
-				return Ok(ControlFlow::Break(None));
-			},
-		};
+		let statement = formatdoc!(
+			"
+				select tokens.principal as id, coalesce(users.billing_ready, false) as billing_ready
+				from tokens
+				left join users on users.id = tokens.principal
+				left join runners on runners.id = tokens.principal
+				where tokens.hash = {p}1 and (users.id is not null or runners.id is not null);
+			"
+		);
 		let result = transaction
 			.query_optional_into::<Row>(statement.into(), db::params![hash])
 			.await;
@@ -726,17 +688,10 @@ impl Component {
 		};
 
 		// Create the entry.
-		let principal = match kind {
-			tg::principal::Kind::Runner => tg::Principal::Runner(row.id.parse()?),
-			tg::principal::Kind::User => tg::Principal::User(row.id.parse()?),
-			tg::principal::Kind::Anonymous
-			| tg::principal::Kind::Group
-			| tg::principal::Kind::Organization
-			| tg::principal::Kind::Process
-			| tg::principal::Kind::Root
-			| tg::principal::Kind::Sandbox => {
-				return Err(tg::error!("invalid token principal kind"));
-			},
+		let principal @ (tg::Principal::Runner(_) | tg::Principal::User(_)) =
+			row.id.parse::<tg::Principal>()?
+		else {
+			return Err(tg::error!("invalid token principal"));
 		};
 		let entry = Entry {
 			billing_ready: row.billing_ready.then_some(true),
