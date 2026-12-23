@@ -294,9 +294,15 @@ pub(super) async fn build_shell_executable(
 	Ok(path)
 }
 
-pub(super) async fn run_shell_executable(path: &Path) -> tg::Result<BTreeMap<String, String>> {
+pub(super) async fn run_shell_executable(
+	path: &Path,
+	current: &BTreeMap<String, String>,
+) -> tg::Result<BTreeMap<String, String>> {
 	let output = tokio::process::Command::new(path)
 		.arg("-0")
+		.env_clear()
+		.envs(current)
+		.env_remove("TANGRAM_SHELL_STATE")
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::inherit())

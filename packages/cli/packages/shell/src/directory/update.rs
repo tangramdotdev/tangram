@@ -67,7 +67,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	}
 
 	let path = crate::util::build_shell_executable(cli, &reference).await?;
-	let env = crate::util::run_shell_executable(&path).await?;
+	let env = crate::util::run_shell_executable(&path, &current).await?;
 	let (activate, previous, current) = crate::util::create_shell_mutations(&current, &env);
 	let code = crate::util::create_shell_code(args.shell, &activate);
 	output.push_str(&code);
