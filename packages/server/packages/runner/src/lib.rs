@@ -502,6 +502,18 @@ impl Component {
 		// Keep the control connection alive for the sandbox tasks' final writes, reconnecting as needed.
 		let mut shutdown = async {
 			stopper.wait().await;
+
+			// A replacement runner must reclaim pending boots before it can stop their processes.
+			#[cfg(target_os = "linux")]
+			if *session.server.shutdown.borrow() == Some(tangram_server_core::Shutdown::Graceful) {
+				let mut control = self.control.subscribe();
+
+				// The runner publishes its control sender only after spawning the recovered sandbox tasks.
+				control
+					.wait_for(|_| self.pending.lock().unwrap().is_empty())
+					.await
+					.ok();
+			}
 			self.shutdown_sandbox_tasks().await;
 		}
 		.boxed();

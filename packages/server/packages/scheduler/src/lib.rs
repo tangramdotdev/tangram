@@ -900,10 +900,7 @@ impl Scheduler {
 			let event = tokio::select! {
 				biased;
 				() = stopper.wait() => {
-					// A recovering scheduler has not yet established which queued boots it holds.
-					if *self.server.shutdown.borrow() == Some(tangram_server_core::Shutdown::Graceful)
-						&& state.recovery.is_none()
-					{
+					if *self.server.shutdown.borrow() == Some(tangram_server_core::Shutdown::Graceful) {
 						self.cancel_queued_sandboxes(&mut state).await?;
 					}
 					return Ok(());
@@ -939,7 +936,9 @@ impl Scheduler {
 			.sandboxes
 			.entries
 			.iter()
-			.filter(|(_, entry)| matches!(entry.state, sandbox::State::Queued))
+			.filter(|(id, entry)| {
+				matches!(entry.state, sandbox::State::Queued) && !state.is_recovering(id)
+			})
 			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
 		let error = tg::error!(

@@ -391,6 +391,7 @@ impl Server {
 			notifications,
 			path,
 			regions,
+			requests: tangram_futures::task::Stopper::new(),
 			shutdown,
 			tangram_image_path,
 			tangram_path,
@@ -964,7 +965,7 @@ impl Server {
 		let Tasks {
 			authorization_cache,
 			diagnostics: diagnostics_task,
-			http: http_task,
+			http: mut http_task,
 		} = tasks;
 
 		tracing::trace!("started");
@@ -972,29 +973,13 @@ impl Server {
 		// Stop the runner task while the indexer continues accepting its writes.
 		self.components.runner.stop_runner_task();
 
-		// Hit the shutdown checkpoint while the HTTP task still accepts requests.
+		// Keep the checkpoint API available to tests until the components have stopped.
+		if self.checkpoints.is_none()
+			&& let Some(task) = http_task.take()
+		{
+			Self::stop_http_task(task).await;
+		}
 		crate::checkpoint!(self, "server.shutdown").await;
-
-		// Stop the HTTP task while the indexer continues accepting writes.
-		if let Some(task) = &http_task {
-			task.stop();
-		}
-
-		// Release paused operations once clients can no longer continue them.
-		if let Some(checkpoints) = &self.checkpoints {
-			checkpoints.clear();
-		}
-
-		// Await the HTTP task.
-		if let Some(task) = http_task {
-			let result = task.wait().await;
-			if let Err(error) = result
-				&& !error.is_cancelled()
-			{
-				tracing::error!(?error, "the http task panicked");
-			}
-			tracing::trace!("http task");
-		}
 
 		// Stop the runner component.
 		self.components.runner.stop(self).await;
@@ -1055,6 +1040,11 @@ impl Server {
 			.await;
 		tracing::trace!("temps");
 
+		// Close any remaining checkpoint connections before releasing the directory.
+		if let Some(task) = http_task {
+			Self::stop_http_task(task).await;
+		}
+
 		// Unlock.
 		let lock = self.lock.lock().unwrap().take();
 		if let Some(lock) = lock {
@@ -1063,5 +1053,15 @@ impl Server {
 		}
 
 		tracing::trace!("finished");
+	}
+
+	async fn stop_http_task(task: Task<()>) {
+		task.stop();
+		if let Err(error) = task.wait().await
+			&& !error.is_cancelled()
+		{
+			tracing::error!(?error, "the http task panicked");
+		}
+		tracing::trace!("http task");
 	}
 }

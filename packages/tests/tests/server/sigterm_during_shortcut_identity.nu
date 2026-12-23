@@ -45,7 +45,7 @@ for kind in [sandbox process] {
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.pool.take $pool_watch | complete)
 	tg --url $runner.url checkpoint continue runner.sandbox.pool.take $pool_watch 0
 	success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.start $start_watch | complete)
-	tg --url $runner.url checkpoint continue runner.process.start $start_watch 0
+	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 	if $kind == 'process' {
 		success (tg --url $runner.url checkpoint wait --timeout 30s $checkpoint $control_watch | complete)
 		tg --url $runner.url checkpoint continue $checkpoint $control_watch 0

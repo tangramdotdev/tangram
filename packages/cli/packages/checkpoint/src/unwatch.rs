@@ -8,7 +8,7 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let client = cli.client().await?;
+	let client = cli.create_client()?;
 	client
 		.unwatch_checkpoint(&args.checkpoint, args.watch)
 		.await

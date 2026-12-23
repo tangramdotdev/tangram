@@ -131,6 +131,7 @@ pub struct State {
 	pub notifications: Notifications,
 	pub path: PathBuf,
 	pub regions: DashMap<String, tg::Client, fnv::FnvBuildHasher>,
+	pub(crate) requests: tangram_futures::task::Stopper,
 	pub shutdown: tokio::sync::watch::Sender<Option<Shutdown>>,
 	pub tangram_image_path: PathBuf,
 	pub tangram_path: PathBuf,
@@ -204,6 +205,7 @@ impl Owned {
 
 	pub fn shutdown(&self, shutdown: Shutdown) {
 		self.guard.server.shutdown.send_replace(Some(shutdown));
+		self.guard.server.requests.stop();
 		self.guard.server.components.runner.stop_runner_task();
 		self.task.stop();
 	}

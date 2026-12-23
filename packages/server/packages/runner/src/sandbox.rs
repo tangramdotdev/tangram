@@ -502,7 +502,12 @@ impl Component {
 			stopper,
 			token: arg.token,
 		};
-		let result = if session.server.shutdown.borrow().is_some() {
+		// Reattach a saved sandbox even during shutdown so its processes can be canceled normally.
+		#[cfg(target_os = "linux")]
+		let resuming = task_arg.detached.is_some();
+		#[cfg(not(target_os = "linux"))]
+		let resuming = false;
+		let result = if !resuming && session.server.shutdown.borrow().is_some() {
 			Err(Failed::from(tg::error!("the server is shutting down")))
 		} else {
 			std::panic::AssertUnwindSafe(self.sandbox_task_with_id(session, task_arg).boxed())
@@ -682,7 +687,12 @@ impl Component {
 			return Some(written);
 		};
 		let result = async {
-			connected.await?;
+			// Let the scheduler record the end if the runner stops before control connects.
+			tokio::select! {
+				biased;
+				result = connected => result?,
+				() = arg.stopper.wait() => return Ok(false),
+			}
 			match ending.teardown {
 				Teardown::Destroy => {
 					Self::request_sandbox_destroy(
@@ -704,7 +714,8 @@ impl Component {
 					)
 					.await
 				},
-			}
+			}?;
+			Ok::<_, tg::Error>(true)
 		}
 		.await;
 		if let Err(error) = &result {
@@ -712,7 +723,7 @@ impl Component {
 		}
 
 		let written = WrittenEnd {
-			recorded: result.is_ok(),
+			recorded: result.unwrap_or(false),
 			sequence,
 			unfinished: finished,
 		};
@@ -2398,6 +2409,9 @@ impl Component {
 			}
 			return Ok(None);
 		}
+
+		// Release the guest listener if shutdown interrupted reattachment before the tokens were registered.
+		drop(serve_ready);
 
 		// Record a destroy that arrives during a stop, with its error. Get how the boot ends locally now, which is how the runner abandoned the boot, because the scheduler's end decides whether the sandbox stays stopped, and otherwise a destroy if one arrived during the stop.
 		let destroy_request = std::sync::Mutex::new(None::<DestroyRequest>);

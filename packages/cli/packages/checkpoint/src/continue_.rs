@@ -13,7 +13,7 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let client = cli.client().await?;
+	let client = cli.create_client()?;
 	client
 		.continue_checkpoint_hit(&args.checkpoint, args.watch, args.hit)
 		.await

@@ -3,7 +3,7 @@ use {
 		Context, Origin, Server,
 		context::{Client, Credentials},
 	},
-	futures::{FutureExt as _, future},
+	futures::{FutureExt as _, StreamExt as _, future},
 	std::{
 		path::Path,
 		pin::{Pin, pin},
@@ -410,6 +410,10 @@ impl Server {
 						tangram_http::body::arg::MaxLength(server.config.http.max_arg_length);
 					request.extensions_mut().insert(max_length);
 
+					// Only the checkpoint API may keep serving requests during shutdown.
+					let ordinary = server.checkpoints.is_some() && matches!(origin, Origin::Host)
+						&& !request.uri().path().starts_with("/checkpoints/");
+					let stopper = if ordinary { server.requests.clone() } else { stopper };
 					let context = Context {
 						billing_ready: false,
 						client: Some(client),
@@ -422,7 +426,16 @@ impl Server {
 						stopper: Some(stopper),
 						token: None,
 					};
-					let response = server.handle_request(request, context).await;
+					let response = server.handle_request(request, context);
+					let response = if ordinary {
+						tokio::select! {
+							biased;
+							() = server.requests.wait() => shutdown_response(),
+							response = response => response.map(|body| BoxBody::with_stream(body.into_stream().take_until(server.requests.wait()))),
+						}
+					} else {
+						response.await
+					};
 					Ok::<_, !>(response)
 				}
 			}
@@ -848,14 +861,27 @@ impl AsyncWrite for Stream {
 	}
 }
 
+fn shutdown_response() -> http::Response<BoxBody> {
+	error_response(
+		http::StatusCode::SERVICE_UNAVAILABLE,
+		&tg::error!(unavailable, "the server is shutting down"),
+	)
+}
+
 fn request_timeout_response() -> http::Response<BoxBody> {
-	let error = tg::error!("the request timed out");
+	error_response(
+		http::StatusCode::REQUEST_TIMEOUT,
+		&tg::error!("the request timed out"),
+	)
+}
+
+fn error_response(status: http::StatusCode, error: &tg::Error) -> http::Response<BoxBody> {
 	let bytes = match error.to_data_or_id() {
 		tg::Either::Left(data) => serde_json::to_string(&data).unwrap(),
 		tg::Either::Right(id) => id.to_string(),
 	};
 	http::Response::builder()
-		.status(http::StatusCode::REQUEST_TIMEOUT)
+		.status(status)
 		.bytes(bytes)
 		.unwrap()
 		.boxed_body()

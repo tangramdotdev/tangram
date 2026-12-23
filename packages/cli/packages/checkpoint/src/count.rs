@@ -18,7 +18,7 @@ tangram_cli_core::fields!(count);
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
 
-	let client = cli.client().await?;
+	let client = cli.create_client()?;
 	let output = client
 		.count_checkpoint_hits(&args.checkpoint, args.watch)
 		.await

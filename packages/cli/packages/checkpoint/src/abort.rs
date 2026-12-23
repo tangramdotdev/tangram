@@ -9,7 +9,7 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let client = cli.client().await?;
+	let client = cli.create_client()?;
 	let arg = tg::checkpoint::abort::Arg {
 		params: args.params,
 	};
