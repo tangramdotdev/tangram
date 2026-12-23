@@ -58,6 +58,7 @@ pub(super) fn collect(session: &Session, items: &mut [Item]) -> Vec<Delegation> 
 	delegations
 }
 
+#[expect(clippy::too_many_arguments)]
 pub(super) async fn verify(
 	component: &Component,
 	session: &Session,
@@ -65,10 +66,12 @@ pub(super) async fn verify(
 	delegations: &[Delegation],
 	current_sync: Option<&tg::sync::Id>,
 	search: bool,
+	subject: Option<&Subject>,
+	start: tokio::time::Instant,
 ) -> tg::Result<()> {
 	// Resolve the caller's and the signed subjects' direct permissions in one batch.
 	let all = delegations.iter().collect::<Vec<_>>();
-	let mut error = direct(session, items, None, &all).await.err();
+	let mut error = direct(session, items, subject, &all).await.err();
 	let remaining = all
 		.into_iter()
 		.filter(|d| !items[d.position].proven())
@@ -85,7 +88,7 @@ pub(super) async fn verify(
 		.collect::<Vec<_>>();
 	if candidates.is_empty() {
 		component
-			.verify_index(session, items, None, search, &remaining)
+			.verify_index(session, items, subject, search, &remaining)
 			.await?;
 		if let Some(error) = error
 			&& !items.iter().all(Item::proven)
@@ -123,7 +126,7 @@ pub(super) async fn verify(
 		.into_iter()
 		.partition(|&position| verification.cancel[position].is_empty());
 	let delay = session.server.config.verification.permissions.delay;
-	let start = tokio::time::Instant::now();
+
 	if !immediate.is_empty() {
 		let initial = async {
 			let group = remaining
@@ -132,11 +135,11 @@ pub(super) async fn verify(
 				.filter(|d| immediate.binary_search(&d.position).is_ok())
 				.collect::<Vec<_>>();
 			if group.iter().any(|d| finished.contains(&d.sync)) {
-				direct(session, items, None, &group).await?;
+				direct(session, items, subject, &group).await?;
 				Component::read_storage(session, items).await?;
 			}
 			if search {
-				Component::verify_initial(session, items, None, &immediate, &group).await?;
+				Component::verify_initial(session, items, subject, &immediate, &group).await?;
 			}
 			Ok(())
 		};
@@ -161,7 +164,7 @@ pub(super) async fn verify(
 			.copied()
 			.filter(|d| delayed.binary_search(&d.position).is_ok())
 			.collect::<Vec<_>>();
-		let initial = Component::verify_initial(session, items, None, &delayed, &group);
+		let initial = Component::verify_initial(session, items, subject, &delayed, &group);
 		if let Err(source) = verification.race(clock, initial).await {
 			error = Some(source);
 		}
@@ -177,7 +180,9 @@ pub(super) async fn verify(
 	// Wait for indexing only after the initial search leaves an item unproven.
 	loop {
 		ack.notified().now_or_never();
-		let result = verification.retry(session, items, &remaining).await;
+		let result = verification
+			.retry(session, items, subject, &remaining)
+			.await;
 		if let Err(source) = result {
 			error = Some(source);
 		}
@@ -185,7 +190,7 @@ pub(super) async fn verify(
 			return Ok(());
 		}
 		if search {
-			let final_ = component.verify_final(session, items, None, &remaining);
+			let final_ = component.verify_final(session, items, subject, &remaining);
 			if let Err(source) = verification.race(clock, final_).await {
 				error = Some(source);
 			}
@@ -275,6 +280,7 @@ impl<'a> SyncVerification<'a> {
 		&mut self,
 		session: &Session,
 		items: &mut [Item],
+		subject: Option<&Subject>,
 		group: &[&Delegation],
 	) -> tg::Result<()> {
 		let clock = &session.server.clock;
@@ -285,7 +291,7 @@ impl<'a> SyncVerification<'a> {
 			.wait_for_index(
 				clock,
 				items,
-				async |items| Component::await_writes(session, items, None, group).await,
+				async |items| Component::await_writes(session, items, subject, group).await,
 				|position, item| {
 					// The delegations are collected in item order.
 					let start = group.partition_point(|d| d.position < position);
@@ -316,7 +322,7 @@ impl<'a> SyncVerification<'a> {
 			)
 			.await?;
 		if waited {
-			let read = Component::read_index(session, items, None, group);
+			let read = Component::read_index(session, items, subject, group);
 			let result = self.race(clock, read).await;
 			self.merge(items);
 			result?;
@@ -463,13 +469,25 @@ impl Delegation {
 		item: &Item,
 		token: tg::authorization::Token,
 	) -> Option<Self> {
+		if !session
+			.server
+			.components
+			.authorization
+			.verify_token(session, &token)
+		{
+			return None;
+		}
+		Self::from_body(position, item, token.body)
+	}
+
+	pub(super) fn from_body(position: usize, item: &Item, body: Body) -> Option<Self> {
 		let tg::Selector::Id(target) = &item.resource else {
 			return None;
 		};
 		if item.proven() || !matches!(item.requested, Set::Object(_) | Set::Process(_)) {
 			return None;
 		}
-		let body = &token.body;
+
 		let limit = filter(item.requested, |permission| {
 			if !permission.is_read_like() {
 				return false;
@@ -496,14 +514,6 @@ impl Delegation {
 		if limit.is_empty() && item.stored.contains(item.storage) {
 			return None;
 		}
-		if !session
-			.server
-			.components
-			.authorization
-			.verify_token(session, &token)
-		{
-			return None;
-		}
 		let Body {
 			expires_at,
 			permissions,
@@ -511,7 +521,7 @@ impl Delegation {
 			root,
 			subject,
 			sync,
-		} = token.body;
+		} = body;
 		let subject = subject?;
 		let principal = if subject.is_public() {
 			tg::Principal::Anonymous
