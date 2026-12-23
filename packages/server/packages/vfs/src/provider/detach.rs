@@ -16,7 +16,7 @@ struct Link {
 	expires_at: i64,
 	id: tg::object::Id,
 	parent: Option<usize>,
-	path: Vec<tg::object::Id>,
+	path: Vec<tg::Id>,
 	previous: Vec<usize>,
 	proven: bool,
 }
