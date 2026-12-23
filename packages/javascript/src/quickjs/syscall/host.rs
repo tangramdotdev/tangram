@@ -133,7 +133,7 @@ pub fn magic<'javascript>(
 					.map_or(Some(module), |entry| Some(entry.module.clone()))
 			} else {
 				modules.iter().find_map(|entry| {
-					let name = entry.module.without_token().to_string();
+					let name = entry.module.to_string();
 					(file_name == name || file_name.contains(&name)).then(|| entry.module.clone())
 				})
 			}

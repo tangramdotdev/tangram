@@ -7,7 +7,7 @@ let alice = tg login --verbose --name alice | from json
 let eve = tg login --verbose --name eve | from json
 
 let path = artifact { tangram.ts: 'export default async function () { await tg.sleep(30); return "done"; }' }
-let process = tg --token $alice.token spawn --no-tokens --network=true --tty=24,80 $path | referent node
+let process = tg --token $alice.token spawn --network=true --tty=24,80 $path | referent node
 
 # Alice grants Eve read-only access to the process.
 tg --token $alice.token grant $eve.user.id process_node $process

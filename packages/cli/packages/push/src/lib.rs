@@ -202,7 +202,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push"))?;
 	for node in &header.nodes {
-		cli.print_info_referent(node, &args.print);
+		cli.print_info_referent(node);
 	}
 	let output = cli.render_progress_stream(stream).await?;
 

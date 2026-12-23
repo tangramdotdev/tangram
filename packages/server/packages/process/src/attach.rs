@@ -96,7 +96,6 @@ impl Component {
 						{
 							let options = tg::referent::Options {
 								location: output.location.clone(),
-								tokens: output.tokens.clone(),
 								..Default::default()
 							};
 							sender.set_process(tg::Referent::new(id.clone(), options));
@@ -443,7 +442,6 @@ impl Component {
 			let wait_arg = tg::process::wait::Arg {
 				lease: None,
 				location: arg.location.clone(),
-				tokens: arg.tokens.clone(),
 			};
 			if let Some(wait_future) = self
 				.try_wait_process_runner(session, process, &wait_arg)
@@ -514,14 +512,7 @@ impl Component {
 		let mut wait_session = session.clone();
 		wait_session.context.stopper = None;
 		let wait_future = if let tg::Either::Right(id) = &arg.process {
-			let Some(wait_future) = self
-				.try_wait_process_local(
-					&wait_session,
-					id,
-					arg.tokens.local_authorization().to_vec(),
-					true,
-				)
-				.await?
+			let Some(wait_future) = self.try_wait_process_local(&wait_session, id, true).await?
 			else {
 				return Ok(None);
 			};
@@ -590,7 +581,7 @@ impl Component {
 			region: Some(region.to_owned()),
 		});
 		let (arg, stream, sender) =
-			Self::attach_process_input(arg, location.clone(), location.clone().into());
+			Self::attach_process_input(arg, &location, location.clone().into());
 		let (header, output) = match client
 			.try_get_process_attach_stream(arg, stream)
 			.await
@@ -608,7 +599,7 @@ impl Component {
 			*input = Some(stream);
 			return Err(tg::error!("the process connection closed"));
 		}
-		let trusted = client.trusted();
+
 		let mut process = None;
 		let stopper = session.context.stopper.clone();
 		let session = session.clone();
@@ -619,8 +610,7 @@ impl Component {
 					&session,
 					&mut message,
 					&mut location,
-					trusted,
-				)?;
+				);
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
@@ -700,7 +690,7 @@ impl Component {
 				regions: remote.regions.clone(),
 			},
 		)]);
-		let (arg, stream, sender) = Self::attach_process_input(arg, location.clone(), arg_location);
+		let (arg, stream, sender) = Self::attach_process_input(arg, &location, arg_location);
 		let (header, output) = match client
 			.try_get_process_attach_stream(arg, stream)
 			.await
@@ -719,7 +709,7 @@ impl Component {
 			*input = Some(stream);
 			return Err(tg::error!("the process connection closed"));
 		}
-		let trusted = client.trusted();
+
 		let mut process = None;
 		let stopper = session.context.stopper.clone();
 		let session = session.clone();
@@ -730,8 +720,7 @@ impl Component {
 					&session,
 					&mut message,
 					&mut location,
-					trusted,
-				)?;
+				);
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
@@ -759,7 +748,7 @@ impl Component {
 
 	fn attach_process_input(
 		arg: tg::process::attach::Arg,
-		destination: tg::Location,
+		destination: &tg::Location,
 		location: tg::location::Arg,
 	) -> (tg::process::attach::Arg, Input, oneshot::Sender<Input>) {
 		// Keep the operation stream until the endpoint confirms that it found the process.
@@ -771,14 +760,10 @@ impl Component {
 		})
 		.try_flatten();
 		let mut arg = arg;
-		Self::update_attach_process_arg_for_location(&mut arg, &destination, &location);
+		Self::update_attach_process_arg_for_location(&mut arg, destination, &location);
 		let input = input
 			.map_ok(move |mut message| {
-				Self::update_attach_process_request_for_location(
-					&mut message,
-					&destination,
-					&location,
-				);
+				Self::update_attach_process_request_for_location(&mut message, &location);
 				message
 			})
 			.boxed();
@@ -789,8 +774,7 @@ impl Component {
 		session: &Session,
 		message: &mut tg::process::attach::ServerMessage,
 		location: &mut tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
+	) {
 		match message {
 			tg::process::attach::ServerMessage::Ack(_)
 			| tg::process::attach::ServerMessage::Notification(
@@ -802,7 +786,7 @@ impl Component {
 			tg::process::attach::ServerMessage::Notification(
 				tg::process::attach::ServerNotification::Outcome(outcome),
 			) => {
-				Self::update_outcome_referents_for_location(session, outcome, location, trusted)?;
+				Self::update_outcome_referents_for_location(session, outcome, location);
 			},
 			tg::process::attach::ServerMessage::Notification(
 				tg::process::attach::ServerNotification::Progress(tg::progress::Event::Diagnostic(
@@ -810,17 +794,7 @@ impl Component {
 				)),
 			) => {
 				if let Some(data) = &mut diagnostic.location {
-					session
-						.server
-						.components
-						.authorization
-						.update_tokens_and_location(
-							session,
-							&mut data.module.referent.options.tokens,
-							Some(&mut data.module.referent.options.location),
-							location,
-							trusted,
-						)?;
+					data.module.referent.options.location = Some(location.clone());
 				}
 			},
 			tg::process::attach::ServerMessage::Notification(
@@ -838,9 +812,7 @@ impl Component {
 						})
 						.or_else(|| remote.region.clone());
 				}
-				Self::update_spawn_process_output_referents_for_location(
-					session, output, location, trusted,
-				)?;
+				Self::update_spawn_process_output_referents_for_location(session, output, location);
 			},
 			tg::process::attach::ServerMessage::Response(response) => {
 				if let Some(error) = &mut response.error {
@@ -848,13 +820,10 @@ impl Component {
 						.server
 						.components
 						.authorization
-						.update_error_data_referents_for_location(
-							session, error, location, trusted,
-						)?;
+						.update_error_data_referents_for_location(error, location);
 				}
 			},
 		}
-		Ok(())
 	}
 
 	fn update_attach_process_arg_for_location(
@@ -865,10 +834,8 @@ impl Component {
 		let location = Some(location.clone());
 
 		arg.location = location.clone();
-		arg.tokens = arg.tokens.for_location(destination);
 		if let tg::Either::Left(spawn) = &mut arg.process {
 			if let Some(tg::Either::Right(sandbox)) = &mut spawn.sandbox {
-				sandbox.options.tokens = sandbox.options.tokens.for_location(destination);
 				sandbox.options.location =
 					location.as_ref().and_then(tg::location::Arg::to_location);
 			}
@@ -879,7 +846,6 @@ impl Component {
 
 	fn update_attach_process_request_for_location(
 		message: &mut tg::process::attach::ClientMessage,
-		destination: &tg::Location,
 		location: &tg::location::Arg,
 	) {
 		let tg::process::attach::ClientMessage::Request(request) = message else {
@@ -891,11 +857,9 @@ impl Component {
 			tg::process::attach::ClientRequestArg::Detach => (),
 			tg::process::attach::ClientRequestArg::Signal(arg) => {
 				arg.location = location;
-				arg.tokens = arg.tokens.for_location(destination);
 			},
 			tg::process::attach::ClientRequestArg::Tty(arg) => {
 				arg.location = location;
-				arg.tokens = arg.tokens.for_location(destination);
 			},
 		}
 	}

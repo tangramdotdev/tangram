@@ -8,7 +8,7 @@ use {
 impl Project {
 	pub(super) fn symbols(&self, arg: &symbols::Arg) -> tg::Result<symbols::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let output = service
 				.provide_document_symbols(context, &uri)
 				.map_err(|error| tg::error!(!error, "failed to get javascript document symbols"))?;

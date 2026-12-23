@@ -67,7 +67,7 @@ for candidate in [false true] {
 	let wait = checkpoint watch process.get.index.incomplete --params { process: $process } --url $remote.url --token $root_token
 	let read = job spawn {
 		let job_id = job id
-		let output = tg --url $remote.url --token $root_token process get --local --no-tokens $process | complete
+		let output = tg --url $remote.url --token $root_token process get --local $process | complete
 		$output | job send --tag $job_id 0
 	}
 	checkpoint unwatch $attach

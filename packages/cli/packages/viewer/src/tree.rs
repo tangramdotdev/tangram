@@ -1159,7 +1159,7 @@ impl Tree {
 						let mut map = BTreeMap::new();
 						let Some(dependency) = option else {
 							return Ok::<_, tg::Error>((
-								reference.without_token().to_string(),
+								reference.clone().to_string(),
 								tg::Value::Null,
 							));
 						};
@@ -1195,10 +1195,7 @@ impl Tree {
 						if let Some(tag) = &dependency.0.options.tag {
 							map.insert("tag".to_owned(), tg::Value::String(tag.to_string()));
 						}
-						Ok::<_, tg::Error>((
-							reference.without_token().to_string(),
-							tg::Value::Map(map),
-						))
+						Ok::<_, tg::Error>((reference.clone().to_string(), tg::Value::Map(map)))
 					})
 					.collect::<FuturesUnordered<_>>()
 					.try_collect()
@@ -1322,7 +1319,7 @@ impl Tree {
 							.map(async |(reference, option)| {
 								let Some(dependency) = option else {
 									return Ok::<_, tg::Error>((
-										reference.without_token().to_string(),
+										reference.clone().to_string(),
 										tg::Value::Null,
 									));
 								};
@@ -1366,7 +1363,7 @@ impl Tree {
 									);
 								}
 								Ok::<_, tg::Error>((
-									reference.without_token().to_string(),
+									reference.clone().to_string(),
 									tg::Value::Map(map),
 								))
 							})
@@ -1599,7 +1596,7 @@ impl Tree {
 				let referent_options = node.options;
 				let location = referent_options.location.clone();
 				let name = specifier.name().to_owned();
-				let tokens = referent_options.tokens.clone();
+
 				match node.node.kind() {
 					tg::id::Kind::Group => {
 						let id = node.node.try_into().ok()?;
@@ -1632,7 +1629,6 @@ impl Tree {
 							name,
 							parent,
 							specifier,
-							tokens,
 						};
 						Some(tg::Referent::new(Item::Tag(tag), referent_options))
 					},
@@ -1684,16 +1680,14 @@ impl Tree {
 		client: &tg::Client,
 		counter: UpdateCounter,
 		tag: &tg::Tag,
-		mut tokens: tg::authorization::Tokens,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
 		// Resolve the tag to acquire access to its target.
 		let location = tag.location.clone().map(Into::into);
-		tokens.inherit(&tag.tokens);
+
 		let options = tg::reference::Options {
 			follow: true,
 			location: location.clone(),
-			tokens,
 			..tg::reference::Options::default()
 		};
 		let reference = tg::Reference::new(
@@ -2015,14 +2009,7 @@ impl Tree {
 				Self::expand_sandbox(client, counter.clone(), sandbox, update_sender.clone()).await
 			},
 			Item::Tag(tag) => {
-				Self::expand_tag(
-					client,
-					counter.clone(),
-					tag,
-					referent.options.tokens.clone(),
-					update_sender.clone(),
-				)
-				.await
+				Self::expand_tag(client, counter.clone(), tag, update_sender.clone()).await
 			},
 			Item::User(user) => {
 				Self::expand_parent(
@@ -3103,7 +3090,6 @@ impl Tree {
 						depth: Some(0),
 						indent: 0,
 						indentation: None,
-						tokens: false,
 					};
 					value.print(options)
 				}

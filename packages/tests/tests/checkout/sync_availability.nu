@@ -14,8 +14,8 @@ for internal in [true false] {
 		remotes: { default: { token: $root_token, url: $destination.url } },
 	}
 	let value = $'checkout-($internal)'
-	let directory = tg --url $source.url put --no-tokens ('tg.directory({ "file": tg.file(' + ($value | to json --raw) + ') })') | referent node
-	let blob = tg --url $source.url put --no-tokens ('tg.blob(' + ($value | to json --raw) + ')') | referent node
+	let directory = tg --url $source.url put ('tg.directory({ "file": tg.file(' + ($value | to json --raw) + ') })') | referent node
+	let blob = tg --url $source.url put ('tg.blob(' + ($value | to json --raw) + ')') | referent node
 	let watch = tg --url $destination.url --token $root_token checkpoint watch sync.get.store.object --params ({ id: $blob } | to json --raw) | from json | get watch
 	let request_watch = tg --url $destination.url --token $root_token checkpoint watch sync.service.request --params ({ node: $directory } | to json --raw) | from json | get watch
 	let log = $env.TMPDIR | path join $'push-($internal).log'
@@ -25,15 +25,13 @@ for internal in [true false] {
 		$output | job send --tag $job_id 0
 	}
 	tg --url $destination.url --token $root_token checkpoint wait --timeout 10s sync.get.store.object $watch | ignore
-	wait_for_log { log: $log } 'tokens[remote]'
-	let referent = open --raw $log | lines | where {|line| $line =~ 'tokens\[remote\]' } | first | str trim | str replace --regex '^info ' '' | str replace --all 'tokens[remote]' 'tokens[local]'
 	let path = $env.TMPDIR | path join $'checkout-($internal)'
 	let checkout = job spawn {
 		let job_id = job id
 		let output = if $internal {
-			tg --url $destination.url --token $root_token checkout $referent | complete
+			tg --url $destination.url --token $root_token checkout $directory | complete
 		} else {
-			tg --url $destination.url --token $root_token checkout $referent --path $path | complete
+			tg --url $destination.url --token $root_token checkout $directory --path $path | complete
 		}
 		$output | job send --tag $job_id 0
 	}

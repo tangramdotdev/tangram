@@ -13,8 +13,8 @@ let config = mktemp
 {} | to json | save -f $config
 
 let path = artifact { 'child.txt': 'pushed publicly by tag' }
-let directory = tg --token $root_token checkin --no-tokens $path | referent node
-let file = tg --token $root_token put --no-tokens 'tg.file("pushed publicly by ID")' | referent node
+let directory = tg --token $root_token checkin $path | referent node
+let file = tg --token $root_token put 'tg.file("pushed publicly by ID")' | referent node
 tg --token $root_token tag put shared $directory
 tg --token $root_token index
 tg --token $root_token push shared $file
@@ -28,8 +28,8 @@ tg --token $root_token push --public shared $file
 tg --url $remote.url --token $alice.token index
 with-env { TANGRAM_CONFIG: $config } {
 	assert equal (tg --url $remote.url tag get shared | from json | get target.id) $directory
-	let directory = tg --url $remote.url get --no-tokens --depth=inf --blobs $directory
+	let directory = tg --url $remote.url get --depth=inf --blobs $directory
 	assert ($directory | str contains 'pushed publicly by tag')
-	let file = tg --url $remote.url get --no-tokens --depth=inf --blobs $file
+	let file = tg --url $remote.url get --depth=inf --blobs $file
 	assert ($file | str contains 'pushed publicly by ID')
 }

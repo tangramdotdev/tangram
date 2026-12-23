@@ -86,7 +86,7 @@ pub(super) struct Search {
 	config: crate::SearchConfig,
 	pub(super) exhausted: bool,
 	queues: BTreeMap<usize, VecDeque<DescendantTask>>,
-	token_subject: Option<tg::authorization::Subject>,
+	grant_subject: Option<tg::authorization::Subject>,
 	pub(super) unresolved: HashSet<Key>,
 	visited: HashSet<Key>,
 	visited_process_objects: HashSet<(Key, tg::object::Id)>,
@@ -100,9 +100,9 @@ impl Search {
 		principal: &tg::Principal,
 		state: &mut State,
 		targets: Vec<Key>,
-		tokens: &[tg::authorization::Body],
+		grants: &[tg::authorization::Grant],
 	) -> Self {
-		let token_subject = state.token_subject().cloned();
+		let grant_subject = state.grant_subject().cloned();
 		let verification_revision = state.verification_revision();
 		// Public permissions are checked only by the ancestor search, so a descendant search cannot deny.
 		let complete = false;
@@ -114,7 +114,7 @@ impl Search {
 				config,
 				exhausted: true,
 				queues: BTreeMap::new(),
-				token_subject,
+				grant_subject,
 				unresolved,
 				visited: HashSet::new(),
 				visited_process_objects: HashSet::new(),
@@ -124,7 +124,7 @@ impl Search {
 
 		let mut queues = BTreeMap::<_, VecDeque<_>>::new();
 		let visited = HashSet::new();
-		if let Some(subject) = token_subject
+		if let Some(subject) = grant_subject
 			.clone()
 			.or_else(|| principal.try_to_subject().ok())
 		{
@@ -134,7 +134,7 @@ impl Search {
 				.push_back(DescendantTask::Subject { depth: 0, subject });
 		}
 
-		let sources = if token_subject.is_none() {
+		let sources = if grant_subject.is_none() {
 			inherent_sources(principal)
 		} else {
 			Vec::new()
@@ -143,15 +143,15 @@ impl Search {
 			.into_iter()
 			.map(|key| (key, i64::MAX))
 			.collect::<Vec<_>>();
-		for body in tokens {
-			sources.extend(body.permissions.iter().map(|permission| {
+		for grant in grants {
+			sources.extend(grant.permissions.iter().map(|permission| {
 				(
 					(
-						body.resource.clone(),
+						grant.resource.clone(),
 						*permission,
-						state.token_subject().cloned(),
+						state.grant_subject().cloned(),
 					),
-					body.expires_at,
+					grant.expires_at,
 				)
 			}));
 		}
@@ -173,7 +173,7 @@ impl Search {
 			config,
 			exhausted: false,
 			queues,
-			token_subject,
+			grant_subject,
 			unresolved,
 			visited,
 			visited_process_objects: HashSet::new(),
@@ -427,7 +427,7 @@ impl Search {
 			(
 				resource,
 				permission,
-				subject.or_else(|| self.token_subject.clone()),
+				subject.or_else(|| self.grant_subject.clone()),
 			)
 		});
 		let retry = read.clone();
@@ -765,7 +765,7 @@ impl Search {
 			let key = (
 				resource,
 				permission,
-				subject.or_else(|| self.token_subject.clone()),
+				subject.or_else(|| self.grant_subject.clone()),
 			);
 			if let Some(source) = &source {
 				state.add_verification_dependency(source, key.clone());
@@ -847,13 +847,13 @@ impl Search {
 		fallback: DescendantFallback,
 		mut source: Key,
 	) {
-		source.2 = source.2.or_else(|| self.token_subject.clone());
+		source.2 = source.2.or_else(|| self.grant_subject.clone());
 		for candidate in &mut candidates {
 			candidate.neighbor.2 = candidate
 				.neighbor
 				.2
 				.clone()
-				.or_else(|| self.token_subject.clone());
+				.or_else(|| self.grant_subject.clone());
 		}
 
 		if candidates.len() > self.config.page_size {
@@ -962,7 +962,7 @@ impl Search {
 			let edge_known = state.has_membership_dependency(
 				&member_subject,
 				&container,
-				self.token_subject.as_ref(),
+				self.grant_subject.as_ref(),
 			);
 			if !edge_known && !state.descendant_budget.add_edge() {
 				self.exhausted = true;
@@ -973,7 +973,7 @@ impl Search {
 			state.add_membership_dependency(
 				&member_subject,
 				container.clone(),
-				self.token_subject.as_ref(),
+				self.grant_subject.as_ref(),
 			);
 			if self.visited_subjects.contains(&container) || next_depth > self.config.max_depth {
 				continue;
@@ -1226,7 +1226,7 @@ impl Search {
 		let source = (
 			object.clone().into(),
 			permission,
-			self.token_subject.clone(),
+			self.grant_subject.clone(),
 		);
 		self.queue_candidates(depth, candidates, fallback, source);
 	}
@@ -1274,7 +1274,7 @@ impl Search {
 		let source = (
 			process.clone().into(),
 			tg::authorization::Permission::Process(permission),
-			self.token_subject.clone(),
+			self.grant_subject.clone(),
 		);
 		self.queue_candidates(depth, candidates, fallback, source);
 	}
@@ -1318,7 +1318,7 @@ impl Search {
 		let source = (
 			process.clone().into(),
 			tg::authorization::Permission::Process(permission),
-			self.token_subject.clone(),
+			self.grant_subject.clone(),
 		);
 		self.queue_candidates(depth, candidates, fallback, source);
 	}

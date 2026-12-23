@@ -8,7 +8,7 @@ impl Project {
 		let mut diagnostics = Vec::new();
 		for module in arg.modules {
 			let items = self.with_language_service(&module, |context, service| {
-				let uri = self.uri(&module);
+				let uri = Self::uri(&module);
 				let output = service
 					.provide_diagnostics(context, &uri)
 					.map_err(|error| {
@@ -24,7 +24,7 @@ impl Project {
 							range: diagnostic.range,
 							uri: uri.clone(),
 						};
-						let location = Some(self.location(&location)?);
+						let location = Some(Self::location(&location)?);
 						let message = diagnostic
 							.message
 							.string
@@ -84,11 +84,9 @@ impl Project {
 		let location = if let (Some(file), Some(start), Some(end)) =
 			(diagnostic.file(), diagnostic.pos(), diagnostic.end())
 		{
-			let module = self
-				.host
-				.try_module(file.file_name())?
+			let module = super::module::try_module_from_path(file.file_name())?
 				.ok_or_else(|| tg::error!("unknown module in a javascript diagnostic"))?
-				.without_token();
+				.clone();
 			let range = tg::Range::try_from_byte_range_in_string(
 				file.text(),
 				start as usize..end as usize,

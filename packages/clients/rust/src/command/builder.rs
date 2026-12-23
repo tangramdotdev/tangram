@@ -42,7 +42,6 @@ impl Builder {
 		let executable = tg::command::Executable::try_from_data(node)?;
 		if let Some(artifact) = &executable.artifact {
 			artifact.state().set_location(options.location);
-			artifact.state().set_tokens(options.tokens);
 		}
 		let stdin = arg.stdin.map(tg::Blob::with_referent);
 		let builder = Self {

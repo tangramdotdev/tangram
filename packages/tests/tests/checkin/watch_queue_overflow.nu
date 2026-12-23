@@ -21,7 +21,7 @@ let path = artifact {
 	"a.txt": ''
 	"b.txt": 'one'
 }
-tg checkin --no-tokens $path --watch | ignore
+tg checkin $path --watch | ignore
 
 # Pause the server, queue more file events than the kernel holds, and edit a file whose events the kernel drops. The watch discards its graph when it reads the overflow, which passes the event checkpoint for the root.
 let event = checkpoint watch watch.event --params { path: $path }
@@ -35,6 +35,6 @@ checkpoint wait $event | ignore
 checkpoint unwatch $event
 
 # The next watched checkin must return the id of a cold checkin.
-let cold = tg checkin --no-watch --no-tokens $path | referent node
-let watched = tg checkin --no-tokens $path --watch | referent node
+let cold = tg checkin --no-watch $path | referent node
+let watched = tg checkin $path --watch | referent node
 assert ($watched == $cold) "the watched checkin should equal a cold checkin"

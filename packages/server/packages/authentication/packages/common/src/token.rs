@@ -104,7 +104,7 @@ impl Token {
 }
 
 impl Signed {
-	pub fn sign(body: Body, secret: &tg::authorization::Secret) -> tg::Result<Self> {
+	pub fn sign(body: Body, secret: &tg::authentication::Secret) -> tg::Result<Self> {
 		let input = body.to_bytes()?;
 		let signature = secret.sign(&input);
 		let signed = Self {
@@ -116,7 +116,7 @@ impl Signed {
 		Ok(signed)
 	}
 
-	pub fn verify_at(&self, secret: &tg::authorization::Secret, now: i64) -> tg::Result<()> {
+	pub fn verify_at(&self, secret: &tg::authentication::Secret, now: i64) -> tg::Result<()> {
 		if self.secret_id != secret.id {
 			return Err(tg::error!("invalid secret"));
 		}
@@ -277,7 +277,7 @@ mod tests {
 
 	#[test]
 	fn signed_token_round_trips_and_verifies() {
-		let secret = tg::authorization::Secret::generate(3, tg::authorization::Algorithm::Blake3);
+		let secret = tg::authentication::Secret::generate(3, tg::authentication::Algorithm::Blake3);
 		let process = tg::process::Id::new();
 		let body = Body {
 			expires_at: 20,
@@ -301,8 +301,8 @@ mod tests {
 
 	#[test]
 	fn signed_token_rejects_a_different_secret() {
-		let secret = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-		let other = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
+		let secret = tg::authentication::Secret::generate(0, tg::authentication::Algorithm::Blake3);
+		let other = tg::authentication::Secret::generate(0, tg::authentication::Algorithm::Blake3);
 		let body = Body {
 			expires_at: 20,
 			principal: Principal::Sandbox(tg::sandbox::Id::new()),

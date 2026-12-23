@@ -11,7 +11,7 @@ let config = mktemp
 let anonymous = {|command| with-env { TANGRAM_CONFIG: $config } { do $command | complete } }
 
 # An anonymous client creates a sandbox.
-let output = do $anonymous { tg sandbox create --no-tokens --no-network }
+let output = do $anonymous { tg sandbox create --no-network }
 success $output 'an anonymous client should create a sandbox'
 let sandbox = $output.stdout | referent node
 

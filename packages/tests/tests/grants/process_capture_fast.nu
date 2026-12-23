@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Exact command and output subtree proofs authorize a spawn, and the process permissions they confer outlive the proofs.
+# Process grants retain command and output access after cached permissions expire.
 
 let root_token = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
@@ -14,36 +14,34 @@ let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
 let reader = tg login --verbose --name reader | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let directory = tg --token $alice.token put --no-tokens 'tg.directory({"file":tg.file("fast")})' | referent node
+let directory = tg --token $alice.token put 'tg.directory({"file":tg.file("fast")})' | referent node
 tg --token $root_token index
-let object = http get --headers { Accept: application/json, Authorization: $'Bearer ($alice.token)' } --unix-socket $socket $'http://localhost/objects/($directory)'
-let output_token = $object.tokens.local.0
 let source = '
-	export function passthrough(id: tg.Directory.Id, token: string) {
-		return tg.Directory.withReferent({ node: id, options: { tokens: { local: [token] } } });
+	export function passthrough(directory: tg.Directory) {
+		return directory;
 	}
 	export default function () {
-		return tg.command(passthrough, "DIRECTORY", "TOKEN");
+		return tg.command(passthrough, tg.directory({ file: tg.file("fast") }));
 	}
-' | str replace DIRECTORY $directory | str replace TOKEN $output_token
+'
 let module = artifact { tangram.ts: $source }
 let command = tg --token $alice.token build $module | str trim | split row '?' | first
 tg --token $root_token index
 let command_object = tg --token $alice.token object children $command | from json | get 0 | split row '?' | first
-failure (tg --token $bob.token get --bytes $command | complete) "the spawn caller must need the supplied command token."
-let object = http get --headers { Accept: application/json, Authorization: $'Bearer ($alice.token)' } --unix-socket $socket $'http://localhost/objects/($command)'
-let token = $object.tokens.local.0
+failure (tg --token $bob.token get --bytes $command | complete)
+tg --token $root_token grant $bob.user.id object_subtree $command
+tg --token $root_token index --database
 
 let arg = {
 	cached: false
-	command: { node: $command, options: { tokens: { local: [$token] } } }
+	command: { node: $command }
 	sandbox: {}
 	stderr: 'null'
 	stdin: 'null'
 	stdout: 'null'
 } | to json --raw
 let response = http post --raw --max-time 30sec --unix-socket $socket --headers { 'Content-Type': application/json, Authorization: $'Bearer ($bob.token)' } 'http://localhost/processes/spawn' $arg
-assert (not ($response | str contains 'event: error')) "the exact command proof must authorize spawn."
+assert (not ($response | str contains 'event: error'))
 let spawned = $response | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 let process = $spawned.process | split row '?' | first
 let finished = timeout 30s tg --token $bob.token wait $process | from json
@@ -52,7 +50,7 @@ let output = $finished.output.value | split row '?' | first
 assert equal $output $directory
 tg --token $root_token index
 
-# Permanent process permissions must outlive the proofs used by both operations.
+# Expire cached permissions after granting access to the reader.
 tg --token $bob.token grant $reader.user.id process_node_command_objects $process | ignore
 tg --token $bob.token grant $reader.user.id process_node_output_objects $process | ignore
 tg --token $root_token tag put retained $process
@@ -61,5 +59,5 @@ success (tg --token $reader.token get --bytes $command_object | complete) "the c
 advance_time $local 2min
 tg --token $root_token clean
 success (tg --token $root_token get --bytes $command_object | complete) "the command input bytes must remain available after cleaning."
-success (tg --token $reader.token get $output --depth inf | complete) "the output proof must have been preserved permanently."
-success (tg --token $reader.token get --bytes $command_object | complete) "the supplied command proof must have been preserved permanently."
+success (tg --token $reader.token get $output --depth inf | complete)
+success (tg --token $reader.token get --bytes $command_object | complete)

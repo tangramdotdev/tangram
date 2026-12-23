@@ -20,7 +20,7 @@ where
 		referent
 			.node
 			.inherit_location(referent.options.location.as_ref());
-		referent.node.inherit_tokens(&referent.options.tokens);
+
 		if !visited.insert(referent.clone().map(|r| r.id())) {
 			continue;
 		}
@@ -86,7 +86,7 @@ where
 				.await?
 				.into_iter()
 				.map(|(name, object)| {
-					// Preserve the root and its tokens whenever the child inherits an artifact-relative path.
+					// Preserve the root whenever the child inherits an artifact-relative path.
 					let path = referent
 						.path()
 						.map_or_else(|| name.clone().into(), |path| path.join(&name));
@@ -100,7 +100,6 @@ where
 						location: referent.options.location.clone(),
 						path: Some(path),
 						tag,
-						tokens: referent.options.tokens.clone(),
 						..Default::default()
 					};
 					tg::Referent::new(object.into(), options)

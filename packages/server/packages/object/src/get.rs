@@ -7,7 +7,7 @@ use {
 	},
 	num::ToPrimitive as _,
 	std::{
-		collections::{BTreeMap, BTreeSet},
+		collections::BTreeSet,
 		io::{Read as _, Seek as _},
 	},
 	tangram_archive::Archive as _,
@@ -26,14 +26,10 @@ use {
 struct JsonOutput {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	availability: Option<tg::object::Availability>,
-	#[serde(skip_serializing_if = "BTreeMap::is_empty")]
-	children: BTreeMap<tg::object::Id, tg::object::get::Child>,
 	data: tg::object::Data,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	metadata: Option<tg::object::Metadata>,
 	permissions: tg::authorization::permission::object::Set,
-	#[serde(skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	tokens: tg::authorization::Tokens,
 }
 
 impl Component {
@@ -64,7 +60,6 @@ impl Component {
 					id,
 					arg.metadata,
 					arg.availability,
-					arg.tokens.local_authorization(),
 					node.clone(),
 					false,
 				)
@@ -78,16 +73,8 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_local(
-				session,
-				id,
-				arg.metadata,
-				arg.availability,
-				arg.tokens.local_authorization(),
-				node,
-				true,
-			)
-			.await
+			self.try_get_object_local(session, id, arg.metadata, arg.availability, node, true)
+				.await
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
@@ -98,7 +85,6 @@ impl Component {
 						&local.regions,
 						arg.metadata,
 						arg.availability,
-						&arg.tokens,
 					)
 					.await
 					.map_err(
@@ -112,7 +98,6 @@ impl Component {
 				&locations.remotes,
 				arg.metadata,
 				arg.availability,
-				&arg.tokens,
 			)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to get the object from a remote"))
@@ -127,19 +112,17 @@ impl Component {
 		Ok(output)
 	}
 
-	#[expect(clippy::too_many_arguments)]
 	pub async fn try_get_object_local(
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
 		metadata: bool,
 		availability: bool,
-		tokens: &[tg::authorization::Token],
 		node: Option<tg::object::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		// Authorize the object.
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Node,
 		);
@@ -217,7 +200,7 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
-		Self::add_tokens_to_object_get_output(session, id, &authorization, &mut output).await?;
+		Self::cache_object_child_permissions(session, id, &authorization, &output).await?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
@@ -235,41 +218,13 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn add_tokens_to_object_get_output(
+	async fn cache_object_child_permissions(
 		session: &Session,
 		id: &tg::object::Id,
 		authorization: &tangram_server_core::verify::Output,
-		output: &mut tg::object::get::Output,
+		output: &tg::object::get::Output,
 	) -> tg::Result<()> {
-		// Bound the tokens by the lifetime of the proof accepted during authorization.
-		let created_at = session.server.clock.unix_timestamp();
-		let time_to_live = i64::try_from(
-			session
-				.server
-				.config
-				.object
-				.permission_time_to_live
-				.as_secs(),
-		)
-		.map_err(|error| tg::error!(!error, "failed to convert the permission ttl"))?;
-		let mut expires_at = created_at
-			.checked_add(time_to_live)
-			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-		if let Some(expiration) = authorization.expires_at {
-			expires_at = expires_at.min(expiration);
-		}
-
-		// Create the token for the object using the existing authorization result.
 		let permissions = authorization.permissions;
-		let resource = tg::Id::from(id.clone());
-		if let Some(token) = session.server.components.authorization.create_token(
-			session,
-			resource,
-			permissions.iter().collect(),
-			expires_at,
-		)? {
-			output.tokens.insert_local_authorization(token);
-		}
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
@@ -284,19 +239,10 @@ impl Component {
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
 		for id in children {
-			let mut tokens = tg::authorization::Tokens::default();
 			if direct {
 				session
 					.cache_permissions(id.clone().into(), vec![subtree], None, None)
 					.await;
-				if let Some(token) = session.server.components.authorization.create_token(
-					session,
-					id.clone().into(),
-					vec![subtree],
-					expires_at,
-				)? {
-					tokens.insert_local_authorization(token);
-				}
 			} else {
 				for proof in &authorization.syncs {
 					let sync = tangram_server_core::authorization::cache::Sync {
@@ -307,25 +253,7 @@ impl Component {
 					session
 						.cache_permissions(id.clone().into(), vec![subtree], Some(sync), None)
 						.await;
-					if let Some(token) = session
-						.server
-						.components
-						.authorization
-						.create_token_with_sync(
-							session,
-							id.clone().into(),
-							vec![subtree],
-							Some(proof.root.clone()),
-							Some((proof.subject.clone(), proof.sync.clone())),
-							expires_at.min(proof.expires_at),
-						)? {
-						tokens.insert_local_authorization(token);
-					}
 				}
-			}
-			if !tokens.is_empty() {
-				let child = tg::object::get::Child { tokens };
-				output.children.insert(id, child);
 			}
 		}
 
@@ -390,13 +318,10 @@ impl Component {
 		regions: &[String],
 		metadata: bool,
 		availability: bool,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let mut futures = regions
 			.iter()
-			.map(|region| {
-				self.try_get_object_region(session, id, region, metadata, availability, tokens)
-			})
+			.map(|region| self.try_get_object_region(session, id, region, metadata, availability))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -427,13 +352,12 @@ impl Component {
 		region: &str,
 		metadata: bool,
 		availability: bool,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
 		let Some(output) = self
-			.try_get_object_location(session, id, location, metadata, availability, tokens)
+			.try_get_object_location(session, id, location, metadata, availability)
 			.await
 			.map_err(
 				|error| tg::error!(!error, %id, region = %region, "failed to get the object"),
@@ -451,13 +375,10 @@ impl Component {
 		remotes: &[tangram_server_core::location::Remote],
 		metadata: bool,
 		availability: bool,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let mut futures = remotes
 			.iter()
-			.map(|remote| {
-				self.try_get_object_remote(session, id, remote, metadata, availability, tokens)
-			})
+			.map(|remote| self.try_get_object_remote(session, id, remote, metadata, availability))
 			.collect::<FuturesUnordered<_>>();
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
@@ -488,14 +409,13 @@ impl Component {
 		remote: &tangram_server_core::location::Remote,
 		metadata: bool,
 		availability: bool,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let location = tg::Location::Remote(tg::location::Remote {
 			name: remote.name.clone(),
 			region: None,
 		});
 		let Some(output) = self
-			.try_get_object_location(session, id, location, metadata, availability, tokens)
+			.try_get_object_location(session, id, location, metadata, availability)
 			.await
 			.map_err(|error| {
 				tg::error!(
@@ -518,7 +438,6 @@ impl Component {
 		location: tg::Location,
 		metadata: bool,
 		availability: bool,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		let key = crate::TaskKey {
 			availability,
@@ -526,7 +445,6 @@ impl Component {
 			location,
 			metadata,
 			principal: session.context.principal.clone(),
-			tokens: tokens.clone(),
 		};
 		self.try_get_object_from_location_task(session, key).await
 	}
@@ -561,10 +479,9 @@ impl Component {
 			location,
 			metadata,
 			principal: _,
-			tokens,
 		} = key;
 		let source = location.clone();
-		let tokens = tokens.for_location(&source);
+
 		let (mut output, trusted) = match location {
 			tg::Location::Local(local) => {
 				let region = local
@@ -584,7 +501,6 @@ impl Component {
 					availability,
 					location: Some(location.into()),
 					metadata,
-					tokens,
 				};
 				let output = client.try_get_object(&id, arg).await.map_err(
 					|error| tg::error!(!error, %id, region = %region, "failed to get the object"),
@@ -617,7 +533,6 @@ impl Component {
 						},
 					)),
 					metadata,
-					tokens,
 				};
 				let trusted = client.trusted();
 				let output = client.try_get_object(&id, arg).await.map_err(
@@ -641,24 +556,6 @@ impl Component {
 				Self::cache_remote_object_permissions(session, &id, output).await?;
 			} else {
 				output.permissions = tg::authorization::permission::object::Set::empty();
-			}
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(session, &mut output.tokens, None, &source, trusted)?;
-			for child in output.children.values_mut() {
-				session
-					.server
-					.components
-					.authorization
-					.update_tokens_and_location(
-						session,
-						&mut child.tokens,
-						None,
-						&source,
-						trusted,
-					)?;
 			}
 		}
 		Ok(output)
@@ -713,31 +610,16 @@ impl Component {
 				let session = session.clone();
 				let id = id.clone();
 				let bytes = output.bytes.clone();
-				let children = output
-					.children
-					.iter()
-					.map(|(id, child)| {
-						tg::Referent::with_node_and_tokens(id.clone(), child.tokens.clone())
-					})
-					.collect();
 				let metadata = output.metadata.clone();
-				let max_expires_at = output
-					.tokens
-					.local_authorization()
-					.iter()
-					.map(|token| token.body.expires_at)
-					.max();
 				async move {
 					let arg = tg::object::put::Arg {
 						bytes,
-						children,
+						children: Vec::new(),
 						location: None,
 						metadata,
 						public: false,
 					};
-					let result = component
-						.put_object_cached(&session, &id, arg, max_expires_at)
-						.await;
+					let result = component.put_object_cached(&session, &id, arg).await;
 					if let Err(error) = result {
 						tracing::error!(error = %error.trace(), "failed to put the remote object");
 					}
@@ -797,11 +679,9 @@ impl Component {
 					.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 				let output = JsonOutput {
 					availability: output.availability,
-					children: output.children,
 					data,
 					metadata: output.metadata,
 					permissions: output.permissions,
-					tokens: output.tokens,
 				};
 				let body = serde_json::to_vec(&output)
 					.map_err(|error| tg::error!(!error, "failed to serialize the object"))?;
@@ -855,10 +735,8 @@ impl Component {
 		let output = tg::object::get::Output {
 			availability: None,
 			bytes,
-			children: BTreeMap::new(),
 			metadata,
 			permissions: tg::authorization::permission::object::Set::empty(),
-			tokens: tg::authorization::Tokens::default(),
 		};
 
 		Ok(Some(output))
@@ -896,10 +774,8 @@ impl Component {
 		let output = tg::object::get::Output {
 			availability: None,
 			bytes,
-			children: BTreeMap::new(),
 			metadata: None,
 			permissions: tg::authorization::permission::object::Set::empty(),
-			tokens: tg::authorization::Tokens::default(),
 		};
 		Ok(Some(output))
 	}
@@ -935,10 +811,8 @@ impl Component {
 				bytes.map(|bytes| tg::object::get::Output {
 					availability: None,
 					bytes,
-					children: BTreeMap::new(),
 					metadata,
 					permissions: tg::authorization::permission::object::Set::empty(),
-					tokens: tg::authorization::Tokens::default(),
 				})
 			})
 			.collect();

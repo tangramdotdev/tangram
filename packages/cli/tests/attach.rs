@@ -40,9 +40,7 @@ async fn attach_cached() -> tg::Result<()> {
 		r#"export default () => { console.error("cached log"); return "cached output"; };"#,
 	)?;
 	let path = package.path().to_str().unwrap();
-	let process = remote
-		.tg(None, ["build", "--no-tokens", "--detach", path])
-		.await?;
+	let process = remote.tg(None, ["build", "--detach", path]).await?;
 	let process = node(&process);
 	remote.tg(None, ["wait", process]).await?;
 	let data = remote.get::<tg::process::Data>(None, process).await?;
@@ -74,7 +72,6 @@ async fn attach_cached() -> tg::Result<()> {
 		open: Vec::new(),
 		process: tg::Either::Left(Box::new(spawn)),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let mut attach = Attach::open(&local, None, arg).await?;
 	let output = attach.output().await?;
@@ -240,7 +237,6 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 			open: Vec::new(),
 			process: tg::Either::Left(Box::new(spawn)),
 			push: false,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let mut attach = Attach::open_with_client(&client, None, arg).await?;
 		assert!(
@@ -252,7 +248,6 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 			let arg = tg::process::tty::size::put::Arg {
 				location: None,
 				size,
-				tokens: tg::authorization::Tokens::default(),
 			};
 			attach.send(tg::process::attach::ClientRequestArg::Tty(arg))?;
 		}
@@ -387,7 +382,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	Ok(())
 }
 
-/// A local node capability must not hide parent authority on a process connection, whether the parent authority is a remote capability or a local grant.
+/// A cached node permission must not hide a later parent grant on a process connection.
 #[tokio::test]
 async fn attach_control_authorization() -> tg::Result<()> {
 	// Start a scheduler and a runner with users.
@@ -431,12 +426,10 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let script = "#!/bin/sh\ntrap \"\" TERM\nprintf \"ready\\n\"\nread line\nprintf \"%s\\n\" \"$line\"\nread line || true\n";
 	let contents = serde_json::to_string(script).unwrap();
 	let value = format!(r#"tg.file({{ "contents": tg.blob({contents}), "executable": true }})"#);
-	let file = remote
-		.tg(Some(remote_root), ["put", "--no-tokens", &value])
-		.await?;
+	let file = remote.tg(Some(remote_root), ["put", &value]).await?;
 	let file = node(&file).to_owned();
 
-	for authority in ["remote", "local"] {
+	{
 		// Spawn the process on the scheduler, and wait for the runner to record it.
 		let inserted = "runner.process.state.inserted";
 		let watch = runner
@@ -479,14 +472,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.right()
 			.ok_or_else(|| tg::error!("expected the process's ID"))?;
 		let process_string = process.to_string();
-		let capability = spawned
-			.tokens
-			.local_authorization()
-			.first()
-			.cloned()
-			.ok_or_else(|| tg::error!("expected the process's capability"))?;
-
-		// Give alice node authority, and get her node token from the runner.
+		// Grant Alice node access and read the process through the runner.
 		runner
 			.tg(
 				Some(runner_root),
@@ -507,19 +493,16 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.try_get_process(&process, arg)
 			.await?
 			.ok_or_else(|| tg::error!("expected the process"))?;
-		let token = output
-			.tokens
-			.local_authorization()
-			.first()
-			.cloned()
-			.ok_or_else(|| tg::error!("expected alice's node token"))?;
-		let mut tokens = tg::authorization::Tokens::with_authorization([token]);
+		assert!(
+			output
+				.permissions
+				.contains(tg::authorization::permission::process::Set::NODE)
+		);
 		remote.tg(Some(remote_root), ["index"]).await?;
 		runner.tg(Some(runner_root), ["index"]).await?;
 
 		// Node authority alone does not permit signaling the process over a connection.
-		let mut attach =
-			attach_with_tokens(&runner, &alice.token, &process, tokens.clone()).await?;
+		let mut attach = attach_as_user(&runner, &alice.token, &process).await?;
 		let error = attach
 			.request(tg::process::attach::ClientRequestArg::Signal(signal()))
 			.await
@@ -536,21 +519,17 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.await?;
 		attach.closed().await?;
 
-		// Parent authority, from the remote capability or a local grant, permits signaling the process.
-		if authority == "remote" {
-			tokens.insert_authorization("remote".parse()?, capability);
-		} else {
-			runner
-				.tg(
-					Some(runner_root),
-					["grant", &alice_id, "process_parent", &process_string],
-				)
-				.await?;
-			runner
-				.tg(Some(runner_root), ["index", "--database"])
-				.await?;
-		}
-		let mut attach = attach_with_tokens(&runner, &alice.token, &process, tokens).await?;
+		// A parent grant permits signaling the process.
+		runner
+			.tg(
+				Some(runner_root),
+				["grant", &alice_id, "process_parent", &process_string],
+			)
+			.await?;
+		runner
+			.tg(Some(runner_root), ["index", "--database"])
+			.await?;
+		let mut attach = attach_as_user(&runner, &alice.token, &process).await?;
 		attach
 			.request(tg::process::attach::ClientRequestArg::Signal(signal()))
 			.await?;
@@ -731,15 +710,13 @@ impl Attach {
 	}
 }
 
-/// Open a connection to a process on the remote through the server as the user, with the tokens, and wait for its output.
-async fn attach_with_tokens(
+/// Open a connection to a process on the remote through the server as the user, and wait for its output.
+async fn attach_as_user(
 	server: &Server,
 	token: &str,
 	process: &tg::process::Id,
-	tokens: tg::authorization::Tokens,
 ) -> tg::Result<Attach> {
-	let mut arg = attach_arg(process, None, "remote")?;
-	arg.tokens = tokens;
+	let arg = attach_arg(process, None, "remote")?;
 	let mut attach = Attach::open(server, Some(token), arg).await?;
 	attach.output().await?;
 	Ok(attach)
@@ -749,7 +726,6 @@ fn signal() -> tg::process::signal::post::Arg {
 	tg::process::signal::post::Arg {
 		location: None,
 		signal: tg::process::Signal::SIGTERM,
-		tokens: tg::authorization::Tokens::default(),
 	}
 }
 
@@ -767,7 +743,6 @@ fn attach_arg(
 		open: Vec::new(),
 		process: tg::Either::Right(id.clone()),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	Ok(arg)
 }
@@ -813,7 +788,6 @@ async fn attach_with_nonce(
 		open: Vec::new(),
 		process: tg::Either::Left(Box::new(spawn)),
 		push: false,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	let mut attach = Attach::open(server, token, arg).await?;
 	attach.finish().await?;
@@ -847,10 +821,7 @@ async fn wait_by_nonce(
 async fn command(server: &Server, token: Option<&str>) -> tg::Result<(tg::command::Id, String)> {
 	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
-		.tg(
-			token,
-			["put", "--no-tokens", &format!("tg.blob({contents})")],
-		)
+		.tg(token, ["put", &format!("tg.blob({contents})")])
 		.await?;
 	let blob = node(&blob).to_owned();
 	let file = server
@@ -858,7 +829,6 @@ async fn command(server: &Server, token: Option<&str>) -> tg::Result<(tg::comman
 			token,
 			[
 				"put",
-				"--no-tokens",
 				&format!(r#"tg.file({{"contents":{blob},"executable":true}})"#),
 			],
 		)
@@ -871,7 +841,7 @@ async fn command(server: &Server, token: Option<&str>) -> tg::Result<(tg::comman
 	};
 	let host = format!("{}-{os}", std::env::consts::ARCH);
 	let value = format!(r#"tg.command({{"executable":{{"artifact":{file}}},"host":"{host}"}})"#);
-	let command = server.tg(token, ["put", "--no-tokens", &value]).await?;
+	let command = server.tg(token, ["put", &value]).await?;
 	let command = node(&command).parse()?;
 	Ok((command, blob))
 }
@@ -886,7 +856,7 @@ async fn build(
 		.path()
 		.to_str()
 		.ok_or_else(|| tg::error!("invalid path"))?;
-	let mut command = vec!["build", "--detach", "--no-tokens", "--verbose"];
+	let mut command = vec!["build", "--detach", "--verbose"];
 	command.extend(args);
 	command.push(path);
 	let output = server.tg(None, command).await?;
@@ -903,9 +873,7 @@ async fn build(
 }
 
 async fn status(server: &Server, id: &tg::process::Id) -> tg::Result<String> {
-	let output = server
-		.tg(None, ["process", "get", "--no-tokens", &id.to_string()])
-		.await?;
+	let output = server.tg(None, ["process", "get", &id.to_string()]).await?;
 	let output = serde_json::from_str::<serde_json::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
 	let status = output["status"].as_str().unwrap_or_default().to_owned();

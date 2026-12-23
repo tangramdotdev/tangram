@@ -15,8 +15,8 @@ let alice_local = server spawn --name alice-local --config {
 	remotes: { default: { token: $alice.token, url: $remote.url } },
 }
 let bob = tg --url $remote.url login --verbose --name bob | from json
-let bob_local = server spawn --name bob-local --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } },
+let other_local = server spawn --name other-local --config {
+	remotes: { default: { token: $alice.token, url: $remote.url } },
 
 }
 
@@ -29,7 +29,7 @@ let path = artifact {
 		};
 	'
 }
-let process = tg --url $alice_local.url build --no-tokens --detach $path | referent node
+let process = tg --url $alice_local.url build --detach $path | referent node
 tg --url $alice_local.url wait $process | ignore
 
 # Grant Bob access independently of the incoming sync.
@@ -42,31 +42,27 @@ let watch = (
 	| get watch
 )
 
-# Alice pushes the process without its logs and takes the referent with the authorization token for the sync from stderr.
-let push_log = $env.TMPDIR | path join push.log
-'' | save --force $push_log
+# Alice pushes the process without its logs.
+
 let push = job spawn {
 	let job_id = job id
-	let output = tg --no-quiet --url $alice_local.url push $process o+e>| tee { save --append $push_log } | complete
+	let output = tg --no-quiet --url $alice_local.url push $process | complete
 	$output | job send --tag $job_id 0
 }
 let output = tg --url $alice_local.url checkpoint wait --timeout 30s sync.put.store.process $watch | complete
 success $output "alice's push should reach the process"
-wait_for_log { log: $push_log } 'tokens[remote][0]'
-let push_lines = open --raw $push_log | lines | where {|line| $line =~ 'tokens\[' }
-let referent = $push_lines | first | str trim | str replace --regex '^info ' ''
 
-# Bob's pull asks for logs that cannot be supplied by this push.
+# The pull asks for logs that cannot be supplied by this push.
 let logs_pull = job spawn {
 	let job_id = job id
-	let output = tg --url $bob_local.url pull --logs $referent | complete
+	let output = tg --url $other_local.url pull --logs $process | complete
 	$output | job send --tag $job_id 0
 }
 
-# Bob's pull for what the push carries waits for the process.
+# The pull for what the push carries waits for the process.
 let pull = job spawn {
 	let job_id = job id
-	let output = tg --url $bob_local.url pull $referent | complete
+	let output = tg --url $other_local.url pull $process | complete
 	$output | job send --tag $job_id 0
 }
 let output = try { job recv --tag $pull --timeout 5sec } catch { null }

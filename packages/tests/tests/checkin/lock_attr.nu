@@ -12,7 +12,7 @@ let path = artifact {
 }
 
 tg tag foo ($path | path join 'foo.tg.ts')
-tg checkin --no-tokens --lock=attr ($path | path join 'bar.tg.ts') | referent node
+tg checkin --lock=attr ($path | path join 'bar.tg.ts') | referent node
 
 # The sibling lockfile should not exist.
 let lockfile_path = $path | path join 'bar.tg.ts.lock'
@@ -28,4 +28,3 @@ let lock = $lock_text | from json
 let reference = $lock.nodes.0.dependencies | columns | first
 assert equal $reference foo "the reference location should be stripped"
 assert (not ($lock_text | str contains '"location"'))
-assert (not ($lock_text | str contains '"tokens"'))

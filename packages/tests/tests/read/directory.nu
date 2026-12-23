@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let dir = tg put --no-tokens 'tg.directory({ "f": tg.file("x") })' | referent node
+let dir = tg put 'tg.directory({ "f": tg.file("x") })' | referent node
 
 let output = tg read $dir | complete
 failure $output

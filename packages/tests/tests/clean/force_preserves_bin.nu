@@ -14,7 +14,7 @@ let tangram = [--config $config_path --no-remotes]
 let output = tangram ...$tangram server start | complete
 success $output 'the server should start'
 
-tangram ...$tangram put --no-tokens 'tg.file("force")' | referent node
+tangram ...$tangram put 'tg.file("force")' | referent node
 
 # Install an executable in the directory, as the installer does.
 let bin = $server_directory | path join 'bin'

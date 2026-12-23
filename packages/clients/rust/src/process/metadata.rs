@@ -11,9 +11,6 @@ use {
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -184,7 +181,6 @@ impl<O> tg::Process<O> {
 		};
 		let arg = tg::process::metadata::Arg {
 			location: options.location.or_else(|| self.location()),
-			tokens: self.tokens(),
 		};
 		instance.try_get_process_metadata(id, arg).await
 	}

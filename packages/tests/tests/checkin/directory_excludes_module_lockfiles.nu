@@ -17,6 +17,6 @@ let path = artifact {
 	}
 }
 
-let expected = tg checkin --no-tokens ($path | path join without) | referent node
-let id = tg checkin --no-tokens ($path | path join with) | referent node
+let expected = tg checkin ($path | path join without) | referent node
+let id = tg checkin ($path | path join with) | referent node
 assert equal $id $expected 'the checkin should exclude the lockfiles of the modules'

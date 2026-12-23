@@ -24,7 +24,7 @@ pub struct Component {}
 
 #[derive(Clone)]
 struct Item {
-	bodies: Vec<tg::authorization::Body>,
+	grants: Vec<tg::authorization::Grant>,
 	error: Option<tg::Error>,
 	exhausted: bool,
 	indexed: Proofs,
@@ -326,7 +326,7 @@ impl Component {
 				required,
 				resource: item.resource.clone(),
 				subject: subject.cloned(),
-				tokens: item.bodies.clone(),
+				grants: item.grants.clone(),
 			};
 			args.push((item.principal.clone(), arg));
 			search_positions.push(*position);
@@ -547,7 +547,7 @@ impl Component {
 			required: subtree,
 			resource: tg::Selector::Id(parent.into()),
 			subject: subject.cloned(),
-			tokens: item.bodies.clone(),
+			grants: item.grants.clone(),
 		};
 		let output = session
 			.server
@@ -693,7 +693,6 @@ impl Item {
 			principal,
 			resource,
 			storage,
-			tokens: _,
 			trusted,
 		} = arg;
 		let required = required.unwrap_or(requested);
@@ -714,7 +713,7 @@ impl Item {
 		let trusted = if subject.is_some() { None } else { trusted };
 
 		let mut item = Self {
-			bodies: Vec::new(),
+			grants: Vec::new(),
 			error: None,
 			exhausted: false,
 			indexed: Proofs::default(),
@@ -799,26 +798,30 @@ impl Item {
 		self.proofs.insert(self.requested, output);
 	}
 
-	fn insert_body(&mut self, body: &tg::authorization::Body) {
+	fn insert_grant(&mut self, grant: &tg::authorization::Grant) {
 		let mut permissions = self.requested.empty_like();
 		for permission in self
 			.requested
 			.iter()
-			.filter(|permission| body.authorizes(*permission))
+			.filter(|permission| grant.authorizes(*permission))
 		{
 			permissions.insert(tg::authorization::permission::Set::from_permission(
 				permission,
 			));
 		}
 		let output = Authorization {
-			expires_at: Some(body.expires_at),
+			expires_at: Some(grant.expires_at),
 			outcome: Outcome::Satisfied,
 			permissions,
 		};
 		self.proofs.insert(self.requested, output);
 	}
 
-	fn insert_permissions(&mut self, permissions: &[tg::authorization::Permission]) {
+	fn insert_permissions(
+		&mut self,
+		permissions: &[tg::authorization::Permission],
+		expires_at: Option<i64>,
+	) {
 		let mut output = self.requested.empty_like();
 		for permission in self.requested.iter().filter(|requested| {
 			permissions
@@ -830,7 +833,7 @@ impl Item {
 			));
 		}
 		let output = Authorization {
-			expires_at: None,
+			expires_at,
 			outcome: Outcome::Satisfied,
 			permissions: output,
 		};

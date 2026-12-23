@@ -25,15 +25,13 @@ let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $p
 assert equal $log ready
 
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
-let remote_socket = $remote.url | str replace 'http+unix://' '' | url decode | path expand
-let remote_response = http get --unix-socket $remote_socket --headers { Authorization: $'Bearer ($root_token)' } $'http://localhost/processes/($process)'
-let query = { location: remote, 'tokens[remote][0]': $remote_response.tokens.local.0 } | url build-query
+let query = { location: remote } | url build-query
 let response = http get --unix-socket $socket $'http://localhost/processes/($process)?($query)'
 assert equal $response.location remote
 assert equal $response.data.status started
 
 # An explicit local request must not signal the remote process.
-let body = { location: local, signal: TERM, tokens: $spawned.tokens } | to json --raw
+let body = { location: local, signal: TERM } | to json --raw
 let status = (
 	$body | into binary | http post --allow-errors --headers { 'Content-Type': 'application/json' }
 		--unix-socket $socket $'http://localhost/processes/($process)/signal'
@@ -43,7 +41,7 @@ assert equal $status 404
 
 # Without a location, signaling skips the remote index entry and uses normal remote dispatch.
 # Signaling requires the parent capability from spawn, not the node capability from get.
-let body = { signal: TERM, tokens: $spawned.tokens } | to json --raw
+let body = { signal: TERM } | to json --raw
 let status = (
 	$body | into binary | http post --allow-errors --headers { 'Content-Type': 'application/json' }
 		--unix-socket $socket $'http://localhost/processes/($process)/signal'

@@ -16,7 +16,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let id = sandbox.id().clone();
 	let arg = tg::sandbox::stop::Arg {
 		location: sandbox.location(),
-		tokens: sandbox.tokens(),
 		wait: args.wait,
 	};
 	client

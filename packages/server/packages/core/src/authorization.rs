@@ -6,18 +6,10 @@ use {
 
 #[cfg(test)]
 mod tests;
-mod token;
 
 pub use tangram_index::verify::Outcome;
 
 pub mod cache;
-
-/// A function that creates the token for an object, if any.
-pub type CreateObjectToken<'a> = dyn FnMut(
-		&tg::object::Id,
-		&mut tg::authorization::Tokens,
-	) -> tg::Result<Option<tg::authorization::Token>>
-	+ 'a;
 
 /// The authorization component.
 pub trait Component: crate::Component {
@@ -41,121 +33,35 @@ pub trait Component: crate::Component {
 		created_at: i64,
 	) -> tg::Result<tangram_index::capture::Captures>;
 
-	fn add_tokens_to_module_data<'a>(
-		&'a self,
-		module: &'a mut tg::module::Data,
-		create_token: &'a mut CreateObjectToken<'_>,
-	) -> tg::Result<()>;
-
-	fn add_tokens_to_value_data<'a>(
-		&'a self,
-		data: &'a mut tg::value::Data,
-		create_token: &'a mut CreateObjectToken<'_>,
-	) -> tg::Result<()>;
-
 	fn authorize_owner<'a>(
 		&'a self,
 		session: &'a Session,
 		owner: Option<&'a tg::Principal>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn create_read_token<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::Id,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn create_sync_join_token<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn create_token_with_subject<'a>(
-		&'a self,
-		session: &'a Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		principal: tg::Principal,
-		sync: tg::sync::Id,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn create_token<'a>(
-		&'a self,
-		session: &'a Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn create_token_with_sync<'a>(
-		&'a self,
-		session: &'a Session,
-		resource: tg::Id,
-		permissions: Vec<tg::authorization::Permission>,
-		root: Option<tg::object::Id>,
-		scope: Option<(tg::authorization::Subject, tg::sync::Id)>,
-		expires_at: i64,
-	) -> tg::Result<Option<tg::authorization::Token>>;
-
-	fn try_get_sync_join_id_from_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::authorization::Token,
-	) -> Option<tg::sync::Id>;
-
 	fn update_error_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a Session,
 		data: &'a mut tg::error::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()>;
+	);
 
 	fn update_process_child_referent_for_location<'a>(
 		&'a self,
-		session: &'a Session,
 		child: &'a mut tg::process::data::Child,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()>;
+	);
 
 	fn update_process_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a Session,
 		data: &'a mut tg::process::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()>;
-
-	fn update_tokens_and_location<'a>(
-		&'a self,
-		session: &'a Session,
-		tokens: &'a mut tg::authorization::Tokens,
-		output_location: Option<&'a mut Option<tg::Location>>,
-		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()>;
+	);
 
 	fn update_value_data_referents_for_location<'a>(
 		&'a self,
-		session: &'a Session,
 		data: &'a mut tg::value::Data,
 		location: &'a tg::Location,
-		trusted: bool,
-	) -> tg::Result<()>;
-
-	fn verify_local_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::authorization::Token,
-	) -> bool;
-
-	fn verify_token<'a>(
-		&'a self,
-		session: &'a Session,
-		token: &'a tg::authorization::Token,
-	) -> bool;
+	);
 }
 
 pub struct BatchArg<'a> {
@@ -172,12 +78,8 @@ pub struct Output {
 	pub permissions: tg::authorization::permission::Set,
 }
 
-pub(crate) trait IntoResource {
+pub trait IntoResource {
 	fn into_resource(self) -> tg::Selector<tg::Id>;
-}
-
-pub trait IntoAuthorizationResource {
-	fn into_authorization_resource(self) -> (tg::Selector<tg::Id>, Vec<tg::authorization::Token>);
 }
 
 pub fn check_exhaustion(outputs: &[Output]) -> tg::Result<()> {
@@ -210,7 +112,7 @@ impl Output {
 
 impl Server {
 	/// Authorize a batch whose principals have already been established by the server.
-	pub async fn authorize_batch<R: IntoAuthorizationResource>(
+	pub async fn authorize_batch<R: IntoResource>(
 		&self,
 		context: &Context,
 		args: impl IntoIterator<
@@ -226,13 +128,12 @@ impl Server {
 		let args = args
 			.into_iter()
 			.map(|(principal, resource, permissions, trusted)| {
-				let (resource, tokens) = resource.into_authorization_resource();
+				let resource = resource.into_resource();
 				crate::verify::Arg {
 					permissions,
 					principal,
 					resource,
 					storage: crate::verify::empty_storage(permissions),
-					tokens,
 					trusted,
 				}
 			})
@@ -262,7 +163,7 @@ impl Server {
 impl Session {
 	pub async fn authorize(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		permissions: impl Into<tg::authorization::permission::Set>,
 	) -> tg::Result<Output> {
 		let mut outputs = self
@@ -273,7 +174,7 @@ impl Session {
 
 	pub async fn authorize_with_exhaustive(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		permissions: impl Into<tg::authorization::permission::Set>,
 		exhaustive: bool,
 	) -> tg::Result<Output> {
@@ -290,7 +191,7 @@ impl Session {
 		current_sync: Option<&tg::sync::Id>,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
 		let args = args
@@ -307,7 +208,7 @@ impl Session {
 		current_sync: Option<&tg::sync::Id>,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
 		let args = args
@@ -324,7 +225,7 @@ impl Session {
 		exhaustive: bool,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
 		let args = args
@@ -341,7 +242,7 @@ impl Session {
 		current_sync: Option<&tg::sync::Id>,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = (R, tg::authorization::permission::Set)>,
 	{
 		let args = args
@@ -356,17 +257,14 @@ impl Session {
 		self.authorize_batch_with_arg(args, arg).await
 	}
 
-	pub async fn authorize_object_read(
-		&self,
-		resource: impl IntoAuthorizationResource,
-	) -> tg::Result<Output> {
+	pub async fn authorize_object_read(&self, resource: impl IntoResource) -> tg::Result<Output> {
 		self.authorize_object_read_with_exhaustive(resource, true)
 			.await
 	}
 
 	pub async fn authorize_object_read_with_exhaustive(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		exhaustive: bool,
 	) -> tg::Result<Output> {
 		let mut outputs = self
@@ -383,7 +281,7 @@ impl Session {
 		exhaustive: bool,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<Item = R>,
 	{
 		// Request the optional subtree permission while requiring the node permission.
@@ -404,7 +302,7 @@ impl Session {
 
 	pub async fn authorize_with_permissions(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
 		proven: tg::authorization::permission::Set,
@@ -423,7 +321,7 @@ impl Session {
 
 	pub async fn authorize_with_permissions_with_exhaustive(
 		&self,
-		resource: impl IntoAuthorizationResource,
+		resource: impl IntoResource,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
 		proven: tg::authorization::permission::Set,
@@ -445,7 +343,7 @@ impl Session {
 		exhaustive: bool,
 	) -> tg::Result<Vec<Output>>
 	where
-		R: IntoAuthorizationResource,
+		R: IntoResource,
 		I: IntoIterator<
 			Item = (
 				R,
@@ -463,7 +361,7 @@ impl Session {
 		self.authorize_batch_with_arg(args, arg).await
 	}
 
-	async fn authorize_batch_with_arg<R: IntoAuthorizationResource>(
+	async fn authorize_batch_with_arg<R: IntoResource>(
 		&self,
 		args: impl IntoIterator<
 			Item = (
@@ -528,23 +426,8 @@ where
 	}
 }
 
-impl<T> IntoAuthorizationResource for T
-where
-	T: IntoResource,
-{
-	fn into_authorization_resource(self) -> (tg::Selector<tg::Id>, Vec<tg::authorization::Token>) {
-		(self.into_resource(), Vec::new())
-	}
-}
-
-impl<T> IntoAuthorizationResource for tg::Referent<T>
-where
-	T: IntoResource,
-{
-	fn into_authorization_resource(self) -> (tg::Selector<tg::Id>, Vec<tg::authorization::Token>) {
-		(
-			self.node.into_resource(),
-			self.options.tokens.local_authorization().to_vec(),
-		)
+impl<T: IntoResource> IntoResource for tg::Referent<T> {
+	fn into_resource(self) -> tg::Selector<tg::Id> {
+		self.node.into_resource()
 	}
 }

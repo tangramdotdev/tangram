@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The runner seeds existing executable, argument, and environment tokens before starting the process.
+# The runner seeds permissions for the executable, arguments, and environment before starting the process.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -40,7 +40,7 @@ for io in $transports {
 		'
 	}
 	let output = tg run $module | complete
-	success $output 'seeded artifact tokens must authorize VFS access without a permission search'
+	success $output 'cached artifact permissions must authorize VFS access without a permission search'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

@@ -15,7 +15,7 @@ let path = artifact {
 		`.env(tg.build(busybox));
 	'
 }
-let output = tg build --no-tokens $path | complete
+let output = tg build $path | complete
 success $output
 let id = $output.stdout | str trim
 

@@ -108,7 +108,6 @@ fn sandbox_arg(
 			usage: None,
 		},
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	tangram_index::sandbox::put::Arg {
 		account: None,
@@ -434,27 +433,14 @@ async fn incomplete_process_children_have_values() {
 }
 
 #[tokio::test]
-async fn process_child_tokens_belong_to_the_parent() {
+async fn process_child_locations_belong_to_the_parent() {
 	let (_dir, index) = new_index();
 	let child = tg::process::Id::new();
 	let parent = tg::process::Id::new();
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let body = tg::authorization::Body {
-		expires_at: 3600,
-		permissions: vec![tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Parent,
-		)],
-		resource: child.clone().into(),
-		root: None,
-		subject: None,
-		sync: None,
-	};
-	let token = tg::authorization::Token::sign(body, &key).unwrap();
 	let options = tg::referent::Options {
 		location: Some(tg::Location::Local(tg::location::Local {
 			region: Some("secondary".into()),
 		})),
-		tokens: tg::authorization::Tokens::with_authorization([token]),
 		..Default::default()
 	};
 	let mut arg = process_arg(child.clone(), tg::process::Status::Finished);
@@ -1223,7 +1209,7 @@ async fn concurrent_identical_process_puts_grant_both_callers() {
 		required: permission.into(),
 		resource: tg::Selector::Id(id.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let mut granted = 0;
 	for principal in [alice, bob] {
@@ -1270,7 +1256,7 @@ async fn identical_sandbox_put_grants_permissions_after_comparison() {
 		required: permission.into(),
 		resource: tg::Selector::Id(id.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 
 	for complete in [false, true] {
@@ -1532,7 +1518,7 @@ async fn sandbox_rejection_preserves_permissions_and_unrelated_writes() {
 		required: permission.into(),
 		resource: tg::Selector::Id(existing.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let output = index
 		.verify_batch(
@@ -1673,7 +1659,7 @@ async fn process_rejection_skips_its_captures() {
 		required: permission.into(),
 		resource: tg::Selector::Id(object.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let output = index
 		.verify_batch(
@@ -1722,7 +1708,7 @@ async fn process_acceptance_puts_its_captures() {
 		required: permission.into(),
 		resource: tg::Selector::Id(object.into()),
 		subject: None,
-		tokens: Vec::new(),
+		grants: Vec::new(),
 	};
 	let output = index
 		.verify_batch(

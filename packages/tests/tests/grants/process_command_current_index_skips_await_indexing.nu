@@ -33,7 +33,6 @@ tg --url $local.url --token $alice.token index --database
 let config = (
 	$local.config
 	| upsert advanced.checkpoints true
-	| upsert authorization.tokens null
 	| upsert indexer.archive_queue.durable false
 	| upsert indexer.index_queue.durable false
 	| upsert scheduler.durable false
@@ -44,7 +43,7 @@ let pid = server_pid $local.directory
 kill --signal 2 $pid
 wait_for_exit $pid
 let local = server spawn --directory $directory --config $config
-tg --url $local.url --token $root_token sandbox create --wait --no-tokens | ignore
+tg --url $local.url --token $root_token sandbox create --wait | ignore
 tg --url $local.url --token $root_token index
 let receive = tg --url $local.url --token $root_token checkpoint watch indexer.request.receive | from json | get watch
 

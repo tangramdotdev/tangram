@@ -53,21 +53,18 @@ pub async fn run_inner(
 	let client = cli.client().await?;
 	let id = object.node.clone();
 	let location = options.locations.get_for_options(&object);
-	let tokens = object.options.tokens.clone();
+
 	if options.bytes {
 		let arg = tg::object::get::Arg {
 			availability: options.availability,
 			location: location.clone(),
 			metadata: options.metadata,
-			tokens: tokens.clone(),
 		};
 		let tg::object::get::Output {
 			availability,
 			bytes,
-			children: _,
 			metadata,
 			permissions: _,
-			tokens: _,
 		} = client
 			.try_get_object(&id, arg)
 			.await

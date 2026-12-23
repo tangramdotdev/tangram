@@ -112,7 +112,6 @@ impl Component {
 			graph,
 			pending: Mutex::default(),
 			progress,
-
 			queue,
 			remote_notify: tokio::sync::Notify::new(),
 			resolve_sender,
@@ -137,18 +136,10 @@ impl Component {
 				state.add_root(&root, subject)?;
 			} else {
 				state.roots.lock().unwrap().include(id.clone());
-				let mut tokens = state
-					.arg
-					.root_tokens(&tg::Selector::Id(id.clone()))
-					.local_authorization()
-					.to_vec();
-				tg::authorization::tokens::inherit(
-					&mut tokens,
-					initial.tokens.local_authorization(),
-				);
+
 				state
 					.queue
-					.enqueue_root(true, state.arg.eager, id.clone(), tokens, None, None)?;
+					.enqueue_root(true, state.arg.eager, id.clone(), None, None)?;
 			}
 		}
 

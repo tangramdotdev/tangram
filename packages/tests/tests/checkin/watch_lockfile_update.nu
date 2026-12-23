@@ -4,7 +4,7 @@ let local = server spawn
 let first = artifact {tangram.ts: 'export const value = 1;'}
 tg tag -p dependency/1.0.0 $first
 let path = artifact {tangram.ts: 'import { value } from "dependency/^1";'}
-let original = tg checkin --no-tokens $path --watch --locked
+let original = tg checkin $path --watch --locked
 
 let second = artifact {tangram.ts: 'export const value = 2;'}
 tg tag -p dependency/1.1.0 $second
@@ -29,7 +29,7 @@ $lock | update nodes $nodes | to json | save --force $lockfile_path
 tg watch touch $path $lockfile_path
 
 # The watched graph must match a fresh checkin of the updated lockfile.
-let updated = tg checkin --no-tokens $path --watch --locked
-let fresh = tg checkin --no-tokens $path --locked
+let updated = tg checkin $path --watch --locked
+let fresh = tg checkin $path --locked
 assert not equal $updated $original
 assert equal $updated $fresh

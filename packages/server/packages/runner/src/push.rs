@@ -230,7 +230,7 @@ impl Queue {
 		Ok(done_receiver)
 	}
 
-	/// Enqueue a scheduled command push at highest priority, returning the destination nodes with their tokens for the sync once the push opens and persists to the index.
+	/// Enqueue a scheduled command push at highest priority, returning the destination nodes once the push opens and persists to the index.
 	pub async fn push_scheduled_command(
 		&self,
 		session: &Session,
@@ -728,9 +728,8 @@ impl Queue {
 			},
 		};
 
-		// Persist the sync with local-keyed tokens so that a restart resumes into the same sync.
-		let mut persisted_sync = output.sync.clone();
-		persisted_sync.options.tokens = persisted_sync.options.tokens.for_location(&location);
+		// Persist the sync so that a restart resumes into the same sync.
+		let persisted_sync = output.sync.clone();
 		let push = tangram_index::runner::push::Push {
 			principal: None,
 			created_at: server.clock.unix_timestamp(),
@@ -750,7 +749,7 @@ impl Queue {
 			return;
 		}
 
-		// Deliver the destination node tokens to the caller before completing the transfer.
+		// Deliver the destination nodes to the caller before completing the transfer.
 		if header.send(Ok(output.nodes)).is_err() {
 			output.task.abort();
 			let delete_arg = tangram_index::runner::push::delete::Arg {
@@ -839,9 +838,8 @@ impl Queue {
 			},
 		};
 
-		// Persist the sync with local-keyed tokens so that a restart resumes into the same sync.
-		let mut persisted_sync = output.sync.clone();
-		persisted_sync.options.tokens = persisted_sync.options.tokens.for_location(&location);
+		// Persist the sync so that a restart resumes into the same sync.
+		let persisted_sync = output.sync.clone();
 		let push = tangram_index::runner::push::Push {
 			principal: None,
 			created_at: server.clock.unix_timestamp(),

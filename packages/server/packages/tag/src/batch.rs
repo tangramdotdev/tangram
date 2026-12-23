@@ -175,7 +175,6 @@ impl Component {
 		let mut created = BTreeMap::new();
 		for (item, target_permissions) in std::iter::zip(arg.tags, target_permissions) {
 			let arg = tg::tag::put::Arg {
-				tokens: item.tokens,
 				ancestors: tg::node::Ancestors {
 					create: arg.parents,
 					pull: tg::node::AncestorsPull::Never,
@@ -186,7 +185,7 @@ impl Component {
 				specifier: item.specifier,
 				target: item.target,
 			};
-			let tokens = arg.tokens.clone();
+
 			let (data, version, groups, permissions) = match self
 				.put_tag_with_transaction(session, transaction, arg, &mut batch)
 				.await?
@@ -221,13 +220,10 @@ impl Component {
 				tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 				tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 			};
-			let resource = tg::Referent::with_node_and_tokens(
-				match &target {
-					tg::Either::Left(id) => tg::Id::from(id.clone()),
-					tg::Either::Right(id) => tg::Id::from(id.clone()),
-				},
-				tokens,
-			);
+			let resource = tg::Referent::with_node(match &target {
+				tg::Either::Left(id) => tg::Id::from(id.clone()),
+				tg::Either::Right(id) => tg::Id::from(id.clone()),
+			});
 			let captures = session
 				.server
 				.components
@@ -300,13 +296,7 @@ impl Component {
 		let client = session.get_region_session(&region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
-		for item in &mut arg.tags {
-			item.tokens = item
-				.tokens
-				.for_location(&tg::Location::Local(tg::location::Local {
-					region: Some(region.clone()),
-				}));
-		}
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: Some(region.clone()),
@@ -336,11 +326,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		for item in &mut arg.tags {
-			item.tokens = item
-				.tokens
-				.for_location(&tg::Location::Remote(remote.clone()));
-		}
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

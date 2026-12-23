@@ -1,5 +1,5 @@
 use {
-	super::{Graph, Id, Set, Subject, Tokens},
+	super::{Graph, Id, Set, Subject},
 	tangram_client::{self as tg, sync::PutRootMessage},
 };
 
@@ -22,22 +22,22 @@ fn a_later_file_root_keeps_only_its_requested_scope_after_a_sibling_fails() {
 		let data = file_data(&blob);
 		graph.extend_push(&file, &subject, &data, permissions);
 		let blob = Id::from(blob);
-		assert!(graph.try_push_authorization(&blob, &subject).unwrap().0);
+		assert!(graph.try_push_authorization(&blob, &subject).unwrap());
 
 		// Fail the directory while the file still needs its result.
 		let second = root(&file, &subject, 1, subtree);
 		graph.retain_push(&second, &subject);
-		graph.release_push(&parent, &subject, 0, true);
+		graph.release_push(&parent, &subject, true);
 		while graph.clean(0, 0, 1) {}
 		assert!(!graph.has_push(&sibling.into(), &subject));
 		assert!(graph.has_push(&file.clone().into(), &subject));
 		assert_eq!(
-			graph.try_push_authorization(&blob, &subject).map(|p| p.0),
+			graph.try_push_authorization(&blob, &subject),
 			subtree.then_some(true)
 		);
 
 		// Complete the last root and reclaim every edge.
-		graph.release_push(&file, &subject, 1, subtree);
+		graph.release_push(&file, &subject, subtree);
 		while graph.clean(0, 0, 1) {}
 		assert_eq!(graph.nodes.len(), 0);
 	}
@@ -62,24 +62,24 @@ fn a_subtree_request_activates_an_already_read_node_once() {
 		let next = root(&file, &subject, sequence, true);
 		graph.retain_push(&next, &subject);
 	}
-	assert!(!graph.try_push_authorization(&blob, &subject).unwrap().0);
+	assert!(!graph.try_push_authorization(&blob, &subject).unwrap());
 	let permissions = tg::authorization::permission::Set::Object(Set::SUBTREE);
 	graph.extend_push(&file, &subject, &data, permissions);
-	graph.release_push(&file, &subject, 1, true);
+	graph.release_push(&file, &subject, true);
 	assert!(!graph.clean(0, 0, 1));
-	assert!(graph.try_push_authorization(&blob, &subject).unwrap().0);
+	assert!(graph.try_push_authorization(&blob, &subject).unwrap());
 
 	// Only the original node request remains.
-	graph.release_push(&file, &subject, 2, true);
+	graph.release_push(&file, &subject, true);
 	while graph.clean(0, 0, 1) {}
 	assert!(graph.try_push_authorization(&blob, &subject).is_none());
-	graph.release_push(&file, &subject, 0, false);
+	graph.release_push(&file, &subject, false);
 	while graph.clean(0, 0, 1) {}
 	assert_eq!(graph.nodes.len(), 0);
 }
 
 #[test]
-fn shared_edges_do_not_share_a_subjects_tokens_or_subtree_permission() {
+fn shared_edges_do_not_share_a_subjects_subtree_permission() {
 	let mut graph = Graph::default();
 	let alice = Subject::Process(tg::process::Id::new());
 	let bob = Subject::Process(tg::process::Id::new());
@@ -87,22 +87,7 @@ fn shared_edges_do_not_share_a_subjects_tokens_or_subtree_permission() {
 	let blob = tg::blob::Id::new(b"contents");
 	let data = file_data(&blob);
 	let blob = Id::from(blob);
-	let mut first = root(&file, &alice, 0, true);
-	let token = tg::authorization::Token {
-		body: tg::authorization::Body {
-			expires_at: 100,
-			permissions: vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: file.clone().into(),
-			root: None,
-			subject: None,
-			sync: None,
-		},
-		secret_id: 0,
-		signature: Vec::new(),
-	};
-	first.tokens = Tokens::with_authorization([token]);
+	let first = root(&file, &alice, 0, true);
 	graph.retain_push(&first, &alice);
 	let second = root(&file, &bob, 1, true);
 	graph.retain_push(&second, &bob);
@@ -112,35 +97,22 @@ fn shared_edges_do_not_share_a_subjects_tokens_or_subtree_permission() {
 	// Only Alice has read the file, with a subtree permission.
 	let subtree = tg::authorization::permission::Set::Object(Set::SUBTREE);
 	graph.extend_push(&file, &alice, &data, subtree);
-	assert_eq!(
-		graph.try_push_authorization(&file, &alice).unwrap().1,
-		first.tokens
-	);
-	assert!(graph.try_push_authorization(&blob, &alice).unwrap().0);
-	assert_eq!(
-		graph.try_push_authorization(&file, &bob),
-		Some((false, Tokens::default()))
-	);
+	assert!(graph.try_push_authorization(&blob, &alice).unwrap());
+	assert_eq!(graph.try_push_authorization(&file, &bob), Some(false));
 	assert!(graph.try_push_authorization(&blob, &bob).is_none());
 
 	// Bob's node permission puts the blob in scope without granting read access.
 	let node = tg::authorization::permission::Set::Object(Set::NODE);
 	graph.extend_push(&file, &bob, &data, node);
 	graph.extend_push(&file, &bob, &data, node);
-	graph.release_push(&file, &alice, 0, true);
+	graph.release_push(&file, &alice, true);
 	while graph.clean(0, 0, 1) {}
 	assert_eq!(graph.take_finished_pushes(), Vec::<tg::Id>::new());
-	assert_eq!(
-		graph.try_push_authorization(&file, &alice),
-		Some((false, Tokens::default()))
-	);
+	assert_eq!(graph.try_push_authorization(&file, &alice), Some(false));
 	assert!(graph.try_push_authorization(&blob, &alice).is_none());
-	assert_eq!(
-		graph.try_push_authorization(&blob, &bob),
-		Some((false, Tokens::default()))
-	);
-	graph.release_push(&file, &bob, 1, true);
-	graph.release_push(&file, &alice, 2, false);
+	assert_eq!(graph.try_push_authorization(&blob, &bob), Some(false));
+	graph.release_push(&file, &bob, true);
+	graph.release_push(&file, &alice, false);
 	while graph.clean(0, 0, 1) {}
 	assert_eq!(graph.nodes.len(), 0);
 }
@@ -158,7 +130,7 @@ fn cleaning_a_wide_push_releases_one_edge_at_a_time() {
 	graph.retain_push(&root, &subject);
 	let permissions = tg::authorization::permission::Set::Object(Set::NODE);
 	graph.extend_push(&id, &subject, &data, permissions);
-	graph.release_push(&id, &subject, 0, true);
+	graph.release_push(&id, &subject, true);
 	assert!(graph.clean(0, 0, 1));
 	assert!(graph.releasing_pushes());
 	assert_eq!(graph.take_finished_pushes().len(), 2);
@@ -175,7 +147,6 @@ fn root(id: &Id, subject: &Subject, sequence: u64, subtree: bool) -> PutRootMess
 		priority: tg::sync::Priority::Normal,
 		public: false,
 		sequence,
-		tokens: Tokens::default(),
 	}
 }
 

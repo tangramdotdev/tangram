@@ -10,7 +10,7 @@ for mode in [--eager --lazy] {
 		let output_watch = tg checkpoint watch runner.process.output.stored | from json | get watch
 		let source = if $empty { 'export default function () {}' } else { 'export default function () { console.log("stdout"); console.error("stderr"); return "output"; }' }
 		let path = artifact { tangram.ts: $source }
-		let process = tg build --no-tokens --detach $path | referent node
+		let process = tg build --detach $path | referent node
 		tg checkpoint wait --timeout 10s runner.process.log.finish $log_watch | ignore
 		tg checkpoint wait --timeout 10s runner.process.output.stored $output_watch | ignore
 		let held = tg get $process | from json
@@ -19,14 +19,14 @@ for mode in [--eager --lazy] {
 		tg checkpoint unwatch runner.process.output.stored $output_watch
 		tg checkpoint unwatch runner.process.log.finish $log_watch
 		success (timeout 10s tg wait $process | complete)
-		let data = tg get --no-tokens $process | from json
+		let data = tg get $process | from json
 		if $empty {
 			assert equal $data.log? null
 		} else {
 			assert ($data.log? | is-not-empty)
 		}
 		tg push --process-log-objects $mode $process
-		let remote_data = tg --url $remote.url get --no-tokens $process | from json
+		let remote_data = tg --url $remote.url get $process | from json
 		assert equal $data $remote_data
 		let log = tg --url $remote.url log $process --no-timeout | complete
 		success $log

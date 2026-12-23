@@ -36,10 +36,7 @@ impl Component {
 				self.remove_group_member_primary_region(session, group, member, arg)
 					.await
 			},
-			tg::Location::Local(_) => {
-				self.remove_group_member_local(session, group, member, &arg.tokens)
-					.await
-			},
+			tg::Location::Local(_) => self.remove_group_member_local(session, group, member).await,
 			tg::Location::Remote(remote) => {
 				self.remove_group_member_remote(session, group, member, arg, remote)
 					.await
@@ -52,16 +49,12 @@ impl Component {
 		session: &Session,
 		group: &tg::group::Selector,
 		member: &tg::group::Member,
-		tokens: &tg::authorization::Tokens,
 	) -> tg::Result<Option<()>> {
 		let permission = tg::authorization::Permission::Group(
 			tg::authorization::permission::group::Permission::Admin,
 		);
 		session
-			.authorize(
-				tg::Referent::with_node_and_tokens(group.clone(), tokens.clone()),
-				permission,
-			)
+			.authorize(tg::Referent::with_node(group.clone()), permission)
 			.await?
 			.into_result()?;
 		let component = self.clone();
@@ -193,11 +186,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		arg.tokens = arg.tokens.for_location(&location);
+
 		arg.location = Some(
 			tg::Location::Local(tg::location::Local {
 				region: remote.region.clone(),

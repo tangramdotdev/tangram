@@ -708,6 +708,5 @@ fn sandbox_data(boot: u64, status: tg::sandbox::Status) -> tg::sandbox::get::Out
 	tg::sandbox::get::Output {
 		data,
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	}
 }

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A finished process retains the sync token for its log, so a process node reader can read the log across servers.
+# Reading the log of a finished remote process requires access to its log objects.
 
 let root_token = random chars
 
@@ -34,7 +34,7 @@ let path = artifact {
 		}
 	'
 }
-let process = tg --url $local.url build --no-tokens --remote --detach $path | referent node
+let process = tg --url $local.url build --remote --detach $path | referent node
 success (tg --url $remote.url --token $alice.token wait $process | complete)
 tg --url $remote.url --token $alice.token index
 
@@ -50,12 +50,13 @@ snapshot --normalize $owner.stdout '
 '
 assert ($owner.stderr | str contains 'logerror') "the owner must read the finished stderr."
 
-# Eve reads the finished log using node permission and the stored sync token.
+# Eve needs permission to read the log objects.
 tg --url $remote.url --token $alice.token grant $eve.user.id process_node $process | ignore
 let node_only = tg --url $remote.url --token $eve.token log $process | complete
-success $node_only "node permission must allow reading the finished log through its sync token."
-snapshot --normalize $node_only.stdout '
-	loghello
-
-'
-assert ($node_only.stderr | str contains 'logerror') "node permission must allow reading the finished stderr through its sync token."
+failure $node_only
+tg --url $remote.url --token $alice.token grant $eve.user.id process_node_log_objects $process | ignore
+tg --url $remote.url --token $alice.token index
+let log = tg --url $remote.url --token $eve.token log $process | complete
+success $log
+assert equal $log.stdout $owner.stdout
+assert ($log.stderr | str contains 'logerror')

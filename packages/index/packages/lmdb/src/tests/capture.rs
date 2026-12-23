@@ -82,8 +82,7 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	let first = object_id(b"partial");
 	let second = object_id(b"pending");
 	let process = tg::process::Id::new();
-	let mut first_root = root(first.clone());
-	first_root.options.tokens = tokens(&first, "first");
+	let first_root = root(first.clone());
 	let arg = arg(
 		(process.clone().into(), None),
 		vec![first_root, root(second.clone())],
@@ -118,10 +117,6 @@ async fn restarting_capture_retains_original_roots_and_partial_permissions() {
 	let index = Index::new(&config).unwrap();
 	let entries = index.capture_batch(1, 0, 1).await.unwrap();
 	assert_eq!(entries[0].arg.roots.len(), 2);
-	assert_eq!(
-		entries[0].arg.roots[0].options.tokens,
-		arg.roots[0].options.tokens
-	);
 	let subject = tg::authorization::Subject::Process(process);
 	assert_eq!(permissions(&index, &first, &subject).len(), 1);
 	assert_eq!(permissions(&index, &second, &subject).len(), 0);
@@ -336,7 +331,6 @@ async fn process_children_and_objects_report_completeness_and_preserve_child_opt
 	let child = tg::process::Id::new();
 	let options = tg::referent::Options {
 		name: Some("child".into()),
-		tokens: tokens(&output, "second"),
 		..Default::default()
 	};
 	let referent = tg::Referent {
@@ -480,24 +474,4 @@ fn permissions(
 			.all(|entry| entry.direct == Some(tangram_index::permission::Expiration::Never))
 	);
 	entries
-}
-
-fn tokens(object: &tg::object::Id, name: &str) -> tg::authorization::Tokens {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let body = tg::authorization::Body {
-		expires_at: 100,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		)],
-		root: None,
-		subject: None,
-		resource: if name == "third" {
-			object_id(b"remote-dependency").into()
-		} else {
-			object.clone().into()
-		},
-		sync: None,
-	};
-	let token = tg::authorization::Token::sign(body, &key).unwrap();
-	tg::authorization::Tokens::with_authorization([token])
 }

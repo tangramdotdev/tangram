@@ -24,7 +24,7 @@ let offer = checkpoint watch runner.control.offer_boot --url $runner.url
 let url = $remote.url
 let create = job spawn {
 	let id = job id
-	timeout 60s tg --url $url --token $root_token sandbox create --no-tokens | complete | job send --tag $id 0
+	timeout 60s tg --url $url --token $root_token sandbox create | complete | job send --tag $id 0
 }
 let sandbox = checkpoint wait $persist | get params.sandbox
 checkpoint wait $offer | ignore

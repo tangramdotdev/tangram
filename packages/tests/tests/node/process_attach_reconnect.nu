@@ -65,7 +65,7 @@ let output = timeout 15 node --input-type=module -e '
 			},
 		}));
 	};
-	const selected = { cached: false, lease: null, location: null, process: id, tokens: {}, outcome: null };
+	const selected = { cached: false, lease: null, location: null, process: id, outcome: null };
 	const accept = async () => {
 		let connection = await connections.next();
 		assert.equal(connection.query.get("mode"), "run");

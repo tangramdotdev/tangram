@@ -19,11 +19,11 @@ let local = server spawn --config {
 	},
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
-let cpus = {|sandbox| tg run --no-tokens $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c 'import os; print(len(os.sched_getaffinity(0)))' | str trim | into int }
+let cpus = {|sandbox| tg run $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c 'import os; print(len(os.sched_getaffinity(0)))' | str trim | into int }
 
 # Leave one CPU, 256 MiB of memory and 64 MiB of storage available.
-let first = tg sandbox create --wait --no-tokens --no-ttl --cpu 1 --memory 134217728 --storage 33554432 | referent node
-let args = [--no-tokens --no-ttl --cpu-min 0.5 --cpu-max 4 --memory-min 134217728 --memory 536870912 --storage-min 16777216 --storage 134217728]
+let first = tg sandbox create --wait --no-ttl --cpu 1 --memory 134217728 --storage 33554432 | referent node
+let args = [--no-ttl --cpu-min 0.5 --cpu-max 4 --memory-min 134217728 --memory 536870912 --storage-min 16777216 --storage 134217728]
 let second = timeout 30s tg sandbox create --wait ...$args ...$mounts | referent node
 let data = tg sandbox get $second | from json | get data
 assert equal $data.cpu { min: 0.5, max: 4 }
@@ -35,7 +35,7 @@ assert equal $data.allocation.storage { min: 16777216, max: 67108864 }
 assert equal (do $cpus $second) 1
 
 # A zero minimum still requires a positive allocation.
-let waiting = tg sandbox create --no-tokens --no-ttl --cpu 1 | referent node
+let waiting = tg sandbox create --no-ttl --cpu 1 | referent node
 let queued = tg sandbox get $waiting | from json | get data
 assert equal $queued.status starting
 assert equal $queued.allocation? null
@@ -59,8 +59,8 @@ assert equal $restarted.allocation.memory.max 402653184
 assert equal $restarted.allocation.storage.max 100663296
 
 # An allocation below the requested memory maximum still limits the workload.
-let process = tg spawn --no-tokens $'--sandbox=($second)' --executable /usr/bin/python3 -- -c 'bytearray(448 * 1024 * 1024)' | referent node
+let process = tg spawn $'--sandbox=($second)' --executable /usr/bin/python3 -- -c 'bytearray(448 * 1024 * 1024)' | referent node
 let result = tg wait $process | from json
-let error = tg get --depth inf --no-tokens $result.error
+let error = tg get --depth inf $result.error
 assert ($error | str contains 'the sandbox exceeded its memory max')
 tg sandbox destroy --wait $second | complete | ignore

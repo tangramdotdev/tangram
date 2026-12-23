@@ -182,7 +182,7 @@ impl Server {
 		I: IntoIterator<Item = S>,
 		S: AsRef<OsStr>,
 	{
-		let args = ["spawn", "--no-tokens", "--verbose"]
+		let args = ["spawn", "--verbose"]
 			.into_iter()
 			.map(|arg| OsStr::new(arg).to_owned())
 			.chain(args.into_iter().map(|arg| arg.as_ref().to_owned()));
@@ -195,7 +195,7 @@ impl Server {
 	where
 		T: serde::de::DeserializeOwned,
 	{
-		let output = self.tg(token, ["get", "--no-tokens", id]).await?;
+		let output = self.tg(token, ["get", id]).await?;
 		deserialize(&output)
 	}
 

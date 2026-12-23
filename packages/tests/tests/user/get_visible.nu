@@ -6,7 +6,7 @@ let local = server spawn --config { authentication: { users: { providers: { inse
 let alice = tg login --verbose --name alice | from json
 let config = mktemp
 {} | to json | save -f $config
-let file = tg --token $alice.token put --no-tokens 'tg.file("public")' | referent node
+let file = tg --token $alice.token put 'tg.file("public")' | referent node
 
 # Alice puts a public tag and a private tag under her user.
 tg --token $alice.token tag put --public alice/1.0.0 $file

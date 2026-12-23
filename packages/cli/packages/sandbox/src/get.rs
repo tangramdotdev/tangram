@@ -25,7 +25,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let id = args.sandbox.node;
 	let entry = tg::sandbox::Options {
 		location,
-		tokens: args.sandbox.options.tokens,
 		..Default::default()
 	};
 	let sandbox = tg::Sandbox::new(id.clone(), entry);

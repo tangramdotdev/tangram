@@ -21,7 +21,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let arg = tg::secret::read::Arg {
 		checksum: args.checksum,
 		location: args.location.get_for_options(&args.secret),
-		tokens: args.secret.options.tokens,
 	};
 	let output = client
 		.try_read_secret(&args.secret.node, arg)

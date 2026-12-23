@@ -5,8 +5,8 @@ use ../../util/test.nu *
 let remote = server spawn --name remote
 let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
 
-let local_file = tg --url $local.url put --no-tokens 'tg.file("local")' | referent node
-let remote_file = tg --url $remote.url put --no-tokens 'tg.file("remote")' | referent node
+let local_file = tg --url $local.url put 'tg.file("local")' | referent node
+let remote_file = tg --url $remote.url put 'tg.file("remote")' | referent node
 
 # Sibling versions sort by value.
 tg --url $local.url group create versions

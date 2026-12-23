@@ -29,7 +29,7 @@ impl Project {
 				symbols
 					.into_iter()
 					.map(|symbol| {
-						let location = self.location(&symbol.location)?;
+						let location = Self::location(&symbol.location)?;
 						let kind = script_element_kind(symbol.kind)?.to_owned();
 						let deprecated = symbol.deprecated.or_else(|| {
 							symbol

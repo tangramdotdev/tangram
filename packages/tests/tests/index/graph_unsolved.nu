@@ -8,13 +8,13 @@ let remote = server spawn --cloud --name remote
 let c1 = artifact {
 	tangram.ts: ''
 }
-let c1_id = tg --url $local.url checkin --no-tokens $c1 | referent node
+let c1_id = tg --url $local.url checkin $c1 | referent node
 tg --url $local.url tag -p c/1.0.0 $c1_id
 
 let c2 = artifact {
 	tangram.ts: ''
 }
-let c2_id = tg --url $local.url checkin --no-tokens $c2 | referent node
+let c2_id = tg --url $local.url checkin $c2 | referent node
 tg --url $local.url tag -p c/2.0.0 $c2_id
 
 # Create packages that require incompatible versions.
@@ -23,7 +23,7 @@ let a = artifact {
 		import * as c from "c/^1"
 	'
 }
-let a_id = tg --url $local.url checkin --no-tokens $a | referent node
+let a_id = tg --url $local.url checkin $a | referent node
 tg --url $local.url tag -p a/1.0.0 $a_id
 
 let b = artifact {
@@ -31,7 +31,7 @@ let b = artifact {
 		import * as c from "c/^2"
 	'
 }
-let b_id = tg --url $local.url checkin --no-tokens $b | referent node
+let b_id = tg --url $local.url checkin $b | referent node
 tg --url $local.url tag -p b/1.0.0 $b_id
 
 # A graph that imports both, creating an unsolvable conflict.
@@ -46,7 +46,7 @@ let path = artifact {
 		import "./a.tg.ts";
 	'
 }
-let id = tg --url $local.url checkin --no-tokens --unsolved-dependencies $path | referent node
+let id = tg --url $local.url checkin --unsolved-dependencies $path | referent node
 tg --url $local.url index
 
 let metadata = tg --url $local.url object metadata --pretty $id
@@ -68,7 +68,7 @@ snapshot --name metadata $metadata '
 '
 
 # Get the file a.tg.ts metadata.
-let file_id = tg --url $local.url checkin --no-tokens --unsolved-dependencies ($path | path join "a.tg.ts") | referent node
+let file_id = tg --url $local.url checkin --unsolved-dependencies ($path | path join "a.tg.ts") | referent node
 tg --url $local.url index
 
 let file_metadata = tg --url $local.url object metadata --pretty $file_id
@@ -90,7 +90,7 @@ snapshot --name file_metadata $file_metadata '
 '
 
 # Get the file b.tg.ts metadata.
-let file_b_id = tg --url $local.url checkin --no-tokens --unsolved-dependencies ($path | path join "b.tg.ts") | referent node
+let file_b_id = tg --url $local.url checkin --unsolved-dependencies ($path | path join "b.tg.ts") | referent node
 tg --url $local.url index
 
 let file_b_metadata = tg --url $local.url object metadata --pretty $file_b_id

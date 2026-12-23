@@ -13,7 +13,7 @@ let config = {
 let local_producer = server spawn --name local-producer --directory $directory --config $config
 let watch = tg --url $local_producer.url --token $root_token checkpoint watch index.write | from json | get watch
 
-let directory_id = tg --url $local_producer.url --token $root_token put --no-tokens 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
+let directory_id = tg --url $local_producer.url --token $root_token put 'tg.directory({ "a.txt": tg.file("aaa"), "b.txt": tg.file("bbb") })' | referent node
 tg --url $local_producer.url --token $root_token grant public object_subtree $directory_id | ignore
 tg --url $local_producer.url --token $root_token checkpoint wait index.write $watch | ignore
 

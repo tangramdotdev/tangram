@@ -58,18 +58,11 @@ export namespace Module {
 			node: value.referent.node,
 			options: {
 				...value.referent.options,
-				tokens: tg.Authorization.Tokens.Data.clone(
-					value.referent.options?.tokens,
-				),
 			},
 		};
 		for (let child of children(value)) {
 			let options = tg.Object.toReferent(child).options;
-			tg.Authorization.Tokens.Data.inherit(
-				referent.options.tokens,
-				options?.tokens ?? {},
-				child.id,
-			);
+
 			referent.options.location ??= options?.location ?? null;
 		}
 		return referent;
@@ -143,15 +136,7 @@ export namespace Module {
 		) {
 			params.push(`tag=${encodeURIComponent(value.referent.options.tag)}`);
 		}
-		for (let [location, entry] of Object.entries(
-			value.referent.options?.tokens ?? {},
-		)) {
-			for (let [index, token] of entry.entries()) {
-				params.push(
-					`tokens[${encodeURIComponent(location)}][${index}]=${encodeURIComponent(token)}`,
-				);
-			}
-		}
+
 		params.push(`kind=${encodeURIComponent(value.kind)}`);
 		string += "?";
 		string += params.join("&");
@@ -210,18 +195,7 @@ export namespace Module {
 						break;
 					}
 					default: {
-						let match = key?.match(/^tokens\[(.*?)\]\[(\d+)\]$/);
-						if (match === null || match === undefined) {
-							throw new Error("invalid key");
-						}
-						options.tokens ??= {};
-						let location = decodeURIComponent(match[1]!);
-						let tokens = (options.tokens[location] ??= []);
-						let index = Number(match[2]);
-						if (match[2] === undefined || index !== tokens.length) {
-							throw new Error("invalid token index");
-						}
-						tokens.push(decodeURIComponent(value));
+						throw new Error("invalid key");
 					}
 				}
 			}
@@ -247,16 +221,8 @@ export namespace Module {
 				child,
 				value.referent.options?.location ?? null,
 			);
-			tg.Object.inheritTokens(child, value.referent.options?.tokens ?? {});
 		}
 		return children;
-	};
-
-	export let withoutToken = (value: tg.Module): tg.Module => {
-		return new tg.Module({
-			kind: value.kind,
-			referent: tg.Referent.withoutToken(value.referent),
-		});
 	};
 
 	export type Data = {
@@ -282,9 +248,7 @@ export namespace Module {
 			return children;
 		};
 
-		export let withoutLocationAndTokens = (
-			data: tg.Module.Data,
-		): tg.Module.Data => {
+		export let withoutLocation = (data: tg.Module.Data): tg.Module.Data => {
 			if (typeof data.referent === "string") {
 				let referent = tg.Referent.fromDataString(
 					data.referent,
@@ -293,7 +257,7 @@ export namespace Module {
 				return {
 					...data,
 					referent: tg.Referent.toDataString(
-						tg.Referent.withoutLocationAndTokens(referent),
+						tg.Referent.withoutLocation(referent),
 						(source) => source,
 					),
 				};
@@ -302,7 +266,7 @@ export namespace Module {
 			return {
 				...data,
 				referent: tg.Referent.toData(
-					tg.Referent.withoutLocationAndTokens(referent),
+					tg.Referent.withoutLocation(referent),
 					(source) => source,
 				),
 			};
@@ -349,12 +313,12 @@ export namespace Module {
 				return tg.Module.Data.children(data.module);
 			};
 
-			export let withoutLocationAndTokens = (
+			export let withoutLocation = (
 				data: tg.Module.Location.Data,
 			): tg.Module.Location.Data => {
 				return {
 					...data,
-					module: tg.Module.Data.withoutLocationAndTokens(data.module),
+					module: tg.Module.Data.withoutLocation(data.module),
 				};
 			};
 		}

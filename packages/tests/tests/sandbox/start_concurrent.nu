@@ -8,7 +8,7 @@ let local = server spawn --config {
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 
 # Stop a sandbox.
-let sandbox = tg sandbox create --wait --no-tokens | referent node
+let sandbox = tg sandbox create --wait | referent node
 tg sandbox stop --wait $sandbox
 assert equal (tg sandbox get $sandbox | from json | get data.boot? | default 0) 0
 

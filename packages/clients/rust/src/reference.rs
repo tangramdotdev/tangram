@@ -90,9 +90,6 @@ pub struct Options {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl Reference {
@@ -112,23 +109,6 @@ impl Reference {
 			options: Options::default(),
 			export: None,
 		}
-	}
-
-	#[must_use]
-	pub fn with_node_and_local_tokens(
-		node: Node,
-		tokens: impl IntoIterator<Item = tg::authorization::Token>,
-	) -> Self {
-		Self::with_node_and_tokens(node, tg::authorization::Tokens::with_authorization(tokens))
-	}
-
-	#[must_use]
-	pub fn with_node_and_tokens(node: Node, tokens: tg::authorization::Tokens) -> Self {
-		let options = Options {
-			tokens,
-			..Default::default()
-		};
-		Self::with_node_and_options(node, options)
 	}
 
 	#[must_use]
@@ -227,21 +207,6 @@ impl Reference {
 	pub fn is_solvable(&self) -> bool {
 		self.node().is_specifier()
 	}
-
-	#[must_use]
-	pub fn without_token(&self) -> Self {
-		let mut reference = self.clone();
-		reference.options.tokens.clear();
-
-		reference
-	}
-
-	#[must_use]
-	pub fn without_tokens(mut self) -> Self {
-		self.options.tokens.clear();
-
-		self
-	}
 }
 
 impl std::fmt::Display for Reference {
@@ -327,7 +292,6 @@ impl From<Options> for tg::referent::Options {
 			path: options.path,
 			store: options.store,
 			tag: options.tag,
-			tokens: options.tokens,
 		}
 	}
 }
@@ -344,7 +308,6 @@ impl From<tg::referent::Options> for Options {
 			source: None,
 			store: options.store,
 			tag: options.tag,
-			tokens: options.tokens,
 		}
 	}
 }

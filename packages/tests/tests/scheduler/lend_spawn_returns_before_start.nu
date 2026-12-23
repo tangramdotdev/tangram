@@ -15,7 +15,7 @@ let path = artifact {
 
 			// Spawn a child that must wait for the capacity of the parent, and get its status once the spawn returns.
 			let second = await tg.spawn(leaf).sandbox();
-			let output = await tg.client.getProcess(second.id, { tokens: second.tokens.toData() });
+			let output = await tg.client.getProcess(second.id, { });
 			let status = output.data.status;
 
 			// Free the capacity of the parent, and wait for the second child, which runs on it.

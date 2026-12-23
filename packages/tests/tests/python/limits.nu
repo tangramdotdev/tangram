@@ -18,8 +18,8 @@ let module = $path | path join test.tg.py
 
 let output = tg build $'($module)#children' | complete
 failure $output 'a file with 1,025 dependencies must be rejected'
-assert ($output.stderr | str contains 'the object has too many children') 'the error must name the children limit'
+assert ($output.stderr | str contains 'the object has too many children') $output.stderr
 
 let output = tg build $'($module)#size' | complete
 failure $output 'a symlink with a 2 MiB path must be rejected'
-assert ($output.stderr | str contains 'the object is too large') 'the error must name the size limit'
+assert ($output.stderr | str contains 'the object is too large') $output.stderr

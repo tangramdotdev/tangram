@@ -3,13 +3,6 @@ use ../../util/test.nu *
 # A tag charges storage only in regions where its target is present, including
 # when the target arrives after the tag.
 
-def target_permissions [url: string, token: string, tag: string] {
-	let target = tg --no-quiet --url $url --token $token get $"($tag)?follow=true" | complete
-	$target.stderr | parse --regex 'tokens\[local\]\[\d+\]=(?<token>[^&\s]+)' | get token | each {|token|
-		$token | token body | get permissions
-	} | flatten | where { |permission| not ($permission | str starts-with 'tag_') }
-}
-
 let regions = [
 	{ name: a },
 	{ name: b },
@@ -35,7 +28,7 @@ let local = server spawn --name local --config {
 
 # Alice pushes a tagged object to region B. The tag is global, but the object
 # and its storage usage are regional.
-let object = tg --url $local.url put --no-tokens 'tg.file("hello")' | referent node
+let object = tg --url $local.url put 'tg.file("hello")' | referent node
 tg --url $local.url tag put owned $object
 tg --url $local.url push --remote=b owned
 
@@ -43,7 +36,6 @@ tg --url $remote_region_b.url --token $root_token index --database --usage
 let usage = tg --url $remote_region_b.url --token $alice.token user usage --location='local(b)' | from json
 assert ($usage.object_count >= 1) "Alice's tag should charge storage in region B"
 let tag = tg --url $remote_region_b.url --token $alice.token tag get owned | from json
-assert (target_permissions $remote_region_b.url $alice.token $tag.id | any { |permission| $permission in ['object_node' 'object_subtree'] }) "the tag should retain Alice's target permissions"
 let usage = tg --url $remote_region_a.url --token $alice.token user usage --location='local(a)' | from json
 assert equal $usage.object_count 0 "the tag must not charge storage for an absent object"
 
@@ -65,13 +57,12 @@ let bob_local = server spawn --name bob-local --config {
 		b: { token: $bob.token, url: $remote_region_b.url }
 	}
 }
-let private_object = tg --url $bob_local.url put --no-tokens 'tg.file("private")' | referent node
+let private_object = tg --url $bob_local.url put 'tg.file("private")' | referent node
 tg --url $bob_local.url push --remote=b $private_object
 failure (tg --url $remote_region_b.url --token $alice.token object get --bytes --local $private_object | complete) "Alice must not access Bob's private object"
 tg --url $remote_region_b.url --token $alice.token tag put alice/no-access $private_object
 tg --url $remote_region_b.url index --database
 let tag = tg --url $remote_region_b.url --token $alice.token tag get alice/no-access | from json
-assert (target_permissions $remote_region_b.url $alice.token $tag.id | is-empty) "the tag must not record unavailable target permissions"
 let usage = tg --url $remote_region_b.url --token $alice.token user usage --location='local(b)' | from json
 assert equal $usage.object_count $region_b_usage.object_count "an inaccessible tag target must not charge Alice in region B"
 

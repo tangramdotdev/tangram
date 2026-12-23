@@ -79,7 +79,6 @@ struct Candidate {
 	location: Option<tg::Location>,
 	object: tg::object::Id,
 	tag: tg::Specifier,
-	tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Debug)]
@@ -697,10 +696,7 @@ impl Component {
 		};
 
 		// Create the traversal options.
-		let candidate_options = ObjectOptions::with_location_and_tokens(
-			candidate.location.clone(),
-			candidate.tokens.clone(),
-		);
+		let candidate_options = ObjectOptions::with_location(candidate.location.clone());
 		let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
 		options.inherit(&candidate_options);
 
@@ -811,13 +807,12 @@ impl Component {
 		let object = referent.id().cloned()?;
 		let tag = referent.tag().cloned()?;
 		let location = referent.options.location.clone();
-		let tokens = referent.options.tokens.clone();
+
 		let candidate = Candidate {
 			index,
 			location,
 			object: object.clone(),
 			tag,
-			tokens,
 		};
 		Some(candidate)
 	}
@@ -843,14 +838,13 @@ impl Component {
 				let target = output.target?;
 				let location = target.options.location;
 				let object = target.node.left()?;
-				let tokens = target.options.tokens;
+
 				let index = None;
 				let candidate = Candidate {
 					index,
 					location,
 					object,
 					tag,
-					tokens,
 				};
 				Some(candidate)
 			})

@@ -12,7 +12,7 @@ let bob = tg login --verbose --name bob | from json
 let eve = tg login --verbose --name eve | from json
 
 let graph = (
-	tg --token $alice.token put --no-tokens '
+	tg --token $alice.token put '
 		tg.graph({
 			"nodes": [
 				{

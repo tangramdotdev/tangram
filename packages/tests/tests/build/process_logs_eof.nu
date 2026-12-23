@@ -12,12 +12,12 @@ do {
 			}
 		'
 	}
-	let id = tg build --no-tokens --detach $path | referent node
+	let id = tg build --detach $path | referent node
 	tg wait $id | ignore
 	let output = timeout 10 tg log --no-timeout $id | complete
 	success $output
 	let path = artifact { tangram.ts: 'export default function () {}' }
-	let empty = tg build --no-tokens --detach $path | referent node
+	let empty = tg build --detach $path | referent node
 	tg wait $empty | ignore
 
 	# Forward the resolved window through another server as well.

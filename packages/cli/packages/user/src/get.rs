@@ -27,19 +27,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		cached: args.cached,
 		location: args.location.get_for_options(&args.user),
 		time_to_live: args.time_to_live.get(),
-		tokens: args.user.options.tokens,
 	};
 	let user = client
 		.try_get_user(&args.user.node, arg)
 		.await
 		.map_err(|error| tg::error!(!error, user = %args.user.node, "failed to get the user"))?
 		.ok_or_else(|| tg::error!(user = %args.user.node, "failed to find the user"))?;
-	let tg::user::get::Output {
-		data,
-		location,
-		tokens,
-	} = user;
-	cli.print_location_and_tokens(location.as_ref(), &tokens)?;
+	let tg::user::get::Output { data, location } = user;
+	cli.print_info_location(location.as_ref())?;
 	cli.print_table(&data, args.print, |data| Ok(render(data)))
 		.await?;
 	Ok(())

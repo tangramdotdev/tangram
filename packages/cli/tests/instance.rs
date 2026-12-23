@@ -11,9 +11,7 @@ async fn local_instance_servers_share_storage() -> tg::Result<()> {
 
 	// The first server stores an object.
 	let first = Server::start_with_instance(tangram, &instance, instance.config(None)?).await?;
-	let id = first
-		.tg(None, ["put", "--no-tokens", r#"tg.file("shared")"#])
-		.await?;
+	let id = first.tg(None, ["put", r#"tg.file("shared")"#]).await?;
 	first.stop().await?;
 
 	// The second server reads it.
@@ -48,9 +46,7 @@ async fn cloud_instance_servers_share_storage() -> tg::Result<()> {
 	for region in ["a", "b"] {
 		let writer =
 			Server::start_with_instance(tangram, &instance, instance.config(Some(region))?).await?;
-		let id = writer
-			.tg(None, ["put", "--no-tokens", r#"tg.file("shared")"#])
-			.await?;
+		let id = writer.tg(None, ["put", r#"tg.file("shared")"#]).await?;
 		writer.stop().await?;
 		let reader =
 			Server::start_with_instance(tangram, &instance, instance.config(Some(region))?).await?;

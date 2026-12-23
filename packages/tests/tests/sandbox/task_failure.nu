@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config { advanced: { checkpoints: true } }
 
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 
 # Fail the runner's sandbox task during destruction, before it reports the destruction.
 tg checkpoint watch --panic runner.sandbox.capacity.release --params ({ sandbox: $sandbox } | to json)

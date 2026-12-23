@@ -54,14 +54,6 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub push: bool,
-
-	#[serde(default, skip_serializing_if = "tg::authorization::Tokens::is_empty")]
-	#[tangram_serialize(
-		default,
-		id = 5,
-		skip_serializing_if = "tg::authorization::Tokens::is_empty"
-	)]
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(
@@ -270,7 +262,6 @@ pub enum ServerResponseOutput {
 pub struct Options {
 	pub lease: Option<tg::process::Lease>,
 	pub location: Option<tg::location::Arg>,
-	pub tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -331,7 +322,6 @@ impl<O: 'static> tg::Process<O> {
 			open: Vec::new(),
 			process: tg::Either::Right(id.clone()),
 			push: false,
-			tokens: options.tokens,
 		};
 		let (connection, progress) = Connection::open(instance, arg).await?;
 		let output = progress
@@ -342,7 +332,6 @@ impl<O: 'static> tg::Process<O> {
 		let options = tg::process::Options {
 			lease: output.lease,
 			location: output.location.map(Into::into),
-			tokens: output.tokens,
 			..Default::default()
 		};
 		let instance = tg::instance::dynamic::Instance::new(instance.clone());

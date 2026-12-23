@@ -31,7 +31,6 @@ pub(super) struct Changes {
 struct Files {
 	states: BTreeMap<String, SourceState>,
 	texts: BTreeMap<String, String>,
-	tokens: BTreeMap<String, tg::authorization::Tokens>,
 	unresolved: BTreeSet<Import>,
 }
 
@@ -75,10 +74,6 @@ impl Host {
 		typed
 	}
 
-	pub(super) fn try_module(&self, path: &str) -> tg::Result<Option<tg::module::Data>> {
-		self.files.lock().unwrap().try_module(path)
-	}
-
 	pub(super) fn restore(&self, changes: Changes) {
 		let mut files = self.files.lock().unwrap();
 		files.states = changes.states;
@@ -100,7 +95,7 @@ impl Host {
 		let mut files = FileChangeSummary::default();
 		let mut resolutions = false;
 		for (path, previous) in &states {
-			let module = self.files.lock().unwrap().try_module(path)?;
+			let module = try_module_from_path(path)?;
 			let Some(module) = module else { continue };
 			let current = self.state(&module);
 			resolutions |= previous.lockfile != current.lockfile;
@@ -198,17 +193,13 @@ impl Host {
 			let keys = files
 				.states
 				.keys()
-				.filter_map(|path| files.try_module(path).ok().flatten())
+				.filter_map(|path| try_module_from_path(path).ok().flatten())
 				.map(|module| crate::document::Key::new(&module))
 				.collect();
 			drop(files);
 			self.compiler
 				.retain_modules(tg::module::load::Language::JavaScript, keys);
 		}
-	}
-
-	pub(super) fn path(&self, module: &tg::module::Data) -> String {
-		self.files.lock().unwrap().path(module)
 	}
 
 	pub(super) fn resolve(
@@ -243,8 +234,8 @@ impl Host {
 			return Ok(try_library_file(&path).map(|_| path));
 		}
 
-		// Resolve the import through the Tangram instance with its authorization tokens.
-		let Some(referrer) = self.files.lock().unwrap().try_module(containing_file)? else {
+		// Resolve the import through the Tangram instance.
+		let Some(referrer) = try_module_from_path(containing_file)? else {
 			return Ok(None);
 		};
 
@@ -259,7 +250,7 @@ impl Host {
 		) && let Some(entry) = self.compiler.try_get_interface(&referrer)
 			&& let Some(module) = crate::load::try_get_import(&entry.interface, specifier)
 		{
-			let path = self.path(module);
+			let path = module_path(module);
 			return Ok(Some(path));
 		}
 
@@ -281,7 +272,7 @@ impl Host {
 			},
 		};
 		self.files.lock().unwrap().unresolved.remove(&key);
-		let path = self.path(&output);
+		let path = module_path(&output);
 
 		Ok(Some(path))
 	}
@@ -290,7 +281,7 @@ impl Host {
 		if let Some(text) = self.files.lock().unwrap().texts.get(path).cloned() {
 			return Ok(Some(text));
 		}
-		let module = self.files.lock().unwrap().try_module(path)?;
+		let module = try_module_from_path(path)?;
 		let text = if let Some(file) = try_library_file(path) {
 			Some(
 				file.contents_utf8()
@@ -323,31 +314,6 @@ impl Host {
 		}
 
 		Ok(text)
-	}
-}
-
-impl Files {
-	fn path(&mut self, module: &tg::module::Data) -> String {
-		let path = module_path(module);
-		if !module.referent.options.tokens.is_empty() {
-			self.tokens
-				.entry(path.clone())
-				.or_default()
-				.inherit(&module.referent.options.tokens);
-		}
-
-		path
-	}
-
-	fn try_module(&self, path: &str) -> tg::Result<Option<tg::module::Data>> {
-		let Some(mut module) = try_module_from_path(path)? else {
-			return Ok(None);
-		};
-		if let Some(tokens) = self.tokens.get(&module_path(&module)) {
-			module.referent.options.tokens = tokens.clone();
-		}
-
-		Ok(Some(module))
 	}
 }
 

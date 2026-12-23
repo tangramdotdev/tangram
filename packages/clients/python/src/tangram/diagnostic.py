@@ -64,10 +64,10 @@ class Diagnostic(dict):
             return []
 
         @staticmethod
-        def without_location_and_tokens(data: DiagnosticData) -> DiagnosticData:
+        def without_location(data: DiagnosticData) -> DiagnosticData:
             output: DiagnosticData = {**data}
             if data.get("location") is not None:
-                output["location"] = Module.Location.Data.without_location_and_tokens(
+                output["location"] = Module.Location.Data.without_location(
                     data["location"]
                 )
             return output

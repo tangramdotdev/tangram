@@ -9,7 +9,7 @@ let socket = $local.url | str replace 'http+unix://' '' | url decode | path expa
 let data = { path: ('' | fill --character 'x' --width 2_097_152) }
 
 # The server rejects the object put with the CLI.
-let output = $data | to json --raw | tg object put --no-tokens --bytes --kind symlink | complete
+let output = $data | to json --raw | tg object put --bytes --kind symlink | complete
 failure $output 'the object put must fail'
 assert ($output.stderr | str contains 'the object is too large') 'the error must name the size limit'
 

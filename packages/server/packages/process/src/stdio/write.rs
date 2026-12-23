@@ -32,7 +32,6 @@ pub(crate) struct TryWriteProcessStdioLocalArg<'a> {
 	pub(crate) open: Option<String>,
 	pub(crate) stopper: Option<Stopper>,
 	pub(crate) streams: &'a [tg::process::stdio::Stream],
-	pub(crate) tokens: &'a [tg::authorization::Token],
 }
 
 struct WriteProcessStdioWithControlArg<'a> {
@@ -81,7 +80,6 @@ impl Component {
 				session,
 				&mut process,
 				&mut arg.location,
-				Some(&mut arg.tokens),
 				&arg.streams.clone(),
 			)
 			.await?
@@ -126,7 +124,6 @@ impl Component {
 						open,
 						stopper: session.context.stopper.clone(),
 						streams: &arg.streams,
-						tokens: arg.tokens.local_authorization(),
 					};
 					self.try_write_process_stdio_local(session, arg).await?
 				} else {
@@ -165,7 +162,6 @@ impl Component {
 				session,
 				id,
 				arg.location.as_ref(),
-				&arg.tokens,
 				tg::authorization::permission::process::Set::PARENT,
 			)
 			.await?
@@ -197,7 +193,6 @@ impl Component {
 			open,
 			stopper,
 			streams,
-			tokens,
 		} = arg;
 		let Some(tg::process::get::Output { data, location, .. }) = self
 			.try_get_process_local(
@@ -206,7 +201,6 @@ impl Component {
 				tangram_server_core::control::id(),
 				false,
 				false,
-				tokens,
 				None,
 				true,
 			)
@@ -225,7 +219,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Parent,
 		);
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
 			.authorize(resource, permission)
 			.await?
@@ -487,7 +481,6 @@ impl Component {
 			id: arg.id.clone(),
 			location: Some(location.clone().into()),
 			streams: arg.streams.clone(),
-			tokens: arg.tokens.for_location(&location),
 		};
 		let output = client
 			.try_write_process_stdio(process, arg, input)
@@ -522,15 +515,11 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.clone(),
-			region: region.clone(),
-		});
+
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: arg.id.clone(),
 			location: Some(tg::Location::Local(tg::location::Local { region }).into()),
 			streams: arg.streams.clone(),
-			tokens: arg.tokens.for_location(&location),
 		};
 		let output = client
 			.try_write_process_stdio(process, arg, input)

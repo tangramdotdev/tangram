@@ -929,7 +929,6 @@ impl Provider {
 			};
 			let options = tg::referent::Options {
 				location: output.location,
-				tokens: output.tokens,
 				..Default::default()
 			};
 			let target = tg::Referent::new(node, options);
@@ -1866,7 +1865,6 @@ impl Provider {
 		let arg = tg::read::Arg {
 			blob: file_handle.blob.clone(),
 			options,
-			tokens: tg::authorization::Tokens::default(),
 		};
 		let stream = self
 			.session()
@@ -4413,6 +4411,12 @@ impl Drop for PendingNodes<'_> {
 }
 
 impl tangram_server_vfs_core::Provider for Weak {
+	fn cache_subtree(&self, id: &tg::object::Id, expires_at: i64) {
+		if let Some(provider) = self.upgrade() {
+			provider.insert_expiration(id, expires_at);
+		}
+	}
+
 	fn set_principal(&self, principal: tg::Principal) {
 		if let Some(provider) = self.upgrade() {
 			provider.set_principal(principal);

@@ -13,7 +13,8 @@ async fn principal_self() -> tg::Result<()> {
 	let bytes = [7; 32];
 	std::fs::write(&secret_path, bytes)
 		.map_err(|error| tg::error!(!error, "failed to write the secret"))?;
-	let secret = tg::authorization::Secret::new(0, tg::authorization::Algorithm::HmacSha256, bytes);
+	let secret =
+		tg::authentication::Secret::new(0, tg::authentication::Algorithm::HmacSha256, bytes);
 	let root_token = "root";
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
@@ -38,16 +39,11 @@ async fn principal_self() -> tg::Result<()> {
 		.path()
 		.to_str()
 		.ok_or_else(|| tg::error!("invalid path"))?;
-	let (process, sandbox) = build(
-		&server,
-		root_token,
-		&["build", "--detach", "--no-tokens", path],
-	)
-	.await?;
+	let (process, sandbox) = build(&server, root_token, &["build", "--detach", path]).await?;
 	let (other, other_sandbox) = build(
 		&server,
 		root_token,
-		&["build", "--cached=false", "--detach", "--no-tokens", path],
+		&["build", "--cached=false", "--detach", path],
 	)
 	.await?;
 	assert_ne!(process, other);
@@ -122,7 +118,7 @@ async fn build(server: &Server, token: &str, args: &[&str]) -> tg::Result<(Strin
 }
 
 /// Sign an authentication token for the principal that expires in a minute.
-fn sign(secret: &tg::authorization::Secret, principal: token::Principal) -> tg::Result<String> {
+fn sign(secret: &tg::authentication::Secret, principal: token::Principal) -> tg::Result<String> {
 	let now = std::time::SystemTime::now()
 		.duration_since(std::time::UNIX_EPOCH)
 		.map_err(|error| tg::error!(!error, "failed to get the time"))?

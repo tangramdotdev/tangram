@@ -30,7 +30,6 @@ class DataArgObject(TypedDict, total=False):
 class WireOutput(TypedDict):
     data: SandboxData
     location: NotRequired[str | LocationObject | None]
-    tokens: NotRequired[dict[str, list[str]] | None]
 
 
 async def create_sandbox(client: Client, arg: DataArgObject) -> SandboxOutput:

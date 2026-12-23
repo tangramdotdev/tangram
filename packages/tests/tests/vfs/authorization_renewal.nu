@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Renewing a parent token refreshes cached descendants and graph symlink targets without a permission search.
+# Renewing parent permissions refreshes cached descendants and graph symlink targets without a permission search.
 
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
@@ -49,13 +49,13 @@ for io in $transports {
 	}
 
 	let command = tg build $module | str trim
-	let sandbox = tg sandbox create --no-tokens --no-network | referent node
+	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
 	success $output 'the process must read the artifacts through the VFS with permission searches disabled'
 	assert equal ($output.stdout | str trim) 'ok'
 	advance_time $local 6sec
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
-	success $output 'renewed tokens must authorize cached graph descendants'
+	success $output 'renewed permissions must authorize cached graph descendants'
 	assert equal ($output.stdout | str trim) 'ok'
 	server stop $local
 }

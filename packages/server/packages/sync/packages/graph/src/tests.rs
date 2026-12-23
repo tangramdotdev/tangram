@@ -4,130 +4,6 @@ use {
 };
 
 #[test]
-fn local_authorization_sync_token_collection_scales() {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let root_id: tg::object::Id = tg::blob::Id::new(&0_usize.to_le_bytes()).into();
-	let body = tg::authorization::Body {
-		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		)],
-		resource: root_id.into(),
-		root: None,
-		subject: Some(tg::authorization::Subject::Root),
-		sync: Some(tg::sync::Id::new()),
-	};
-	let sync = tg::authorization::Token::sign(body, &key).unwrap();
-	let required = tg::authorization::permission::Set::Object(
-		tg::authorization::permission::object::Set::NODE,
-	);
-	let count = 4096_usize;
-	let arg = tg::sync::Arg::default();
-	let mut graph = Graph::new(&arg, false);
-	let mut expected = Vec::new();
-	let mut last = None;
-	for index in 0..count {
-		let id: tg::object::Id = tg::blob::Id::new(&index.to_le_bytes()).into();
-		let body = tg::authorization::Body {
-			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: id.clone().into(),
-			root: None,
-			subject: None,
-			sync: None,
-		};
-		let token = tg::authorization::Token::sign(body, &key).unwrap();
-		let mut tokens = vec![token.clone()];
-		if index == 0 {
-			tokens.push(sync.clone());
-		}
-		let parents = index
-			.checked_sub(1)
-			.map(super::Parent::Object)
-			.into_iter()
-			.collect();
-		let node = super::ObjectNode {
-			local_permissions: Some(required),
-			local_tokens: tokens,
-			parents,
-			..Default::default()
-		};
-		graph
-			.nodes
-			.insert(id.clone().into(), super::Node::Object(node));
-		expected = vec![token, sync.clone()];
-		last = Some(id);
-	}
-	let id = last.unwrap();
-	tg::authorization::tokens::normalize(&mut expected, Some(&id.clone().into()));
-	let started = std::time::Instant::now();
-	for _ in 0..16 {
-		let authorization = graph.get_object_local_authorization(&id, required);
-		assert_eq!(authorization.permissions, required);
-		assert_eq!(authorization.tokens, expected);
-	}
-	let elapsed = started.elapsed();
-	eprintln!("authorized 16 requests across {count} ancestors in {elapsed:?}");
-	assert!(
-		elapsed < std::time::Duration::from_secs(1),
-		"collecting ancestor sync tokens took {elapsed:?}"
-	);
-}
-
-#[test]
-fn ancestor_token_collection_scales() {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	for count in [64_usize, 256, 1024] {
-		let arg = tg::sync::Arg::default();
-		let mut graph = Graph::new(&arg, false);
-		let mut expected = Vec::new();
-		let mut last = None;
-		for index in 0..count {
-			let id: tg::Id = tg::blob::Id::new(&index.to_le_bytes()).into();
-			let body = tg::authorization::Body {
-				expires_at: i64::MAX,
-				permissions: vec![tg::authorization::Permission::Object(
-					tg::authorization::permission::object::Permission::Subtree,
-				)],
-				resource: id.clone(),
-				root: None,
-				subject: None,
-				sync: None,
-			};
-			let token = tg::authorization::Token::sign(body, &key).unwrap();
-			expected.push(token.clone());
-			let tokens = vec![token];
-			let parents = index
-				.checked_sub(1)
-				.map(super::Parent::Object)
-				.into_iter()
-				.collect();
-			let node = super::ObjectNode {
-				local_tokens: tokens.clone(),
-				parents,
-				remote_tokens: tokens,
-				..Default::default()
-			};
-			graph.nodes.insert(id.clone(), super::Node::Object(node));
-			last = Some(id);
-		}
-		expected.sort_by_cached_key(ToString::to_string);
-		let id = last.unwrap();
-		let started = std::time::Instant::now();
-		assert_eq!(graph.get_node_local_tokens(&id), expected);
-		let elapsed = started.elapsed();
-		eprintln!("collected {count} ancestor tokens in {elapsed:?}");
-		assert!(
-			elapsed < std::time::Duration::from_secs(5),
-			"collecting ancestor tokens took {elapsed:?}"
-		);
-		assert_eq!(graph.get_node_remote_tokens(&id), expected);
-	}
-}
-
-#[test]
 fn inline_command_objects_are_distinct_process_children() {
 	for count in [0, 2] {
 		let id = tg::process::Id::new();
@@ -214,56 +90,6 @@ fn received_object_is_not_stored_until_written() {
 	graph.update_object_local(update);
 	assert!(graph.get_object_local_availability(&id).subtree);
 	assert!(graph.end_local());
-}
-
-#[test]
-fn lifted_authorization_tokens_for_sync_follow_attachment_ancestors() {
-	let ids = [
-		b"directory".as_slice(),
-		b"first",
-		b"second",
-		b"first contents",
-		b"second contents",
-	]
-	.map(|seed| tg::object::Id::from(tg::blob::Id::new(seed)));
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let mut tokens = Vec::from_fn(3, |_| {
-		let body = tg::authorization::Body {
-			expires_at: i64::MAX,
-			permissions: vec![tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			)],
-			resource: ids[0].clone().into(),
-			root: None,
-			subject: Some(tg::authorization::Subject::Root),
-			sync: Some(tg::sync::Id::new()),
-		};
-		tg::authorization::Token::sign(body, &key).unwrap()
-	});
-	tokens.sort_by_cached_key(ToString::to_string);
-	let arg = tg::sync::Arg::default();
-	let mut graph = Graph::new(&arg, false);
-	update_object(&mut graph, &ids[0], &ids[1..3]);
-	update_object(&mut graph, &ids[1], &ids[3..4]);
-	update_object(&mut graph, &ids[2], &ids[4..5]);
-	graph.update_object_tokens(&ids[0], &tokens, &tokens);
-	for id in &ids {
-		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), tokens);
-		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), tokens);
-	}
-	let mut graph = Graph::new(&arg, false);
-	update_object(&mut graph, &ids[1], &ids[3..4]);
-	update_object(&mut graph, &ids[2], &ids[4..5]);
-	graph.update_object_tokens(&ids[1], &tokens, &tokens);
-	graph.update_object_tokens(&ids[3], &tokens, &tokens);
-	for id in [&ids[1], &ids[3]] {
-		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), tokens);
-		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), tokens);
-	}
-	for id in [&ids[2], &ids[4]] {
-		assert_eq!(graph.get_node_local_tokens(&id.clone().into()), Vec::new());
-		assert_eq!(graph.get_node_remote_tokens(&id.clone().into()), Vec::new());
-	}
 }
 
 #[test]
@@ -431,50 +257,6 @@ fn dependency_facts_reject_revisions() {
 			.is_err()
 		);
 	}
-}
-
-#[test]
-fn location_tokens_follow_ancestors() {
-	let key = tg::authorization::Secret::generate(0, tg::authorization::Algorithm::Blake3);
-	let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
-	let child = tg::object::Id::from(tg::blob::Id::new(b"child"));
-	let other = tg::object::Id::from(tg::blob::Id::new(b"other"));
-	let body = tg::authorization::Body {
-		expires_at: i64::MAX,
-		permissions: vec![tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		)],
-		resource: parent.clone().into(),
-		root: None,
-		subject: None,
-		sync: None,
-	};
-	let token = tg::authorization::Token::sign(body, &key).unwrap();
-	let remote = tg::Location::Remote(tg::location::Remote {
-		name: "a".to_owned(),
-		region: None,
-	});
-	let mut tokens = tg::authorization::Tokens::default();
-	tokens.insert_authorization(remote.clone(), token.clone());
-	let root = tg::Referent::with_node_and_tokens(tg::Selector::Id(parent.clone().into()), tokens);
-	let arg = tg::sync::Arg {
-		roots: vec![root],
-		..Default::default()
-	};
-	let mut graph = Graph::new(&arg, false);
-
-	// The root has its tokens before it is in the graph.
-	let tokens = graph.get_node_location_tokens(&parent.clone().into());
-	assert_eq!(tokens.authorization(&remote), std::slice::from_ref(&token));
-
-	// A child inherits the tokens of the root, and an unrelated node does not.
-	graph.update_object_remote(false, &parent, None, None, None);
-	graph.update_object_remote(false, &child, Some(parent.clone().into()), None, None);
-	graph.update_object_remote(false, &other, None, None, None);
-	let tokens = graph.get_node_location_tokens(&child.into());
-	assert_eq!(tokens.authorization(&remote), std::slice::from_ref(&token));
-	assert_eq!(tokens.local_authorization(), []);
-	assert!(graph.get_node_location_tokens(&other.into()).is_empty());
 }
 
 #[test]
@@ -679,9 +461,9 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 	let mut graph = Graph::new(&arg, false);
 	let id = tg::object::Id::from(tg::file::Id::new(b"object"));
 	let output = Output::Object(ObjectOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		storage: tg::object::storage::Set::NODE,
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&id.clone().into(), &output)
@@ -689,9 +471,9 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 	assert!(!graph.get_object_local_availability(&id).subtree);
 
 	let output = Output::Object(ObjectOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::empty(),
 		storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&id.clone().into(), &output)
@@ -699,9 +481,9 @@ fn object_control_updates_keep_storage_and_permissions_independent() {
 	assert!(graph.get_object_local_availability(&id).subtree);
 
 	let output = Output::Object(ObjectOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::empty(),
 		storage: tg::object::storage::Set::empty(),
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&id.clone().into(), &output)
@@ -716,11 +498,11 @@ fn process_control_updates_merge_individual_fields() {
 	let mut graph = Graph::new(&arg, false);
 	let id = tg::process::Id::new();
 	let output = Output::Process(ProcessOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::process::Set::NODE_LOG_OBJECTS,
 		storage: tg::process::storage::Set::NODE
 			| tg::process::storage::Set::NODE_LOG_OBJECTS
 			| tg::process::storage::Set::NODE_OUTPUT_OBJECTS,
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&id.clone().into(), &output)
@@ -730,9 +512,9 @@ fn process_control_updates_merge_individual_fields() {
 	assert!(!availability.node_output_objects);
 
 	let output = Output::Process(ProcessOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::process::Set::NODE_ERROR_OBJECTS,
 		storage: tg::process::storage::Set::NODE | tg::process::storage::Set::NODE_ERROR_OBJECTS,
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&id.clone().into(), &output)
@@ -754,23 +536,23 @@ fn control_responses_preserve_storage_and_permissions_on_the_wire() {
 	use tg::sync::service::{ObjectOutput, Output, ProcessOutput};
 	let outputs = [
 		Output::Object(ObjectOutput {
+			grants: Vec::new(),
 			permissions: tg::authorization::permission::object::Set::empty(),
 			storage: tg::object::storage::Set::empty(),
-			tokens: Vec::new(),
 		}),
 		Output::Object(ObjectOutput {
+			grants: Vec::new(),
 			permissions: tg::authorization::permission::object::Set::SUBTREE,
 			storage: tg::object::storage::Set::NODE,
-			tokens: Vec::new(),
 		}),
 		Output::Process(ProcessOutput {
+			grants: Vec::new(),
 			permissions: tg::authorization::permission::process::Set::all(),
 			storage: tg::process::storage::Set::NODE
 				| tg::process::storage::Set::NODE_COMMAND_OBJECTS
 				| tg::process::storage::Set::NODE_ERROR_OBJECTS
 				| tg::process::storage::Set::SUBTREE_LOG_OBJECTS
 				| tg::process::storage::Set::SUBTREE_OUTPUT_OBJECTS,
-			tokens: Vec::new(),
 		}),
 	];
 	for output in outputs {
@@ -817,6 +599,7 @@ fn control_requirements_are_independent_in_either_order() {
 		);
 		for stored in [storage_first, !storage_first] {
 			let output = Output::Object(ObjectOutput {
+				grants: Vec::new(),
 				permissions: if stored {
 					tg::authorization::permission::object::Set::empty()
 				} else {
@@ -827,7 +610,6 @@ fn control_requirements_are_independent_in_either_order() {
 				} else {
 					tg::object::storage::Set::empty()
 				},
-				tokens: Vec::new(),
 			});
 			graph
 				.update_node_local_service_output(&node, &output)
@@ -1001,9 +783,9 @@ fn permissions_aggregate_without_storage() {
 			.is_none()
 	);
 	let output = Output::Object(ObjectOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		storage: tg::object::storage::Set::empty(),
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&child.into(), &output)
@@ -1732,7 +1514,6 @@ fn a_shared_tag_forwards_new_goals_to_its_target_once() {
 		specifier: "tag".parse().unwrap(),
 		target: target.clone(),
 		target_included: true,
-		tokens: Vec::new(),
 	};
 	graph
 		.update_node_local_message(tg::sync::PutNodeMessage::Tag(message))

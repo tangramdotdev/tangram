@@ -32,7 +32,6 @@ type TagTasks = tangram_futures::task::Map<
 struct ObjectKey {
 	id: tg::object::Id,
 	location: Option<tg::location::Arg>,
-	tokens: tg::authorization::Tokens,
 }
 
 #[derive(Clone)]
@@ -136,18 +135,15 @@ impl Component {
 		id: &tg::object::Id,
 		options: &mut ObjectOptions,
 	) -> tg::Result<Option<ObjectOutput>> {
-		let tokens = options.tokens_for_object(id);
 		let key = ObjectKey {
 			id: id.clone(),
 			location: options.location.clone(),
-			tokens,
 		};
 
 		// Return a cached result if one is available.
 		if let Some(output) = prefetch.objects.get(&key).map(|value| value.clone()) {
 			if let Some(output) = &output {
 				Self::checkin_solve_record_object_observation(graph, next, id, output);
-				options.update_from_output(&output.output);
 			}
 			return Ok(output);
 		}
@@ -158,7 +154,6 @@ impl Component {
 			.await?;
 		if let Some(output) = &output {
 			Self::checkin_solve_record_object_observation(graph, next, id, output);
-			options.update_from_output(&output.output);
 		}
 
 		Ok(output)
@@ -183,11 +178,9 @@ impl Component {
 		id: &tg::object::Id,
 		options: ObjectOptions,
 	) -> tangram_futures::task::Shared<tg::Result<Option<ObjectOutput>>, ()> {
-		let tokens = options.tokens_for_object(id);
 		let key = ObjectKey {
 			id: id.clone(),
 			location: options.location,
-			tokens,
 		};
 		prefetch.object_tasks.get_or_spawn(key.clone(), {
 			let component = self.clone();
@@ -225,7 +218,6 @@ impl Component {
 		let arg = tg::object::get::Arg {
 			location: key.location.clone(),
 			metadata: true,
-			tokens: key.tokens.clone(),
 			..Default::default()
 		};
 		let output = session
@@ -252,12 +244,10 @@ impl Component {
 		let requires_solving =
 			Self::checkin_solve_metadata_requires_solving(output.metadata.as_ref());
 		if requires_solving && prefetch.prefetched_objects.insert(key.id.clone()) {
-			let mut options = ObjectOptions {
-				children: None,
+			let options = ObjectOptions {
 				location: key.location.clone(),
-				tokens: key.tokens.clone(),
 			};
-			options.update_from_output(&output);
+
 			match data.as_ref() {
 				tg::object::Data::Directory(tg::directory::Data::Pointer(pointer))
 				| tg::object::Data::File(tg::file::Data::Pointer(pointer))

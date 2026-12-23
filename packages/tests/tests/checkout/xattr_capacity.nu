@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Increasing dependency counts must not let optional tokens crowd out required module and lock xattrs.
+# Increasing dependency counts must preserve required module and lock xattrs.
 
 let local = server spawn
 let tmp = mktemp --directory

@@ -27,7 +27,7 @@ let run = job spawn {
 	let id = job id
 	let output = ^bash -e -o pipefail -c '
 		exec 3<>"$1"
-		tg run --no-tokens --sandbox --stdin inherit --stdout inherit --stderr inherit --executable /bin/sh -- -ec "$3" <&3 | {
+		tg run --sandbox --stdin inherit --stdout inherit --stderr inherit --executable /bin/sh -- -ec "$3" <&3 | {
 			read -r line
 			printf "%s\n" "$line" > "$2"
 			cat

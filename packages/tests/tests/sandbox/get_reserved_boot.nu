@@ -20,8 +20,8 @@ let path = artifact {
 let command = tg build $path | str trim
 
 # Create a sandbox, run a process in it, and stop it.
-let sandbox = tg sandbox create --wait --no-tokens | referent node
-success (tg run --no-tokens $'--sandbox=($sandbox)' $command | complete) "the process should succeed"
+let sandbox = tg sandbox create --wait | referent node
+success (tg run $'--sandbox=($sandbox)' $command | complete) "the process should succeed"
 tg sandbox stop --wait $sandbox
 
 # Start the sandbox without waiting, and hold the offer of its next boot at the runner.

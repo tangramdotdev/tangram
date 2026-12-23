@@ -12,12 +12,12 @@ impl Project {
 
 	pub(super) fn definition(&self, arg: &definition::Arg) -> tg::Result<definition::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let position = position(arg.position);
 			let output = service
 				.provide_definition(context, &uri, position)
 				.map_err(|error| tg::error!(!error, "failed to get the javascript definitions"))?;
-			let locations = self.definition_locations(output)?;
+			let locations = Self::definition_locations(output)?;
 			let output = definition::Output { locations };
 
 			Ok(output)
@@ -26,12 +26,12 @@ impl Project {
 
 	pub(super) fn type_definition(&self, arg: &definition::Arg) -> tg::Result<definition::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let position = position(arg.position);
 			let output = service
 				.provide_type_definition(context, &uri, position)
 				.map_err(|error| tg::error!(!error, "failed to get the javascript definitions"))?;
-			let locations = self.definition_locations(output)?;
+			let locations = Self::definition_locations(output)?;
 			let output = definition::Output { locations };
 
 			Ok(output)
@@ -39,7 +39,6 @@ impl Project {
 	}
 
 	pub(super) fn definition_locations(
-		&self,
 		output: native::LocationOrLocationsOrDefinitionLinksOrNull,
 	) -> tg::Result<Option<Vec<tg::module::data::Location>>> {
 		let locations = output
@@ -60,7 +59,7 @@ impl Project {
 			.map(|locations| {
 				locations
 					.into_iter()
-					.map(|location| self.location(&location))
+					.map(|location| Self::location(&location))
 					.collect()
 			})
 			.transpose()?;

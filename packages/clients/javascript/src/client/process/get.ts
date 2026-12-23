@@ -6,7 +6,6 @@ export namespace Get {
 	export type Arg = {
 		location?: tg.Location.Arg | null;
 		metadata?: boolean;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 
 	export type Output = {
@@ -15,7 +14,6 @@ export namespace Get {
 		location?: tg.Location | null;
 		metadata?: unknown;
 		permissions: Array<string>;
-		tokens?: tg.Authorization.Tokens.Data | null;
 	};
 }
 
@@ -51,7 +49,6 @@ export async function tryGetProcess(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 		metadata: arg?.metadata ?? false,
-		tokens: arg?.tokens ?? {},
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status === 404) {

@@ -13,7 +13,7 @@ let persist = checkpoint watch scheduler.sandbox.persist
 let url = $server.url
 let create = job spawn {
 	let id = job id
-	tg --url $url sandbox create --no-tokens | complete | job send --tag $id 0
+	tg --url $url sandbox create | complete | job send --tag $id 0
 }
 checkpoint wait $persist | ignore
 

@@ -21,7 +21,6 @@ class Wait:
     class Arg(TypedDict):
         lease: NotRequired[str | None]
         location: NotRequired[LocationArgObject | None]
-        tokens: NotRequired[dict[str, list[str]] | None]
 
 
 async def wait_process(
@@ -82,7 +81,6 @@ async def wait_process_once(client: "Client", id, arg):
             "location": None
             if arg.get("location") is None
             else LocationArg.to_data_string(arg["location"]),
-            "tokens": {} if arg.get("tokens") is None else arg["tokens"],
         }
     )
     response = await client.send_with_retry(request)

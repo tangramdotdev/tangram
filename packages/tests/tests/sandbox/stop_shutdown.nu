@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let sandbox = tg sandbox create --no-tokens | referent node
+let sandbox = tg sandbox create | referent node
 
 # Interrupt the server as `tangram server stop` does, then start it again.
 kill --signal 2 $local.pid

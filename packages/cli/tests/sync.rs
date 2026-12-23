@@ -18,8 +18,7 @@ enum Scenario {
 }
 
 #[tokio::test]
-async fn a_missing_object_rechecks_the_token_subject_after_indexing_on_the_same_sync()
--> tg::Result<()> {
+async fn a_missing_object_rechecks_the_subject_after_indexing_on_the_same_sync() -> tg::Result<()> {
 	verify(Scenario::Missing).await?;
 	Ok(())
 }
@@ -75,11 +74,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let root = Some("root");
 	let alice = server.login("alice").await?;
-	let bob = server.login("bob").await?;
+
 	let client = server.client()?;
 	let subject = alice.user.id.to_string();
 	let alice = client.session(&tg::Context::new(Some(alice.token)));
-	let bob = client.session(&tg::Context::new(Some(bob.token)));
+
 	server.tg(root, ["index", "--database"]).await?;
 	let write = server
 		.watch_checkpoint(root, "index.write", serde_json::json!({}))
@@ -97,18 +96,15 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 		..Default::default()
 	};
 	let (mut sender, receiver) = mpsc::unbounded();
-	let (mut header, mut stream) = match alice.sync(arg, receiver.boxed()).await? {
+	let (header, mut stream) = match alice.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
-	let token = header.tokens.remove(&id.clone().into()).unwrap();
-
-	// Bob has only the token from the sync header.
+	// Alice can use the cached permission while her upload is in progress.
 	let arg = tg::object::get::Arg {
-		tokens: tg::authorization::Tokens::with_authorization([token.clone()]),
 		..Default::default()
 	};
-	let read = bob.try_get_object(&id, arg);
+	let read = alice.try_get_object(&id, arg);
 	tokio::pin!(read);
 
 	// Give Alice access through the file without ever sending its blob through the sync.
@@ -116,9 +112,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 		server
 			.unwatch_checkpoint(root, "index.write", write)
 			.await?;
-		let file = server
-			.tg(root, ["put", "--no-tokens", r#"tg.file("contents")"#])
-			.await?;
+		let file = server.tg(root, ["put", r#"tg.file("contents")"#]).await?;
 		server
 			.tg(root, ["grant", &subject, "object_subtree", &file])
 			.await?;
@@ -225,15 +219,15 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			.await?;
 		// Bob cannot send the blob and relies on Alice's permission from the previous connection.
 		if matches!(scenario, Scenario::Missing) {
-			let mut get = tg::sync::Root::new(tg::Referent::with_node(selector));
-			get.tokens.insert_local_authorization(token);
+			let get = tg::sync::Root::new(tg::Referent::with_node(selector));
+
 			let arg = tg::sync::Arg {
 				get: vec![get],
 				sync: Some(tg::sync::Join::Sync(header.sync.unwrap())),
 				..Default::default()
 			};
 			let (sender, receiver) = mpsc::unbounded();
-			let (_, mut stream) = match bob.sync(arg, receiver.boxed()).await? {
+			let (_, mut stream) = match alice.sync(arg, receiver.boxed()).await? {
 				ControlFlow::Break(output) => output,
 				ControlFlow::Continue(error) => return Err(error),
 			};
@@ -246,7 +240,6 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 					let missing = tg::sync::PutMissingMessage {
 						selector: request.selector,
 						subject: request.subject,
-						tokens: Vec::new(),
 					};
 					sender
 						.unbounded_send(Ok(Message::Put(PutMessage::Missing(missing))))
@@ -330,8 +323,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 }
 
 #[tokio::test]
-async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits() -> tg::Result<()>
-{
+async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"advanced": { "checkpoints": true },
@@ -346,10 +338,10 @@ async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits
 		.tg(Some(&alice.token), ["put", r#"tg.blob("private")"#])
 		.await?
 		.parse::<tg::Referent<tg::object::Id>>()?;
-	assert_ne!(blob.local_tokens(), &[]);
+
 	server.tg(root, ["index", "--database"]).await?;
 
-	// Request the private blob without Alice's token.
+	// Request the private blob as Bob.
 	let selector = tg::Selector::Id(blob.node.clone().into());
 	let arg = tg::sync::Arg {
 		get: vec![tg::sync::Root::new(tg::Referent::with_node(selector))],
@@ -372,14 +364,25 @@ async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits
 	let missing = tg::sync::PutMissingMessage {
 		selector: request.selector,
 		subject: request.subject,
-		tokens: Vec::new(),
 	};
 	sender
 		.unbounded_send(Ok(Message::Put(PutMessage::Missing(missing))))
 		.unwrap();
 	server.wait_checkpoint(root, name, wait).await?;
 
-	// Both roots must complete with Alice's token before the first check can resume.
+	// Grant Bob access before submitting the second root.
+	server
+		.tg(
+			root,
+			[
+				"grant",
+				&bob.user.id.to_string(),
+				"object_subtree",
+				&blob.node.to_string(),
+			],
+		)
+		.await?;
+	server.tg(root, ["index", "--database"]).await?;
 	let message = tg::sync::PutRootMessage {
 		availability: tg::object::Availability { subtree: true },
 		id: blob.node,
@@ -388,7 +391,6 @@ async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits
 		priority: tg::sync::Priority::Normal,
 		public: false,
 		sequence: 1,
-		tokens: blob.options.tokens,
 	};
 	sender
 		.unbounded_send(Ok(Message::Put(PutMessage::Root(message))))
@@ -396,6 +398,7 @@ async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits
 	sender
 		.unbounded_send(Ok(Message::Put(PutMessage::EndRoots)))
 		.unwrap();
+	server.unwatch_checkpoint(root, name, wait).await?;
 	let mut sequences = Vec::new();
 	while sequences.len() < 2 {
 		match tokio::time::timeout(Duration::from_secs(5), stream.next())
@@ -413,7 +416,6 @@ async fn a_later_root_proves_a_missing_object_while_the_first_verification_waits
 	}
 	sequences.sort_unstable();
 	assert_eq!(sequences, [0, 1]);
-	server.unwatch_checkpoint(root, name, wait).await?;
 	drop(sender);
 	drop(stream);
 	server.stop().await?;

@@ -30,7 +30,7 @@ let path = artifact {
 let start = checkpoint watch runner.process.start
 let root = tg build --detach --verbose $path | from json | get process
 checkpoint wait $start | ignore
-tg sandbox create --no-tokens | ignore
+tg sandbox create | ignore
 checkpoint unwatch $start
 
 let output = timeout 30s tg wait $root | complete

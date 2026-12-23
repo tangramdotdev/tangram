@@ -26,7 +26,7 @@ with socket.socket() as listener:
         connection.recv(4)
         connection.sendall(b"hello")
 '
-	let process = tg spawn --no-tokens $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script | referent node
+	let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script | referent node
 	let output = timeout 30s tg log --no-timeout --length 6 $process | complete
 	success $output 'the configured sandbox should start its listener'
 	assert equal $output.stdout "ready\n"
@@ -64,7 +64,7 @@ for backend in $backends {
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     print(listener.getsockname()[1])' | str trim
-		let args = [--no-tokens --no-ttl --cpu 1 --memory 268435456 --storage-min 134217728 --storage 134217728 --hostname configured --network --port $'127.0.0.1:($port):8080' --mount $'($source):/target,ro'] | append $mounts
+		let args = [--no-ttl --cpu 1 --memory 268435456 --storage-min 134217728 --storage 134217728 --hostname configured --network --port $'127.0.0.1:($port):8080' --mount $'($source):/target,ro'] | append $mounts
 
 		# Make the warm sandbox's resolv.conf a directory before configuration, so writing it fails after binding the published port and cold fallback can succeed.
 		let configure = checkpoint watch runner.sandbox.pool.configure

@@ -11,14 +11,6 @@ pub(super) fn initial<T>(
 	let tg::Availability::Object(availability) = &root.availability else {
 		unreachable!();
 	};
-	let mut tokens = root.tokens.clone();
-	if root
-		.principal
-		.as_ref()
-		.is_none_or(|value| value == principal)
-	{
-		tokens.inherit(&arg.root_tokens(&tg::Selector::Id(id.clone().into())));
-	}
 
 	tg::sync::PutRootMessage {
 		availability: availability.clone(),
@@ -28,7 +20,6 @@ pub(super) fn initial<T>(
 		priority: root.priority,
 		public: arg.public || root.public,
 		sequence,
-		tokens,
 	}
 }
 
@@ -44,6 +35,5 @@ pub(super) fn submitted(
 		priority: root.priority,
 		public: root.public,
 		sequence,
-		tokens: root.node.options.tokens,
 	}
 }

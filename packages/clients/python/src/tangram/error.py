@@ -88,7 +88,6 @@ class ErrorConstructorArg(TypedDict, total=False):
     id: str
     object: ErrorObjectValue
     stored: bool
-    tokens: dict[str, list[str]] | None
 
 
 class Error(Object, Exception):
@@ -108,11 +107,7 @@ class Error(Object, Exception):
             value = constructor.get("object", value)
             options = {
                 **options,
-                **{
-                    key: constructor[key]
-                    for key in ("id", "tokens")
-                    if key in constructor
-                },
+                **{key: constructor[key] for key in ("id",) if key in constructor},
             }
             stored = constructor.get("stored", stored)
             message = None
@@ -517,39 +512,33 @@ class ErrorDataNamespace:
         return children
 
     @staticmethod
-    def without_location_and_tokens(data) -> ErrorData:
+    def without_location(data) -> ErrorData:
         output: ErrorData = {**data}
         if data.get("diagnostics") is not None:
             output["diagnostics"] = [
-                Diagnostic.Data.without_location_and_tokens(item)
-                for item in data["diagnostics"]
+                Diagnostic.Data.without_location(item) for item in data["diagnostics"]
             ]
         if data.get("location") is not None:
-            output["location"] = ErrorDataLocation.without_location_and_tokens(
-                data["location"]
-            )
+            output["location"] = ErrorDataLocation.without_location(data["location"])
         source = data.get("source")
         if source is not None:
             referent = (
                 Referent.from_data_string(source)
                 if isinstance(source, str)
                 else Referent.from_data(source)
-            ).without_location_and_tokens()
+            ).without_location()
             if isinstance(source, str):
                 output["source"] = referent.to_data_string()
             else:
                 if not isinstance(source["node"], str):
                     referent = cast("Referent[ErrorData | str]", referent)
-                    referent.node = ErrorDataNamespace.without_location_and_tokens(
-                        source["node"]
-                    )
+                    referent.node = ErrorDataNamespace.without_location(source["node"])
                 output["source"] = cast(
                     "ReferentData[ErrorData | str]", referent.to_data()
                 )
         if data.get("stack") is not None:
             output["stack"] = [
-                ErrorDataLocation.without_location_and_tokens(item)
-                for item in data["stack"]
+                ErrorDataLocation.without_location(item) for item in data["stack"]
             ]
         return output
 
@@ -560,8 +549,8 @@ class ErrorDataLocation:
         return ErrorDataFile.children(data["file"])
 
     @staticmethod
-    def without_location_and_tokens(data) -> ErrorLocationData:
-        return {**data, "file": ErrorDataFile.without_location_and_tokens(data["file"])}
+    def without_location(data) -> ErrorLocationData:
+        return {**data, "file": ErrorDataFile.without_location(data["file"])}
 
 
 class ErrorDataFile:
@@ -570,11 +559,11 @@ class ErrorDataFile:
         return Module.Data.children(data["value"]) if data["kind"] == "module" else []
 
     @staticmethod
-    def without_location_and_tokens(data: ErrorFileData) -> ErrorFileData:
+    def without_location(data: ErrorFileData) -> ErrorFileData:
         if data["kind"] == "module":
             return {
                 **data,
-                "value": Module.Data.without_location_and_tokens(data["value"]),
+                "value": Module.Data.without_location(data["value"]),
             }
         return {**data}
 

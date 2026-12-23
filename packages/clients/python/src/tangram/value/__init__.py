@@ -9,7 +9,7 @@ import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, TypeGuard, cast, final
 
-from .. import _native, authorization
+from .. import _native
 from ..module import Module
 from ..mutation import UNSET as UNSET
 from ..mutation import Mutation
@@ -310,11 +310,6 @@ class Value:
             Object.inherit_location(object_, location)
 
     @staticmethod
-    def inherit_tokens(value: ValueType, tokens: dict[str, list[str]]) -> None:
-        for object_ in Value.objects(value):
-            object_._inherit_tokens(tokens)
-
-    @staticmethod
     async def store(value: ValueType, client: Client | None = None) -> None:
         if client is None:
             from ..client import client
@@ -390,25 +385,25 @@ class Value:
             return []
 
         @staticmethod
-        def without_location_and_tokens(data: ValueData) -> ValueData:
+        def without_location(data: ValueData) -> ValueData:
             if isinstance(data, list):
-                return [Value.Data.without_location_and_tokens(value) for value in data]
+                return [Value.Data.without_location(value) for value in data]
             if data is None or isinstance(data, (bool, int, float, str)):
                 return data
             if data["kind"] == "map":
                 value = {
-                    key: Value.Data.without_location_and_tokens(value)
+                    key: Value.Data.without_location(value)
                     for key, value in data["value"].items()
                 }
             elif data["kind"] == "object":
                 referent = Referent.from_data_string(data["value"])
-                value = referent.without_location_and_tokens().to_data_string()
+                value = referent.without_location().to_data_string()
             elif data["kind"] == "mutation":
-                value = Mutation.Data.without_location_and_tokens(data["value"])
+                value = Mutation.Data.without_location(data["value"])
             elif data["kind"] == "module":
-                value = Module.Data.without_location_and_tokens(data["value"])
+                value = Module.Data.without_location(data["value"])
             elif data["kind"] == "template":
-                value = Template.Data.without_location_and_tokens(data["value"])
+                value = Template.Data.without_location(data["value"])
             else:
                 return cast(ValueData, dict(data))
             return cast(ValueData, {**data, "value": value})
@@ -424,7 +419,7 @@ async def _store_states(states, client):
             raise ValueError("expected the object to be loaded")
         from ..object import Object
 
-        data = Object.Data.without_location_and_tokens(Object.to_data(state))
+        data = Object.Data.without_location(Object.to_data(state))
         data = json.loads(_native.normalize_object(json.dumps(data)))
         id_ = _native.object_id(json.dumps(data))
         state._id = id_
@@ -451,9 +446,5 @@ async def _store_states(states, client):
             raise ValueError("invalid object batch output")
     for states, node in zip(state_groups, nodes):
         for state in states:
-            tokens = authorization.Tokens.Data.clone(node.options.get("tokens"))
-            state.tokens = authorization.Tokens.Data.inherit(
-                tokens, state.tokens, state.id
-            )
             state._location = node.options.get("location")
             state._stored = True

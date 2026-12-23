@@ -89,7 +89,6 @@ class DirectoryConstructorArg(TypedDict, total=False):
     id: str
     object: DirectoryValue
     stored: Required[bool]
-    tokens: dict[str, list[str]] | None
 
 
 class Directory(Object):
@@ -117,9 +116,7 @@ class Directory(Object):
             key in entries for key in ("object", "id", "stored")
         ):
             arg = entries
-            super().__init__(
-                arg.get("object"), id=arg.get("id"), tokens=arg.get("tokens")
-            )
+            super().__init__(arg.get("object"), id=arg.get("id"))
             self._stored = arg["stored"]
             return
         if entries is not None:
@@ -345,7 +342,7 @@ class Directory(Object):
                     else:
                         artifact = edge
                     Object.inherit_location(artifact, self.state.location)
-                    Object.inherit_tokens(artifact, self.state.tokens)
+
                     yield name, cast(ArtifactValue, artifact)
             else:
                 for child in node["children"]:
@@ -353,7 +350,7 @@ class Directory(Object):
                         child["directory"], graph, client
                     )
                     child_directory.state.inherit_location(self.state.location)
-                    child_directory.state.inherit_tokens(self.state.tokens)
+
                     async for entry in child_directory._iterate(client):
                         yield entry
         elif "entries" in object_:
@@ -365,7 +362,7 @@ class Directory(Object):
                 else:
                     artifact = edge
                 Object.inherit_location(artifact, self.state.location)
-                Object.inherit_tokens(artifact, self.state.tokens)
+
                 yield name, cast(ArtifactValue, artifact)
         else:
             for child in object_["children"]:
@@ -373,7 +370,7 @@ class Directory(Object):
                     child["directory"], client
                 )
                 child_directory.state.inherit_location(self.state.location)
-                child_directory.state.inherit_tokens(self.state.tokens)
+
                 async for entry in child_directory._iterate(client):
                     yield entry
 

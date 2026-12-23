@@ -16,7 +16,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let arg = tg::group::members::add::Arg {
 		location: args.location.get_for_options(&args.group),
 		member: args.member.clone(),
-		tokens: args.group.options.tokens,
 	};
 	client
 		.add_group_member(&args.group.node, arg)

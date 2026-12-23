@@ -164,9 +164,9 @@ fn graph_notifies_ancestors_and_inherited_children_without_retaining_control() {
 	while receiver.try_recv().is_ok() {}
 	let child: tg::object::Id = child.into();
 	let output = protocol::Output::Object(protocol::ObjectOutput {
+		grants: Vec::new(),
 		permissions: tg::authorization::permission::object::Set::SUBTREE,
 		storage: tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
-		tokens: Vec::new(),
 	});
 	graph
 		.update_node_local_service_output(&child.clone().into(), &output)

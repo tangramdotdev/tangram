@@ -7,14 +7,14 @@ let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
 let alice = tg login --verbose --name alice | from json
-let sandbox = tg --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --token $root_token sandbox create --wait | referent node
 tg --token $root_token sandbox stop --wait $sandbox
 tg --token $root_token index --database
 
 # Hold the metadata update after the file reaches the index.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch --token $root_token
 checkpoint wait $batch | ignore
-tg --token $root_token put --no-tokens 'tg.file("unrelated")' | ignore
+tg --token $root_token put 'tg.file("unrelated")' | ignore
 tg --token $root_token index --no-updates
 
 # Pause the database queue at a group write so that the grant is still pending when Alice starts the sandbox.

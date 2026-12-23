@@ -9,8 +9,8 @@ let local = server spawn --config {
 }
 
 # Fill the runner, so that the next sandbox waits in the queue.
-let started = tg sandbox create --wait --no-tokens --cpu 1 | referent node
-let queued = tg sandbox create --no-tokens --cpu 1 | referent node
+let started = tg sandbox create --wait --cpu 1 | referent node
+let queued = tg sandbox create --cpu 1 | referent node
 
 # Stop the queued sandbox, then start it.
 success (tg sandbox stop $queued | complete) "the stop should return on acceptance"

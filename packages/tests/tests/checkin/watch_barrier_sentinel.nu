@@ -17,7 +17,7 @@ let local = server spawn --config {
 let path = artifact {
 	"a.txt": 'v0'
 }
-let initial = tg checkin --no-tokens --watch $path | referent node
+let initial = tg checkin --watch $path | referent node
 assert equal (tg read $'($initial)?get=a.txt') 'v0'
 
 # Rewrite the file and wait until the watch applies the event.
@@ -28,7 +28,7 @@ checkpoint wait $event | ignore
 checkpoint unwatch $event
 
 # The watched checkin must return the id of a cold checkin.
-let watched = tg checkin --no-tokens --watch $path | referent node
-let cold = tg checkin --no-tokens --no-watch $path | referent node
+let watched = tg checkin --watch $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert equal $watched $cold "the watched checkin should equal a cold checkin"
 assert equal (tg read $'($watched)?get=a.txt') 'v1'

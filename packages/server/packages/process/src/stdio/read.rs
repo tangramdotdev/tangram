@@ -63,13 +63,7 @@ impl Component {
 		};
 		let mut process = process.clone();
 		let Some(output) = self
-			.try_resolve_process(
-				session,
-				&mut process,
-				&mut arg.location,
-				Some(&mut arg.tokens),
-				&streams,
-			)
+			.try_resolve_process(session, &mut process, &mut arg.location, &streams)
 			.await?
 		else {
 			return Ok(ControlFlow::Break(None));
@@ -217,7 +211,6 @@ impl Component {
 				session,
 				id,
 				arg.location.as_ref(),
-				&arg.tokens,
 				tg::authorization::permission::process::Set::NODE,
 			)
 			.await?
@@ -229,13 +222,7 @@ impl Component {
 			return Ok(None);
 		};
 		if !self
-			.authorize_process_stdio_read(
-				session,
-				id,
-				&source,
-				arg.tokens.local_authorization(),
-				true,
-			)
+			.authorize_process_stdio_read(session, id, &source, true)
 			.await?
 		{
 			return Ok(None);
@@ -286,7 +273,6 @@ impl Component {
 				tangram_server_core::control::id(),
 				false,
 				false,
-				arg.tokens.local_authorization(),
 				None,
 				exhaustive,
 			)
@@ -306,13 +292,7 @@ impl Component {
 			return Ok(None);
 		}
 		if !self
-			.authorize_process_stdio_read(
-				session,
-				id,
-				&source,
-				arg.tokens.local_authorization(),
-				exhaustive,
-			)
+			.authorize_process_stdio_read(session, id, &source, exhaustive)
 			.await?
 		{
 			if !exhaustive {
@@ -360,7 +340,6 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		source: &Source,
-		tokens: &[tg::authorization::Token],
 		exhaustive: bool,
 	) -> tg::Result<bool> {
 		let Source::Pipe(streams) = source else {
@@ -379,8 +358,7 @@ impl Component {
 				let permission = tg::authorization::Permission::Process(
 					tg::authorization::permission::process::Permission::Parent,
 				);
-				let resource =
-					tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+				let resource = tg::Referent::with_node(id.clone());
 				let authorized = session
 					.authorize_with_exhaustive(resource, permission, exhaustive)
 					.await?
@@ -996,10 +974,9 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::process::stdio::read::Arg {
 			location: Some(location.into()),
-			tokens,
 			..arg
 		};
 		let acks = read_process_stdio_acks(acks);
@@ -1062,18 +1039,13 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		let tokens = arg.tokens.for_location(&location);
+
 		let arg = tg::process::stdio::read::Arg {
 			location: Some(tg::location::Arg(vec![
 				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			tokens,
 			..arg
 		};
 		let acks = read_process_stdio_acks(acks);

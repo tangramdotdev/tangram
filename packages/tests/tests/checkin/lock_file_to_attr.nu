@@ -19,8 +19,8 @@ tg tag b ($path | path join dependencies b.tg.ts)
 tg tag a ($path | path join dependencies a.tg.ts)
 
 let module_path = $path | path join package main.tg.ts
-tg checkin --no-tokens --no-watch --lock=file $module_path | ignore
-tg checkin --no-tokens --no-watch --lock=attr $module_path | ignore
+tg checkin --no-watch --lock=file $module_path | ignore
+tg checkin --no-watch --lock=attr $module_path | ignore
 
 # The lock should be in the xattr and not in the sibling lockfile.
 assert (not ($path | path join package main.tg.ts.lock | path exists)) 'the lockfile should not exist'

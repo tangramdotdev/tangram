@@ -35,7 +35,6 @@ pub(super) struct Inner {
 	pub(super) stdout: tg::process::stdio::Reader,
 	#[debug(ignore)]
 	pub(super) task: Option<tangram_futures::task::Shared<tg::Result<tg::process::outcome::Data>>>,
-	pub(super) tokens: RwLock<tg::authorization::Tokens>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -44,7 +43,6 @@ pub struct Options {
 	pub lease: Option<tg::process::Lease>,
 	pub location: Option<tg::location::Arg>,
 	pub state: Option<State>,
-	pub tokens: tg::authorization::Tokens,
 }
 
 impl<O> Process<O> {
@@ -61,7 +59,6 @@ impl<O> Process<O> {
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let options = tg::process::Options {
 			location: referent.options.location.map(Into::into),
-			tokens: referent.options.tokens,
 			..Default::default()
 		};
 
@@ -85,10 +82,8 @@ impl<O> Process<O> {
 			lease,
 			location,
 			state,
-			tokens,
 		} = options;
-		let mut tokens = tokens;
-		tokens.normalize(None);
+
 		let location = Arc::new(RwLock::new(location));
 		let state = RwLock::new(state.map(Arc::new));
 		let stderr = tg::process::stdio::Reader::from_process(tg::process::stdio::Stream::Stderr);
@@ -110,7 +105,6 @@ impl<O> Process<O> {
 			stdio_task: None,
 			stdout,
 			task: None,
-			tokens: RwLock::new(tokens),
 		});
 		let process = Self(inner, PhantomData);
 		process.stdin().set_process(Arc::downgrade(&process.0));
@@ -140,15 +134,9 @@ impl<O> Process<O> {
 	}
 
 	#[must_use]
-	pub fn tokens(&self) -> tg::authorization::Tokens {
-		self.0.tokens.read().unwrap().clone()
-	}
-
-	#[must_use]
 	pub fn to_referent(&self) -> tg::Referent<tg::Either<u32, Id>> {
 		let options = tg::referent::Options {
 			location: self.location().and_then(|location| location.to_location()),
-			tokens: self.tokens(),
 			..tg::referent::Options::default()
 		};
 		tg::Referent::new(self.id().cloned(), options)
@@ -168,10 +156,6 @@ impl<O> Process<O> {
 		if self.location().is_none() {
 			*self.0.location.write().unwrap() = location;
 		}
-	}
-
-	pub(crate) fn inherit_tokens(&self, tokens: &tg::authorization::Tokens) {
-		self.0.tokens.write().unwrap().inherit(tokens);
 	}
 
 	#[must_use]
@@ -272,11 +256,10 @@ impl<O> Process<O> {
 	where
 		I: tg::Instance,
 	{
-		if let Some(mut state) = self.0.state.read().unwrap().clone() {
+		if let Some(state) = self.0.state.read().unwrap().clone() {
 			let location = self.location().and_then(|location| location.to_location());
 			state.inherit_location(location.as_ref());
-			let tokens = self.tokens();
-			Arc::make_mut(&mut state).inherit_tokens(&tokens);
+
 			return Ok(Some(state));
 		}
 		let Some(id) = self.id().right() else {
@@ -288,16 +271,10 @@ impl<O> Process<O> {
 			availability: false,
 			location: self.location(),
 			metadata: false,
-			tokens: self.tokens(),
 		};
-		let Some(mut output) = instance.try_get_process(id, arg).await? else {
+		let Some(output) = instance.try_get_process(id, arg).await? else {
 			return Ok(None);
 		};
-		if !output.tokens.is_empty() {
-			let mut tokens = self.0.tokens.write().unwrap();
-			output.tokens.inherit(&tokens);
-			*tokens = output.tokens;
-		}
 		let location = output.location;
 		if let Some(location) = &location {
 			self.0
@@ -306,10 +283,9 @@ impl<O> Process<O> {
 				.unwrap()
 				.replace(location.clone().into());
 		}
-		let mut state = tg::process::State::try_from(output.data)?;
+		let state = tg::process::State::try_from(output.data)?;
 		state.inherit_location(location.as_ref());
-		let tokens = self.tokens();
-		state.inherit_tokens(&tokens);
+
 		let state = Arc::new(state);
 		self.0.state.write().unwrap().replace(state.clone());
 		Ok(Some(state))
@@ -331,7 +307,7 @@ impl<O> Process<O> {
 		let command = match &state.command.node {
 			tg::Either::Left(command) => {
 				let mut command = command.as_ref().clone();
-				command.inherit_location_and_tokens(&state.command.options);
+				command.inherit_location(&state.command.options);
 				tg::Either::Left(command)
 			},
 			tg::Either::Right(id) => {
@@ -408,7 +384,6 @@ impl<O> Process<O> {
 		let arg = tg::process::signal::post::Arg {
 			location: options.location.or_else(|| self.location()),
 			signal,
-			tokens: self.tokens(),
 		};
 		let id = self.id().unwrap_right();
 		instance
@@ -439,8 +414,7 @@ impl<O> Process<O> {
 	{
 		let outcome = self.wait_with_instance(instance, options).await?;
 		let output = outcome.into_output()?;
-		let tokens = self.tokens();
-		output.inherit_tokens(&tokens);
+
 		output
 			.try_into()
 			.map_err(|error| tg::error!(source = error, "failed to convert the process output"))

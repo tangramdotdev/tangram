@@ -29,7 +29,7 @@ let path = artifact {
 
 # Hold the outcome push before it starts.
 let outcome_watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.started | from json | get watch
-let process = tg --url $local.url run --no-tokens --detach --remote $path | referent node
+let process = tg --url $local.url run --detach --remote $path | referent node
 success (tg --url $runner.url checkpoint wait --timeout 30s runner.process.outcome.sync.started $outcome_watch | complete) "the runner must start the outcome push"
 
 # Stop the remote, release the push so that its first attempt fails, and then start the remote again.

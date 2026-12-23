@@ -252,7 +252,6 @@ fn signal() -> ClientRequestArg {
 	let arg = tg::process::signal::post::Arg {
 		location: None,
 		signal: tg::process::Signal::SIGTERM,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	ClientRequestArg::Signal(arg)
 }

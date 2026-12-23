@@ -102,43 +102,27 @@ pub async fn get_with_arg(
 	reference: &tg::Reference,
 	arg: tg::get::Arg,
 ) -> tg::Result<tg::get::Output> {
-	let tokens = reference.options().tokens.clone();
-	let direct_reference =
-		tg::Reference::with_node_and_tokens(reference.node().clone(), tokens.clone());
+	let direct_reference = tg::Reference::with_node(reference.node().clone());
 	if reference == &direct_reference {
 		match reference.node() {
 			tg::reference::Node::Id(id)
-				if matches!(
+				if !matches!(
 					id.kind(),
 					tg::id::Kind::Group
 						| tg::id::Kind::Organization
 						| tg::id::Kind::Secret
+						| tg::id::Kind::Sandbox
+						| tg::id::Kind::Tag
 						| tg::id::Kind::User
-				) => {},
-			tg::reference::Node::Id(id)
-				if !tokens.is_empty()
-					|| !matches!(
-						id.kind(),
-						tg::id::Kind::Group
-							| tg::id::Kind::Organization
-							| tg::id::Kind::Sandbox
-							| tg::id::Kind::Tag
-							| tg::id::Kind::User
-					) =>
+				) =>
 			{
-				let referent = tg::Referent::with_node_and_tokens(
-					tg::get::Node::Id(id.clone()),
-					tokens.clone(),
-				);
+				let referent = tg::Referent::with_node(tg::get::Node::Id(id.clone()));
 				let output = tg::get::Output { referent };
 
 				return Ok(output);
 			},
 			tg::reference::Node::Pointer(pointer) => {
-				let referent = tg::Referent::with_node_and_tokens(
-					tg::get::Node::Pointer(pointer.clone()),
-					tokens,
-				);
+				let referent = tg::Referent::with_node(tg::get::Node::Pointer(pointer.clone()));
 				let output = tg::get::Output { referent };
 
 				return Ok(output);

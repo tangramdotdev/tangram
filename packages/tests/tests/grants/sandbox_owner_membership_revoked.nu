@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A member who did not create a group-owned sandbox loses get, list, and destroy on it once their membership is revoked, while its creator keeps access.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { authorization: { cache: { ttl: 1, named_ttl: 1 } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg login --verbose --name alice | from json
 let bob = tg login --verbose --name bob | from json
@@ -14,7 +14,7 @@ tg --token $alice.token group members add team $bob.user.id
 tg --token $alice.token group members add team $carol.user.id
 
 let team = tg --token $bob.token group get team | from json
-let sandbox = tg --token $bob.token sandbox create --no-tokens --group team --no-network | referent node
+let sandbox = tg --token $bob.token sandbox create --group team --no-network | referent node
 
 let data = tg --token $bob.token sandbox get $sandbox | from json | get data
 assert equal $data.owner $team.id "the sandbox should be owned by the team"
@@ -27,7 +27,9 @@ failure (tg --token $eve.token sandbox get $sandbox | complete) "Eve must not ge
 
 # Revoking Carol's and Bob's memberships removes their memberships and the auto-granted write on the team.
 tg --token $alice.token group members remove team $carol.user.id
+advance_time $local 2sec
 tg --token $alice.token group members remove team $bob.user.id
+advance_time $local 2sec
 tg index --database
 
 failure (tg --token $carol.token sandbox get $sandbox | complete) "Carol must not get the sandbox after her membership is revoked"

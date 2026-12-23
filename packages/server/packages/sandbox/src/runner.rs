@@ -10,12 +10,10 @@ impl Component {
 		&self,
 		session: &Session,
 		id: &tg::sandbox::Id,
-		tokens: &[tg::authorization::Token],
 		permission: tg::authorization::permission::sandbox::Permission,
 	) -> tg::Result<bool> {
-		let resource = tg::Referent::with_node_and_local_tokens(id.clone(), tokens.to_vec());
+		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Sandbox(permission);
-		// Never use the sandbox's own authorization tokens to authorize a caller.
 		let permissions = session
 			.authorize(resource, permission)
 			.await?

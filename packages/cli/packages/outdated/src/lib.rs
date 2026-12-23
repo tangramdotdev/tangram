@@ -90,7 +90,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				secrets: false,
 				tags: true,
 				time_to_live: tg::remote::cache::TimeToLive::default(),
-				tokens: tg::authorization::Tokens::default(),
 				users: false,
 			};
 			let compatible = client
@@ -113,7 +112,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				secrets: false,
 				tags: true,
 				time_to_live: tg::remote::cache::TimeToLive::default(),
-				tokens: tg::authorization::Tokens::default(),
 				users: false,
 			};
 			let latest = client

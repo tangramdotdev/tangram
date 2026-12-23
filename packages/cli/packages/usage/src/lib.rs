@@ -50,7 +50,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	arg.location = location;
 	let usage = if let Some(selector) = args.selector {
 		arg.location = args.location.get_for_options(&selector);
-		arg.tokens = selector.options.tokens;
 		match selector.node {
 			tg::Selector::Id(id) => match id.kind() {
 				tg::id::Kind::Organization => {
@@ -101,7 +100,6 @@ impl From<PeriodArgs> for tg::usage::Arg {
 			hour: value.hour,
 			location: None,
 			month: value.month,
-			tokens: tg::authorization::Tokens::default(),
 			week: value.week,
 		}
 	}

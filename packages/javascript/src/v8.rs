@@ -481,9 +481,9 @@ impl Runtime {
 }
 
 impl State {
-	/// Get the index of a module with the same identity, ignoring tokens.
+	/// Get the index of a module with the same identity.
 	fn module_index(&self, module: &tg::module::Data) -> Option<usize> {
-		let key = module.without_token().to_string();
+		let key = module.to_string();
 		self.module_indices.borrow().get(&key).copied()
 	}
 

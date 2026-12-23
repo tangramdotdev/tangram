@@ -23,5 +23,5 @@ let path = artifact {
 	'
 }
 let output = tg build $path | from json
-let process = tg get --no-tokens $output.process | from json
+let process = tg get $output.process | from json
 assert equal $process.command $output.command

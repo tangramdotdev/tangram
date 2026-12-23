@@ -48,7 +48,7 @@ let finish_watch = (
 	| from json
 	| get watch
 )
-let process = tg --url $local.url build --no-tokens --detach --remote $path | referent node
+let process = tg --url $local.url build --detach --remote $path | referent node
 
 # Hold the first child's finish so that the parent keeps running while its indexed children list is incomplete.
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore

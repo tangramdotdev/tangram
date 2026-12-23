@@ -53,10 +53,41 @@ impl Component {
 			return Err(tg::error!("checkouts are disabled"));
 		}
 
-		// The virtual store loads artifacts on demand as the mount principal.
+		// Allow the sandbox to load the checked out artifacts through its virtual store.
 		if let Destination::Store(origin) = destination
-			&& session.server.try_get_store_provider(origin)?.is_some()
+			&& let Some(provider) = session.server.try_get_store_provider(origin)?
 		{
+			let sandbox = session
+				.server
+				.try_get_request_origin_sandbox(origin)?
+				.map(|state| state.id.clone());
+			if let Some(sandbox) = sandbox {
+				let principal = tg::Principal::Sandbox(sandbox);
+				let now = session.server.clock.unix_timestamp();
+				for artifact in artifacts {
+					let key = tangram_server_core::authorization::cache::Key {
+						principal: session.context.principal.clone(),
+						resource: artifact.node.clone().into(),
+					};
+					for entry in session.server.authorization_cache.get(&key, now).await {
+						if tangram_server_core::authorization::cache::grants_subtree(
+							&key.resource,
+							&entry,
+						) {
+							provider.cache_subtree(&artifact.node.clone().into(), entry.expires_at);
+						}
+						session
+							.cache_permissions_for(
+								&principal,
+								key.resource.clone(),
+								entry.permissions,
+								entry.sync,
+								Some(entry.expires_at),
+							)
+							.await;
+					}
+				}
+			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}
 
@@ -912,6 +943,16 @@ impl Component {
 		let items = Self::checkout_internal_items_for_graph(graph_id, &graph_data)?;
 		if items.is_empty() {
 			return Ok(());
+		}
+
+		// Cache access to the graph targets that are materialized under their own IDs.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for item in &items {
+			session
+				.cache_permissions(item.id.clone().into(), vec![subtree], None, None)
+				.await;
 		}
 
 		// Check if all items already exist in the checkouts directory.

@@ -438,7 +438,7 @@ async fn a_queued_record_that_arrives_after_the_process_started_puts_its_permiss
 		.get_permissions(std::slice::from_ref(&permission))
 		.await
 		.unwrap();
-	assert_eq!(permissions[0], Vec::new());
+	assert_eq!(permissions[0].permissions, Vec::new());
 
 	// Put the queued record with the creator permission.
 	let mut arg = process_arg(&id, data);
@@ -453,7 +453,7 @@ async fn a_queued_record_that_arrives_after_the_process_started_puts_its_permiss
 		.await
 		.unwrap();
 	assert_eq!(
-		permissions[0],
+		permissions[0].permissions,
 		vec![tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Parent
 		)]
@@ -776,7 +776,6 @@ fn sandbox_put_arg(
 			usage: None,
 		},
 		location: None,
-		tokens: tg::authorization::Tokens::default(),
 	};
 	tangram_index::sandbox::put::Arg {
 		account: None,

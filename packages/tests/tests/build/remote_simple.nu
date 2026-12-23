@@ -49,7 +49,7 @@ let path = artifact {
 };
 
 # Run a remote build
-let id = tg build --no-tokens --remote --detach $path | referent node
+let id = tg build --remote --detach $path | referent node
 let output = tg wait $id | from json
 assert ($output.exit == 0)
 assert equal $output.output 42

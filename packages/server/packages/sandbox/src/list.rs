@@ -186,13 +186,12 @@ impl Component {
 				let output = tg::sandbox::get::Output {
 					data: data.data,
 					location: Some(location.clone()),
-					tokens: tg::authorization::Tokens::default(),
 				};
 				Some(output)
 			})
 			.collect::<Vec<_>>();
 
-		// Keep the sandboxes the session may read, and add a read token to each.
+		// Keep the sandboxes the session may read.
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
@@ -211,17 +210,9 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to authorize the sandboxes"))?;
 		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
-		for (mut output, permissions) in std::iter::zip(data, authorizations) {
+		for (output, permissions) in std::iter::zip(data, authorizations) {
 			if !permissions.permissions.contains(permission) {
 				continue;
-			}
-			if let Some(token) = session
-				.server
-				.components
-				.authorization
-				.create_read_token(session, &output.data.id.clone().into())?
-			{
-				output.tokens.insert_local_authorization(token);
 			}
 			authorized.push(output);
 		}
@@ -276,17 +267,7 @@ impl Component {
 		)?;
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.tokens,
-					Some(&mut output.location),
-					&location,
-					false,
-				)?;
+			output.location = Some(location.clone());
 		}
 		Ok(page)
 	}
@@ -323,7 +304,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let arg = tg::sandbox::list::Arg {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
@@ -346,17 +327,7 @@ impl Component {
 		});
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.data {
-			session
-				.server
-				.components
-				.authorization
-				.update_tokens_and_location(
-					session,
-					&mut output.tokens,
-					Some(&mut output.location),
-					&location,
-					trusted,
-				)?;
+			output.location = Some(location.clone());
 		}
 
 		Ok(page)
@@ -446,7 +417,6 @@ fn item(output: tg::sandbox::get::Output, expand: bool) -> tg::sandbox::list::It
 	}
 	let options = tg::referent::Options {
 		location: output.location,
-		tokens: output.tokens,
 		..Default::default()
 	};
 	let referent = tg::Referent {

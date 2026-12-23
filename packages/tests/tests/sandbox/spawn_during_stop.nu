@@ -31,7 +31,7 @@ let path = artifact {
 }
 let id = checkin push $remote $path --token $root_token
 let command = tg --url $url --token $root_token build $'($id)#hello' | str trim
-let sandbox = tg --url $url --token $root_token sandbox create --wait --no-tokens | referent node
+let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 
 # Stop the sandbox, and hold the runner's teardown of the boot once the sandbox has shut down.
 let shutdown = checkpoint watch runner.sandbox.shutdown --params { sandbox: $sandbox } --url $runner.url
@@ -43,7 +43,7 @@ checkpoint wait $shutdown | ignore
 
 # Spawn into the sandbox, and wait for the runner to refuse the process, because the boot is over.
 let refused = checkpoint watch runner.process.refused --params { sandbox: $sandbox } --url $runner.url
-let process = tg --url $url --token $root_token process spawn --no-tokens --verbose $'--sandbox=($sandbox)' $command | from json | get process
+let process = tg --url $url --token $root_token process spawn --verbose $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint pass $refused | ignore
 checkpoint unwatch $refused
 

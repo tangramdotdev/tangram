@@ -14,7 +14,7 @@ let control_watch = tg --token $root_token checkpoint watch process.control.fini
 let path = artifact {
 	tangram.ts: 'export default async () => { console.log("ready"); await tg.sleep(120); };',
 }
-let spawned = tg --token $root_token spawn --no-tokens --verbose $path | from json
+let spawned = tg --token $root_token spawn --verbose $path | from json
 let process = $spawned.process
 timeout 30s tg --token $root_token process log --no-timeout --length 6 $process | ignore
 tg --token $root_token grant $alice.user.id process_node_error_objects $process | ignore
@@ -46,7 +46,6 @@ let output = $output | lines | window 2 | where {|pair| $pair.0 == 'event: outco
 assert equal $output.exit 1 "the runner wait must return before permission preparation completes"
 tg --token $root_token checkpoint unwatch index.write $object_watch
 tg --token $root_token checkpoint wait --timeout 10s index.write $process_watch | ignore
-assert (not ($output.error | str contains 'tokens')) "waiting must not mint error capabilities"
 tg --token $root_token checkpoint wait --timeout 10s process.control.finish $control_watch | ignore
 
 # Release the finished-process batch, and wait for the runner to write it to the index.

@@ -17,7 +17,7 @@ impl Component {
 	) -> tg::Result<Option<tg::process::cancel::Output>> {
 		let mut process = process.clone();
 		if self
-			.try_resolve_process(session, &mut process, &mut arg.location, None, &[])
+			.try_resolve_process(session, &mut process, &mut arg.location, &[])
 			.await?
 			.is_none()
 		{

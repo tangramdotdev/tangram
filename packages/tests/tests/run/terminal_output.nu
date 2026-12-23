@@ -19,7 +19,7 @@ let path = artifact {
 }
 
 let tangram = which tg | where type == external | get path | first
-let output = ^python3 $driver $tangram --no-quiet run --sandbox --no-tokens $path | complete
+let output = ^python3 $driver $tangram --no-quiet run --sandbox $path | complete
 success $output $output.stdout
 let output = $output.stdout | str replace --all --regex '\x1b\[[0-9;]*m' ''
 assert ($output =~ 'info pcs_[^\r\n]+\r\n') "the progress message should return the cursor to the first column"

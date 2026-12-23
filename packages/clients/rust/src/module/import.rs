@@ -74,20 +74,11 @@ impl Import {
 			source: source.or(reference.options().source.clone()),
 			store: store.or(reference.options().store.clone()),
 			tag: tag.or(reference.options().tag.clone()),
-			tokens: reference.options().tokens.clone(),
 		};
 		let reference = tg::Reference::with_node_and_options(reference.node().clone(), options);
 
 		let import = Import { kind, reference };
 
 		Ok(import)
-	}
-
-	#[must_use]
-	pub fn without_token(&self) -> Self {
-		let mut import = self.clone();
-		import.reference = import.reference.without_token();
-
-		import
 	}
 }

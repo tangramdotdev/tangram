@@ -6,7 +6,7 @@ impl Project {
 		arg: &folding_range::Arg,
 	) -> tg::Result<folding_range::Output> {
 		self.with_language_service(&arg.module, |context, service| {
-			let uri = self.uri(&arg.module);
+			let uri = Self::uri(&arg.module);
 			let output = service
 				.provide_folding_range(context, &uri)
 				.map_err(|error| tg::error!(!error, "failed to get javascript folding ranges"))?;

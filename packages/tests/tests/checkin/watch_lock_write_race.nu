@@ -21,7 +21,7 @@ let path = artifact {
 let lock_watch = checkpoint watch checkin.lock.write --params { path: $path }
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-tokens --watch $path | complete
+	let output = tg checkin --watch $path | complete
 	$output | job send --tag $job_id 0
 }
 checkpoint wait $lock_watch | ignore
@@ -34,8 +34,8 @@ checkpoint unwatch $lock_watch
 let output = job recv --tag $checkin --timeout 10sec
 success $output
 
-let watched = tg checkin --no-tokens --watch $path | referent node
-let cold = tg checkin --no-tokens --no-watch $path | referent node
+let watched = tg checkin --watch $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert equal $watched $cold "the next watched checkin must see the file added before the initial lock write"
 assert equal (tg read $'($watched)?get=added1.txt') 'added during first lock write'
 
@@ -46,7 +46,7 @@ tg tag -p a/1.2.0 $dep3
 let lock_watch = checkpoint watch checkin.lock.write --params { path: $path }
 let checkin = job spawn {
 	let job_id = job id
-	let output = tg checkin --no-tokens --watch $path --update a | complete
+	let output = tg checkin --watch $path --update a | complete
 	$output | job send --tag $job_id 0
 }
 checkpoint wait $lock_watch | ignore
@@ -58,16 +58,16 @@ checkpoint continue $lock_watch
 checkpoint unwatch $lock_watch
 job recv --tag $checkin --timeout 10sec | ignore
 
-let watched = tg checkin --no-tokens --watch $path | referent node
-let cold = tg checkin --no-tokens --no-watch $path | referent node
+let watched = tg checkin --watch $path | referent node
+let cold = tg checkin --no-watch $path | referent node
 assert equal $watched $cold "the next watched checkin must see the file added before the lock update"
 assert equal (tg read $'($watched)?get=added2.txt') 'added during update lock write'
 
 # Case 3: repeated checkins on an idle tree after an edit never fail with "files were modified during checkin".
 'import a from "a/^1"; export default () => [a, "edited"];' | save --force ($path | path join tangram.ts)
-let expected = tg checkin --no-tokens --no-watch $path | referent node
+let expected = tg checkin --no-watch $path | referent node
 for _ in 1..5 {
-	let output = tg checkin --no-tokens --watch $path | complete
+	let output = tg checkin --watch $path | complete
 	success $output "an idle watched checkin must not fail with files were modified during checkin"
 	assert equal ($output.stdout | referent node) $expected
 }

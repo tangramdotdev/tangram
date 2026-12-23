@@ -9,7 +9,7 @@ let local = server spawn --cloud --config {
 tg login --name alice
 
 # Alice writes a blob that is split into several chunks.
-let blob = seq 1 100000 | str join "\n" | tg write --no-tokens | referent node
+let blob = seq 1 100000 | str join "\n" | tg write | referent node
 tg index
 let metadata = tg object metadata $blob | from json
 assert ($metadata.subtree.count > 1) "the blob should have children"

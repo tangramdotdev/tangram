@@ -12,7 +12,6 @@ from . import process as process
 from .args import Args
 from .artifact import Artifact
 from .assert_ import assert_, todo, unimplemented, unreachable
-from .authorization import Authorization
 from .blob import Blob, blob
 from .builtin import (
     ArchiveFormat,
@@ -82,7 +81,6 @@ __all__ = [
     "ArchiveFormat",
     "Args",
     "Artifact",
-    "Authorization",
     "Blob",
     "Body",
     "Checkin",

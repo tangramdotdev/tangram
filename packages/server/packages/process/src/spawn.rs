@@ -134,10 +134,10 @@ impl Component {
 					Self::try_get_process_sandbox_runner(session, &process.sandbox).await?
 			{
 				let sync = tg::sync::Id::with_runner(&runner);
-				Self::add_spawn_process_command_sync_tokens(
+				Self::cache_spawn_command_sync_permissions(
 					session,
 					&session.context.principal,
-					&mut arg.command,
+					&arg.command,
 					&sync,
 				)
 				.await?;
@@ -462,6 +462,22 @@ impl Component {
 			output.location = Some(location);
 		}
 
+		// Let the calling process wait locally for a cached child returned by this runner's scheduler.
+		if let Some(output) = &output
+			&& output.cached
+			&& matches!(session.context.principal, tg::Principal::Process(_))
+			&& let Some(location @ tg::Location::Remote(_)) = &output.location
+			&& Self::spawn_process_runner_matches_location(session, location)
+			&& let tg::Either::Right(id) = &output.process
+		{
+			let permissions = tangram_server_process_core::permission::cached_process_permissions()
+				.iter()
+				.map(tg::authorization::Permission::Process);
+			session
+				.cache_permissions(id.clone().into(), permissions.collect(), None, None)
+				.await;
+		}
+
 		// Keep lending the parent's capacity in a task until the process starts, so that the spawn does not wait for it. A cached process that has not finished borrows in place of the process that the spawn would have created.
 		if let Some(output) = &output
 			&& output.outcome.is_none()
@@ -678,8 +694,8 @@ impl Component {
 
 		output.command = Some(command.node);
 
-		// Add tokens to the local output.
-		Self::spawn_process_add_tokens(session, &mut output).await?;
+		// Cache permissions for the local outcome.
+		Self::cache_spawn_outcome_permissions(session, &mut output).await?;
 
 		// Put the public permission on a cached process if necessary, because the permissions of a process that the spawn created are written with its record.
 		if output.cached {
@@ -693,11 +709,11 @@ impl Component {
 		Ok(Some((output, sandbox)))
 	}
 
-	pub(super) async fn create_process_wait_token(
+	pub(super) async fn cache_process_parent_permission(
 		session: &Session,
 		id: &tg::process::Id,
 		now: i64,
-	) -> tg::Result<Option<tg::authorization::Token>> {
+	) {
 		let expires_at = now
 			+ session
 				.server
@@ -713,14 +729,6 @@ impl Component {
 		session
 			.cache_permissions(id.clone().into(), vec![permission], None, Some(expires_at))
 			.await;
-		session.server.components.authorization.create_token(
-			session,
-			id.clone().into(),
-			vec![tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::Parent,
-			)],
-			expires_at,
-		)
 	}
 
 	async fn try_spawn_process_region(
@@ -761,8 +769,7 @@ impl Component {
 								session,
 								&mut output,
 								&location,
-								false,
-							)?;
+							);
 							Ok(output)
 						})
 						.transpose()
@@ -792,7 +799,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
 			)?;
-		let trusted = client.trusted();
+
 		let destination = tg::Location::Remote(tg::location::Remote {
 			name: remote.clone(),
 			region: region.clone(),
@@ -835,8 +842,7 @@ impl Component {
 								session,
 								&mut output,
 								&location,
-								trusted,
-							)?;
+							);
 							Ok(output)
 						})
 						.transpose()
@@ -870,14 +876,11 @@ impl Component {
 		let mut referents = BTreeMap::<tg::object::Id, tg::referent::Options>::new();
 		for object in builder.objects() {
 			let referent = object.to_referent();
-			let resource = tg::Id::from(referent.node.clone());
+
 			let options = referents.entry(referent.node).or_default();
 			if options.location.is_none() {
 				options.location = referent.options.location;
 			}
-			options
-				.tokens
-				.inherit_with_resource(&referent.options.tokens, Some(&resource));
 		}
 		let referents = referents
 			.into_iter()
@@ -893,7 +896,6 @@ impl Component {
 	) {
 		Self::update_spawn_process_command_for_location(&mut arg.command, location);
 		if let Some(tg::Either::Right(sandbox)) = &mut arg.sandbox {
-			sandbox.options.tokens = sandbox.options.tokens.for_location(location);
 			sandbox.options.location = arg
 				.location
 				.as_ref()
@@ -905,7 +907,6 @@ impl Component {
 		command: &mut tg::Referent<tg::Either<tg::process::spawn::CommandArg, tg::command::Id>>,
 		location: &tg::Location,
 	) {
-		command.options.tokens = command.options.tokens.for_location(location);
 		let tg::Either::Left(command) = &mut command.node else {
 			return;
 		};
@@ -916,23 +917,11 @@ impl Component {
 		session: &Session,
 		output: &mut tg::process::spawn::Output,
 		location: &tg::Location,
-		trusted: bool,
-	) -> tg::Result<()> {
-		session
-			.server
-			.components
-			.authorization
-			.update_tokens_and_location(
-				session,
-				&mut output.tokens,
-				Some(&mut output.location),
-				location,
-				trusted,
-			)?;
+	) {
+		output.location = Some(location.clone());
 		if let Some(outcome) = &mut output.outcome {
-			Self::update_outcome_referents_for_location(session, outcome, location, trusted)?;
+			Self::update_outcome_referents_for_location(session, outcome, location);
 		}
-		Ok(())
 	}
 
 	pub(crate) async fn try_spawn_process_request(

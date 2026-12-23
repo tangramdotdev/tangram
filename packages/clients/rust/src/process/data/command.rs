@@ -1,9 +1,6 @@
 use {
 	crate::prelude::*,
-	std::{
-		collections::{BTreeMap, BTreeSet},
-		path::PathBuf,
-	},
+	std::{collections::BTreeMap, path::PathBuf},
 };
 
 #[cfg(test)]
@@ -47,7 +44,7 @@ pub struct Command {
 }
 
 enum Update<'a> {
-	ForLocation(&'a tg::Location),
+	Clear,
 	Inherit(&'a tg::referent::Options),
 }
 
@@ -76,17 +73,17 @@ impl Command {
 			stdin: data.stdin.map(tg::Referent::with_node),
 			user: data.user,
 		};
-		command.inherit_location_and_tokens(options);
+		command.inherit_location(options);
 		command
 	}
 
-	pub fn inherit_location_and_tokens(&mut self, options: &tg::referent::Options) {
+	pub fn inherit_location(&mut self, options: &tg::referent::Options) {
 		self.update_options(&Update::Inherit(options));
 	}
 
 	#[must_use]
-	pub fn for_location(mut self, location: &tg::Location) -> Self {
-		self.update_options(&Update::ForLocation(location));
+	pub fn for_location(mut self, _location: &tg::Location) -> Self {
+		self.update_options(&Update::Clear);
 		self
 	}
 
@@ -117,7 +114,7 @@ impl Command {
 			stdin: self.stdin.as_ref().map(|stdin| stdin.node.clone()),
 			user: self.user.clone(),
 		};
-		data.without_location_and_tokens()
+		data.without_location()
 	}
 
 	#[must_use]
@@ -132,7 +129,7 @@ impl Command {
 		for value in self.args.iter().chain(self.env.values()) {
 			let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
 				value;
-			value.children_with_tokens(&mut objects);
+			value.child_referents(&mut objects);
 		}
 		if let Some(stdin) = &self.stdin {
 			objects.push(stdin.clone().map(Into::into));
@@ -164,41 +161,20 @@ impl Command {
 	}
 
 	#[must_use]
-	pub fn without_location_and_tokens(mut self) -> Self {
+	pub fn without_location(mut self) -> Self {
 		self.args = self
 			.args
 			.into_iter()
-			.map(tg::command::data::Value::without_location_and_tokens)
+			.map(tg::command::data::Value::without_location)
 			.collect();
 		self.env = self
 			.env
 			.into_iter()
-			.map(|(key, value)| (key, value.without_location_and_tokens()))
+			.map(|(key, value)| (key, value.without_location()))
 			.collect();
-		self.executable.options.clear_location_and_tokens();
+		self.executable.options.clear_location();
 		if let Some(stdin) = &mut self.stdin {
-			stdin.options.clear_location_and_tokens();
-		}
-		self
-	}
-
-	#[must_use]
-	pub fn without_location_and_tokens_except_sync(mut self) -> Self {
-		self.args = self
-			.args
-			.into_iter()
-			.map(tg::command::data::Value::without_location_and_tokens_except_sync)
-			.collect();
-		self.env = self
-			.env
-			.into_iter()
-			.map(|(key, value)| (key, value.without_location_and_tokens_except_sync()))
-			.collect();
-		self.executable
-			.options
-			.clear_location_and_tokens_except_sync();
-		if let Some(stdin) = &mut self.stdin {
-			stdin.options.clear_location_and_tokens_except_sync();
+			stdin.options.clear_location();
 		}
 		self
 	}
@@ -217,7 +193,7 @@ impl tg::Referent<tg::Either<Box<Command>, tg::command::Id>> {
 		match &self.node {
 			tg::Either::Left(command) => {
 				let mut command = command.clone();
-				command.inherit_location_and_tokens(&self.options);
+				command.inherit_location(&self.options);
 				command.objects()
 			},
 			tg::Either::Right(id) => {
@@ -239,13 +215,13 @@ impl tg::Referent<tg::Either<Box<Command>, tg::command::Id>> {
 				Command::with_command_data(data, &command.to_referent().options)
 			},
 		};
-		command.inherit_location_and_tokens(&self.options);
+		command.inherit_location(&self.options);
 		Ok(command)
 	}
 }
 
 impl tg::process::spawn::CommandArg {
-	pub fn inherit_location_and_tokens(&mut self, options: &tg::referent::Options) {
+	pub fn inherit_location(&mut self, options: &tg::referent::Options) {
 		update_command_options(
 			&mut self.args,
 			&mut self.env,
@@ -256,29 +232,23 @@ impl tg::process::spawn::CommandArg {
 	}
 
 	#[must_use]
-	pub fn for_location(mut self, location: &tg::Location) -> Self {
+	pub fn for_location(mut self, _location: &tg::Location) -> Self {
 		update_command_options(
 			&mut self.args,
 			&mut self.env,
 			&mut self.executable,
 			&mut self.stdin,
-			&Update::ForLocation(location),
+			&Update::Clear,
 		);
 		self
 	}
 }
 
-pub(super) fn inherit_error_location_and_tokens(
-	error: &mut tg::error::Data,
-	options: &tg::referent::Options,
-) {
+pub(super) fn inherit_error_location(error: &mut tg::error::Data, options: &tg::referent::Options) {
 	update_error_options(error, &Update::Inherit(options));
 }
 
-pub(super) fn inherit_value_location_and_tokens(
-	value: &mut tg::value::Data,
-	options: &tg::referent::Options,
-) {
+pub(super) fn inherit_value_location(value: &mut tg::value::Data, options: &tg::referent::Options) {
 	update_value_options(value, &Update::Inherit(options));
 }
 
@@ -289,10 +259,9 @@ fn update_command_options(
 	stdin: &mut Option<tg::Referent<tg::blob::Id>>,
 	update: &Update<'_>,
 ) {
-	let resource = executable.node.artifact.clone().map(tg::Id::from);
-	update_options(&mut executable.options, update, resource.as_ref());
+	update_options(&mut executable.options, update);
 	if let Some(stdin) = stdin {
-		update_options(&mut stdin.options, update, Some(&stdin.node.clone().into()));
+		update_options(&mut stdin.options, update);
 	}
 	for value in args.iter_mut().chain(env.values_mut()) {
 		let (tg::command::data::Value::String(value) | tg::command::data::Value::Value(value)) =
@@ -301,24 +270,15 @@ fn update_command_options(
 	}
 }
 
-fn update_options(
-	target: &mut tg::referent::Options,
-	update: &Update<'_>,
-	resource: Option<&tg::Id>,
-) {
+fn update_options(target: &mut tg::referent::Options, update: &Update<'_>) {
 	match update {
-		Update::ForLocation(location) => {
+		Update::Clear => {
 			target.location = None;
-			target.tokens = target.tokens.for_location(location);
-			target.tokens.normalize(resource);
 		},
 		Update::Inherit(source) => {
 			if target.location.is_none() {
 				target.location.clone_from(&source.location);
 			}
-			target
-				.tokens
-				.inherit_with_resource(&source.tokens, resource);
 		},
 	}
 }
@@ -357,11 +317,7 @@ fn update_value_options(value: &mut tg::value::Data, update: &Update<'_>) {
 			tg::mutation::Data::Unset => {},
 		},
 		tg::value::Data::Object(object) => {
-			update_options(
-				&mut object.options,
-				update,
-				Some(&object.node.clone().into()),
-			);
+			update_options(&mut object.options, update);
 		},
 		tg::value::Data::Template(template) => update_template_options(template, update),
 		tg::value::Data::Bool(_)
@@ -377,11 +333,7 @@ fn update_value_options(value: &mut tg::value::Data, update: &Update<'_>) {
 fn update_template_options(template: &mut tg::template::Data, update: &Update<'_>) {
 	for component in &mut template.components {
 		if let tg::template::data::Component::Artifact(artifact) = component {
-			update_options(
-				&mut artifact.options,
-				update,
-				Some(&artifact.node.clone().into()),
-			);
+			update_options(&mut artifact.options, update);
 		}
 	}
 }
@@ -402,11 +354,7 @@ fn update_error_options(error: &mut tg::error::Data, update: &Update<'_>) {
 		}
 	}
 	if let Some(source) = &mut error.source {
-		let resource = match &source.node {
-			tg::Either::Left(_) => None,
-			tg::Either::Right(id) => Some(tg::Id::from(id.clone())),
-		};
-		update_options(&mut source.options, update, resource.as_ref());
+		update_options(&mut source.options, update);
 		if let tg::Either::Left(source) = &mut source.node {
 			update_error_options(source, update);
 		}
@@ -414,8 +362,5 @@ fn update_error_options(error: &mut tg::error::Data, update: &Update<'_>) {
 }
 
 fn update_module_options(module: &mut tg::module::Data, update: &Update<'_>) {
-	let mut children = BTreeSet::new();
-	module.children(&mut children);
-	let resource = children.into_iter().next().map(tg::Id::from);
-	update_options(&mut module.referent.options, update, resource.as_ref());
+	update_options(&mut module.referent.options, update);
 }

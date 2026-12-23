@@ -35,7 +35,7 @@ success $output "the process get should survive the reset"
 assert equal ($output.stdout | from json | get status) finished
 
 # Get a sandbox on the remote through the proxy, which resets the first get.
-let sandbox = tg --url $remote.url sandbox create --no-tokens | referent node
+let sandbox = tg --url $remote.url sandbox create | referent node
 let output = tg --url $local.url sandbox get $sandbox | complete
 success $output "the sandbox get should survive the reset"
 assert equal ($output.stdout | from json | get data.id) $sandbox
