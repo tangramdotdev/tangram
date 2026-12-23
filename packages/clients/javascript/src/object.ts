@@ -12,6 +12,7 @@ export type Object =
 export namespace Object {
 	export namespace Get {
 		export type Arg = {
+			ancestors?: Array<tg.Object.Id>;
 			location?: tg.Location.Arg | null;
 			metadata?: boolean;
 		};
@@ -84,7 +85,13 @@ export namespace Object {
 		};
 	}
 
+	type Ancestor = {
+		readonly id: tg.Object.Id;
+		readonly parent: Ancestor | null;
+	};
+
 	export class State {
+		#ancestor: Ancestor | null = null;
 		#id: tg.Object.Id | null;
 		#loadPromise: Promise<tg.Object.Object> | null;
 
@@ -176,9 +183,30 @@ export namespace Object {
 			return await this.#loadPromise;
 		}
 
+		get ancestors(): Array<tg.Object.Id> {
+			let ids: Array<tg.Object.Id> = [];
+			for (let node = this.#ancestor; node !== null; node = node.parent) {
+				ids.push(node.id);
+			}
+			return ids.reverse();
+		}
+
 		async #load(client = tg.client): Promise<tg.Object.Object> {
-			let output = await client.getObject(this.#id!, {});
-			this.#object = tg.Object.Object.fromData(output.data);
+			let id = this.#id!;
+			let ancestors = this.ancestors;
+			let output = await client.getObject(
+				id,
+				ancestors.length === 0 ? {} : { ancestors },
+			);
+			let object = tg.Object.Object.fromData(output.data);
+			let ancestor: Ancestor = globalThis.Object.freeze({
+				id,
+				parent: this.#ancestor,
+			});
+			for (let child of tg.Object.Object.children(object)) {
+				child.state.#ancestor = ancestor;
+			}
+			this.#object = object;
 			return this.#object;
 		}
 

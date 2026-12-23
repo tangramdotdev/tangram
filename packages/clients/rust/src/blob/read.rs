@@ -23,7 +23,7 @@ impl tg::Blob {
 		let id = self.store_with_instance(&instance).await?.clone();
 
 		let arg = tg::read::Arg {
-			ancestors: Vec::new(),
+			ancestors: self.state().ancestors(),
 			blob: id,
 			options,
 		};
