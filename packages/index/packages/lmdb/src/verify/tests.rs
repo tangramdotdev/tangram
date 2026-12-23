@@ -133,7 +133,6 @@ async fn ancestor_search_must_not_abort_with_the_proof_enqueued() {
 		tg::authorization::permission::object::Permission::Node,
 	);
 	let principal = tg::Principal::User(user);
-	let transaction = index.env.read_txn().unwrap();
 	let requested = tg::authorization::permission::Set::from_permission(permission);
 	let arg = tangram_index::verify::Arg {
 		subject: None,
@@ -142,15 +141,9 @@ async fn ancestor_search_must_not_abort_with_the_proof_enqueued() {
 		resource: tg::Selector::Id(target.into()),
 		grants: Vec::new(),
 	};
-	let outcomes = Index::verify_batch_with_transaction(
-		tangram_index_verify::facts::Cache::new(),
-		verify,
-		&index.db,
-		&index.subspace,
-		&transaction,
-		vec![(principal, arg)],
-	)
-	.unwrap();
+	let outcomes = tangram_server_verification::verify_batch(&index, &[arg], verify, &principal)
+		.await
+		.unwrap();
 
 	assert!(matches!(
 		outcomes[0].outcome,

@@ -2,7 +2,7 @@ use {
 	futures::{SinkExt as _, StreamExt as _, channel::mpsc, channel::oneshot},
 	std::{
 		collections::HashMap,
-		future::Future,
+		convert::Infallible,
 		ops::ControlFlow,
 		sync::{
 			Arc, Mutex,
@@ -43,7 +43,6 @@ pub struct Client<E> {
 	sender: mpsc::Sender<Message<E>>,
 }
 
-#[cfg(test)]
 #[must_use]
 pub fn channel<E>(concurrency: usize) -> (Client<E>, Receiver<E>) {
 	channel_with_cache(concurrency, Cache::new())
@@ -63,10 +62,34 @@ pub fn channel_with_cache<E>(concurrency: usize, cache: Cache<E>) -> (Client<E>,
 	(client, receiver)
 }
 
+pub async fn read(
+	index: &impl tangram_index::Index,
+	receiver: Receiver<Infallible>,
+	concurrency: usize,
+) -> tg::Result<()> {
+	let mut batches = receiver.ready_chunks(concurrency);
+	while let Some(messages) = batches.next().await {
+		let (requests, senders): (Vec<_>, Vec<_>) = messages
+			.into_iter()
+			.map(|message| (message.request, message.sender))
+			.unzip();
+		let outputs = index.read_verification_facts(requests).await?;
+		if outputs.len() != senders.len() {
+			return Err(tg::error!("unexpected number of verification facts"));
+		}
+		for (sender, output) in senders.into_iter().zip(outputs) {
+			sender.send(Ok(ControlFlow::Break(output))).ok();
+		}
+	}
+
+	Ok(())
+}
+
+#[cfg(test)]
 pub async fn serve<E, F, Fut>(receiver: Receiver<E>, concurrency: usize, handler: F)
 where
 	F: Clone + Fn(Request) -> Fut,
-	Fut: Future<Output = Response<E>>,
+	Fut: std::future::Future<Output = Response<E>>,
 {
 	let concurrency = concurrency.max(1);
 	receiver

@@ -284,14 +284,14 @@ async fn process_parent_traverses_delegations_before_propagation() {
 				resource: tg::Selector::Id(root.into()),
 				grants: Vec::new(),
 			};
-			let outputs = index
-				.verify_batch(
-					&[arg],
-					tangram_index::verify::Config::default(),
-					&tg::Principal::User(user),
-				)
-				.await
-				.unwrap();
+			let outputs = tangram_server_verification::verify_batch(
+				&index,
+				&[arg],
+				tangram_index::verify::Config::default(),
+				&tg::Principal::User(user),
+			)
+			.await
+			.unwrap();
 			let verified = outputs[0].permissions.contains(permission);
 			assert_eq!(verified, has_parent && has_source);
 		}
@@ -452,14 +452,14 @@ async fn verified(
 		resource: tg::Selector::Id(resource.clone().into()),
 		grants: Vec::new(),
 	};
-	let outputs = index
-		.verify_batch(
-			&[arg],
-			tangram_index::verify::Config::default(),
-			&tg::Principal::Process(process.clone()),
-		)
-		.await
-		.unwrap();
+	let outputs = tangram_server_verification::verify_batch(
+		index,
+		&[arg],
+		tangram_index::verify::Config::default(),
+		&tg::Principal::Process(process.clone()),
+	)
+	.await
+	.unwrap();
 	outputs[0].permissions.contains(permission)
 }
 
@@ -556,10 +556,14 @@ async fn shared_ancestor_paths_are_bounded_by_states() {
 	let mut config = tangram_index::verify::Config::default();
 	config.permissions.ancestor.max_nodes = 128;
 	config.permissions.ancestor.max_edges = 256;
-	let outputs = index
-		.verify_batch(&[arg], config, &tg::Principal::Process(process))
-		.await
-		.unwrap();
+	let outputs = tangram_server_verification::verify_batch(
+		&index,
+		&[arg],
+		config,
+		&tg::Principal::Process(process),
+	)
+	.await
+	.unwrap();
 	assert!(matches!(
 		outputs[0].outcome,
 		tangram_index::verify::Outcome::Satisfied
@@ -644,10 +648,10 @@ async fn grants_satisfy_dependencies_and_preserve_expiration() {
 	};
 	let config = tangram_index::verify::Config::default();
 	let principal = tg::Principal::Process(process);
-	let outcomes = index
-		.verify_batch(&[arg.clone()], config, &principal)
-		.await
-		.unwrap();
+	let outcomes =
+		tangram_server_verification::verify_batch(&index, &[arg.clone()], config, &principal)
+			.await
+			.unwrap();
 	assert!(matches!(
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
@@ -660,10 +664,10 @@ async fn grants_satisfy_dependencies_and_preserve_expiration() {
 		subject: None,
 		sync: None,
 	});
-	let outcomes = index
-		.verify_batch(&[arg.clone()], config, &principal)
-		.await
-		.unwrap();
+	let outcomes =
+		tangram_server_verification::verify_batch(&index, &[arg.clone()], config, &principal)
+			.await
+			.unwrap();
 	assert!(matches!(
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
@@ -680,10 +684,10 @@ async fn grants_satisfy_dependencies_and_preserve_expiration() {
 		grants: Vec::new(),
 		..arg.clone()
 	};
-	let outcomes = index
-		.verify_batch(&[arg, no_proofs], config, &principal)
-		.await
-		.unwrap();
+	let outcomes =
+		tangram_server_verification::verify_batch(&index, &[arg, no_proofs], config, &principal)
+			.await
+			.unwrap();
 	assert!(matches!(
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Satisfied
@@ -715,10 +719,14 @@ async fn verification_as_a_tag_does_not_inherit_root_authority() {
 		grants: Vec::new(),
 	};
 	let config = tangram_index::verify::Config::default();
-	let outcomes = index
-		.verify_batch(std::slice::from_ref(&arg), config, &tg::Principal::Root)
-		.await
-		.unwrap();
+	let outcomes = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		config,
+		&tg::Principal::Root,
+	)
+	.await
+	.unwrap();
 	assert!(matches!(
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
@@ -727,10 +735,10 @@ async fn verification_as_a_tag_does_not_inherit_root_authority() {
 		writes: vec![permission(&root, &tag, true)],
 	};
 	index.write(put).await.unwrap().unwrap();
-	let outcomes = index
-		.verify_batch(&[arg], config, &tg::Principal::Root)
-		.await
-		.unwrap();
+	let outcomes =
+		tangram_server_verification::verify_batch(&index, &[arg], config, &tg::Principal::Root)
+			.await
+			.unwrap();
 	assert!(matches!(
 		outcomes[0].outcome,
 		tangram_index::verify::Outcome::Satisfied
@@ -762,14 +770,14 @@ async fn verification_grants_apply_only_to_their_request() {
 		grants: Vec::new(),
 		..arg.clone()
 	};
-	let outputs = index
-		.verify_batch(
-			&[arg, without_grants],
-			tangram_index::verify::Config::default(),
-			&tg::Principal::Root,
-		)
-		.await
-		.unwrap();
+	let outputs = tangram_server_verification::verify_batch(
+		&index,
+		&[arg, without_grants],
+		tangram_index::verify::Config::default(),
+		&tg::Principal::Root,
+	)
+	.await
+	.unwrap();
 	assert_eq!(
 		outputs[0].outcome,
 		tangram_index::verify::Outcome::Satisfied
@@ -844,14 +852,14 @@ async fn process_output_grant_uses_permissions_inherited_on_an_input_descendant(
 		}],
 	};
 	let config = tangram_index::verify::Config::default();
-	let results = index
-		.verify_batch(
-			std::slice::from_ref(&arg),
-			config,
-			&tg::Principal::Anonymous,
-		)
-		.await
-		.unwrap();
+	let results = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		config,
+		&tg::Principal::Anonymous,
+	)
+	.await
+	.unwrap();
 	assert!(matches!(
 		results[0].outcome,
 		tangram_index::verify::Outcome::Unsatisfied
@@ -860,10 +868,14 @@ async fn process_output_grant_uses_permissions_inherited_on_an_input_descendant(
 		writes: vec![permission(&directory, &parent, true)],
 	};
 	index.write(put).await.unwrap().unwrap();
-	let results = index
-		.verify_batch(&[arg], config, &tg::Principal::Anonymous)
-		.await
-		.unwrap();
+	let results = tangram_server_verification::verify_batch(
+		&index,
+		&[arg],
+		config,
+		&tg::Principal::Anonymous,
+	)
+	.await
+	.unwrap();
 	assert!(matches!(
 		results[0].outcome,
 		tangram_index::verify::Outcome::Satisfied
@@ -932,14 +944,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		if direction == 2 {
 			config.permissions.ancestor.max_nodes = 0;
 		}
-		let result = index
-			.verify_batch(
-				std::slice::from_ref(&arg),
-				config,
-				&tg::Principal::Anonymous,
-			)
-			.await
-			.unwrap();
+		let result = tangram_server_verification::verify_batch(
+			&index,
+			std::slice::from_ref(&arg),
+			config,
+			&tg::Principal::Anonymous,
+		)
+		.await
+		.unwrap();
 		assert!(
 			matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 			"direction {direction}: {:?}",
@@ -950,10 +962,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 			subject: Some(tg::authorization::Subject::Tag(tg::tag::Id::new())),
 			..arg.clone()
 		};
-		let result = index
-			.verify_batch(&[tag_arg], config, &tg::Principal::Root)
-			.await
-			.unwrap();
+		let result = tangram_server_verification::verify_batch(
+			&index,
+			&[tag_arg],
+			config,
+			&tg::Principal::Root,
+		)
+		.await
+		.unwrap();
 		assert_eq!(result[0].outcome, tangram_index::verify::Outcome::Satisfied);
 		assert_eq!(result[0].expires_at, Some(1000));
 
@@ -982,10 +998,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 				..arg.clone()
 			},
 		] {
-			let result = index
-				.verify_batch(&[denied], config, &tg::Principal::Anonymous)
-				.await
-				.unwrap();
+			let result = tangram_server_verification::verify_batch(
+				&index,
+				&[denied],
+				config,
+				&tg::Principal::Anonymous,
+			)
+			.await
+			.unwrap();
 			assert!(
 				!matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 				"direction {direction}: {:?}",
@@ -998,14 +1018,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		grants: Vec::new(),
 		..arg.clone()
 	};
-	let result = index
-		.verify_batch(
-			&[denied],
-			tangram_index::verify::Config::default(),
-			&tg::Principal::Root,
-		)
-		.await
-		.unwrap();
+	let result = tangram_server_verification::verify_batch(
+		&index,
+		&[denied],
+		tangram_index::verify::Config::default(),
+		&tg::Principal::Root,
+	)
+	.await
+	.unwrap();
 	assert!(
 		!matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 		"{:?}",
@@ -1019,14 +1039,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		subject: subject.clone(),
 	};
 	index.delete_permissions(&[delete]).await.unwrap();
-	let result = index
-		.verify_batch(
-			std::slice::from_ref(&arg),
-			tangram_index::verify::Config::default(),
-			&tg::Principal::Anonymous,
-		)
-		.await
-		.unwrap();
+	let result = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		tangram_index::verify::Config::default(),
+		&tg::Principal::Anonymous,
+	)
+	.await
+	.unwrap();
 	assert!(
 		!matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 		"{:?}",
@@ -1045,14 +1065,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		if !descendant_enabled {
 			config.permissions.descendant.max_nodes = 0;
 		}
-		let result = index
-			.verify_batch(
-				std::slice::from_ref(&arg),
-				config,
-				&tg::Principal::Anonymous,
-			)
-			.await
-			.unwrap();
+		let result = tangram_server_verification::verify_batch(
+			&index,
+			std::slice::from_ref(&arg),
+			config,
+			&tg::Principal::Anonymous,
+		)
+		.await
+		.unwrap();
 		assert!(
 			matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 			"{:?}",
@@ -1078,14 +1098,14 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		grants: Vec::new(),
 		..arg
 	};
-	let result = index
-		.verify_batch(
-			&[arg],
-			tangram_index::verify::Config::default(),
-			&tg::Principal::Root,
-		)
-		.await
-		.unwrap();
+	let result = tangram_server_verification::verify_batch(
+		&index,
+		&[arg],
+		tangram_index::verify::Config::default(),
+		&tg::Principal::Root,
+	)
+	.await
+	.unwrap();
 	assert!(
 		matches!(result[0].outcome, tangram_index::verify::Outcome::Satisfied),
 		"{:?}",

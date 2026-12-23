@@ -1209,14 +1209,14 @@ async fn concurrent_identical_process_puts_grant_both_callers() {
 	};
 	let mut granted = 0;
 	for principal in [alice, bob] {
-		let output = index
-			.verify_batch(
-				std::slice::from_ref(&arg),
-				tangram_index::verify::Config::default(),
-				&principal,
-			)
-			.await
-			.unwrap();
+		let output = tangram_server_verification::verify_batch(
+			&index,
+			std::slice::from_ref(&arg),
+			tangram_index::verify::Config::default(),
+			&principal,
+		)
+		.await
+		.unwrap();
 		granted += usize::from(output[0].permissions.contains(permission));
 	}
 	assert_eq!(granted, 2);
@@ -1266,14 +1266,14 @@ async fn identical_sandbox_put_grants_permissions_after_comparison() {
 			conflicting.data.as_mut().unwrap().data.hostname = Some("different".into());
 			assert!(put_sandbox(&index, conflicting).await.is_err());
 		}
-		let output = index
-			.verify_batch(
-				std::slice::from_ref(&verify),
-				tangram_index::verify::Config::default(),
-				&principal,
-			)
-			.await
-			.unwrap();
+		let output = tangram_server_verification::verify_batch(
+			&index,
+			std::slice::from_ref(&verify),
+			tangram_index::verify::Config::default(),
+			&principal,
+		)
+		.await
+		.unwrap();
 		assert_eq!(output[0].permissions.contains(permission), complete);
 	}
 }
@@ -1516,14 +1516,14 @@ async fn sandbox_rejection_preserves_permissions_and_unrelated_writes() {
 		subject: None,
 		grants: Vec::new(),
 	};
-	let output = index
-		.verify_batch(
-			std::slice::from_ref(&arg),
-			tangram_index::verify::Config::default(),
-			&principal,
-		)
-		.await
-		.unwrap();
+	let output = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		tangram_index::verify::Config::default(),
+		&principal,
+	)
+	.await
+	.unwrap();
 	assert!(!output[0].permissions.contains(permission));
 }
 
@@ -1657,14 +1657,14 @@ async fn process_rejection_skips_its_captures() {
 		subject: None,
 		grants: Vec::new(),
 	};
-	let output = index
-		.verify_batch(
-			std::slice::from_ref(&arg),
-			tangram_index::verify::Config::default(),
-			&principal,
-		)
-		.await
-		.unwrap();
+	let output = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		tangram_index::verify::Config::default(),
+		&principal,
+	)
+	.await
+	.unwrap();
 	assert!(!output[0].permissions.contains(permission));
 }
 
@@ -1706,14 +1706,14 @@ async fn process_acceptance_puts_its_captures() {
 		subject: None,
 		grants: Vec::new(),
 	};
-	let output = index
-		.verify_batch(
-			std::slice::from_ref(&arg),
-			tangram_index::verify::Config::default(),
-			&principal,
-		)
-		.await
-		.unwrap();
+	let output = tangram_server_verification::verify_batch(
+		&index,
+		std::slice::from_ref(&arg),
+		tangram_index::verify::Config::default(),
+		&principal,
+	)
+	.await
+	.unwrap();
 	assert!(output[0].permissions.contains(permission));
 }
 

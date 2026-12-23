@@ -481,10 +481,14 @@ async fn shared_log_objects_do_not_materialize_permissions_on_unrelated_processe
 		grants: Vec::new(),
 	};
 	let principal = tg::Principal::Process(processes[3].clone());
-	let output = index
-		.verify_batch(&[arg], tangram_index::verify::Config::default(), &principal)
-		.await
-		.unwrap();
+	let output = tangram_server_verification::verify_batch(
+		&index,
+		&[arg],
+		tangram_index::verify::Config::default(),
+		&principal,
+	)
+	.await
+	.unwrap();
 	assert!(output[0].permissions.contains(permissions));
 }
 
@@ -541,10 +545,14 @@ async fn shared_log_objects_do_not_materialize_implied_permissions_for_a_parent(
 		grants: Vec::new(),
 	};
 	let principal = tg::Principal::Process(parent.clone());
-	let output = index
-		.verify_batch(&[arg], tangram_index::verify::Config::default(), &principal)
-		.await
-		.unwrap();
+	let output = tangram_server_verification::verify_batch(
+		&index,
+		&[arg],
+		tangram_index::verify::Config::default(),
+		&principal,
+	)
+	.await
+	.unwrap();
 	assert!(output[0].permissions.contains(permissions));
 }
 

@@ -6,10 +6,7 @@ use {
 	num_traits::ToPrimitive as _,
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
-	tangram_index_verify::{
-		Batch,
-		facts::{self, Output, Request},
-	},
+	tangram_index::verify::facts::{Output, Request},
 };
 
 impl Index {
@@ -21,52 +18,6 @@ impl Index {
 		};
 
 		Ok(output)
-	}
-
-	pub async fn verify_batch(
-		&self,
-		args: &[tangram_index::verify::Arg],
-		config: tangram_index::verify::Config,
-		principal: &tg::Principal,
-	) -> tg::Result<Vec<tangram_index::verify::Output>> {
-		let args = args
-			.iter()
-			.cloned()
-			.map(|arg| (principal.clone(), arg))
-			.collect();
-		self.verify_batch_with_principals(args, config).await
-	}
-
-	pub async fn verify_batch_with_principals(
-		&self,
-		args: Vec<(tg::Principal, tangram_index::verify::Arg)>,
-		config: tangram_index::verify::Config,
-	) -> tg::Result<Vec<tangram_index::verify::Output>> {
-		let request = tangram_index::read::Request::VerifyBatch { args, config };
-		let response = self.send_read_request(request).await?;
-		let tangram_index::read::Response::VerifyBatch(output) = response else {
-			return Err(tg::error!("unexpected read response"));
-		};
-
-		Ok(output)
-	}
-
-	pub(crate) async fn verify_batch_with_transaction(
-		cache: facts::Cache<fdb::FdbError>,
-		concurrency: usize,
-		txn: &fdb::Transaction,
-		subspace: &Subspace,
-		batch: &mut Batch,
-	) -> tg::Result<ControlFlow<Vec<tangram_index::verify::Output>, fdb::FdbError>> {
-		let concurrency = concurrency.max(1);
-		let (client, receiver) = facts::channel_with_cache(concurrency, cache);
-		let verify = batch.run(client);
-		let provide = facts::serve(receiver, concurrency, |request| async move {
-			Self::execute_verification_fact_with_transaction(txn, subspace, &request).await
-		});
-		let (outcome, ()) = futures::future::join(verify, provide).await;
-
-		outcome
 	}
 
 	pub(crate) async fn execute_verification_fact_with_transaction(

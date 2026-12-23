@@ -129,6 +129,7 @@ enum ProcessPhase {
 }
 
 impl Batch {
+	#[cfg(test)]
 	pub async fn verify<E>(
 		args: &[super::Arg],
 		client: facts::Client<E>,
@@ -1842,7 +1843,7 @@ fn principal_is_resource(principal: &tg::Principal, resource: &tg::Id) -> bool {
 mod tests {
 	use {
 		super::*,
-		crate::search::{AncestorNodeRead, MemberRead, Permission},
+		crate::batch::search::{AncestorNodeRead, MemberRead, Permission},
 		std::{
 			sync::{
 				Arc,

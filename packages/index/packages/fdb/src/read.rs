@@ -88,7 +88,6 @@ impl Index {
 		let mut requests = requests
 			.into_iter()
 			.filter(|(_, sender)| !sender.is_closed())
-			.map(|(request, sender)| (request, sender, None::<tangram_index_verify::Batch>))
 			.collect::<Vec<_>>();
 		if requests.is_empty() {
 			return;
@@ -98,7 +97,7 @@ impl Index {
 		let mut transaction = match database.create_trx() {
 			Err(error) => {
 				let error = tg::error!(!error, "failed to create a read transaction");
-				for (_, sender, _) in requests {
+				for (_, sender) in requests {
 					sender.send(Err(error.clone())).ok();
 				}
 
@@ -110,36 +109,30 @@ impl Index {
 			let started = std::time::Instant::now();
 			let request_count = requests.len();
 			tracing::debug!(request_count, "starting an index read transaction");
-			let verification_fact_cache = tangram_index_verify::facts::Cache::new();
 			let (retry_error, mut retry_requests) = {
 				// Execute the pending requests concurrently.
 				let transaction = &transaction;
 				let request_count = requests.len();
 				let mut futures = requests
 					.into_iter()
-					.map(|(request, sender, mut batch)| {
-						let verification_fact_cache = verification_fact_cache.clone();
-						async move {
-							let result = Self::execute_read_request(
-								verification_fact_cache,
-								verification_concurrency,
-								partition_totals,
-								transaction,
-								subspace,
-								&request,
-								&mut batch,
-							)
-							.await;
+					.map(|(request, sender)| async move {
+						let result = Self::execute_read_request(
+							verification_concurrency,
+							partition_totals,
+							transaction,
+							subspace,
+							&request,
+						)
+						.await;
 
-							(result, request, sender, batch)
-						}
+						(result, request, sender)
 					})
 					.collect::<FuturesUnordered<_>>();
 
 				// Send each completed response and collect the retryable requests.
 				let mut retry_error = None;
 				let mut retry_requests = Vec::with_capacity(request_count);
-				while let Some((result, request, sender, batch)) = futures.next().await {
+				while let Some((result, request, sender)) = futures.next().await {
 					match result {
 						Err(error) => {
 							sender.send(Err(error)).ok();
@@ -150,7 +143,7 @@ impl Index {
 						Ok(ControlFlow::Continue(error)) if error.is_retryable() => {
 							if !sender.is_closed() {
 								retry_error.get_or_insert(error);
-								retry_requests.push((request, sender, batch));
+								retry_requests.push((request, sender));
 							}
 						},
 						Ok(ControlFlow::Continue(error)) => {
@@ -170,7 +163,7 @@ impl Index {
 				);
 				return;
 			};
-			retry_requests.retain(|(_, sender, _)| !sender.is_closed());
+			retry_requests.retain(|(_, sender)| !sender.is_closed());
 			if retry_requests.is_empty() {
 				return;
 			}
@@ -187,7 +180,7 @@ impl Index {
 			transaction = match transaction.on_error(error).await {
 				Err(error) => {
 					let error = tg::error!(!error, "failed to retry a read transaction");
-					for (_, sender, _) in retry_requests {
+					for (_, sender) in retry_requests {
 						sender.send(Err(error.clone())).ok();
 					}
 
@@ -200,13 +193,11 @@ impl Index {
 	}
 
 	async fn execute_read_request(
-		verification_fact_cache: tangram_index_verify::facts::Cache<fdb::FdbError>,
 		verification_concurrency: usize,
 		partition_totals: crate::PartitionTotals,
 		transaction: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		request: &tangram_index::read::Request,
-		batch: &mut Option<tangram_index_verify::Batch>,
 	) -> tg::Result<ControlFlow<tangram_index::read::Response, fdb::FdbError>> {
 		let response = match request {
 			tangram_index::read::Request::VerificationFacts(requests) => {
@@ -226,25 +217,6 @@ impl Index {
 					output.push(crate::propagate!(result));
 				}
 				tangram_index::read::Response::VerificationFacts(output)
-			},
-			tangram_index::read::Request::VerifyBatch { args, config } => {
-				let batch = match batch {
-					Some(batch) => batch,
-					None => batch.insert(tangram_index_verify::Batch::with_principals(
-						args.clone(),
-						*config,
-					)?),
-				};
-				let result = Self::verify_batch_with_transaction(
-					verification_fact_cache,
-					verification_concurrency,
-					transaction,
-					subspace,
-					batch,
-				)
-				.await;
-				let output = crate::propagate!(result);
-				tangram_index::read::Response::VerifyBatch(output)
 			},
 			tangram_index::read::Request::CaptureBatch {
 				batch_size,

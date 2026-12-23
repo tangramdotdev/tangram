@@ -65,15 +65,9 @@ impl Index {
 			}
 
 			// Execute the requests sequentially against the shared snapshot.
-			let verification_fact_cache = tangram_index_verify::facts::Cache::new();
 			for (request, sender) in requests {
-				let response = Self::execute_read_request(
-					verification_fact_cache.clone(),
-					&arg.db,
-					&arg.subspace,
-					&transaction,
-					request,
-				);
+				let response =
+					Self::execute_read_request(&arg.db, &arg.subspace, &transaction, request);
 				sender.send(response).ok();
 			}
 		}
@@ -121,7 +115,6 @@ impl Index {
 	}
 
 	fn execute_read_request(
-		verification_fact_cache: tangram_index_verify::facts::Cache<!>,
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
@@ -141,17 +134,6 @@ impl Index {
 					})
 					.collect::<tg::Result<Vec<_>>>()?;
 				tangram_index::read::Response::VerificationFacts(output)
-			},
-			tangram_index::read::Request::VerifyBatch { args, config } => {
-				let output = Self::verify_batch_with_transaction(
-					verification_fact_cache,
-					config,
-					db,
-					subspace,
-					transaction,
-					args,
-				)?;
-				tangram_index::read::Response::VerifyBatch(output)
 			},
 			tangram_index::read::Request::CaptureBatch {
 				batch_size,
