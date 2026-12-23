@@ -1,5 +1,33 @@
 import * as tg from "./index.ts";
 
+/** Check in a path and return the artifact referent with its metadata. */
+export async function checkin(
+	arg: tg.Checkin.Arg,
+	client = tg.client,
+): Promise<tg.Checkin.Output> {
+	return finalOutput(await client.checkin(arg));
+}
+
+/** Check out the nodes and return their paths in order. */
+export async function checkout(
+	arg: tg.Checkout.Arg,
+	client = tg.client,
+): Promise<Array<string>> {
+	let output = await finalOutput(await client.checkout(arg));
+	return output.paths;
+}
+
+async function finalOutput<T>(
+	stream: AsyncIterable<tg.Progress.Event<T>>,
+): Promise<T> {
+	let last: tg.Progress.Event<T> | undefined;
+	for await (let event of stream) {
+		last = event;
+	}
+	tg.assert(last?.kind === "output", "stream ended without output");
+	return last.value;
+}
+
 /** An artifact. */
 export type Artifact = tg.Directory | tg.File | tg.Symlink;
 

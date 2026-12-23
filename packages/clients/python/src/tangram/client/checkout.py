@@ -38,7 +38,7 @@ class Arg:
         }
         if "dependencies" in arg and not arg["dependencies"]:
             output["dependencies"] = arg["dependencies"]
-        if "extension" in arg:
+        if arg.get("extension") is not None:
             output["extension"] = arg["extension"]
         if arg.get("force"):
             output["force"] = arg["force"]
@@ -47,7 +47,7 @@ class Arg:
                 output["lock"] = None
             elif arg["lock"] != "auto":
                 output["lock"] = arg["lock"]
-        if "path" in arg:
+        if arg.get("path") is not None:
             output["path"] = arg["path"]
         return output
 

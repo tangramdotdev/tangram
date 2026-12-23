@@ -402,25 +402,17 @@ export let waitUnsandboxed = async (
 				outcome_.output === undefined
 			) {
 				// Check in the output and then remove it.
-				let stream = await tg.client.checkin({
+				let output = await tg.checkin({
 					options: {
-						checkoutPointers: true,
 						deterministic: true,
 						ignore: false,
-						localDependencies: true,
 						locked: true,
 						root: true,
-						solve: true,
-						unsolvedDependencies: false,
 						watch: false,
 					},
 					path: outputPath,
 					updates: [],
 				});
-				let output = await tg.Progress.lastOutput(stream);
-				if (output === null) {
-					throw new Error("stream ended without output");
-				}
 				await tg.host.remove(outputPath);
 				let artifact = tg.Artifact.withId(output.artifact);
 				outcome_.output = artifact;
@@ -758,17 +750,9 @@ async function checkoutArtifacts(
 			node,
 			ancestors,
 		}));
-		let stream = await tg.client.checkout({
-			dependencies: true,
-			force: false,
-			nodes,
-		});
-		let event = await tg.Progress.lastOutput(stream);
-		if (event === null) {
-			throw new Error("stream ended without output");
-		}
+		let paths = await tg.checkout({ nodes });
 		for (let [index, { node }] of nodes.entries()) {
-			let path = event.paths[index];
+			let path = paths[index];
 			if (path === undefined) {
 				throw new Error("checkout returned no paths");
 			}

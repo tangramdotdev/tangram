@@ -10,7 +10,7 @@ from .property import property as property
 from . import encoding, host, http, path
 from . import process as process
 from .args import Args
-from .artifact import Artifact
+from .artifact import Artifact, checkin, checkout
 from .assert_ import assert_, todo, unimplemented, unreachable
 from .blob import Blob, blob
 from .builtin import (
@@ -150,6 +150,8 @@ __all__ = [
     "blob",
     "build",
     "bundle",
+    "checkin",
+    "checkout",
     "checksum",
     "client",
     "command",

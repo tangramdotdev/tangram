@@ -168,13 +168,11 @@ export class Command<
 		let target = tg.host.magic(function_);
 		let module = tg.Module.fromData(target.module);
 		if (typeof module.referent.node === "string") {
-			const events = await tg.client.checkin({
+			const output = await tg.checkin({
 				path: module.referent.node,
 				options: {},
 				updates: [],
 			});
-			const output = await tg.Progress.lastOutput(events);
-			tg.assert(output !== null, "the checkin stream ended without output");
 			let { source } = output;
 			let options: tg.Referent.Options = {};
 			if (source.path !== undefined) {

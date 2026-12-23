@@ -10,24 +10,26 @@ from typing import Any, Literal, NotRequired, TypedDict
 from ..http import Stream
 from ..http.uri import primitive_string
 from ..progress import Event
-from ..sandbox import normalize_time_to_live
 
 
 class Options(TypedDict, total=False):
     checkout_pointers: bool
     destructive: bool
     deterministic: bool
-    root: bool
     ignore: bool
     local_dependencies: bool
     lock: Literal["auto", "attr", "file"] | None
     locked: bool
     public: bool
+    root: bool
     solve: bool
-    unsolved_dependencies: bool
+    source_dependencies: bool
+    tag_time_to_live: float | None
+    tag_ttl: float | None
     time_to_live: float | None
     ttl: float | None
-    watch: bool
+    unsolved_dependencies: bool
+    watch: bool | None
 
 
 class PathSource(TypedDict):
@@ -58,7 +60,17 @@ class ArgObject(TypedDict):
 class Arg:
     @staticmethod
     def to_json(arg: ArgObject) -> dict[str, Any]:
-        source = normalize_time_to_live(arg["options"])
+        source: dict[str, Any] = dict(arg["options"])
+        for names in (
+            ("source_dependencies", "local_dependencies", "localDependencies"),
+            ("tag_time_to_live", "tag_ttl", "time_to_live", "ttl"),
+        ):
+            keys = [key for key in names if key in source]
+            if len(keys) > 1:
+                raise ValueError(f"{keys[0]} and {keys[1]} may not both be set")
+            if keys:
+                source[names[0]] = source[keys[0]]
+
         options = {}
         checkout_pointers = source.get(
             "checkout_pointers", source.get("checkoutPointers")
@@ -86,15 +98,10 @@ class Arg:
             options["root"] = source["root"]
         if "solve" in source and not source["solve"]:
             options["solve"] = source["solve"]
-        local_dependencies = source.get(
-            "local_dependencies", source.get("localDependencies")
-        )
-        if (
-            "local_dependencies" in source or "localDependencies" in source
-        ) and not local_dependencies:
-            options["source_dependencies"] = local_dependencies
-        if "time_to_live" in source:
-            time_to_live = source["time_to_live"]
+        if not source.get("source_dependencies", True):
+            options["source_dependencies"] = source["source_dependencies"]
+        if "tag_time_to_live" in source:
+            time_to_live = source["tag_time_to_live"]
             options["tag_time_to_live"] = (
                 "infinite"
                 if time_to_live is None
@@ -105,7 +112,7 @@ class Arg:
         )
         if unsolved_dependencies:
             options["unsolved_dependencies"] = unsolved_dependencies
-        if "watch" in source:
+        if source.get("watch") is not None:
             options["watch"] = source["watch"]
         output = {"options": options, "path": arg["path"]}
         if arg["updates"]:

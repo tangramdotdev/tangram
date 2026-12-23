@@ -2,14 +2,41 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterable
 from typing import TYPE_CHECKING, Literal, TypeGuard
 
 if TYPE_CHECKING:
+    from .client import Client
+    from .client.checkin import ArgObject as CheckinArg
+    from .client.checkin import Output as CheckinOutput
+    from .client.checkout import ArgObject as CheckoutArg
     from .graph import Pointer
+    from .progress import Event
 
+from .client import client as default_client
 from .directory import Directory
 from .file import File
 from .symlink import Symlink
+
+
+async def checkin(arg: CheckinArg, *, client: Client | None = None) -> CheckinOutput:
+    """Check in a path and return the output with its artifact referent."""
+    return await _final_output(await (client or default_client).checkin(arg))
+
+
+async def checkout(arg: CheckoutArg, *, client: Client | None = None) -> list[str]:
+    """Check out the nodes and return their paths in order."""
+    output = await _final_output(await (client or default_client).checkout(arg))
+    return output["paths"]
+
+
+async def _final_output[T](events: AsyncIterable[Event[T]]) -> T:
+    last = None
+    async for event in events:
+        last = event
+    if last is None or last["kind"] != "output":
+        raise ValueError("stream ended without output")
+    return last["value"]
 
 
 class ArtifactId:

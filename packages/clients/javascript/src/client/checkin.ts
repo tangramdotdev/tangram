@@ -47,20 +47,25 @@ export namespace Checkin {
 				options.solve = arg.options.solve;
 			}
 			if (
-				arg.options.localDependencies !== undefined &&
-				!arg.options.localDependencies
+				option(arg.options, "sourceDependencies", "localDependencies") === false
 			) {
-				options.source_dependencies = arg.options.localDependencies;
+				options.source_dependencies = false;
 			}
-			let { timeToLive } = tg.Sandbox.Arg.normalizeTimeToLive(arg.options);
-			if (timeToLive !== undefined) {
+			let tagTimeToLive = option(
+				arg.options,
+				"tagTimeToLive",
+				"tagTtl",
+				"timeToLive",
+				"ttl",
+			);
+			if (tagTimeToLive !== undefined) {
 				options.tag_time_to_live =
-					timeToLive === null ? "infinite" : `${timeToLive}s`;
+					tagTimeToLive === null ? "infinite" : `${tagTimeToLive}s`;
 			}
 			if (arg.options.unsolvedDependencies) {
 				options.unsolved_dependencies = arg.options.unsolvedDependencies;
 			}
-			if (arg.options.watch !== undefined) {
+			if (arg.options.watch !== undefined && arg.options.watch !== null) {
 				options.watch = arg.options.watch;
 			}
 			let output: { [key: string]: unknown } = {
@@ -87,18 +92,32 @@ export namespace Checkin {
 		checkoutPointers?: boolean;
 		destructive?: boolean;
 		deterministic?: boolean;
-		root?: boolean;
 		ignore?: boolean;
 		localDependencies?: boolean;
 		lock?: "auto" | "attr" | "file" | null;
 		locked?: boolean;
 		public?: boolean;
+		root?: boolean;
 		solve?: boolean;
-		unsolvedDependencies?: boolean;
+		sourceDependencies?: boolean;
+		tagTimeToLive?: number | null;
+		tagTtl?: number | null;
 		timeToLive?: number | null;
 		ttl?: number | null;
-		watch?: boolean;
+		unsolvedDependencies?: boolean;
+		watch?: boolean | null;
 	};
+}
+
+function option<K extends keyof Checkin.Options>(
+	options: Checkin.Options,
+	...names: Array<K>
+): Checkin.Options[K] | undefined {
+	let [first, second] = names.filter((name) => options[name] !== undefined);
+	if (second !== undefined) {
+		throw new Error(`${first} and ${second} may not both be set`);
+	}
+	return first === undefined ? undefined : options[first];
 }
 
 export async function checkin(
