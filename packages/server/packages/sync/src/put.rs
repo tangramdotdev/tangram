@@ -57,6 +57,35 @@ impl State {
 		}
 	}
 
+	fn missing_object(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		subject: Option<tg::authorization::Subject>,
+	) -> tg::sync::PutMissingMessage {
+		let resource = tg::Id::from(id.clone());
+		let server = &session.server;
+		let ancestors = if self.try_scope(&resource, subject.as_ref()).is_some() {
+			let principal = match &subject {
+				Some(subject) => subject.try_to_principal().ok(),
+				None => Some(session.context.principal.clone()),
+			};
+			principal.map_or_else(Vec::new, |principal| {
+				server
+					.components
+					.verify
+					.object_ancestors(server, &principal, id)
+			})
+		} else {
+			Vec::new()
+		};
+		tg::sync::PutMissingMessage {
+			ancestors,
+			selector: tg::Selector::Id(resource),
+			subject,
+		}
+	}
+
 	async fn wait_remote(&self, available: impl Fn(&Graph) -> bool) {
 		loop {
 			// Register before checking the graph so an availability update cannot be missed.

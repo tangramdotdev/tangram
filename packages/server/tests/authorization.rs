@@ -54,6 +54,7 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 			Message::Get(GetMessage::Node(request)) => {
 				assert_eq!(request.selector, tg::Selector::Id(private.clone().into()));
 				let missing = tg::sync::PutMissingMessage {
+					ancestors: Vec::new(),
 					selector: request.selector,
 					subject: request.subject,
 				};
@@ -141,6 +142,7 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 					send(PutMessage::Node(PutNodeMessage::Object(node)));
 					for id in [&missing, &last] {
 						let message = tg::sync::PutMissingMessage {
+							ancestors: Vec::new(),
 							selector: tg::Selector::Id(id.clone().into()),
 							subject: None,
 						};
