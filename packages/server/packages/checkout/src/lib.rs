@@ -325,22 +325,6 @@ impl Component {
 				tg::Either::Left(target) => tg::Id::from(target.clone()),
 				tg::Either::Right(target) => tg::Id::from(target.clone()),
 			});
-			if named_node.id == node.node
-				&& let Some(expected_artifact) = &node.options.store
-			{
-				let target = target.as_ref().ok_or_else(
-					|| tg::error!(id = %named_node.id, "the tag does not have a target"),
-				)?;
-				let expected_object = tg::object::Id::from(expected_artifact.clone());
-				if tg::Id::from(expected_object) != *target
-					&& node.options.id.clone().map(tg::Id::from) != Some(target.clone())
-				{
-					return Err(tg::error!(
-						id = %named_node.id,
-						"the artifact does not belong to the tag target"
-					));
-				}
-			}
 			let target_artifact = if let Some(target) = &target
 				&& let Ok(target_artifact) = tg::artifact::Id::try_from(target.clone())
 			{
