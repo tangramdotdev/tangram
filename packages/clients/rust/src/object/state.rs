@@ -58,6 +58,18 @@ impl Ancestor {
 	}
 
 	#[must_use]
+	pub fn find(self: &Arc<Self>, id: &tg::object::Id) -> Option<Arc<Self>> {
+		let mut node = Some(self);
+		while let Some(ancestor) = node {
+			if &ancestor.id == id {
+				return Some(ancestor.clone());
+			}
+			node = ancestor.parent.as_ref();
+		}
+		None
+	}
+
+	#[must_use]
 	pub fn ids(&self) -> Vec<tg::object::Id> {
 		let mut node = Some(self);
 		let mut ids = Vec::new();
