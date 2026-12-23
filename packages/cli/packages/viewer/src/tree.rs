@@ -134,6 +134,11 @@ impl Indicator {
 		}
 	}
 
+	/// Whether the process is over and the tree does not show its log.
+	fn hides_log(self) -> bool {
+		matches!(self, Self::Canceled | Self::Succeeded)
+	}
+
 	fn span(self, now: u128) -> Span<'static> {
 		match self {
 			Self::Canceled => "⊘".yellow(),
@@ -175,6 +180,23 @@ impl Node {
 			self.item.as_ref().map(|item| &item.node),
 			Some(Item::Process(_))
 		)
+	}
+
+	fn set_indicator(&mut self, indicator: Indicator) {
+		self.indicator = Some(indicator);
+
+		// Stop following the log once the tree does not show it.
+		if indicator.hides_log() {
+			self.log_task.take();
+		}
+	}
+
+	fn set_log_task(&mut self, task: Task<()>) {
+		// Drop the task, which aborts it, if the process ended before the task was stored.
+		if self.indicator.is_some_and(Indicator::hides_log) {
+			return;
+		}
+		self.log_task.replace(task);
 	}
 
 	fn compact_title(&self, width: usize) -> String {
@@ -1745,12 +1767,12 @@ impl Tree {
 		options: &Options,
 		update_sender: NodeUpdateSender,
 	) -> tg::Result<()> {
-		// Create the log task only if the process's stdio is logged, because a piped or tty stream has a single reader, which is the process or client that spawned it.
+		// Create the log task only if the tree can show the process's log and its stdio is logged, because a piped or tty stream has a single reader, which is the process or client that spawned it.
 		let line_limit = options.config.process_log_line_limit;
 		if options.inline && !options.graph {
 			let streams = process.load_with_instance(client).await.map_or_else(
 				|_| Vec::new(),
-				|state| Self::process_log_streams(&state.stderr, &state.stdout),
+				|state| Self::process_latest_log_streams(&state.to_data()),
 			);
 			if !streams.is_empty() {
 				let log_task = Task::spawn_local({
@@ -1772,7 +1794,7 @@ impl Tree {
 					}
 				});
 				let update = move |node: Rc<RefCell<Node>>| {
-					node.borrow_mut().log_task.replace(log_task);
+					node.borrow_mut().set_log_task(log_task);
 				};
 				update_sender.send(Box::new(update)).ok();
 			}
@@ -2663,6 +2685,14 @@ impl Tree {
 		Ok(())
 	}
 
+	/// Get the streams to follow for the latest log line, which are none if the process is over and the tree does not show its log.
+	fn process_latest_log_streams(data: &tg::process::Data) -> Vec<tg::process::stdio::Stream> {
+		if data.status.is_finished() && Indicator::finished(data).hides_log() {
+			return Vec::new();
+		}
+		Self::process_log_streams(&data.stderr, &data.stdout)
+	}
+
 	fn process_log_streams(
 		stderr: &tg::process::Stdio,
 		stdout: &tg::process::Stdio,
@@ -2713,7 +2743,7 @@ impl Tree {
 			};
 			let update = move |node: Rc<RefCell<Node>>| {
 				let mut node = node.borrow_mut();
-				node.indicator = Some(indicator);
+				node.set_indicator(indicator);
 				node.started_at = start;
 				node.finished_at = end;
 				node.guard.replace(guard);
@@ -3670,6 +3700,72 @@ mod tests {
 		assert_eq!(updates.take().as_deref(), Some("second"));
 		assert!(updates.push("third".to_owned()));
 		assert_eq!(updates.take().as_deref(), Some("third"));
+	}
+
+	#[test]
+	fn process_latest_log_streams_excludes_processes_whose_log_is_hidden() {
+		let data = |status: &str, exit: Option<u8>, error: Option<serde_json::Value>| {
+			let mut data = serde_json::json!({
+				"command": tg::command::Id::new(b"command"),
+				"created_at": 0,
+				"host": "builtin",
+				"id": tg::process::Id::new(),
+				"status": status,
+				"stderr": "log",
+				"stdout": "log",
+			});
+			if let Some(exit) = exit {
+				data["exit"] = exit.into();
+			}
+			if let Some(error) = error {
+				data["error"] = error;
+			}
+			serde_json::from_value::<tg::process::Data>(data).unwrap()
+		};
+		let streams = |data| Tree::process_latest_log_streams(&data);
+
+		// A process that is not over, or that failed, has its log followed.
+		assert_eq!(streams(data("queued", None, None)), vec![Stderr, Stdout]);
+		assert_eq!(streams(data("started", None, None)), vec![Stderr, Stdout]);
+		assert_eq!(
+			streams(data("finished", Some(1), None)),
+			vec![Stderr, Stdout]
+		);
+		let error = serde_json::json!({ "message": "failed" });
+		assert_eq!(
+			streams(data("finished", None, Some(error))),
+			vec![Stderr, Stdout]
+		);
+
+		// A process that succeeded or was canceled does not.
+		assert_eq!(streams(data("finished", Some(0), None)), vec![]);
+		let error = serde_json::json!({ "code": "cancellation" });
+		assert_eq!(streams(data("finished", None, Some(error))), vec![]);
+	}
+
+	#[tokio::test]
+	async fn process_log_task_stops_when_the_process_succeeds() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+		let item = tg::Named::with_node(super::Item::Process(process));
+		let tree = Tree::new(&client, item, super::Options::default());
+		let mut node = tree.selected.borrow_mut();
+		let task = || super::Task::spawn_local(|_| std::future::pending::<()>());
+
+		// Follow the log while the process runs and after it fails.
+		node.set_indicator(Indicator::Started);
+		node.set_log_task(task());
+		assert!(node.log_task.is_some());
+		node.set_indicator(Indicator::Failed);
+		assert!(node.log_task.is_some());
+
+		// Stop once it succeeds, including when the task arrives late.
+		node.set_indicator(Indicator::Succeeded);
+		assert!(node.log_task.is_none());
+		node.set_log_task(task());
+		assert!(node.log_task.is_none());
 	}
 
 	#[test]
