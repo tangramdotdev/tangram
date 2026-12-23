@@ -320,7 +320,7 @@ impl Cli {
 
 	/// Restart the server if `tangram server start` started it, and refuse otherwise.
 	pub async fn restart_server(&self, client: &tg::Client) -> tg::Result<()> {
-		match self.try_stop_server_with_signal(libc::SIGUSR1).await {
+		match self.try_stop_server().await {
 			Ok(Stop::Refused { manager }) => {
 				return Err(server_manager_error(manager, Action::Restart));
 			},
@@ -335,14 +335,7 @@ impl Cli {
 
 	/// Stop the server if `tangram server start` started it, and leave it running otherwise.
 	pub async fn try_stop_server(&self) -> tg::Result<Stop> {
-		self.try_stop_server_with_signal(libc::SIGTERM).await
-	}
-
-	pub(crate) async fn try_stop_server_with_signal(
-		&self,
-		signal: libc::c_int,
-	) -> tg::Result<Stop> {
-		match self.try_stop_server_inner(signal).await? {
+		match self.try_stop_server_inner().await? {
 			Terminate::Refused { manager } => Ok(Stop::Refused { manager }),
 			Terminate::Running(_) => Err(tg::error!("failed to terminate the server")),
 			Terminate::Stopped => Ok(Stop::Stopped),
@@ -352,7 +345,7 @@ impl Cli {
 	/// Stop the server if `tangram server start` started it, sending SIGKILL if it does not exit after SIGTERM, and leave it running otherwise.
 	pub async fn try_force_stop_server(&self) -> tg::Result<Stop> {
 		// Terminate the server.
-		let process = match self.try_stop_server_inner(libc::SIGTERM).await? {
+		let process = match self.try_stop_server_inner().await? {
 			Terminate::Refused { manager } => {
 				return Ok(Stop::Refused { manager });
 			},
@@ -379,8 +372,8 @@ impl Cli {
 		Ok(Stop::Stopped)
 	}
 
-	/// Request a stop or restart and escalate with SIGTERM to the server if `tangram server start` started it, and return the server's process if it is still running.
-	async fn try_stop_server_inner(&self, signal: libc::c_int) -> tg::Result<Terminate> {
+	/// Send SIGTERM for graceful shutdown and again to force exit if `tangram server start` started it, and return the server's process if it is still running.
+	async fn try_stop_server_inner(&self) -> tg::Result<Terminate> {
 		// Refuse to stop a server that the config declares another manager for, whose lock file may not be in this directory or readable by this user.
 		if let Some(manager) = self.server_manager()
 			&& manager != tg::server::Manager::Cli
@@ -420,8 +413,8 @@ impl Cli {
 			return Ok(terminate);
 		}
 
-		// Ask the server to shut down or restart.
-		if let Err(error) = process.signal(signal) {
+		// Ask the server to shut down gracefully.
+		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
 				return Ok(Terminate::Stopped);
 			}
@@ -434,7 +427,7 @@ impl Cli {
 					"permission denied to stop the server"
 				));
 			}
-			return Err(tg::error!(!error, %signal, "failed to signal the server"));
+			return Err(tg::error!(!error, "failed to send SIGTERM to the server"));
 		}
 
 		// Wait for the server to exit.
@@ -447,7 +440,7 @@ impl Cli {
 			return Ok(Terminate::Stopped);
 		}
 
-		// If the server has still not exited, then send SIGTERM to the server.
+		// Send a second SIGTERM to force the server to exit.
 		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
 				return Ok(Terminate::Stopped);
