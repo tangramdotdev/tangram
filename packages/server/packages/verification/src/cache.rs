@@ -16,7 +16,7 @@ pub(super) struct Lookup<'a> {
 	pub current_sync: Option<&'a tg::sync::Key>,
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
 	pub session: &'a Session,
-	syncs: bool,
+	pub(super) syncs: bool,
 }
 
 impl Lookup<'_> {
@@ -33,36 +33,8 @@ impl Lookup<'_> {
 		principal: &tg::Principal,
 		nodes: &[&crate::batch::search::Key],
 	) -> tg::Result<Vec<Option<i64>>> {
-		// Check memory for every node before requesting the missing permissions together.
-		let cache = &self.component.cache;
+		let entries = self.read_entries(principal, nodes).await;
 		let server = &self.session.server;
-		let now = server.clock.unix_timestamp();
-		let mut entries = vec![Vec::new(); nodes.len()];
-		let mut missing = Vec::new();
-		for (position, (resource, permission, subject)) in nodes.iter().copied().enumerate() {
-			let Some(key) = cache_key(principal, resource, subject.as_ref()) else {
-				continue;
-			};
-			entries[position] = cache.get(&key, now);
-			if cache.shared() && cached_expiration(&entries[position], *permission, now).is_none() {
-				missing.push((position, key));
-			}
-		}
-		if !missing.is_empty() {
-			let keys = missing.iter().map(|(_, key)| key.clone()).collect();
-			match cache.get_shared_batch(server, keys).await {
-				Ok(values) => {
-					for ((position, _), values) in missing.into_iter().zip(values) {
-						for entry in values {
-							entry.merge_into(&mut entries[position]);
-						}
-					}
-				},
-				Err(error) => {
-					tracing::warn!(error = %error.trace(), "failed to read the shared permissions");
-				},
-			}
-		}
 
 		// Group contingent permissions by the subject whose authority the node tests.
 		let now = server.clock.unix_timestamp();
@@ -133,6 +105,45 @@ impl Lookup<'_> {
 
 		Ok(results)
 	}
+
+	pub(super) async fn read_entries(
+		&self,
+		principal: &tg::Principal,
+		nodes: &[&crate::batch::search::Key],
+	) -> Vec<Vec<Entry>> {
+		// Check memory for every node before requesting the missing permissions together.
+		let cache = &self.component.cache;
+		let server = &self.session.server;
+		let now = server.clock.unix_timestamp();
+		let mut entries = vec![Vec::new(); nodes.len()];
+		let mut missing = Vec::new();
+		for (position, (resource, permission, subject)) in nodes.iter().copied().enumerate() {
+			let Some(key) = cache_key(principal, resource, subject.as_ref()) else {
+				continue;
+			};
+			entries[position] = cache.get(&key, now);
+			if cache.shared() && cached_expiration(&entries[position], *permission, now).is_none() {
+				missing.push((position, key));
+			}
+		}
+		if !missing.is_empty() {
+			let keys = missing.iter().map(|(_, key)| key.clone()).collect();
+			match cache.get_shared_batch(server, keys).await {
+				Ok(values) => {
+					for ((position, _), values) in missing.into_iter().zip(values) {
+						for entry in values {
+							entry.merge_into(&mut entries[position]);
+						}
+					}
+				},
+				Err(error) => {
+					tracing::warn!(error = %error.trace(), "failed to read the shared permissions");
+				},
+			}
+		}
+
+		entries
+	}
 }
 
 impl Component {
@@ -177,6 +188,11 @@ impl Component {
 				self.verify_sandbox_artifact(session, item, index, process, &artifact);
 			}
 		}
+		// Check the hinted paths even when ordinary search is disabled.
+		lookup
+			.verify_ancestors(items, subject, &mut delegations)
+			.await?;
+
 		let start = Instant::now();
 		let delay = session.server.config.verification.permissions.delay;
 		let mut backoff = Duration::from_millis(1);
@@ -322,7 +338,7 @@ impl Item {
 		cache_key(&self.principal, resource, subject)
 	}
 
-	fn apply_entry(
+	pub(super) fn apply_entry(
 		&mut self,
 		position: usize,
 		entry: Entry,
@@ -394,7 +410,7 @@ fn cache_key(
 	})
 }
 
-fn cached_expiration(
+pub(super) fn cached_expiration(
 	entries: &[Entry],
 	permission: tg::authorization::Permission,
 	now: i64,

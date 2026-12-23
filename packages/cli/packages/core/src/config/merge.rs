@@ -105,7 +105,7 @@ merge! {
 	super::Billing { stripe: section }
 	super::Secrets { keys }
 	super::Verification { permissions: section, write_retry: section }
-	super::VerificationPermissions { delay, final_, initial }
+	super::VerificationPermissions { delay, final_, initial, max_ancestors }
 	super::Checkin { blob: section, checkout: section, copy, hash, solve: section }
 	super::CheckinBlob { concurrency }
 	super::CheckinCheckout { batch_size, concurrency }

@@ -18,6 +18,7 @@ mod tests;
 
 #[derive(Clone, Debug)]
 pub struct Arg {
+	pub ancestors: Vec<tg::object::Id>,
 	pub current_sync: Option<tg::sync::Key>,
 	pub ignore_sync_errors: bool,
 	pub optional: Option<Set>,
@@ -88,6 +89,7 @@ impl Arg {
 	#[must_use]
 	pub fn new(resource: impl IntoResource) -> Self {
 		Self {
+			ancestors: Vec::new(),
 			current_sync: None,
 			ignore_sync_errors: false,
 			optional: None,
@@ -105,6 +107,12 @@ impl Arg {
 		Self::new(resource)
 			.required(Permission::Object(Object::Node))
 			.optional(Permission::Object(Object::Subtree))
+	}
+
+	#[must_use]
+	pub fn ancestors(mut self, ancestors: Vec<tg::object::Id>) -> Self {
+		self.ancestors = ancestors;
+		self
 	}
 
 	#[must_use]

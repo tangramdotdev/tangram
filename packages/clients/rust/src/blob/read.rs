@@ -22,7 +22,11 @@ impl tg::Blob {
 		let instance = instance.clone();
 		let id = self.store_with_instance(&instance).await?.clone();
 
-		let arg = tg::read::Arg { blob: id, options };
+		let arg = tg::read::Arg {
+			ancestors: Vec::new(),
+			blob: id,
+			options,
+		};
 		let stream = instance.read(arg).boxed().await?.boxed();
 		let reader = StreamReader::new(
 			stream

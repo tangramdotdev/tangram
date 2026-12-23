@@ -35,7 +35,7 @@ impl Component {
 		let blob = tg::Blob::with_id(arg.blob.clone());
 
 		let reader = self
-			.reader(session, blob)
+			.reader(session, blob, &arg.ancestors)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to create the reader"))?;
 
@@ -245,7 +245,7 @@ impl tangram_server_core::read::Component for Component {
 		session: &'a tangram_server_core::Session,
 		blob: tg::Blob,
 	) -> BoxFuture<'a, tg::Result<tangram_server_core::read::Reader>> {
-		self.reader(session, blob).boxed()
+		self.reader(session, blob, &[]).boxed()
 	}
 
 	fn reader_sync(
