@@ -17,7 +17,7 @@ let remote = server spawn --name remote --cloud --config {
 
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner_config = {
-	remotes: { default: { token: $created.token.token, url: $remote.url } },
+	remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.token },
 }

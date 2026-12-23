@@ -122,6 +122,7 @@ impl Component {
 	> {
 		let InnerArg {
 			arg,
+			authenticated_region,
 			process,
 			trust,
 		} = arg;
@@ -135,7 +136,9 @@ impl Component {
 					.await?
 			},
 			tg::Location::Local(_) => {
-				let (header, stream) = self.sync_local(session, arg, stream, trust).await?;
+				let (header, stream) = self
+					.sync_local(session, arg, stream, trust, authenticated_region)
+					.await?;
 				let stream = stream.with_stopper(session.context.stopper.clone()).boxed();
 				ControlFlow::Break((header, stream))
 			},
@@ -157,6 +160,7 @@ impl Component {
 		mut arg: tg::sync::Arg,
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		trust: bool,
+		authenticated_region: bool,
 	) -> tg::Result<(
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<tg::sync::Message>>,
@@ -320,12 +324,17 @@ impl Component {
 			let session = session.clone();
 			|_| {
 				async move {
+					let arg = InnerArg {
+						arg,
+						authenticated_region,
+						trust,
+						..Default::default()
+					};
 					let future = AssertUnwindSafe(component.sync_task(
 						&session,
 						arg,
 						stream,
 						sender.clone(),
-						trust,
 						None,
 					))
 					.catch_unwind()
@@ -534,6 +543,7 @@ impl Component {
 		};
 		let inner = InnerArg {
 			arg: arg.clone(),
+			authenticated_region: false,
 			process: matches!(direction, Direction::Push(_)),
 			trust: false,
 		};
@@ -552,7 +562,11 @@ impl Component {
 			location,
 			submissions,
 		};
-		self.sync_task(session, arg, input, sender, false, Some(roots))
+		let arg = InnerArg {
+			arg,
+			..Default::default()
+		};
+		self.sync_task(session, arg, input, sender, Some(roots))
 			.await?;
 		Ok(())
 	}
@@ -560,12 +574,18 @@ impl Component {
 	async fn sync_task(
 		&self,
 		session: &Session,
-		arg: tg::sync::Arg,
+		arg: InnerArg,
 		mut stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::Message>>,
-		trust: bool,
 		roots: Option<Roots>,
 	) -> tg::Result<()> {
+		let InnerArg {
+			arg,
+			authenticated_region,
+			trust,
+			..
+		} = arg;
+
 		// Route local submissions to the side responsible for announcing the roots.
 		let (get_roots, put_roots) = match roots {
 			Some(Roots {
@@ -612,6 +632,16 @@ impl Component {
 						}
 					},
 					tg::sync::Message::Put(message) => {
+						if !authenticated_region
+							&& let tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Tag(tag)) =
+								&message
+							&& tag.permissions.is_some()
+						{
+							return Err(tg::error!(
+								unauthorized,
+								"only a region can forward tag target permissions"
+							));
+						}
 						if sending {
 							return Err(tg::error!("unexpected put message on a runner push"));
 						}
@@ -728,11 +758,31 @@ impl Component {
 		Ok(())
 	}
 
+	fn authenticate_region(headers: &http::HeaderMap, secret: Option<&str>) -> tg::Result<bool> {
+		let mut values = headers.get_all(tg::sync::REGION_SECRET_HEADER).iter();
+		let Some(value) = values.next() else {
+			return Ok(false);
+		};
+		let valid = secret.is_some_and(|secret| {
+			!secret.is_empty() && blake3::hash(secret.as_bytes()) == blake3::hash(value.as_bytes())
+		});
+		if !valid || values.next().is_some() {
+			return Err(tg::error!(unauthorized, "invalid region secret"));
+		}
+		Ok(true)
+	}
+
 	pub(crate) async fn sync_request(
 		&self,
 		session: &Session,
 		request: http::Request<BoxBody>,
 	) -> tg::Result<http::Response<BoxBody>> {
+		// Authenticate the forwarding region separately from the caller.
+		let authenticated_region = Self::authenticate_region(
+			request.headers(),
+			session.server.config.region_secret.as_deref(),
+		)?;
+
 		// Select the request encoding.
 		let content_type = request
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -766,8 +816,13 @@ impl Component {
 		let stream = input_encoding.decode(request, max_frame_size);
 
 		// Start the sync, responding that the server is unavailable if the sync could not reach a server.
+		let arg = InnerArg {
+			arg,
+			authenticated_region,
+			..Default::default()
+		};
 		let output = self
-			.sync(session, arg, stream)
+			.sync_inner(session, arg, stream)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the sync"))?;
 		let (header, stream) = match output {

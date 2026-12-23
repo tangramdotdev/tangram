@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Pushing a process referent to one remote gets the process, its child, and their objects from another remote with the referent's tokens for that remote, under both eager and lazy push.
+# Push the process from A to B only after Alice grants Bob access on A.
 
 def test [...args] {
 	# Spawn remote A with authentication and remote B.
@@ -27,8 +27,7 @@ def test [...args] {
 	tg --url $alice_local.url wait $parent
 	tg --url $alice_local.url index
 	let child = tg --url $alice_local.url process children $parent | from json | get 0 | get process | referent node
-	let output = tg --url $alice_local.url push $parent --process-children --process-command-objects --process-log-objects
-	let tokens = $output | referent tokens remote
+	tg --url $alice_local.url push $parent --process-children --process-command-objects --process-log-objects | ignore
 	tg --url $a.url index
 
 	# Spawn a local server that uses remote A as Bob.
@@ -40,14 +39,14 @@ def test [...args] {
 		}
 	}
 
-	# Confirm that pushing the process without the tokens fails.
+	# Confirm that pushing the process before the grant fails.
 	let output = tg --url $local.url push $parent --remote=b --process-children --process-command-objects --process-log-objects ...$args | complete
-	failure $output "should fail to push the process without the tokens"
+	failure $output "should fail to push the process before the grant"
 
-	# Push the process to remote B with Alice's tokens for remote A.
-	let query = $tokens | enumerate | each {|token| $'tokens[remote:a][($token.index)]=($token.item | url encode --all)' } | str join '&'
-	let referent = $'($parent)?($query)'
-	let output = tg --url $local.url push $referent --remote=b --process-children --process-command-objects --process-log-objects ...$args | complete
+	# Grant Bob access on A and retry the push.
+	tg --url $a.url --token $alice.token grant $bob.user.id process_subtree,process_subtree_command_objects,process_subtree_error_objects,process_subtree_log_objects,process_subtree_output_objects $parent | ignore
+	tg --url $a.url index
+	let output = tg --url $local.url push $parent --remote=b --process-children --process-command-objects --process-log-objects ...$args | complete
 	success $output "should push the process to remote B"
 
 	# Confirm the process and its child are on remote B and match remote A.

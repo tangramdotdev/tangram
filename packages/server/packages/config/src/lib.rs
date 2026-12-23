@@ -69,6 +69,8 @@ pub struct Config {
 
 	pub region_client: Client,
 
+	pub region_secret: Option<String>,
+
 	pub regions: Option<Vec<Region>>,
 
 	pub remote_cache: RemoteCache,
@@ -2462,6 +2464,7 @@ impl Default for Config {
 			read: Read::default(),
 			region: None,
 			region_client: Client::default(),
+			region_secret: None,
 			regions: None,
 			remote_cache: RemoteCache::default(),
 			remote_client: Client::default(),

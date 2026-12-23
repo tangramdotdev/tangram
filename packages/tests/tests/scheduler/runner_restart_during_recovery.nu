@@ -19,7 +19,7 @@ let scheduler = server spawn --instance $instance --name scheduler --config { ro
 # Start the runner that takes the sandbox.
 let first = tg --url $gateway.url --token $root runner create | from json
 let first_runner = server spawn --name first --config {
-	remotes: { default: { token: $first.token.token, url: $gateway.url } },
+	remotes: { default: { token: $first.token.token, trusted: true, url: $gateway.url } },
 	runner: { id: $first.data.id, remote: default, scheduler_ttl: 1, token: $first.token.token },
 }
 wait_for_log $first_runner 'the runner is ready to accept work'
@@ -33,7 +33,7 @@ success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox
 # Start a second runner of the scheduler, whose report the restarted scheduler's recovery waits for.
 let second = tg --url $gateway.url --token $root runner create | from json
 let second_runner = server spawn --name second --config {
-	remotes: { default: { token: $second.token.token, url: $gateway.url } },
+	remotes: { default: { token: $second.token.token, trusted: true, url: $gateway.url } },
 	runner: { id: $second.data.id, remote: default, scheduler_ttl: 1, token: $second.token.token },
 }
 wait_for_log $second_runner 'the runner is ready to accept work'

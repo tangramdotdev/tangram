@@ -1057,6 +1057,14 @@ impl Config {
 	}
 
 	fn validate_runner(&self) -> tg::Result<()> {
+		if self.roles.contains(&super::Role::Runner)
+			&& let Some(name) = &self.runner.remote
+			&& let Some(remote) = self.remotes.as_ref().and_then(|remotes| remotes.get(name))
+			&& !remote.trusted
+		{
+			return Err(tg::error!(remote = %name, "the runner remote must be trusted"));
+		}
+
 		if self.runner.log_buffer_size < tg::process::stdio::MAX_CHUNK_SIZE {
 			return Err(tg::error!(
 				"the runner log buffer size must be at least the maximum stdio chunk size"

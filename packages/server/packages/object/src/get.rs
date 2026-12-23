@@ -637,9 +637,9 @@ impl Component {
 			}
 		}
 		if let Some(output) = &mut output {
-			if trusted {
+			if source.is_local() || trusted {
 				Self::cache_remote_object_permissions(session, &id, output).await?;
-			} else if source.is_remote() {
+			} else {
 				output.permissions = tg::authorization::permission::object::Set::empty();
 			}
 			session

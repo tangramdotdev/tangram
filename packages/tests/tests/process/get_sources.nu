@@ -14,7 +14,7 @@ let created = tg --url $local_owner.url --token $root_token runner create | from
 let runner = server spawn --name runner --config {
 	advanced: { checkpoints: true },
 	authentication: { root: { token: $root_token } },
-	remotes: { default: { token: $root_token, url: $local_owner.url } },
+	remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, stdio_drained_ttl: 0, token: $created.token.token },
 }

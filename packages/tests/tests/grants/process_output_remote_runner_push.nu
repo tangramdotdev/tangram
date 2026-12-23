@@ -18,7 +18,7 @@ let runner_token = $created.token.token
 
 # Spawn the runner.
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $runner_token, url: $remote.url } },
+	remotes: { default: { token: $runner_token, trusted: true, url: $remote.url } },
 	runner: { id: $runner_id, remote: "default", token: $runner_token },
 }
 

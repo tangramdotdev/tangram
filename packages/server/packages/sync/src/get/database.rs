@@ -74,14 +74,21 @@ impl Component {
 		if !session.server.is_primary_region() {
 			let public = Self::sync_get_database_public_tags(arg, &nodes)?;
 			let tag_permissions = Self::sync_get_database_tag_permissions(session, graph, &nodes)?;
-			Self::sync_get_database_add_tag_target_tokens(session, &mut nodes, &tag_permissions)?;
+			for node in &mut nodes {
+				if let tg::sync::PutNodeMessage::Tag(tag) = node {
+					let permissions = tag_permissions
+						.get(&tag.id)
+						.ok_or_else(|| tg::error!("missing tag target permissions"))?;
+					tag.permissions = Some(permissions.clone());
+				}
+			}
 			self.sync_get_database_to_primary_region(session, nodes, force, &public)
 				.await?;
 
 			return Ok(());
 		}
 
-		// Preserve proofs already established by the sync and capture any remaining permissions later.
+		// Preserve permissions established by the sync and capture any remaining permissions later.
 		let tag_permissions = Self::sync_get_database_tag_permissions(session, graph, &nodes)?;
 		let touched_at = session.server.clock.unix_timestamp();
 
@@ -190,31 +197,6 @@ impl Component {
 		Ok(ControlFlow::Break(specifiers))
 	}
 
-	fn sync_get_database_add_tag_target_tokens(
-		session: &Session,
-		nodes: &mut [tg::sync::PutNodeMessage],
-		tag_permissions: &BTreeMap<tg::tag::Id, Vec<tg::authorization::Permission>>,
-	) -> tg::Result<()> {
-		for node in nodes {
-			let tg::sync::PutNodeMessage::Tag(message) = node else {
-				continue;
-			};
-			let permissions = tag_permissions
-				.get(&message.id)
-				.cloned()
-				.ok_or_else(|| tg::error!("missing tag target permissions"))?;
-			let token = session
-				.server
-				.components
-				.get
-				.create_tag_target_token_with_permissions(session, &message.target, permissions)?
-				.ok_or_else(|| tg::error!("authorization token signing is not configured"))?;
-			message.tokens.push(token);
-		}
-
-		Ok(())
-	}
-
 	async fn sync_get_database_to_primary_region(
 		&self,
 		session: &Session,
@@ -227,6 +209,22 @@ impl Component {
 			.iter()
 			.map(|id| tg::Referent::with_node(tg::Selector::Id(id.clone().into())))
 			.collect();
+		let region_secret = if nodes
+			.iter()
+			.any(|node| matches!(node, tg::sync::PutNodeMessage::Tag(_)))
+		{
+			let secret = session
+				.server
+				.config
+				.region_secret
+				.as_deref()
+				.filter(|secret| !secret.is_empty())
+				.ok_or_else(|| tg::error!("a region secret is required to forward tags"))?;
+			Some(secret)
+		} else {
+			None
+		};
+
 		// Forward the complete set of database nodes without requesting their children or tag targets from the secondary region.
 		let primary_region_arg = tg::sync::Arg {
 			ancestors: tg::node::AncestorsPull::Missing,
@@ -254,7 +252,9 @@ impl Component {
 		let messages = std::iter::once(Ok(tg::sync::Message::Put(tg::sync::PutMessage::EndRoots)))
 			.chain(messages);
 		let input = futures::stream::iter(messages).boxed();
-		let result = client.sync(primary_region_arg, input).await;
+		let result = client
+			.sync_with_region_secret(primary_region_arg, region_secret, input)
+			.await;
 		let (_, output) = tangram_futures::retry::once(result)
 			.map_err(|error| tg::error!(!error, "failed to start the primary region sync"))?;
 		let mut output = std::pin::pin!(output);
@@ -771,6 +771,13 @@ impl Component {
 			let tg::sync::PutNodeMessage::Tag(message) = node else {
 				continue;
 			};
+			if let Some(permissions) = &message.permissions {
+				if !Self::valid_tag_target_permissions(&message.target, permissions) {
+					return Err(tg::error!("invalid tag target permissions"));
+				}
+				outputs.insert(message.id.clone(), permissions.clone());
+				continue;
+			}
 			if let Some(permissions) =
 				Self::sync_get_database_tag_permissions_from_tokens(session, message)?
 			{
@@ -821,6 +828,37 @@ impl Component {
 		Ok(outputs)
 	}
 
+	fn valid_tag_target_permissions(
+		target: &tg::Id,
+		permissions: &[tg::authorization::Permission],
+	) -> bool {
+		if target.kind().is_object() {
+			permissions
+				.iter()
+				.all(|permission| matches!(permission, tg::authorization::Permission::Object(_)))
+		} else if target.kind() == tg::id::Kind::Process {
+			permissions.iter().all(|permission| {
+				matches!(
+						permission,
+						tg::authorization::Permission::Process(
+							tg::authorization::permission::process::Permission::Node
+								| tg::authorization::permission::process::Permission::NodeCommandObjects
+								| tg::authorization::permission::process::Permission::NodeErrorObjects
+								| tg::authorization::permission::process::Permission::NodeLogObjects
+								| tg::authorization::permission::process::Permission::NodeOutputObjects
+								| tg::authorization::permission::process::Permission::Subtree
+								| tg::authorization::permission::process::Permission::SubtreeCommandObjects
+								| tg::authorization::permission::process::Permission::SubtreeErrorObjects
+								| tg::authorization::permission::process::Permission::SubtreeLogObjects
+								| tg::authorization::permission::process::Permission::SubtreeOutputObjects
+						)
+					)
+			})
+		} else {
+			false
+		}
+	}
+
 	fn sync_get_database_tag_permissions_from_tokens(
 		session: &Session,
 		message: &tg::sync::PutNodeTagMessage,
@@ -839,32 +877,7 @@ impl Component {
 			{
 				return Err(tg::error!("invalid tag target token"));
 			}
-			let valid = if message.target.kind().is_object() {
-				token.body.permissions.iter().all(|permission| {
-					matches!(permission, tg::authorization::Permission::Object(_))
-				})
-			} else if message.target.kind() == tg::id::Kind::Process {
-				token.body.permissions.iter().all(|permission| {
-					matches!(
-						permission,
-						tg::authorization::Permission::Process(
-							tg::authorization::permission::process::Permission::Node
-								| tg::authorization::permission::process::Permission::NodeCommandObjects
-								| tg::authorization::permission::process::Permission::NodeErrorObjects
-								| tg::authorization::permission::process::Permission::NodeLogObjects
-								| tg::authorization::permission::process::Permission::NodeOutputObjects
-								| tg::authorization::permission::process::Permission::Subtree
-								| tg::authorization::permission::process::Permission::SubtreeCommandObjects
-								| tg::authorization::permission::process::Permission::SubtreeErrorObjects
-								| tg::authorization::permission::process::Permission::SubtreeLogObjects
-								| tg::authorization::permission::process::Permission::SubtreeOutputObjects
-						)
-					)
-				})
-			} else {
-				false
-			};
-			if !valid {
+			if !Self::valid_tag_target_permissions(&message.target, &token.body.permissions) {
 				return Err(tg::error!("invalid tag target token permissions"));
 			}
 			// Leave tokens with a subject on the target for verification during capture.

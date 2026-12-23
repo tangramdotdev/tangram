@@ -23,7 +23,7 @@ let runners = 1..3 | each {|index|
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $"runner-($index)" --config {
 		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.token, url: $remote.url } },
+		remotes: { default: { token: $created.token.token, trusted: true, url: $remote.url } },
 		roles: [api indexer runner],
 
 		scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
