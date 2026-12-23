@@ -330,7 +330,8 @@ impl Component {
 			tg::authorization::permission::process::Permission::Node,
 		);
 		let args = batch.iter().map(|node| {
-			tangram_server_core::verify::Arg::new(node.data.id.clone())
+			let resource = state.graph.lock().unwrap().resource(node.data.id.clone());
+			tangram_server_core::verify::Arg::new(resource)
 				.required(permission)
 				.current_sync(Some(&state.id))
 		});

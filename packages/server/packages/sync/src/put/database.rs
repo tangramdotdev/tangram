@@ -49,7 +49,7 @@ impl Component {
 
 		// Authorize the node.
 		let permission = Self::sync_put_database_read_permission(&node.id)?;
-		let resource = tg::Selector::Id(node.id.clone());
+		let resource = state.graph.lock().unwrap().resource(node.id.clone());
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
 		let authorization = session
 			.verify(

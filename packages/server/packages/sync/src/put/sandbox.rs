@@ -38,7 +38,7 @@ impl Component {
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
 
-		let resource = node.id.clone();
+		let resource = state.graph.lock().unwrap().resource(node.id.clone());
 		let sync = Some(&state.current_sync);
 		let authorized = session
 			.verify(

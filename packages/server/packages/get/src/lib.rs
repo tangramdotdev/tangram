@@ -87,9 +87,9 @@ impl Component {
 		) || id.kind() == tg::id::Kind::Tag
 		{
 			let output = self
-				.try_resolve_with_selector(
+				.try_resolve_with_selector_inner(
 					session,
-					&tg::Selector::Id(id.clone()),
+					&tg::node::Arg::new(tg::Selector::Id(id.clone()), options.ancestors.clone()),
 					options.location.as_ref(),
 					arg.cached,
 					arg.time_to_live,
@@ -208,9 +208,12 @@ impl Component {
 		}
 		let specifier = specifier.to_specifier();
 		let output = self
-			.try_resolve_with_selector(
+			.try_resolve_with_selector_inner(
 				session,
-				&tg::Selector::Specifier(specifier),
+				&tg::node::Arg::new(
+					tg::Selector::Specifier(specifier),
+					options.ancestors.clone(),
+				),
 				options.location.as_ref(),
 				arg.cached,
 				arg.time_to_live,

@@ -21,8 +21,9 @@ impl Component {
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
+		let selector = tg::node::Arg::with_node(selector.clone());
 		let output = self
-			.try_resolve_with_selector_inner(session, selector, location, cached, time_to_live)
+			.try_resolve_with_selector_inner(session, &selector, location, cached, time_to_live)
 			.await?;
 		Ok(output)
 	}
@@ -30,7 +31,7 @@ impl Component {
 	pub(crate) async fn try_resolve_with_selector_inner(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		location: Option<&tg::location::Arg>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
@@ -67,7 +68,7 @@ impl Component {
 		};
 		let regions = match &locations.local {
 			// Every region has the same names, so a local read of a specifier covers the regions.
-			Some(_) if current && matches!(selector, tg::Selector::Specifier(_)) => Vec::new(),
+			Some(_) if current && matches!(selector.node, tg::Selector::Specifier(_)) => Vec::new(),
 			Some(local) => local.regions.clone(),
 			None => Vec::new(),
 		};
@@ -86,7 +87,7 @@ impl Component {
 		};
 
 		// Return the first result for an immutable ID, and prefer the local result for a specifier.
-		let output = match selector {
+		let output = match &selector.node {
 			tg::Selector::Id(_) => {
 				await_first_found_of_local_regions_remotes_futures(
 					local_future,
@@ -111,9 +112,9 @@ impl Component {
 	async fn try_resolve_with_selector_id_local(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 	) -> tg::Result<Option<tg::Id>> {
-		match selector {
+		match &selector.node {
 			tg::Selector::Id(id) => {
 				let mut contains = session
 					.server
@@ -138,14 +139,14 @@ impl Component {
 	async fn try_resolve_with_selector_local(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		node: Option<tg::Id>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		// Find the node if it was not provided, awaiting indexing for a specifier because a forced push can redirect it.
 		let mut id = node;
 		if id.is_none() && exhaustive {
-			if matches!(selector, tg::Selector::Specifier(_)) {
+			if matches!(selector.node, tg::Selector::Specifier(_)) {
 				session.wait_for_database_index_writes().await?;
 			}
 			id = self
@@ -162,6 +163,7 @@ impl Component {
 		let output = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)
+					.ancestors(selector.ancestors.clone())
 					.required(permission)
 					.search(exhaustive)
 					.syncs(exhaustive),
@@ -194,6 +196,7 @@ impl Component {
 		}
 
 		let options = tg::referent::Options {
+			ancestors: selector.ancestors.clone(),
 			location: Some(tg::Location::Local(tg::location::Local::default())),
 			..tg::referent::Options::default()
 		};
@@ -206,29 +209,25 @@ impl Component {
 	async fn try_resolve_with_selector_remotes(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		remotes: Vec<Remote>,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let results = remotes
 			.into_iter()
-			.map(|remote| {
-				let selector = selector.clone();
-
-				async move {
-					let name = remote.name.clone();
-					let result = self
-						.try_resolve_with_selector_remote(
-							session,
-							&selector,
-							remote,
-							cached,
-							time_to_live,
-						)
-						.await;
-					(name, result)
-				}
+			.map(|remote| async move {
+				let name = remote.name.clone();
+				let result = self
+					.try_resolve_with_selector_remote(
+						session,
+						selector,
+						remote,
+						cached,
+						time_to_live,
+					)
+					.await;
+				(name, result)
 			})
 			.collect::<futures::stream::FuturesUnordered<_>>()
 			.collect::<Vec<_>>()
@@ -250,7 +249,7 @@ impl Component {
 	async fn try_resolve_with_selector_region(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		region: &str,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		// Create the region request.
@@ -258,10 +257,11 @@ impl Component {
 			region: Some(region.to_owned()),
 		});
 		let options = tg::reference::Options {
+			ancestors: selector.ancestors.clone(),
 			location: Some(source.clone().into()),
 			..tg::reference::Options::default()
 		};
-		let node = match selector {
+		let node = match &selector.node {
 			tg::Selector::Id(id) => tg::reference::Node::Id(id.clone()),
 			tg::Selector::Specifier(specifier) => {
 				tg::reference::Node::Specifier(specifier.clone().into())
@@ -304,7 +304,7 @@ impl Component {
 	async fn try_resolve_with_selector_remote(
 		&self,
 		session: &Session,
-		selector: &tg::Selector<tg::Id>,
+		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		remote: Remote,
 		cached: bool,
 		time_to_live: tg::remote::cache::TimeToLive,
@@ -328,7 +328,7 @@ impl Component {
 			location: Some(location.clone()),
 			..tg::reference::Options::default()
 		};
-		let node = match selector {
+		let node = match &selector.node {
 			tg::Selector::Id(id) => tg::reference::Node::Id(id.clone()),
 			tg::Selector::Specifier(specifier) => {
 				tg::reference::Node::Specifier(specifier.clone().into())
@@ -356,8 +356,12 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
 		{
 			let mut output = response.output;
-
 			if let Some(output) = &mut output {
+				output
+					.referent
+					.options
+					.ancestors
+					.clone_from(&selector.ancestors);
 				let region = match output.referent.options.location.as_ref() {
 					Some(tg::Location::Local(local)) => local.region.clone(),
 					_ => None,
@@ -382,10 +386,11 @@ impl Component {
 
 		// Get the node from the remote.
 		let options = tg::reference::Options {
+			ancestors: selector.ancestors.clone(),
 			location: Some(location),
 			..tg::reference::Options::default()
 		};
-		let node = match selector {
+		let node = match &selector.node {
 			tg::Selector::Id(id) => tg::reference::Node::Id(id.clone()),
 			tg::Selector::Specifier(specifier) => {
 				tg::reference::Node::Specifier(specifier.clone().into())
@@ -407,9 +412,14 @@ impl Component {
 				output = event_output;
 			}
 		}
+		// Keep caller-supplied paths out of the shared resolution cache.
+		let mut cached_output = output.clone();
+		if let Some(output) = &mut cached_output {
+			output.referent.options.ancestors.clear();
+		}
 		let response = tangram_server_remote_core::cache::Response::Resolve(
 			tangram_server_remote_core::cache::ResolveResponse {
-				output: output.clone(),
+				output: cached_output,
 			},
 		);
 		session
