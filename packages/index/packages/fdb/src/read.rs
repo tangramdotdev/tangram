@@ -209,6 +209,24 @@ impl Index {
 		batch: &mut Option<tangram_index_verify::Batch>,
 	) -> tg::Result<ControlFlow<tangram_index::read::Response, fdb::FdbError>> {
 		let response = match request {
+			tangram_index::read::Request::VerificationFacts(requests) => {
+				let mut reads = futures::stream::FuturesOrdered::new();
+				let mut output = Vec::with_capacity(requests.len());
+				for request in requests {
+					reads.push_back(Self::execute_verification_fact_with_transaction(
+						transaction,
+						subspace,
+						request,
+					));
+					if reads.len() == verification_concurrency.max(1) {
+						output.push(crate::propagate!(reads.next().await.unwrap()));
+					}
+				}
+				while let Some(result) = reads.next().await {
+					output.push(crate::propagate!(result));
+				}
+				tangram_index::read::Response::VerificationFacts(output)
+			},
 			tangram_index::read::Request::VerifyBatch { args, config } => {
 				let batch = match batch {
 					Some(batch) => batch,

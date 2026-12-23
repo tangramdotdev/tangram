@@ -1,5 +1,7 @@
 use tangram_client::prelude::*;
 
+pub mod facts;
+
 #[derive(Clone, Debug)]
 pub struct Arg {
 	pub requested: tg::authorization::permission::Set,

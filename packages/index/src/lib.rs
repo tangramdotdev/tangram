@@ -52,6 +52,11 @@ pub trait Index:
 	+ usage::Index
 	+ user::Index
 {
+	fn read_verification_facts(
+		&self,
+		requests: Vec<crate::verify::facts::Request>,
+	) -> impl Future<Output = tg::Result<Vec<crate::verify::facts::Output>>> + Send;
+
 	fn verify_batch(
 		&self,
 		args: &[crate::verify::Arg],
