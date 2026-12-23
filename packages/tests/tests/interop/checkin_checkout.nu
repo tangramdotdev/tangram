@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Both clients pass the checked-in referents directly to checkout and return paths in input order.
+# Both clients pass the checked-in artifacts directly to checkout and return paths in input order.
 let local = server spawn
 let modules = artifact {
 	'client.tg.ts': '

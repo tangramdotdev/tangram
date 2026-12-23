@@ -20,7 +20,7 @@ from .symlink import Symlink
 
 
 async def checkin(arg: CheckinArg, *, client: Client | None = None) -> CheckinOutput:
-    """Check in a path and return the output with its artifact referent."""
+    """Check in a path and return the output with its artifact ID and source."""
     return await _final_output(await (client or default_client).checkin(arg))
 
 

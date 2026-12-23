@@ -9,7 +9,7 @@ import tangram as tg
 FILE = "fil_010000000000000000000000000000000000000000000000000000"
 ROOT = "dir_010000000000000000000000000000000000000000000000000000"
 CHECKIN = {"options": {}, "path": "/source", "updates": []}
-CHECKOUT = {"nodes": [tg.Referent(FILE)]}
+CHECKOUT = {"nodes": [FILE]}
 
 
 def response(text):
@@ -17,29 +17,32 @@ def response(text):
 
 
 class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
-    async def test_checkin_preserves_the_artifact_referent(self):
-        artifact = tg.Referent(FILE, {"id": ROOT, "path": "a b"})
+    async def test_checkin_returns_the_artifact_and_source(self):
+        output = {
+            "artifact": FILE,
+            "source": {"kind": "store", "id": ROOT, "path": "a b"},
+        }
         stream = response(
             'event: log\ndata: {"message":"working"}\n\n'
-            f'event: output\ndata: {{"artifact":"{artifact.to_data_string()}"}}\n\n'
+            f"event: output\ndata: {json.dumps(output)}\n\n"
         )
         with patch.object(tg.client, "send_with_retry", return_value=stream):
-            self.assertEqual(await tg.checkin(CHECKIN), {"artifact": artifact})
+            self.assertEqual(await tg.checkin(CHECKIN), output)
 
     async def test_checkout_returns_paths_in_order(self):
         client = tg.Client()
-        artifact = tg.Referent(FILE, {"id": ROOT, "path": "a b"})
+        artifact: tg.NodeArg = {"ancestors": [ROOT], "node": FILE}
         stream = response('event: output\ndata: {"paths":["/b","/a"]}\n\n')
         with patch.object(client, "send_with_retry", return_value=stream) as send:
             paths = await tg.checkout(
-                {"nodes": [artifact, tg.Referent(ROOT)]},
+                {"nodes": [artifact, ROOT]},
                 client=client,
             )
         self.assertEqual(paths, ["/b", "/a"])
         request = send.call_args.args[0]
         self.assertEqual(
             json.loads(await request.body.collect()),
-            {"nodes": [artifact.to_data_string(), ROOT]},
+            {"nodes": [artifact, ROOT]},
         )
 
     async def test_the_last_event_must_be_an_output(self):

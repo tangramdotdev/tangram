@@ -1,6 +1,6 @@
 import * as tg from "./index.ts";
 
-/** Check in a path and return the artifact referent with its metadata. */
+/** Check in a path and return the output with its artifact ID and source. */
 export async function checkin(
 	arg: tg.Checkin.Arg,
 	client = tg.client,
