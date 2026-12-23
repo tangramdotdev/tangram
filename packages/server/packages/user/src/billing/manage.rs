@@ -51,13 +51,7 @@ impl Component {
 		}
 
 		let user = user.clone();
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 		let session = session.clone();
 		let billing_customer_id = tangram_futures::retry(&options, || {

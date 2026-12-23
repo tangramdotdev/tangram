@@ -30,9 +30,6 @@ pub struct Config {
 	pub authentication: Option<Authentication>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub authorization: Option<Authorization>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub billing: Option<Billing>,
 
 	/// Configure the builtin commands.
@@ -86,6 +83,9 @@ pub struct Config {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub messenger: Option<Messenger>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub node: Option<Node>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub object: Option<Object>,
@@ -485,43 +485,10 @@ pub struct Github {
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Authorization {
+pub struct Node {
+	/// Retry a write when a name resolves to a different node after authorization.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cache: Option<AuthorizationCache>,
-
-	/// Require permission to read objects by ID.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub objects: Option<bool>,
-
-	/// Require permission to read processes by ID. Process control always requires permission.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub processes: Option<bool>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthorizationCache {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub capacity: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "named_ttl", default, skip_serializing_if = "Option::is_none")]
-	pub named_time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
-	pub time_to_live: Option<Duration>,
+	pub write_retry: Option<Retry>,
 }
 
 #[serde_as]
@@ -569,20 +536,22 @@ pub struct Billing {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Verification {
+	/// Give shared cache writes and live syncs time to prove availability before searching the index.
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub delay: Option<Duration>,
+
+	/// Configure permission checks and searches.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<VerificationPermissions>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_retry: Option<Retry>,
 }
 
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct VerificationPermissions {
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub delay: Option<Duration>,
+	pub cache: Option<PermissionCache>,
 
 	#[serde(default, rename = "final", skip_serializing_if = "Option::is_none")]
 	pub final_: Option<BoolOr<PermissionSearches>>,
@@ -592,6 +561,40 @@ pub struct VerificationPermissions {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_ancestors: Option<usize>,
+
+	/// Require permission to read objects by ID.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub objects: Option<bool>,
+
+	/// Require permission to read processes by ID. Process control always requires permission.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub processes: Option<bool>,
+}
+
+#[serde_as]
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionCache {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub batch_size: Option<usize>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub batch_timeout: Option<Duration>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<u64>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub channel_capacity: Option<usize>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(alias = "named_ttl", default, skip_serializing_if = "Option::is_none")]
+	pub named_time_to_live: Option<Duration>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
+	pub time_to_live: Option<Duration>,
 }
 
 #[serde_as]

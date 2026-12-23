@@ -48,13 +48,7 @@ impl Component {
 			.map(|item| item.specifier.clone())
 			.collect::<Vec<_>>();
 		let touched_at = session.server.clock.unix_timestamp();
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 		let session = session.clone();
 		tangram_futures::retry(&options, || {

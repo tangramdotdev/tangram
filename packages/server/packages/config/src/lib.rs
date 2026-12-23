@@ -23,8 +23,6 @@ pub struct Config {
 
 	pub authentication: Authentication,
 
-	pub authorization: Authorization,
-
 	pub billing: Option<Billing>,
 
 	pub cache: Cache,
@@ -52,6 +50,8 @@ pub struct Config {
 	pub manager: Option<tg::server::Manager>,
 
 	pub messenger: Messenger,
+
+	pub node: Node,
 
 	pub object: Object,
 
@@ -259,20 +259,8 @@ pub struct Github {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Authorization {
-	pub cache: AuthorizationCache,
-	pub objects: bool,
-	pub processes: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct AuthorizationCache {
-	pub batch_size: usize,
-	pub batch_timeout: Duration,
-	pub capacity: u64,
-	pub channel_capacity: usize,
-	pub named_time_to_live: Duration,
-	pub time_to_live: Duration,
+pub struct Node {
+	pub write_retry: Retry,
 }
 
 /// The keys that encrypt secret values at rest. The first key encrypts new values, and every key decrypts.
@@ -301,16 +289,28 @@ pub struct Billing {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verification {
+	pub delay: Duration,
 	pub permissions: VerificationPermissions,
-	pub write_retry: Retry,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VerificationPermissions {
-	pub delay: Duration,
+	pub cache: PermissionCache,
 	pub final_: PermissionSearches,
 	pub initial: PermissionSearches,
 	pub max_ancestors: usize,
+	pub objects: bool,
+	pub processes: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermissionCache {
+	pub batch_size: usize,
+	pub batch_timeout: Duration,
+	pub capacity: u64,
+	pub channel_capacity: usize,
+	pub named_time_to_live: Duration,
+	pub time_to_live: Duration,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2054,7 +2054,7 @@ impl Default for TokenStrings {
 	}
 }
 
-impl Authorization {
+impl VerificationPermissions {
 	#[must_use]
 	pub fn requires_permission(&self, permission: tg::authorization::Permission) -> bool {
 		match permission {
@@ -2071,17 +2071,37 @@ impl Authorization {
 	}
 }
 
-impl Default for Authorization {
+impl Default for Node {
 	fn default() -> Self {
 		Self {
-			cache: AuthorizationCache::default(),
+			write_retry: tangram_futures::retry::Options::default().into(),
+		}
+	}
+}
+
+impl Default for Verification {
+	fn default() -> Self {
+		Self {
+			delay: Duration::from_millis(10),
+			permissions: VerificationPermissions::default(),
+		}
+	}
+}
+
+impl Default for VerificationPermissions {
+	fn default() -> Self {
+		Self {
+			cache: PermissionCache::default(),
+			final_: PermissionSearches::default(),
+			initial: permission_initial_default(),
+			max_ancestors: 64,
 			objects: true,
 			processes: true,
 		}
 	}
 }
 
-impl Default for AuthorizationCache {
+impl Default for PermissionCache {
 	fn default() -> Self {
 		Self {
 			batch_size: 16,
@@ -2090,26 +2110,6 @@ impl Default for AuthorizationCache {
 			channel_capacity: 4096,
 			named_time_to_live: Duration::from_secs(60),
 			time_to_live: Duration::from_hours(1),
-		}
-	}
-}
-
-impl Default for Verification {
-	fn default() -> Self {
-		Self {
-			permissions: VerificationPermissions::default(),
-			write_retry: tangram_futures::retry::Options::default().into(),
-		}
-	}
-}
-
-impl Default for VerificationPermissions {
-	fn default() -> Self {
-		Self {
-			delay: Duration::from_millis(10),
-			final_: PermissionSearches::default(),
-			initial: permission_initial_default(),
-			max_ancestors: 64,
 		}
 	}
 }
@@ -2197,7 +2197,6 @@ impl Default for Config {
 			advanced: Advanced::default(),
 			archive: None,
 			authentication: Authentication::default(),
-			authorization: Authorization::default(),
 			billing: None,
 			cache: Cache::default(),
 			checkin: Checkin::default(),
@@ -2212,6 +2211,7 @@ impl Default for Config {
 			instance: None,
 			manager: None,
 			messenger: Messenger::default(),
+			node: Node::default(),
 			object: Object::default(),
 			pagination: Pagination::default(),
 			primary_region: None,

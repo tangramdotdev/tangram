@@ -46,13 +46,7 @@ impl Component {
 		session: &Session,
 		secret: &tg::secret::Selector,
 	) -> tg::Result<Option<()>> {
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 
 		let output = tangram_futures::retry(&options, || {

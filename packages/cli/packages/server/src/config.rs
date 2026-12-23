@@ -3,7 +3,7 @@ use {
 		Cli,
 		config::{
 			Advanced, Archive, Authentication, AuthenticationCache, AuthenticationProviders,
-			AuthenticationSecret, Authorization, Billing, BoolOr, Cache, CapacityThreshold,
+			AuthenticationSecret, Billing, BoolOr, Cache, CapacityThreshold,
 			CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout, CheckinCopy,
 			CheckinHash, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
 			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
@@ -58,9 +58,6 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	if let Some(source) = source.authentication {
 		target.authentication = resolve_authentication(source)?;
 	}
-	if let Some(source) = source.authorization {
-		target.authorization = resolve_authorization(source);
-	}
 	if let Some(source) = source.verification {
 		target.verification = resolve_verification(source)?;
 	}
@@ -102,6 +99,9 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	}
 	if let Some(source) = source.messenger {
 		target.messenger = resolve_messenger(source)?;
+	}
+	if let Some(retry) = source.node.and_then(|node| node.write_retry) {
+		target.node.write_retry = resolve_retry_with_default(retry, target.node.write_retry);
 	}
 	if let Some(source) = source.object {
 		target.object = resolve_object(&source);
@@ -402,38 +402,6 @@ fn resolve_github(source: Github) -> tg::Result<server::Github> {
 	Ok(target)
 }
 
-fn resolve_authorization(source: Authorization) -> server::Authorization {
-	let mut target = server::Authorization::default();
-	if let Some(value) = source.objects {
-		target.objects = value;
-	}
-	if let Some(value) = source.processes {
-		target.processes = value;
-	}
-	if let Some(cache) = source.cache {
-		if let Some(value) = cache.batch_size {
-			target.cache.batch_size = value;
-		}
-		if let Some(value) = cache.batch_timeout {
-			target.cache.batch_timeout = value;
-		}
-		if let Some(value) = cache.capacity {
-			target.cache.capacity = value;
-		}
-		if let Some(value) = cache.channel_capacity {
-			target.cache.channel_capacity = value;
-		}
-		if let Some(value) = cache.named_time_to_live {
-			target.cache.named_time_to_live = value;
-		}
-		if let Some(value) = cache.time_to_live {
-			target.cache.time_to_live = value;
-		}
-	}
-
-	target
-}
-
 fn resolve_secrets(source: Secrets) -> tg::Result<server::Secrets> {
 	let mut target = server::Secrets::default();
 	if let Some(keys) = source.keys {
@@ -477,11 +445,11 @@ fn resolve_billing(source: Billing) -> tg::Result<server::Billing> {
 
 fn resolve_verification(source: Verification) -> tg::Result<server::Verification> {
 	let mut target = server::Verification::default();
+	if let Some(delay) = source.delay {
+		target.delay = delay;
+	}
 	if let Some(source) = source.permissions {
 		target.permissions = resolve_verification_permissions(&source)?;
-	}
-	if let Some(source) = source.write_retry {
-		target.write_retry = resolve_retry_with_default(source, target.write_retry);
 	}
 
 	Ok(target)
@@ -491,8 +459,31 @@ fn resolve_verification_permissions(
 	source: &VerificationPermissions,
 ) -> tg::Result<server::VerificationPermissions> {
 	let mut target = server::VerificationPermissions::default();
-	if let Some(delay) = source.delay {
-		target.delay = delay;
+	if let Some(value) = source.objects {
+		target.objects = value;
+	}
+	if let Some(value) = source.processes {
+		target.processes = value;
+	}
+	if let Some(cache) = &source.cache {
+		if let Some(value) = cache.batch_size {
+			target.cache.batch_size = value;
+		}
+		if let Some(value) = cache.batch_timeout {
+			target.cache.batch_timeout = value;
+		}
+		if let Some(value) = cache.capacity {
+			target.cache.capacity = value;
+		}
+		if let Some(value) = cache.channel_capacity {
+			target.cache.channel_capacity = value;
+		}
+		if let Some(value) = cache.named_time_to_live {
+			target.cache.named_time_to_live = value;
+		}
+		if let Some(value) = cache.time_to_live {
+			target.cache.time_to_live = value;
+		}
 	}
 	if let Some(source) = source.final_ {
 		target.final_ = resolve_permission_searches_bool_or(source, target.final_)?;
@@ -3219,9 +3210,13 @@ mod tests {
 	fn parses_and_resolves_verification() {
 		let source: Config = serde_json::from_value(serde_json::json!({
 			"index": { "kind": "lmdb" },
+			"node": { "write_retry": { "max_retries": 7 } },
 			"verification": {
+				"delay": 0.025,
 				"permissions": {
-					"delay": 0.025,
+					"cache": { "ttl": 15, "named_ttl": 5 },
+					"objects": false,
+					"processes": false,
 					"max_ancestors": 7,
 					"final": {
 						"ancestor": { "max_edges": 2 },
@@ -3234,7 +3229,18 @@ mod tests {
 		}))
 		.unwrap();
 		let target = resolve_server_config(&source).unwrap();
+		assert_eq!(target.node.write_retry.max_retries, 7);
 		let verification = target.verification;
+		assert_eq!(
+			verification.permissions.cache.time_to_live,
+			Duration::from_secs(15)
+		);
+		assert_eq!(
+			verification.permissions.cache.named_time_to_live,
+			Duration::from_secs(5)
+		);
+		assert!(!verification.permissions.objects);
+		assert!(!verification.permissions.processes);
 		assert_eq!(verification.permissions.max_ancestors, 7);
 		assert_eq!(verification.permissions.final_.ancestor.max_edges, 2);
 		assert_eq!(verification.permissions.final_.descendant.max_edges, 3);
@@ -3247,9 +3253,9 @@ mod tests {
 		assert_eq!(verification.permissions.initial.subtree.max_depth, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_objects, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_processes, 0);
-		assert_eq!(verification.permissions.delay, Duration::from_millis(25));
+		assert_eq!(verification.delay, Duration::from_millis(25));
 		assert_eq!(
-			server::VerificationPermissions::default().delay,
+			server::Verification::default().delay,
 			Duration::from_millis(10)
 		);
 	}

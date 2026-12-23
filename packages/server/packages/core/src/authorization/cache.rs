@@ -77,7 +77,7 @@ impl Server {
 
 	#[must_use]
 	pub fn permission_expiration(&self, resource: &tg::Id) -> i64 {
-		let config = &self.config.authorization.cache;
+		let config = &self.config.verification.permissions.cache;
 		let time_to_live = match resource.kind() {
 			tg::id::Kind::Group
 			| tg::id::Kind::Organization
@@ -94,8 +94,12 @@ impl Server {
 	pub async fn cache_permissions(&self, principal: &tg::Principal, mut arg: Arg<'_>) {
 		// Keep syncs so reads can still wait for storage.
 		if arg.sync.is_none() {
-			arg.permissions
-				.retain(|permission| self.config.authorization.requires_permission(*permission));
+			arg.permissions.retain(|permission| {
+				self.config
+					.verification
+					.permissions
+					.requires_permission(*permission)
+			});
 			if arg.permissions.is_empty() && arg.verified_syncs.is_empty() {
 				return;
 			}

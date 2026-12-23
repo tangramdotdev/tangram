@@ -11,8 +11,8 @@ impl Component {
 		session: &Session,
 		output: &tg::process::get::Output,
 	) {
-		if !session.server.config.authorization.processes
-			&& !session.server.config.authorization.objects
+		if !session.server.config.verification.permissions.processes
+			&& !session.server.config.verification.permissions.objects
 		{
 			return;
 		}

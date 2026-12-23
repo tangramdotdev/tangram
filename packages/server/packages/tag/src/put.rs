@@ -47,13 +47,7 @@ impl Component {
 			.pull_ancestors(session, &arg.specifier, arg.ancestors.pull)
 			.await?;
 		let touched_at = session.server.clock.unix_timestamp();
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 		let session = session.clone();
 		tangram_futures::retry(&options, || {

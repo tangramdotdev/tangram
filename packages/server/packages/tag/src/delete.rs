@@ -49,13 +49,7 @@ impl Component {
 			));
 		}
 
-		let options = session
-			.server
-			.config
-			.verification
-			.write_retry
-			.clone()
-			.into();
+		let options = session.server.config.node.write_retry.clone().into();
 		let component = self.clone();
 		let session = session.clone();
 		let output = tangram_futures::retry(&options, || {

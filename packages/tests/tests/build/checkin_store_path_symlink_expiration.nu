@@ -12,7 +12,7 @@ for case in [
 	let server = server spawn --now '2026-01-01T00:00:00Z' --config {
 		advanced: { checkpoints: true }
 		authentication: { root: { token: $root_token } }
-		authorization: { cache: { ttl: 60 } }
+		verification: { permissions: { cache: { ttl: 60 } } }
 		object: { permission_ttl: 60 }
 		scheduler: { runner_ttl: 300 }
 		vfs: false
