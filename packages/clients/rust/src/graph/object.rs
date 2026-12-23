@@ -430,6 +430,12 @@ impl DirectoryChild {
 }
 
 impl File {
+	pub(crate) fn normalize_dependencies(
+		dependencies: impl IntoIterator<Item = (tg::Reference, Option<Dependency>)>,
+	) -> tg::Result<BTreeMap<tg::Reference, Option<Dependency>>> {
+		tg::graph::data::File::normalize_dependencies(dependencies, Dependency::to_data)
+	}
+
 	#[must_use]
 	pub fn to_data(&self) -> tg::graph::data::File {
 		let contents = Some(self.contents.id());
@@ -437,14 +443,7 @@ impl File {
 			.dependencies
 			.iter()
 			.map(|(reference, option)| {
-				(
-					reference.clone(),
-					option.clone().map(|dependency| {
-						tg::graph::data::Dependency(
-							dependency.0.map(|edge| edge.map(|e| e.to_data())),
-						)
-					}),
-				)
+				(reference.clone(), option.as_ref().map(Dependency::to_data))
 			})
 			.collect();
 		let executable = self.executable;
@@ -462,8 +461,16 @@ impl File {
 			data.contents
 				.ok_or_else(|| tg::error!("missing contents"))?,
 		);
-		let dependencies = data
+		let dependencies = if data
 			.dependencies
+			.keys()
+			.any(|reference| !reference.options().ancestors.is_empty())
+		{
+			tg::graph::data::File::normalize_dependencies(data.dependencies, Clone::clone)?
+		} else {
+			data.dependencies
+		};
+		let dependencies = dependencies
 			.into_iter()
 			.map(|(reference, option)| {
 				let option = option
@@ -520,6 +527,12 @@ impl Symlink {
 	#[must_use]
 	pub fn children(&self) -> Vec<tg::Object> {
 		self.artifact.iter().flat_map(Edge::children).collect()
+	}
+}
+
+impl Dependency {
+	fn to_data(&self) -> tg::graph::data::Dependency {
+		tg::graph::data::Dependency(self.0.clone().map(|edge| edge.map(|e| e.to_data())))
 	}
 }
 

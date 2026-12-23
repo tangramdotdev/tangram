@@ -62,6 +62,34 @@ impl Object {
 		}
 	}
 
+	/// Raw object bytes must already use canonical dependency keys because their ID is fixed.
+	pub fn check_dependency_keys(&self) -> tg::Result<()> {
+		let check = |file: &tg::graph::data::File| {
+			if file
+				.dependencies
+				.keys()
+				.any(|reference| !reference.options().ancestors.is_empty())
+			{
+				return Err(tg::error!(
+					"a stored dependency key cannot contain ancestors"
+				));
+			}
+			Ok(())
+		};
+		match self {
+			Self::File(tg::file::Data::Node(file)) => check(file)?,
+			Self::Graph(tg::graph::Data::Leaf(leaf)) => {
+				for node in &leaf.nodes {
+					if let tg::graph::data::Node::File(file) = node {
+						check(file)?;
+					}
+				}
+			},
+			_ => (),
+		}
+		Ok(())
+	}
+
 	/// Check that the object's serialized size and its number of unique children are within the limits.
 	pub fn check_limits(&self, size: usize) -> tg::Result<()> {
 		let mut children = BTreeSet::new();
@@ -81,14 +109,13 @@ impl Object {
 		}
 	}
 
-	#[must_use]
-	pub fn without_location(self) -> Self {
-		match self {
+	pub fn without_location(self) -> tg::Result<Self> {
+		Ok(match self {
 			Self::Command(command) => Self::Command(command.without_location()),
 			Self::Error(error) => Self::Error(error.without_location()),
-			Self::File(file) => Self::File(file.without_location()),
-			Self::Graph(graph) => Self::Graph(graph.without_location()),
+			Self::File(file) => Self::File(file.without_location()?),
+			Self::Graph(graph) => Self::Graph(graph.without_location()?),
 			value @ (Self::Blob(_) | Self::Directory(_) | Self::Symlink(_)) => value,
-		}
+		})
 	}
 }

@@ -1,9 +1,9 @@
-use {crate::prelude::*, std::collections::BTreeMap};
+use crate::prelude::*;
 
 #[derive(Clone, Debug, Default)]
 pub struct Builder {
 	contents: Option<tg::Blob>,
-	dependencies: BTreeMap<tg::Reference, Option<tg::file::Dependency>>,
+	dependencies: Vec<(tg::Reference, Option<tg::file::Dependency>)>,
 	executable: bool,
 	module: Option<tg::module::Kind>,
 }
@@ -45,26 +45,19 @@ impl Builder {
 		let contents = self
 			.contents
 			.ok_or_else(|| tg::error!("cannot create a file without contents"))?;
-		Ok(tg::File::with_object(tg::file::Object::Node(
-			tg::file::object::Node {
-				contents,
-				dependencies: self
-					.dependencies
-					.into_iter()
-					.map(|(reference, option)| {
-						(
-							reference,
-							option.map(|dependency| {
-								tg::graph::Dependency(
-									dependency.0.map(|node| node.map(tg::graph::Edge::Object)),
-								)
-							}),
-						)
-					})
-					.collect(),
-				executable: self.executable,
-				module: self.module,
-			},
-		)))
+		let dependencies = self.dependencies.into_iter().map(|(reference, option)| {
+			let dependency = option.map(|dependency| {
+				tg::graph::Dependency(dependency.0.map(|node| node.map(tg::graph::Edge::Object)))
+			});
+			(reference, dependency)
+		});
+		let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
+		let node = tg::file::object::Node {
+			contents,
+			dependencies,
+			executable: self.executable,
+			module: self.module,
+		};
+		Ok(tg::File::with_object(tg::file::Object::Node(node)))
 	}
 }

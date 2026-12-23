@@ -211,7 +211,7 @@ impl Value {
 			let object = state
 				.object()
 				.ok_or_else(|| tg::error!("expected the object to be loaded"))?;
-			let data = object.to_data().without_location();
+			let data = object.to_data().without_location()?;
 			let bytes = data
 				.serialize()
 				.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;

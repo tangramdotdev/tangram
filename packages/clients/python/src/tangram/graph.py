@@ -260,7 +260,9 @@ class Graph(Object):
                 nodes = [dict(node) for node in nodes]
                 for node in nodes:
                     if node["kind"] == "file":
-                        node.setdefault("dependencies", {})
+                        node["dependencies"] = Dependency.normalize(
+                            node.get("dependencies", {})
+                        )
                         node.setdefault("executable", False)
                         node.setdefault("module", None)
                     elif node["kind"] == "symlink":
@@ -341,18 +343,20 @@ class Graph(Object):
     def with_nodes(cls, nodes: list[GraphNode]) -> Self:
         """Create a graph with nodes, splitting them into leaves like checkin."""
         # Get the number of nodes in each leaf.
-        data = {"nodes": [Node.to_data(node) for node in nodes]}
+        data = GraphDataNamespace.without_location(
+            {"nodes": [Node.to_data(node) for node in nodes]}
+        )
         counts = _native.graph_leaf_counts(json.dumps(data, allow_nan=False))
 
         # Create a single leaf if the nodes fit in one.
         if len(counts) == 1:
-            return cls.with_object({"nodes": nodes})
+            return cls(nodes)
 
         # Create the leaves.
         children: list[GraphChild] = []
         offset = 0
         for count in counts:
-            leaf = Graph.with_object({"nodes": nodes[offset : offset + count]})
+            leaf = Graph(nodes[offset : offset + count])
             children.append({"count": count, "graph": leaf})
             offset += count
 
@@ -687,6 +691,23 @@ class Edge:
 
 class Dependency:
     @staticmethod
+    def normalize[T](dependencies: dict[str, T]) -> dict[str, T]:
+        def target(value):
+            if value is None or isinstance(value, str):
+                return value
+            return Dependency.to_data_string(as_dependency(value).without_location())
+
+        output = {}
+        for reference, value in dependencies.items():
+            key = tg.Reference.without_ancestors(reference)
+            if key in output:
+                if target(output[key]) != target(value):
+                    raise ValueError(f"conflicting dependencies for {key}")
+                continue
+            output[key] = value
+        return output
+
+    @staticmethod
     def to_data_string(value):
         value = as_dependency(value)
         return value.to_data_string(
@@ -1011,12 +1032,14 @@ class GraphDataFileNamespace:
 
         output = dict(data)
         if "dependencies" in data:
-            output["dependencies"] = {
-                tg.Reference.without_ancestors(reference): None
-                if dependency is None
-                else GraphDataDependencyNamespace.without_location(dependency)
-                for reference, dependency in data["dependencies"].items()
-            }
+            output["dependencies"] = Dependency.normalize(
+                {
+                    reference: None
+                    if dependency is None
+                    else GraphDataDependencyNamespace.without_location(dependency)
+                    for reference, dependency in data["dependencies"].items()
+                }
+            )
         return output
 
 

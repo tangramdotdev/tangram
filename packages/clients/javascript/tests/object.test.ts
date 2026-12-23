@@ -105,3 +105,54 @@ test("module paths escape literal URI delimiters and percent signs", () => {
 	);
 	assert.equal(tg.Reference.fromDataString(encoded, (node) => node).node, path);
 });
+
+test("normalizing dependency paths rejects conflicting targets", () => {
+	let reference = "pkg?ancestors[0]=dir_root#build";
+	let key = "pkg#build";
+	let normalize = (target: string | null) =>
+		tg.Graph.Data.File.withoutLocation({
+			dependencies: {
+				[reference]: "fil_file?ancestors[0]=dir_root",
+				[key]: target,
+			},
+		});
+	assert.deepEqual(normalize("fil_file").dependencies, { [key]: "fil_file" });
+	assert.throws(() => normalize("fil_other"), /conflicting dependencies/);
+	assert.throws(() => normalize(null), /conflicting dependencies/);
+});
+
+test("file and graph handles normalize dependency keys and keep target paths", async () => {
+	let target = tg.File.withId("fil_target");
+	tg.Object.State.applyAncestors([target], ["dir_target"]);
+	let dependency = {
+		node: target,
+		options: { ancestors: ["dir_target"], path: "input.ts" },
+	};
+	let reference = "pkg?ancestors[0]=dir_root#build";
+	let node: tg.Graph.FileNode = {
+		kind: "file",
+		contents: tg.Blob.withId("blb_content"),
+		dependencies: { [reference]: dependency },
+		executable: false,
+		module: null,
+	};
+	let graph = tg.Graph.withObject({ nodes: [node] });
+	let file = await graph.get(0);
+	assert.ok(file instanceof tg.File);
+	for (let handle of [tg.File.withObject(node), file]) {
+		let dependencies = await handle.dependencies;
+		assert.deepEqual(Object.keys(dependencies), ["pkg#build"]);
+		assert.equal(dependencies["pkg#build"]?.node, target);
+		assert.deepEqual(dependencies["pkg#build"]?.options, dependency.options);
+		assert.deepEqual(target.state.ancestors, ["dir_target"]);
+	}
+	let conflict = {
+		...node,
+		dependencies: { ...node.dependencies, "pkg#build": null },
+	};
+	assert.throws(() => tg.File.withObject(conflict), /conflicting dependencies/);
+	assert.throws(
+		() => tg.Graph.withObject({ nodes: [conflict] }),
+		/conflicting dependencies/,
+	);
+});

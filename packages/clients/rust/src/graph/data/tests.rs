@@ -114,10 +114,38 @@ fn dependency_paths_round_trip_without_changing_object_identity() {
 		executable: false,
 		module: None,
 	};
-	let stored = file.without_location();
+	let stored = file.without_location().unwrap();
 	let (reference, dependency) = stored.dependencies.first_key_value().unwrap();
 	assert_eq!(reference.options().ancestors, Vec::<tg::object::Id>::new());
 	let dependency = dependency.as_ref().unwrap();
 	assert_eq!(dependency.options.ancestors, Vec::<tg::object::Id>::new());
 	assert_eq!(dependency.path(), Some(std::path::Path::new("src/file")));
+}
+
+#[test]
+fn dependency_keys_ignore_ancestors_but_preserve_distinct_targets() {
+	let parent = tg::directory::Id::new(b"parent");
+	let child = tg::file::Id::new(b"child");
+	let plain = "./child".parse::<tg::Reference>().unwrap();
+	let hinted = format!("./child?ancestors[0]={parent}").parse().unwrap();
+	let dependency = child.to_string().parse::<Dependency>().unwrap();
+	let hinted_dependency = format!("{child}?ancestors[0]={parent}")
+		.parse::<Dependency>()
+		.unwrap();
+	let mut file = File {
+		contents: None,
+		dependencies: BTreeMap::from([
+			(plain.clone(), Some(dependency.clone())),
+			(hinted, Some(hinted_dependency)),
+		]),
+		executable: false,
+		module: None,
+	};
+	let stored = file.clone().without_location().unwrap();
+	assert_eq!(
+		stored.dependencies,
+		BTreeMap::from([(plain.clone(), Some(dependency))])
+	);
+	file.dependencies.insert(plain, None);
+	assert!(file.without_location().is_err());
 }

@@ -122,3 +122,50 @@ class ObjectTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(tg.Reference(path).to_data_string(), encoded)
         self.assertEqual(tg.Reference.from_data_string(encoded).node, path)
+
+
+class DependencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_constructed_dependencies(self):
+        child = tg.File.with_id("fil_child", ancestors=["dir_parent"])
+        dependency = tg.Referent(child, {"path": "input.ts"})
+        dependencies = {"input?ancestors[0]=dir_parent": dependency}
+        graph = tg.Graph(
+            [
+                {
+                    "kind": "file",
+                    "contents": tg.Blob.with_bytes(b""),
+                    "dependencies": dependencies,
+                }
+            ]
+        )
+        for file in [tg.File("", dependencies=dependencies), await graph.get(0)]:
+            result = await file.dependencies()
+            self.assertEqual(list(result), ["input"])
+            self.assertIs(result["input"].node, child)
+            self.assertEqual(result["input"].node._ancestors(), ["dir_parent"])
+            self.assertEqual(result["input"].options, {"path": "input.ts"})
+
+    def test_constructed_conflicts(self):
+        dependencies = {
+            "input?ancestors[0]=dir_parent": tg.File.with_id("fil_left"),
+            "input": tg.File.with_id("fil_right"),
+        }
+        with self.assertRaisesRegex(ValueError, "conflicting dependencies"):
+            tg.File("", dependencies=dependencies)
+
+    def test_normalize_keys(self):
+        dependencies = {
+            "input?ancestors[0]=dir_root&path=x#f": "fil_target?ancestors[0]=dir_root",
+            "input?path=x#f": "fil_target",
+        }
+        data = tg.Graph.Data.File.without_location({"dependencies": dependencies})
+        self.assertEqual(data["dependencies"], {"input?path=x#f": "fil_target"})
+
+    def test_conflicting_targets(self):
+        for target in (None, "fil_other"):
+            dependencies = {
+                "input?ancestors%5B0%5D=dir_root": target,
+                "input": "fil_target",
+            }
+            with self.assertRaisesRegex(ValueError, "conflicting dependencies"):
+                tg.Graph.Data.File.without_location({"dependencies": dependencies})

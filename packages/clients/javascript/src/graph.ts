@@ -16,10 +16,16 @@ export class Graph {
 
 	constructor(arg: tg.Graph.ConstructorArg) {
 		this[Resolve.atomic] = null;
+		let value = arg.object;
+		if (value !== undefined && "nodes" in value) {
+			value = {
+				nodes: value.nodes.map((node) =>
+					node.kind === "file" ? tg.Graph.File.normalize(node) : node,
+				),
+			};
+		}
 		let object =
-			arg.object !== undefined
-				? { kind: "graph" as const, value: arg.object }
-				: undefined;
+			value === undefined ? undefined : { kind: "graph" as const, value };
 		this.#state = new tg.Object.State({
 			...(arg.id !== undefined ? { id: arg.id } : {}),
 			...(object !== undefined ? { object } : {}),
@@ -131,7 +137,11 @@ export class Graph {
 	/** Create a graph with nodes, splitting them into leaves and nesting the leaves in branches as checkin does when they do not fit in one object. */
 	static withNodes(nodes: Array<tg.Graph.Node>): tg.Graph {
 		// Get the number of nodes in each leaf.
-		let data = { nodes: nodes.map(tg.Graph.Node.toData) };
+		let data = {
+			nodes: nodes.map((node) =>
+				tg.Graph.Data.Node.withoutLocation(tg.Graph.Node.toData(node)),
+			),
+		};
 		let counts = tg.host.graphLeafCounts(data);
 
 		// Create a single leaf if the nodes fit in one.
@@ -733,6 +743,20 @@ export namespace Graph {
 	};
 
 	export namespace File {
+		export let normalize = <T extends tg.Graph.File>(file: T): T => {
+			let dependencies = normalizeDependencies(
+				file.dependencies,
+				(value) => value,
+				(dependency) =>
+					dependency === null
+						? null
+						: tg.Graph.Dependency.toDataString(
+								tg.Referent.withoutLocation(dependency),
+							),
+			);
+			return { ...file, dependencies };
+		};
+
 		export let toData = (object: tg.Graph.File): tg.Graph.Data.File => {
 			let data: tg.Graph.Data.File = {};
 			data.contents = object.contents.id;
@@ -1206,15 +1230,13 @@ export namespace Graph {
 			): tg.Graph.Data.File => {
 				let output = { ...data };
 				if (data.dependencies !== undefined) {
-					output.dependencies = globalThis.Object.fromEntries(
-						globalThis.Object.entries(data.dependencies).map(
-							([reference, dependency]) => [
-								tg.Reference.withoutAncestors(reference),
-								dependency === null
-									? null
-									: tg.Graph.Data.Dependency.withoutLocation(dependency),
-							],
-						),
+					output.dependencies = normalizeDependencies(
+						data.dependencies,
+						(dependency) =>
+							dependency === null
+								? null
+								: tg.Graph.Data.Dependency.withoutLocation(dependency),
+						(value) => value,
 					);
 				}
 				return output;
@@ -1315,4 +1337,23 @@ export namespace Graph {
 			};
 		}
 	}
+}
+
+function normalizeDependencies<T, U>(
+	input: Record<string, T>,
+	convert: (dependency: T) => U,
+	identity: (dependency: U) => string | null,
+): Record<string, U> {
+	let dependencies = new Map<string, U>();
+	for (let [reference, value] of Object.entries(input)) {
+		let key = tg.Reference.withoutAncestors(reference);
+		let target = convert(value);
+		let previous = dependencies.get(key);
+		if (previous === undefined) {
+			dependencies.set(key, target);
+		} else if (previous !== target && identity(previous) !== identity(target)) {
+			throw new Error(`conflicting dependencies for ${key}`);
+		}
+	}
+	return Object.fromEntries(dependencies);
 }

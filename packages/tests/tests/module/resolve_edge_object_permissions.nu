@@ -63,5 +63,5 @@ tg --token $alice.token index --database
 let b = resolve-module $socket $bob.token $case.module './b'
 success (tg --token $bob.token get $case.b | complete)
 
-let c = resolve-module $socket $bob.token $b.module './c'
+let c = resolve-module $socket $bob.token $b.module $'./c?ancestors[0]=($case.a)'
 success (tg --token $bob.token get $case.c | complete)

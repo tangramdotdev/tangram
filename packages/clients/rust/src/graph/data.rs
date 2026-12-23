@@ -389,49 +389,73 @@ impl Dependency {
 }
 
 impl Graph {
-	#[must_use]
-	pub fn without_location(self) -> Self {
-		match self {
-			Self::Leaf(leaf) => Self::Leaf(leaf.without_location()),
+	pub fn without_location(self) -> tg::Result<Self> {
+		Ok(match self {
+			Self::Leaf(leaf) => Self::Leaf(leaf.without_location()?),
 			Self::Branch(branch) => Self::Branch(branch),
-		}
+		})
 	}
 }
 
 impl Leaf {
-	#[must_use]
-	pub fn without_location(mut self) -> Self {
-		self.nodes = self.nodes.into_iter().map(Node::without_location).collect();
+	pub fn without_location(mut self) -> tg::Result<Self> {
+		self.nodes = self
+			.nodes
+			.into_iter()
+			.map(Node::without_location)
+			.collect::<tg::Result<_>>()?;
 
-		self
+		Ok(self)
 	}
 }
 
 impl Node {
-	#[must_use]
-	pub fn without_location(self) -> Self {
-		match self {
-			Self::File(file) => Self::File(file.without_location()),
+	pub fn without_location(self) -> tg::Result<Self> {
+		Ok(match self {
+			Self::File(file) => Self::File(file.without_location()?),
 			value @ (Self::Directory(_) | Self::Symlink(_)) => value,
-		}
+		})
 	}
 }
 
 impl File {
-	#[must_use]
-	pub fn without_location(mut self) -> Self {
-		self.dependencies = self
+	pub fn without_location(mut self) -> tg::Result<Self> {
+		let dependencies = self
 			.dependencies
 			.into_iter()
 			.map(|(reference, dependency)| {
-				(
-					reference.without_ancestors(),
-					dependency.map(Dependency::without_location),
-				)
-			})
-			.collect();
+				(reference, dependency.map(Dependency::without_location))
+			});
+		self.dependencies = Self::normalize_dependencies(dependencies, Clone::clone)?;
+		Ok(self)
+	}
 
-		self
+	pub(crate) fn normalize_dependencies<T>(
+		dependencies: impl IntoIterator<Item = (tg::Reference, Option<T>)>,
+		to_data: impl Fn(&T) -> Dependency,
+	) -> tg::Result<BTreeMap<tg::Reference, Option<T>>> {
+		let mut output = BTreeMap::new();
+		for (reference, dependency) in dependencies {
+			match output.entry(reference.without_ancestors()) {
+				std::collections::btree_map::Entry::Occupied(entry) => {
+					let normalize = |value: &Option<T>| {
+						value
+							.as_ref()
+							.map(&to_data)
+							.map(Dependency::without_location)
+					};
+					if normalize(entry.get()) != normalize(&dependency) {
+						return Err(
+							tg::error!(reference = %entry.key(), "conflicting dependencies for the same reference"),
+						);
+					}
+				},
+				std::collections::btree_map::Entry::Vacant(entry) => {
+					entry.insert(dependency);
+				},
+			}
+		}
+		Ok(output)
 	}
 }
 

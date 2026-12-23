@@ -77,6 +77,7 @@ impl Component {
 			// Deserialize the object.
 			let data = tg::object::Data::deserialize(object.id.kind(), object.bytes.clone())
 				.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
+			data.check_dependency_keys()?;
 
 			// Get the children and check the object's limits.
 			let mut children = BTreeSet::new();

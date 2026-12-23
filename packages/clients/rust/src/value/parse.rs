@@ -432,7 +432,7 @@ fn file(input: &mut Input) -> ModalResult<tg::Object> {
 		("file", whitespace, "(", whitespace),
 		cut_err(delimited(
 			whitespace,
-			alt((file_pointer, file_node, file_string)),
+			alt((file_string, file_pointer, file_node)),
 			(whitespace, ")"),
 		)),
 	)
@@ -476,7 +476,7 @@ fn file_node(input: &mut Input) -> ModalResult<tg::Object> {
 	)
 	.try_map(|entries: Vec<(String, tg::Value)>| {
 		let mut contents = None;
-		let mut dependencies = BTreeMap::new();
+		let mut dependencies = Vec::new();
 		let mut executable = false;
 		let mut module = None;
 		for (key, value) in entries {
@@ -511,7 +511,7 @@ fn file_node(input: &mut Input) -> ModalResult<tg::Object> {
 								.map_err(|_| tg::error!("expected map for dependency"))?;
 							Some(parse_dependency(value)?)
 						};
-						dependencies.insert(reference, option);
+						dependencies.push((reference, option));
 					}
 				},
 				"executable" => {
@@ -534,6 +534,7 @@ fn file_node(input: &mut Input) -> ModalResult<tg::Object> {
 			}
 		}
 		let contents = contents.ok_or_else(|| tg::error!("missing contents field"))?;
+		let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
 		let node = tg::graph::File {
 			contents,
 			dependencies,
@@ -1593,7 +1594,7 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 	let mut kind = None;
 	let mut entries = BTreeMap::new();
 	let mut contents = None;
-	let mut dependencies = BTreeMap::new();
+	let mut dependencies = Vec::new();
 	let mut executable = false;
 	let mut module = None;
 	let mut artifact = None;
@@ -1640,7 +1641,7 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 							.map_err(|_| tg::error!("expected map or null for dependency value"))?;
 						Some(parse_dependency(value)?)
 					};
-					dependencies.insert(reference, option);
+					dependencies.push((reference, option));
 				}
 			},
 			"executable" => {
@@ -1680,6 +1681,7 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 		"file" => {
 			let contents =
 				contents.ok_or_else(|| tg::error!("missing contents field for file node"))?;
+			let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
 			Ok(tg::graph::Node::File(tg::graph::File {
 				contents,
 				dependencies,

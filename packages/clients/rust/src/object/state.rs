@@ -163,7 +163,11 @@ impl State {
 			return id;
 		}
 		let object = inner.object.as_ref().unwrap();
-		let data = object.to_data().without_location();
+		// Keep conflicting keys distinct when identifying a malformed object. Storing it will fail.
+		let data = object
+			.to_data()
+			.without_location()
+			.unwrap_or_else(|_| object.to_data());
 		let bytes = data.serialize().unwrap();
 		let id = tg::object::Id::new(data.kind(), &bytes);
 		drop(inner);

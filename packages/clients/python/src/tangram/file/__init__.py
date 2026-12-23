@@ -109,10 +109,12 @@ class File(Object):
             )
             value = {
                 "contents": contents,
-                "dependencies": {
-                    name: dependency(value)
-                    for name, value in (dependencies or {}).items()
-                },
+                "dependencies": tg.Graph.Dependency.normalize(
+                    {
+                        name: dependency(value)
+                        for name, value in (dependencies or {}).items()
+                    }
+                ),
                 "executable": executable,
                 "module": module,
             }
