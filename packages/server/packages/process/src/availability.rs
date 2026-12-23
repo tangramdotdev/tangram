@@ -127,9 +127,8 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Availability>> {
 		let resource = tg::Referent::with_node(id.clone());
-		let requested = tg::authorization::permission::Set::Process(
-			tg::authorization::permission::process::Set::all(),
-		);
+		let requested =
+			tg::authorization::permission::Set::Process(Self::process_read_permissions(session));
 		let authorization = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)

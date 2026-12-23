@@ -347,6 +347,7 @@ pub struct Advanced {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub internal_error_locations: Option<bool>,
 
+	/// Share state across servers using PostgreSQL, `FoundationDB`, Scylla and NATS. Disable checkouts and run each runner on a separate single-server instance.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub multi_server: Option<bool>,
 
@@ -482,6 +483,14 @@ pub struct Github {
 pub struct Authorization {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<AuthorizationCache>,
+
+	/// Require permission to read objects by ID.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub objects: Option<bool>,
+
+	/// Require permission to read processes by ID. Process control always requires permission.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub processes: Option<bool>,
 }
 
 #[serde_as]

@@ -292,6 +292,7 @@ impl Cloud {
 				"kind": "scylla",
 				"partition_offset": partition_offset,
 			},
+			"checkouts": false,
 			"database": {
 				"kind": "postgres",
 				"read": { "pool": { "max": 1 }, "url": url },

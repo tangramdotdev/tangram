@@ -406,6 +406,12 @@ fn resolve_github(source: Github) -> tg::Result<server::Github> {
 
 fn resolve_authorization(source: Authorization) -> server::Authorization {
 	let mut target = server::Authorization::default();
+	if let Some(value) = source.objects {
+		target.objects = value;
+	}
+	if let Some(value) = source.processes {
+		target.processes = value;
+	}
 	if let Some(cache) = source.cache {
 		if let Some(value) = cache.batch_size {
 			target.cache.batch_size = value;

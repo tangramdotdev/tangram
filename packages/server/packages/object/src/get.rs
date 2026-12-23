@@ -235,6 +235,9 @@ impl Component {
 		authorization: &tangram_server_core::verify::Output,
 		output: &tg::object::get::Output,
 	) -> tg::Result<()> {
+		if !session.server.config.authorization.objects {
+			return Ok(());
+		}
 		let permissions = authorization.permissions;
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
@@ -581,6 +584,9 @@ impl Component {
 		id: &tg::object::Id,
 		output: &tg::object::get::Output,
 	) -> tg::Result<()> {
+		if !session.server.config.authorization.objects {
+			return Ok(());
+		}
 		let permissions = output
 			.permissions
 			.iter()

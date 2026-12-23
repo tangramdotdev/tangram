@@ -195,9 +195,11 @@ pub struct Github {
 	pub token_url: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Authorization {
 	pub cache: AuthorizationCache,
+	pub objects: bool,
+	pub processes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1965,6 +1967,33 @@ impl Default for AuthenticationTokens {
 		Self {
 			secrets: TokenSecrets::default(),
 			time_to_live: default_authentication_token_time_to_live(),
+		}
+	}
+}
+
+impl Authorization {
+	#[must_use]
+	pub fn requires_permission(&self, permission: tg::authorization::Permission) -> bool {
+		match permission {
+			tg::authorization::Permission::Object(_) => self.objects,
+			tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Node
+				| tg::authorization::permission::process::Permission::Subtree,
+			) => self.processes,
+			tg::authorization::Permission::Process(_) if permission.is_read_like() => {
+				self.processes || self.objects
+			},
+			_ => true,
+		}
+	}
+}
+
+impl Default for Authorization {
+	fn default() -> Self {
+		Self {
+			cache: AuthorizationCache::default(),
+			objects: true,
+			processes: true,
 		}
 	}
 }

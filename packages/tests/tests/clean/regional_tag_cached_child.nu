@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 # Create isolated regions with shared tag metadata and separate object stores.
 let common = {
-	advanced: { checkpoints: true },
+	advanced: { checkpoints: true, multi_server: false },
 	cache: { kind: lmdb, map_size: 10_485_760 },
 	checkouts: true,
 	database: { index_queue: { wakeup_interval: 0.01 } },
@@ -16,7 +16,7 @@ let instance = instance --cloud --primary-region primary --regions [{ name: prim
 let primary = server spawn --instance $instance --region primary --name primary --now '2026-01-01T00:00:00Z' --url (instance region url $instance primary)
 let secondary = server spawn --instance $instance --region secondary --name secondary --now '2026-01-01T00:00:00Z' --url (instance region url $instance secondary)
 
-# Push the package to both regions, since multi-server regions do not support check-in.
+# Push the package to both regions.
 let path = artifact {
 	tangram.ts: '
 		export function child() { return tg.file("cached peer child output"); }
