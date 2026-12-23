@@ -55,7 +55,12 @@ impl Component {
 			tg::authorization::permission::organization::Permission::Read,
 		);
 		let authorized = session
-			.authorize(tg::Referent::with_node(organization.clone()), permission)
+			.verify(
+				tangram_server_core::verify::Arg::new(tg::Referent::with_node(
+					organization.clone(),
+				))
+				.required(permission),
+			)
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(permission) {

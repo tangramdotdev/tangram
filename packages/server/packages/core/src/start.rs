@@ -368,12 +368,9 @@ impl Server {
 			.map_err(|error| tg::error!(!error, "failed to create the components"))?;
 
 		// Create the state.
-		let authorization_cache =
-			crate::authorization::cache::Cache::new(config.authorization.cache.capacity);
 		let state = State {
 			archive,
 			authentication_tokens,
-			authorization_cache,
 			cache,
 			checkpoints,
 			clock,
@@ -788,7 +785,7 @@ impl Server {
 			.map_err(|error| tg::error!(!error, "failed to start the authentication component"))?;
 
 		// Start the shared permission writer before accepting requests.
-		let authorization_cache = self.authorization_cache.start(self);
+		let authorization_cache = self.components.verify.start_cache(self);
 
 		// Spawn the HTTP task.
 		let http = self.spawn_http_task().await?;
@@ -1031,7 +1028,7 @@ impl Server {
 
 		// Drain the permission writes after stopping their producers.
 		if let Some(task) = authorization_cache {
-			self.authorization_cache.close();
+			self.components.verify.close_cache();
 			if let Err(error) = task.wait().await {
 				tracing::error!(?error, "the permission writer panicked");
 			}

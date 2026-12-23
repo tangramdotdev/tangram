@@ -109,7 +109,11 @@ impl Component {
 	) -> tg::Result<Option<tg::object::Availability>> {
 		let resource = tg::Referent::with_node(id.clone());
 		let authorization = session
-			.authorize_object_read_with_exhaustive(resource, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::object_read(resource)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 		let permissions = authorization.permissions;

@@ -11,8 +11,10 @@ let eve = tg login --verbose --name eve | from json
 let secret = tg --token $alice.token put 'tg.file("topsecret-checkin")' | referent node
 tg index
 let before = tg --token $eve.token get $secret | complete
-failure $before "Eve should not read Alice's private artifact before the exploit."
+failure $before "Eve should not read Alice's private artifact before checkin."
 
-# Eve cannot check in Alice's private file.
-let exploit = tg --token $eve.token checkin $"($dir)/store/($secret)" | complete
-failure $exploit "Eve must not check in an artifact she cannot read."
+# Recognizing an ID does not grant access to the artifact.
+let path = $dir | path join store $secret
+assert equal (tg --token $eve.token checkin $path | referent node) $secret
+failure (tg --token $eve.token get $secret | complete) "Eve should not read Alice's file after checkin."
+failure (tg --token $eve.token checkin --public $path | complete) "Eve should not publish Alice's file."

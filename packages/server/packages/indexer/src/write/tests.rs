@@ -175,6 +175,7 @@ fn checkout_write(name: &str) -> tangram_index::Write {
 	let arg = tangram_index::checkout::put::Arg {
 		dependencies: Vec::new(),
 		id: object_id(name).into(),
+		pointer: None,
 		put: [1; 16],
 		replace: false,
 		touched_at: 0,

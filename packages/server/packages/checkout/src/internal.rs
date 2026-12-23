@@ -17,7 +17,9 @@ use {
 	tangram_database::{self as db, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_index::prelude::*,
-	tangram_server_core::{Server, Session, checkout::Destination, temp::Temp},
+	tangram_server_core::{
+		Server, Session, authorization::cache, checkout::Destination, temp::Temp,
+	},
 	tangram_util::read::InspectReader,
 };
 
@@ -37,9 +39,9 @@ struct NamedCheckoutEntry {
 
 #[derive(Clone)]
 pub struct Item {
-	pub graph: Option<tg::graph::Id>,
 	pub id: tg::artifact::Id,
 	pub node: tg::graph::data::Node,
+	pub pointer: Option<tg::graph::data::Pointer>,
 }
 
 impl Component {
@@ -63,28 +65,24 @@ impl Component {
 				.map(|state| state.id.clone());
 			if let Some(sandbox) = sandbox {
 				let principal = tg::Principal::Sandbox(sandbox);
-				let now = session.server.clock.unix_timestamp();
-				for artifact in artifacts {
-					let key = tangram_server_core::authorization::cache::Key {
-						principal: session.context.principal.clone(),
-						resource: artifact.node.clone().into(),
-					};
-					for entry in session.server.authorization_cache.get(&key, now).await {
-						if tangram_server_core::authorization::cache::grants_subtree(
-							&key.resource,
-							&entry,
-						) {
-							provider.cache_subtree(&artifact.node.clone().into(), entry.expires_at);
-						}
-						session
-							.cache_permissions_for(
-								&principal,
-								key.resource.clone(),
-								entry.permissions,
-								entry.sync,
-								Some(entry.expires_at),
-							)
-							.await;
+				let args = artifacts.iter().map(|artifact| {
+					tangram_server_core::verify::Arg::object_read(artifact.clone())
+						.search(false)
+						.syncs(false)
+				});
+				let outputs = session.verify_batch(args).await?;
+				for (artifact, output) in std::iter::zip(artifacts, outputs) {
+					let resource = tg::Id::from(tg::object::Id::from(artifact.node.clone()));
+					let arg = cache::Arg::from_verification(resource.clone(), &output);
+					session.server.cache_permissions(&principal, arg).await;
+					if output
+						.permissions
+						.contains(tg::authorization::Permission::Object(
+							tg::authorization::permission::object::Permission::Subtree,
+						)) {
+						let end = session.server.permission_expiration(&resource);
+						let expires_at = output.expires_at.map_or(end, |time| time.min(end));
+						provider.cache_subtree(&artifact.node.into(), expires_at);
 					}
 				}
 			}
@@ -508,6 +506,7 @@ impl Component {
 						tangram_index::checkout::put::Arg {
 							dependencies,
 							id: node.id.clone(),
+							pointer: None,
 							put: uuid::Uuid::now_v7().into_bytes(),
 							replace: tag,
 							touched_at,
@@ -588,14 +587,14 @@ impl Component {
 		let storage = tg::storage::Set::Object(
 			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 		);
-		let args = artifacts
-			.iter()
-			.map(|artifact| (artifact.clone(), permissions, storage));
+		let args = artifacts.iter().map(|artifact| {
+			tangram_server_core::verify::Arg::new(artifact.clone())
+				.required(permissions)
+				.storage(storage)
+		});
 		let verification = session.verify_batch(args).await.and_then(|outputs| {
-			outputs
-				.into_iter()
-				.map(tangram_server_core::verify::Output::check_exhaustion)
-				.collect::<tg::Result<Vec<_>>>()
+			tangram_server_core::verify::check_exhaustion(&outputs)?;
+			Ok(outputs)
 		});
 		if verification.as_ref().is_ok_and(|outputs| {
 			outputs.iter().all(|output| {
@@ -677,6 +676,14 @@ impl Component {
 		let component = self.clone();
 		let session = session.clone();
 		async move {
+			// Cache the verified subtree for each dependency even when its checkout already exists.
+			let subtree = tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			);
+			session
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
+				.await;
+
 			let task = component.tasks.get_or_spawn_with_context(
 				item.id.clone(),
 				|| {
@@ -846,7 +853,8 @@ impl Component {
 		progress: tg::progress::Handle<()>,
 	) -> tg::Result<()> {
 		// If this item is in a graph, ensure the graph's cycle-related items are checked out first.
-		if let Some(graph_id) = &item.graph {
+		if let Some(pointer) = &item.pointer {
+			let graph_id = &pointer.graph;
 			self.checkout_internal_graph(session, graph_id, progress.clone())
 				.await
 				.map_err(|error| tg::error!(!error, %graph_id, "failed to check out the graph"))?;
@@ -951,7 +959,7 @@ impl Component {
 		);
 		for item in &items {
 			session
-				.cache_permissions(item.id.clone().into(), vec![subtree], None, None)
+				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
 				.await;
 		}
 
@@ -1002,7 +1010,10 @@ impl Component {
 					// Filter out same-graph dependencies.
 					let dependencies: Vec<Item> = dependencies
 						.into_iter()
-						.filter(|dependency| dependency.graph.as_ref() != Some(&graph_id))
+						.filter(|dependency| {
+							dependency.pointer.as_ref().map(|pointer| &pointer.graph)
+								!= Some(&graph_id)
+						})
 						.collect();
 
 					// Add the output.
@@ -1171,7 +1182,8 @@ impl Component {
 		item: &Item,
 		node: &tg::graph::data::Directory,
 	) -> tg::Result<Vec<Item>> {
-		let Item { graph, id, .. } = item;
+		let id = &item.id;
+		let graph = item.pointer.as_ref().map(|pointer| &pointer.graph);
 
 		// Add to the visiting set to detect cycles.
 		state.visiting.insert(id.clone());
@@ -1186,7 +1198,7 @@ impl Component {
 			&session.server.cache,
 			&state.graphs,
 			node,
-			graph.as_ref(),
+			graph,
 		)?;
 
 		// Recurse into the entries.
@@ -1194,9 +1206,8 @@ impl Component {
 		let mut visited = HashSet::<tg::artifact::Id, tg::id::BuildHasher>::default();
 		for (name, edge) in entries {
 			let path = path.join(&name);
-			let item =
-				Self::checkout_internal_get_item(session, &state.graphs, edge, graph.as_ref())
-					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+			let item = Self::checkout_internal_get_item(session, &state.graphs, edge, graph)
+				.map_err(|error| tg::error!(!error, "failed to get the item"))?;
 
 			// Check for a cycle.
 			if state.visiting.contains(&item.id) {
@@ -1236,7 +1247,8 @@ impl Component {
 		item: &Item,
 		node: &tg::graph::data::File,
 	) -> tg::Result<Vec<Item>> {
-		let Item { graph, id, .. } = item;
+		let id = &item.id;
+		let graph = item.pointer.as_ref().map(|pointer| &pointer.graph);
 
 		let mut dependencies = Vec::new();
 		let mut references = Vec::with_capacity(node.dependencies.len());
@@ -1268,9 +1280,8 @@ impl Component {
 			};
 
 			// Get the node.
-			let item =
-				Self::checkout_internal_get_item(session, &state.graphs, edge, graph.as_ref())
-					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+			let item = Self::checkout_internal_get_item(session, &state.graphs, edge, graph)
+				.map_err(|error| tg::error!(!error, "failed to get the item"))?;
 			references.push(reference);
 
 			// Collect the dependency if it is not the root artifact.
@@ -1372,7 +1383,7 @@ impl Component {
 		item: &Item,
 		node: &tg::graph::data::Symlink,
 	) -> tg::Result<Vec<Item>> {
-		let Item { graph, .. } = item;
+		let graph = item.pointer.as_ref().map(|pointer| &pointer.graph);
 
 		// Collect the dependency.
 		let mut dependencies = Vec::new();
@@ -1382,9 +1393,8 @@ impl Component {
 			let mut target = PathBuf::new();
 
 			// Get the dependency node.
-			let item =
-				Self::checkout_internal_get_item(session, &state.graphs, edge, graph.as_ref())
-					.map_err(|error| tg::error!(!error, "failed to get the item"))?;
+			let item = Self::checkout_internal_get_item(session, &state.graphs, edge, graph)
+				.map_err(|error| tg::error!(!error, "failed to get the item"))?;
 
 			if item.id == state.artifact {
 				// If the symlink's artifact is the root artifact, then use the root path.
@@ -1470,6 +1480,7 @@ impl Component {
 		let arg = tangram_index::checkout::put::Arg {
 			dependencies: dependencies.iter().cloned().map(Into::into).collect(),
 			id,
+			pointer: item.pointer.clone(),
 			put,
 			replace: false,
 			touched_at,
@@ -1528,18 +1539,17 @@ impl Component {
 					))
 					| tg::artifact::data::Artifact::File(tg::file::Data::Pointer(pointer))
 					| tg::artifact::data::Artifact::Symlink(tg::symlink::Data::Pointer(pointer)) => {
-						let graph_id = pointer.graph;
 						let node = tangram_server_core::graph::get_node(
 							&session.server.cache,
 							graphs,
-							&graph_id,
+							&pointer.graph,
 							pointer.index,
 						)?;
 
 						let item = Item {
-							graph: Some(graph_id),
 							id: object_id,
 							node,
+							pointer: Some(pointer),
 						};
 
 						Ok(item)
@@ -1547,25 +1557,25 @@ impl Component {
 
 					tg::artifact::data::Artifact::Directory(tg::directory::Data::Node(node)) => {
 						let item = Item {
-							graph: None,
 							id: object_id,
 							node: tg::graph::data::Node::Directory(node),
+							pointer: None,
 						};
 						Ok(item)
 					},
 					tg::artifact::data::Artifact::File(tg::file::Data::Node(node)) => {
 						let item = Item {
-							graph: None,
 							id: object_id,
 							node: tg::graph::data::Node::File(node),
+							pointer: None,
 						};
 						Ok(item)
 					},
 					tg::artifact::data::Artifact::Symlink(tg::symlink::Data::Node(node)) => {
 						let item = Item {
-							graph: None,
 							id: object_id,
 							node: tg::graph::data::Node::Symlink(node),
+							pointer: None,
 						};
 						Ok(item)
 					},
@@ -1579,15 +1589,18 @@ impl Component {
 		node: tg::graph::data::Node,
 	) -> tg::Result<Item> {
 		let kind = node.kind();
-		let graph = Some(pointer.graph.clone());
 		let data: tg::artifact::Data = match kind {
-			tg::artifact::Kind::Directory => tg::directory::Data::Pointer(pointer).into(),
-			tg::artifact::Kind::File => tg::file::Data::Pointer(pointer).into(),
-			tg::artifact::Kind::Symlink => tg::symlink::Data::Pointer(pointer).into(),
+			tg::artifact::Kind::Directory => tg::directory::Data::Pointer(pointer.clone()).into(),
+			tg::artifact::Kind::File => tg::file::Data::Pointer(pointer.clone()).into(),
+			tg::artifact::Kind::Symlink => tg::symlink::Data::Pointer(pointer.clone()).into(),
 		};
 		let bytes = data.serialize()?;
 		let id = tg::artifact::Id::new(kind, &bytes);
-		let item = Item { graph, id, node };
+		let item = Item {
+			id,
+			node,
+			pointer: Some(pointer),
+		};
 		Ok(item)
 	}
 
@@ -1630,22 +1643,9 @@ impl Component {
 				kind: node.kind(),
 			};
 
-			// Compute the artifact ID.
-			let data: tg::artifact::data::Artifact = match node.kind() {
-				tg::artifact::Kind::Directory => {
-					tg::directory::Data::Pointer(pointer.clone()).into()
-				},
-				tg::artifact::Kind::File => tg::file::Data::Pointer(pointer.clone()).into(),
-				tg::artifact::Kind::Symlink => tg::symlink::Data::Pointer(pointer.clone()).into(),
-			};
-			let bytes = data.serialize()?;
-			let id = tg::artifact::Id::new(node.kind(), &bytes);
-
-			items.push(Item {
-				graph: Some(graph_id.clone()),
-				id,
-				node,
-			});
+			items.push(Self::checkout_internal_get_item_with_pointer(
+				pointer, node,
+			)?);
 		}
 
 		Ok(items)

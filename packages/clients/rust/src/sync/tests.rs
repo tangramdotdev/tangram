@@ -70,35 +70,20 @@ fn sse_preserves_messages_and_errors() {
 }
 
 #[test]
-fn process_sync_ids_are_derived_from_the_process() {
-	let process = tg::process::Id::new();
-	let command = tg::sync::Id::with_process(&process, tg::sync::join::Kind::Command);
-	let outcome = tg::sync::Id::with_process(&process, tg::sync::join::Kind::Outcome);
-	assert_eq!(
-		command,
-		tg::sync::Id::with_process(&process, tg::sync::join::Kind::Command)
-	);
-	assert_eq!(
-		outcome,
-		tg::sync::Id::with_process(&process, tg::sync::join::Kind::Outcome)
-	);
-	assert_ne!(command, outcome);
-	let other = tg::process::Id::new();
-	assert_ne!(
-		command,
-		tg::sync::Id::with_process(&other, tg::sync::join::Kind::Command)
-	);
-	assert_ne!(
-		outcome,
-		tg::sync::Id::with_process(&other, tg::sync::join::Kind::Outcome)
-	);
+fn sync_requires_a_nonce_on_the_wire() {
+	assert!(serde_json::from_value::<Arg>(json!({})).is_err());
+	let arg = Arg::default();
+	let value = serde_json::to_value(&arg).unwrap();
+	assert_eq!(value["nonce"], arg.nonce.to_string());
 }
 
 #[test]
 fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 	let id = tg::blob::Id::new(b"example");
-	let mut arg: Arg =
-		serde_json::from_value(json!({"get": "foo,bar", "put": id.to_string()})).unwrap();
+	let mut arg: Arg = serde_json::from_value(
+		json!({"nonce": tg::Nonce::new(), "get": "foo,bar", "put": id.to_string()}),
+	)
+	.unwrap();
 	assert_eq!(arg.get.len(), 2);
 	assert_eq!(arg.put[0].node, tg::Id::from(id));
 	assert_eq!(
@@ -115,6 +100,7 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 	arg.put[0].principal = Some(tg::Principal::Root);
 	let value = serde_json::to_value(&arg).unwrap();
 	let decoded: Arg = serde_json::from_value(value).unwrap();
+	assert_eq!(arg.nonce, decoded.nonce);
 	assert_eq!(decoded.put[0].availability, arg.put[0].availability);
 	assert_eq!(decoded.put[0].principal, Some(tg::Principal::Root));
 }
@@ -122,8 +108,10 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 #[test]
 fn process_roots_default_to_the_node_and_preserve_mixed_goals() {
 	let id = tg::process::Id::new();
-	let mut arg: Arg =
-		serde_json::from_value(json!({"get":id.to_string(),"put":id.to_string()})).unwrap();
+	let mut arg: Arg = serde_json::from_value(
+		json!({"nonce": tg::Nonce::new(), "get":id.to_string(),"put":id.to_string()}),
+	)
+	.unwrap();
 	let default = tg::Availability::Process(tg::process::Availability::default());
 	assert_eq!(arg.get[0].availability, default);
 	assert_eq!(arg.put[0].availability, default);

@@ -8,6 +8,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		scheduler::{EnqueueOutput, EnqueueWait},
 	},
 	tracing::Instrument as _,
@@ -26,6 +27,11 @@ enum NewSandboxOutput {
 
 	/// This server's runner created the sandbox.
 	Ready(tangram_server_runner_core::sandbox::ReadyEvent),
+}
+
+struct RunnerArg {
+	authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+	process: tg::runner::control::Process,
 }
 
 impl Component {
@@ -93,6 +99,8 @@ impl Component {
 				) {
 					return Ok(None);
 				}
+				let now = session.server.clock.unix_timestamp();
+				Self::cache_process_parent_permission(session, &id, now).await;
 				if let Some(sender) = scheduler_sender.take() {
 					let scheduler = process
 						.scheduler
@@ -255,67 +263,28 @@ impl Component {
 		session: &Session,
 		output: &Output,
 		lease: tg::process::Lease,
-	) -> tg::Result<tg::runner::control::Process> {
-		// Include only direct permissions so that a command can start while its objects are uploading.
+	) -> tg::Result<RunnerArg> {
+		// Verify the command without waiting for its objects to arrive.
 		let objects = output.data.command.objects();
-		let mut requested = tg::authorization::permission::object::Set::NODE;
-		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
-		let requested = tg::authorization::permission::Set::Object(requested);
 		let args = objects.iter().map(|object| {
-			(
-				session.context.principal.clone(),
-				object.clone(),
-				requested,
-				None,
-			)
+			tangram_server_core::verify::Arg::object_read(object.clone())
+				.search(false)
+				.syncs(false)
 		});
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: None,
-			defer_sync_errors: true,
-			required: None,
-			search: false,
-		};
-		let authorizations = session
-			.server
-			.authorize_batch(&session.context, args, arg)
-			.boxed()
-			.await?;
-		// Let the scheduled process follow the creator's command upload until the objects are stored.
-		if let Some(id) = &output.id {
-			let principal = tg::Principal::Process(id.clone());
-			let server = &session.server;
-			for object in &objects {
-				let key = tangram_server_core::authorization::cache::Key {
-					principal: session.context.principal.clone(),
-					resource: object.node.clone().into(),
-				};
-				for entry in server
-					.authorization_cache
-					.get(&key, server.clock.unix_timestamp())
-					.await
-				{
-					if let Some(sync) = entry.sync {
-						session
-							.cache_permissions_for(
-								&principal,
-								key.resource.clone(),
-								entry.permissions,
-								Some(sync),
-								Some(entry.expires_at),
-							)
-							.await;
-					}
-				}
-			}
-		}
-		let command_permissions = std::iter::zip(objects, authorizations)
+		let authorizations = session.verify_batch(args).boxed().await?;
+
+		let authorizations = std::iter::zip(objects, authorizations)
+			.map(|(object, authorization)| (object.node, authorization))
+			.collect::<Vec<_>>();
+		let command_permissions = authorizations
+			.iter()
 			.filter_map(|(object, authorization)| {
 				let tg::authorization::permission::Set::Object(permissions) =
 					authorization.permissions
 				else {
 					unreachable!()
 				};
-				(!permissions.is_empty()).then_some((object.node, permissions))
+				(!permissions.is_empty()).then_some((object.clone(), permissions))
 			})
 			.collect();
 
@@ -326,7 +295,7 @@ impl Component {
 
 		let parent = output.parent.clone();
 		let token = output.process_token.clone();
-		Ok(tg::runner::control::Process {
+		let process = tg::runner::control::Process {
 			command_permissions,
 			data,
 			id,
@@ -337,7 +306,32 @@ impl Component {
 			options,
 			parent,
 			token,
+		};
+		Ok(RunnerArg {
+			authorizations,
+			process,
 		})
+	}
+
+	async fn cache_accepted_command_permissions(
+		session: &Session,
+		id: Option<&tg::process::Id>,
+		sandbox: &tg::sandbox::Id,
+		authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+	) {
+		// Give the process access to its command while the index catches up.
+		let Some(id) = id else {
+			return;
+		};
+		let principal = tg::Principal::Process(id.clone());
+		let sandbox = tg::Principal::Sandbox(sandbox.clone());
+		for (object, authorization) in authorizations {
+			let sandbox = object.is_artifact().then_some(&sandbox);
+			for recipient in std::iter::once(&principal).chain(sandbox) {
+				let arg = cache::Arg::from_verification(object.clone(), &authorization);
+				session.server.cache_permissions(recipient, arg).await;
+			}
+		}
 	}
 
 	#[tracing::instrument(name = "process.spawn_existing", level = "debug", skip_all, fields(process = output.id.as_ref().map(ToString::to_string), sandbox = output.data.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]
@@ -390,10 +384,15 @@ impl Component {
 		session: &Session,
 		sandbox: &tg::sandbox::Id,
 		location: Option<&tg::location::Arg>,
-		process: tg::runner::control::Process,
+		arg: RunnerArg,
 		public: bool,
 		id: Option<&tg::process::Id>,
 	) -> tg::Result<tangram_server_runner_core::process::ConnectedEvent> {
+		let RunnerArg {
+			mut authorizations,
+			process,
+		} = arg;
+
 		// Send the spawn with the public flag, so that the spawn's holder writes the public permission of a process whose ID the spawn created, and a runner that derives the process's ID carries it to the process's home.
 		let queued = process.clone();
 		let arg = tg::sandbox::control::SpawnProcessServerRequestArg {
@@ -417,6 +416,15 @@ impl Component {
 			if id.is_some() {
 				self.write_queued_process(session, &queued, sandbox, Some(control.boot), public)
 					.await?;
+
+				// The queued process keeps its command permissions even if the runner cannot start it.
+				Self::cache_accepted_command_permissions(
+					session,
+					id,
+					sandbox,
+					std::mem::take(&mut authorizations),
+				)
+				.await;
 			}
 			let result = async {
 				let response = control_sender.request(request).await.map_err(
@@ -527,6 +535,11 @@ impl Component {
 			));
 		}
 
+		// For a remote holder, the reply confirms acceptance.
+		if !authorizations.is_empty() {
+			Self::cache_accepted_command_permissions(session, id, sandbox, authorizations).await;
+		}
+
 		let connected_event = tangram_server_runner_core::process::ConnectedEvent {
 			lease: output.lease,
 			process: output.process,
@@ -582,7 +595,10 @@ impl Component {
 			.sandbox_arg
 			.clone()
 			.ok_or_else(|| tg::error!("missing the sandbox arg"))?;
-		let process = Self::spawn_process_runner_arg(session, output, lease).await?;
+		let RunnerArg {
+			authorizations,
+			process,
+		} = Self::spawn_process_runner_arg(session, output, lease).await?;
 		if let Some(allocation) = output.allocation.take() {
 			let location = session.local_location(arg.location.as_ref())?;
 			let spawn_sandbox_task_arg = tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
@@ -635,6 +651,13 @@ impl Component {
 				},
 			};
 
+			Self::cache_accepted_command_permissions(
+				session,
+				output.id.as_ref(),
+				&ready_event.sandbox,
+				authorizations,
+			)
+			.await;
 			return Ok(NewSandboxOutput::Ready(ready_event));
 		}
 
@@ -745,6 +768,13 @@ impl Component {
 			EnqueueOutput::Enqueued(scheduler) => scheduler,
 		};
 		output.scheduler = Some(scheduler);
+		Self::cache_accepted_command_permissions(
+			session,
+			output.id.as_ref(),
+			&sandbox,
+			authorizations,
+		)
+		.await;
 
 		Ok(NewSandboxOutput::Enqueued)
 	}

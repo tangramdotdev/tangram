@@ -1,9 +1,8 @@
 #[test]
 fn exhaustion_preserves_partial_proofs_and_independent_batch_outcomes() {
 	use {
-		crate::Component,
-		tangram_client as tg,
-		tangram_server_core::authorization::{Outcome, Output},
+		crate::Authorization as Output, crate::Component, tangram_client as tg,
+		tangram_server_core::authorization::Outcome,
 	};
 	let node = tg::authorization::permission::Set::Object(
 		tg::authorization::permission::object::Set::NODE,
@@ -16,12 +15,10 @@ fn exhaustion_preserves_partial_proofs_and_independent_batch_outcomes() {
 	let empty_storage = storage.empty_like();
 	let partial = Output {
 		expires_at: Some(42),
-		outcome: Outcome::Unsatisfied,
 		permissions: node,
 	};
 	let complete = Output {
 		expires_at: None,
-		outcome: Outcome::Satisfied,
 		permissions: requested,
 	};
 	let requirements = [
@@ -48,9 +45,8 @@ fn exhaustion_preserves_partial_proofs_and_independent_batch_outcomes() {
 #[test]
 fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	use {
-		crate::Component,
-		tangram_client as tg,
-		tangram_server_core::authorization::{Outcome, Output},
+		crate::Authorization as Output, crate::Component, tangram_client as tg,
+		tangram_server_core::authorization::Outcome,
 	};
 	let node = tg::authorization::permission::Set::Object(
 		tg::authorization::permission::object::Set::NODE,
@@ -58,7 +54,6 @@ fn capture_preserves_partial_proofs_without_hiding_exhaustion() {
 	let storage = tg::storage::Set::Object(tg::object::storage::Set::empty());
 	let partial = Output {
 		expires_at: None,
-		outcome: Outcome::Exhausted,
 		permissions: node,
 	};
 	let mut requested = node;
@@ -88,14 +83,8 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 		tangram_server_core::verify::Arg,
 	};
 	let item = |id, permissions, storage| {
-		let arg = Arg {
-			permissions,
-			principal: tg::Principal::Anonymous,
-			resource: tg::Selector::Id(id),
-			storage,
-			trusted: None,
-		};
-		Item::new(arg, None, None).unwrap()
+		let arg = Arg::new(id).required(permissions).storage(storage);
+		Item::new(arg, tg::Principal::Anonymous).unwrap()
 	};
 	let object = |permissions, storage| {
 		item(
@@ -178,4 +167,55 @@ fn required_updates_cover_only_what_the_items_are_missing() {
 	let items = [process];
 	assert_eq!(Component::required_updates(&items, &lmdb, false), expected);
 	assert_eq!(Component::required_updates(&items, &fdb, false), both);
+}
+
+#[test]
+fn optional_permissions_do_not_trigger_a_search() {
+	use {
+		crate::{Component, Item},
+		tangram_client::{self as tg, authorization::permission},
+		tangram_server_core::verify::Arg,
+	};
+	let id = tg::Id::new_uuidv7(tg::id::Kind::File);
+	let subtree = permission::Set::Object(permission::object::Set::SUBTREE);
+	let arg = Arg::new(id.clone()).optional(subtree);
+	let optional = Item::new(arg, tg::Principal::Anonymous).unwrap();
+	let required = Item::new(Arg::object_read(id), tg::Principal::Anonymous).unwrap();
+	let items = [optional, required];
+	assert_eq!(Component::unproven(&items), vec![1]);
+	let (positions, args) = Component::search_args(&items, &[0, 1], None);
+	assert_eq!(positions, vec![1]);
+	assert_eq!(
+		args[0].1.required,
+		permission::Set::Object(permission::object::Set::NODE)
+	);
+	assert!(args[0].1.requested.contains(subtree));
+}
+
+#[test]
+fn ignoring_sync_errors_is_per_item_and_preserves_partial_permissions() {
+	use {
+		crate::{Authorization, Component, Item},
+		tangram_client::{self as tg, authorization::permission},
+		tangram_server_core::verify::Arg,
+	};
+
+	let node = permission::Set::Object(permission::object::Set::NODE);
+	let mut requested = node;
+	requested.insert(permission::Set::Object(permission::object::Set::SUBTREE));
+	let arg = Arg::new(tg::Id::new_uuidv7(tg::id::Kind::File)).required(requested);
+	let mut strict = Item::new(arg.clone(), tg::Principal::Anonymous).unwrap();
+	let mut checkin = Item::new(arg.ignore_sync_errors(true), tg::Principal::Anonymous).unwrap();
+	let partial = Authorization {
+		expires_at: None,
+		permissions: node,
+	};
+	checkin.proofs.insert(requested, partial);
+	checkin.error = Some(tg::error!("the sync timed out"));
+	Component::check_sync_errors(std::slice::from_mut(&mut checkin)).unwrap();
+	assert_eq!(checkin.permissions(), node);
+	assert!(!checkin.proven());
+
+	strict.error = Some(tg::error!("the sync timed out"));
+	assert!(Component::check_sync_errors(&mut [checkin, strict]).is_err());
 }

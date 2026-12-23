@@ -64,7 +64,7 @@ impl Component {
 	pub async fn try_write_process_stdio(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> tg::Result<
@@ -221,7 +221,7 @@ impl Component {
 		);
 		let resource = tg::Referent::with_node(id.clone());
 		let authorized = session
-			.authorize(resource, permission)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?
 			.check_exhaustion()?;
 		if !authorized.permissions.contains(permission) {
@@ -458,7 +458,7 @@ impl Component {
 	async fn try_write_process_stdio_region(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 		region: String,
@@ -495,7 +495,7 @@ impl Component {
 	async fn try_write_process_stdio_remote(
 		&self,
 		session: &Session,
-		process: &tg::Either<tg::process::Nonce, tg::process::Id>,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::stdio::write::stream::Arg,
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 		remote: String,
@@ -559,7 +559,7 @@ impl Component {
 		)
 		.map_err(|error| tg::error!(argument, !error, "invalid content type"))?;
 		let process = process
-			.parse::<tg::Either<tg::process::Nonce, tg::process::Id>>()
+			.parse::<tg::Either<tg::Nonce, tg::process::Id>>()
 			.map_err(|_| tg::error!(argument, "failed to parse the process"))?;
 		let (arg, request) = request
 			.arg_with_tangram::<tg::process::stdio::write::stream::Arg>()

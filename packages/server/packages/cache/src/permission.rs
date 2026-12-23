@@ -93,7 +93,8 @@ mod tests {
 			sync: None,
 		};
 		let sync = Sync {
-			id: tg::sync::Id::new(),
+			nonce: tg::Nonce::new(),
+			principal: tg::Principal::Root,
 			root: Some(tg::blob::Id::new(b"root").into()),
 			subject: other.principal.to_subject(),
 		};
@@ -113,7 +114,7 @@ mod tests {
 			..direct
 		};
 		let mut second = delegated.clone();
-		second.sync.as_mut().unwrap().id = tg::sync::Id::new();
+		second.sync.as_mut().unwrap().nonce = tg::Nonce::new();
 		cache
 			.put_permissions_batch(
 				vec![(key.clone(), direct.clone()), (key.clone(), second.clone())],

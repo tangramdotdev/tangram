@@ -31,30 +31,31 @@ impl Component {
 		input: Input,
 	) -> tg::Result<(tg::process::attach::Header, Output)> {
 		// Create a sync for the command objects when an upstream hop will push them.
-		let sync = if options.arg.push
+		let nonce = if options.arg.push
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
 			&& !Self::spawn_process_command_objects(&spawn.command)?.is_empty()
 		{
-			let sync = tg::Referent::with_node(tg::sync::Id::new());
-			let join = tg::authorization::Permission::Sync(
-				tg::authorization::permission::sync::Permission::Join,
-			);
-			session
-				.cache_permissions(sync.node.clone().into(), vec![join], None, None)
-				.await;
+			let nonce = options
+				.arg
+				.nonce
+				.ok_or_else(|| tg::error!("missing the command push nonce"))?;
+			let key = tg::sync::Key {
+				nonce,
+				principal: session.context.principal.clone(),
+			};
 			// Cache the command permissions for the upstream push.
 			Self::cache_spawn_command_sync_permissions(
 				session,
 				&session.context.principal,
 				&spawn.command,
-				&sync.node,
+				&key,
 			)
 			.await?;
-			Some(sync)
+			Some(nonce)
 		} else {
 			None
 		};
-		let header = tg::process::attach::Header { sync };
+		let header = tg::process::attach::Header { nonce };
 
 		let config = &session.server.config.process.attach;
 		let (high, receiver_high) = mpsc::channel(config.high_priority_channel_capacity);

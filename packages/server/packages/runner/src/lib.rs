@@ -293,7 +293,7 @@ impl Component {
 		};
 		let permission = tangram_server_grant_common::admin_permission_for_resource(owner)?;
 		let authorized = session
-			.authorize(owner.clone(), permission)
+			.verify(tangram_server_core::verify::Arg::new(owner.clone()).required(permission))
 			.await?
 			.check_exhaustion()?
 			.permissions
@@ -713,6 +713,8 @@ impl Component {
 		};
 
 		tracing::info!(runner = %id, scheduler = %header.scheduler, abandon = header.abandon.len(), "connected the runner to the scheduler");
+
+		self.push_queue.set_sync(header.sync);
 
 		// Remember the replies to offers for longer than the scheduler keeps the runner, so that the scheduler never sends an offer again after its reply is forgotten.
 		self.offers
@@ -1581,7 +1583,7 @@ impl tangram_server_core::runner::Component for Component {
 		&self,
 		session: &tangram_server_core::Session,
 		location: tg::Location,
-		nonce: tg::process::Nonce,
+		nonce: tg::Nonce,
 		objects: Vec<tg::Referent<tg::object::Id>>,
 	) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
 		self.push_queue

@@ -12,6 +12,7 @@ use {
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		messenger::Messenger,
 		sync::{Direction, InnerArg, Roots},
 	},
@@ -44,14 +45,14 @@ pub struct Component(Arc<State>);
 
 pub struct State {
 	pub(crate) client: tangram_server_service::Client<
-		tg::sync::Id,
+		tg::sync::Key,
 		self::service::Request,
 		self::service::Response,
 		Messenger,
 	>,
 	pub(crate) index_tasks: tangram_futures::task::Set<tg::Result<()>>,
 	pub(crate) servers: DashMap<
-		tg::sync::Id,
+		tg::sync::Key,
 		tangram_server_service::Server<self::service::Request, self::service::Response>,
 		fnv::FnvBuildHasher,
 	>,
@@ -165,6 +166,14 @@ impl Component {
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<tg::sync::Message>>,
 	)> {
+		// Check that the caller may submit roots for this runner.
+		if let Some(runner) = &arg.runner
+			&& !session.context.principal.is_root()
+			&& session.context.principal != tg::Principal::Runner(runner.clone())
+		{
+			return Err(tg::error!(unauthorized, "unauthorized runner"));
+		}
+
 		// Validate the goals before registering the roots.
 		for root in &arg.get {
 			let object = matches!(&root.node.node, tg::Selector::Id(id) if id.kind().is_object());
@@ -209,70 +218,15 @@ impl Component {
 			}
 		}
 
-		// Join the command sync of the attach that a nonce names, or the process sync.
-		let retry = matches!(arg.sync, Some(tg::sync::Join::Sync(_)));
-		let sync = match arg.sync.take() {
-			Some(tg::sync::Join::Runner(runner)) => {
-				if !session.context.principal.is_root()
-					&& session.context.principal != tg::Principal::Runner(runner.clone())
-				{
-					return Err(tg::error!(unauthorized, "unauthorized runner"));
-				}
-				arg.sync = Some(tg::sync::Join::Runner(runner));
-				None
-			},
-			Some(tg::sync::Join::Attach(nonce)) => {
-				let sync = session
-					.server
-					.components
-					.process
-					.try_resolve_process_command_sync(session, &nonce)
-					.await?
-					.ok_or_else(|| tg::error!("failed to find the command sync of the attach"))?;
-				Some(sync)
-			},
-			Some(tg::sync::Join::Process(process)) => {
-				let sync = session
-					.server
-					.components
-					.process
-					.try_resolve_process_control_sync(session, &process.id, process.kind)
-					.await?
-					.ok_or_else(
-						|| tg::error!(process = %process.id, "failed to find the sync of the process"),
-					)?;
-				Some(sync)
-			},
-			Some(tg::sync::Join::Sync(sync)) => {
-				if !Self::can_join_sync(session, &sync.node).await? {
-					return Err(tg::error!("invalid sync authorization"));
-				}
-				Some(sync)
-			},
-			None => None,
-		};
-
-		// Verify or create the sync before starting the transfer.
-		let sync = if let Some(tg::sync::Join::Runner(runner)) = &arg.sync {
-			tg::Referent::with_node(tg::sync::Id::with_runner(runner))
-		} else {
-			let sync = sync.unwrap_or_else(|| tg::Referent::with_node(tg::sync::Id::new()));
-			if !retry {
-				let join = tg::authorization::Permission::Sync(
-					tg::authorization::permission::sync::Permission::Join,
-				);
-				session
-					.cache_permissions(sync.node.clone().into(), vec![join], None, None)
-					.await;
-			}
-			arg.sync = Some(tg::sync::Join::Sync(sync.clone()));
-			sync
+		let key = tg::sync::Key {
+			nonce: arg.nonce,
+			principal: session.context.principal.clone(),
 		};
 
 		// Cache the union of the session principal's requests.
 		let mut goals = BTreeMap::<tg::Id, tg::authorization::permission::Set>::new();
 		for root in &arg.get {
-			if root.principal.is_some() || matches!(arg.sync, Some(tg::sync::Join::Runner(_))) {
+			if root.principal.is_some() || arg.runner.is_some() {
 				continue;
 			}
 			let referent = &root.node;
@@ -303,16 +257,17 @@ impl Component {
 						.any(|other| other != *permission && other.implies(*permission))
 				})
 				.collect::<Vec<_>>();
-			let entry = tangram_server_core::authorization::cache::Sync {
-				id: sync.node.clone(),
+			let entry = cache::Sync {
+				nonce: key.nonce,
+				principal: key.principal.clone(),
 				root: None,
 				subject: session.context.principal.to_subject(),
 			};
 			session
-				.cache_permissions(id, permissions, Some(entry), None)
+				.cache_permissions(cache::Arg::new(id, permissions).sync(entry))
 				.await;
 		}
-		let header = tg::sync::Header { sync: Some(sync) };
+		let header = tg::sync::Header { nonce: arg.nonce };
 
 		// Start the transfer.
 		let capacity = session.server.config.sync.channel_capacity;
@@ -333,6 +288,7 @@ impl Component {
 						arg,
 						stream,
 						sender.clone(),
+						key,
 						None,
 					))
 					.catch_unwind()
@@ -376,47 +332,6 @@ impl Component {
 			.attach(task);
 
 		Ok((header, stream.boxed()))
-	}
-
-	async fn can_join_sync(session: &Session, id: &tg::sync::Id) -> tg::Result<bool> {
-		let key = tangram_server_core::authorization::cache::Key {
-			principal: session.context.principal.clone(),
-			resource: id.clone().into(),
-		};
-		let join = tg::authorization::Permission::Sync(
-			tg::authorization::permission::sync::Permission::Join,
-		);
-		let server = &session.server;
-		let cache = &server.authorization_cache;
-		let authorized = |entries: Vec<tangram_server_core::authorization::cache::Entry>| {
-			entries.iter().any(|entry| {
-				entry.expires_at > server.clock.unix_timestamp()
-					&& entry.sync.is_none()
-					&& entry.permissions.contains(&join)
-			})
-		};
-		if authorized(cache.get(&key, server.clock.unix_timestamp()).await) {
-			return Ok(true);
-		}
-		if !cache.shared() {
-			return Ok(false);
-		}
-
-		// Allow the server that created the sync to publish the join permission.
-		let deadline = tokio::time::Instant::now() + server.config.verification.permissions.delay;
-		let mut delay = std::time::Duration::from_millis(1);
-		loop {
-			let mut entries = cache.get_shared_batch(server, vec![key.clone()]).await?;
-			if authorized(entries.pop().unwrap()) {
-				return Ok(true);
-			}
-			let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-			if remaining.is_zero() {
-				return Ok(false);
-			}
-			tokio::time::sleep(delay.min(remaining)).await;
-			delay = delay.saturating_mul(2);
-		}
 	}
 
 	async fn sync_region(
@@ -522,21 +437,22 @@ impl Component {
 		} = roots;
 		let (sender, receiver) =
 			tokio::sync::mpsc::channel(session.server.config.sync.push_channel_capacity.max(1));
-		let sync = match &direction {
-			Direction::Push(id) => Some(tg::sync::Join::Runner(id.clone())),
-			Direction::Pull => None,
+		let (runner, nonce) = match &direction {
+			Direction::Push(runner, nonce) => (Some(runner.clone()), *nonce),
+			Direction::Pull => (None, tg::Nonce::new()),
 		};
 		let arg = tg::sync::Arg {
 			eager: false,
 			location: Some(location.clone().into()),
 			peer: Some(tg::Location::Local(tg::location::Local::default())),
-			sync,
+			runner,
+			nonce,
 			..Default::default()
 		};
 		let inner = InnerArg {
 			arg: arg.clone(),
 			authenticated_region: false,
-			process: matches!(direction, Direction::Push(_)),
+			process: matches!(direction, Direction::Push(..)),
 			trust: false,
 		};
 		let stream = ReceiverStream::new(receiver).boxed();
@@ -544,11 +460,13 @@ impl Component {
 			ControlFlow::Break(result) => result,
 			ControlFlow::Continue(error) => return Err(error),
 		};
-		if let Direction::Push(runner) = &direction
-			&& header.sync.as_ref().map(|s| &s.node) != Some(&tg::sync::Id::with_runner(runner))
-		{
-			return Err(tg::error!("unexpected runner sync id"));
+		if header.nonce != nonce {
+			return Err(tg::error!("unexpected sync nonce"));
 		}
+		let key = tg::sync::Key {
+			nonce: tg::Nonce::new(),
+			principal: session.context.principal.clone(),
+		};
 		let roots = Roots {
 			direction,
 			location,
@@ -558,7 +476,7 @@ impl Component {
 			arg,
 			..Default::default()
 		};
-		self.sync_task(session, arg, input, sender, Some(roots))
+		self.sync_task(session, arg, input, sender, key, Some(roots))
 			.await?;
 		Ok(())
 	}
@@ -569,6 +487,7 @@ impl Component {
 		arg: InnerArg,
 		mut stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::Message>>,
+		key: tg::sync::Key,
 		roots: Option<Roots>,
 	) -> tg::Result<()> {
 		let InnerArg {
@@ -586,14 +505,14 @@ impl Component {
 				submissions,
 			}) => (Some((location, submissions)), None),
 			Some(Roots {
-				direction: Direction::Push(_),
+				direction: Direction::Push(..),
 				location,
 				submissions,
 			}) => (None, Some((location, submissions))),
 			None => (None, None),
 		};
 		let sending = put_roots.is_some();
-		let receiving = !sending && matches!(arg.sync, Some(tg::sync::Join::Runner(_)));
+		let receiving = !sending && arg.runner.is_some();
 
 		// Create the graph.
 		// Checkout pointers require the completed graph when the checkout input ends.
@@ -687,6 +606,7 @@ impl Component {
 					return Ok(());
 				}
 				let arg = self::get::SyncGetArg {
+					id: key,
 					roots: get_roots,
 					graph,
 					sender: get_output_sender,
@@ -894,7 +814,7 @@ impl tangram_server_core::sync::Component for Component {
 	}
 	fn request_sync_verification<'a>(
 		&'a self,
-		sync: &'a tg::sync::Id,
+		sync: &'a tg::sync::Key,
 		arg: tg::sync::service::VerifyArg,
 		ack: &'a tokio::sync::Notify,
 	) -> BoxFuture<'a, tg::Result<Option<tg::sync::service::Output>>> {
@@ -951,7 +871,7 @@ impl tangram_server_core::sync::Component for Component {
 }
 
 fn individual(arg: &tg::sync::Arg) -> bool {
-	matches!(arg.sync, Some(tg::sync::Join::Runner(_)))
+	arg.runner.is_some()
 		|| arg.get.iter().any(|root| {
 			root.principal.is_some()
 				|| matches!(&root.availability, tg::Availability::Object(goal) if !goal.subtree)

@@ -8,6 +8,9 @@ pub struct Arg {
 	#[tangram_serialize(id = 1)]
 	pub id: tg::Id,
 
+	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
+	pub pointer: Option<tg::graph::data::Pointer>,
+
 	/// The token of the write that published the checkout's files.
 	#[tangram_serialize(id = 4)]
 	pub put: [u8; 16],

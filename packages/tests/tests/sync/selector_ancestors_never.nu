@@ -27,7 +27,7 @@ let args = [
 	'--header' 'accept: application/vnd.tangram.sync'
 	'--header' 'content-type: application/vnd.tangram.sync'
 	'--data-binary' '@-'
-	'http://localhost/sync?ancestors=never&get=foo'
+	'http://localhost/sync?ancestors=never&get=foo&nonce=00000000000000000000000000'
 ]
 $input | ^curl ...$args
 

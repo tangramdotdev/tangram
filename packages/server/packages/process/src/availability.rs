@@ -131,7 +131,12 @@ impl Component {
 			tg::authorization::permission::process::Set::all(),
 		);
 		let authorization = session
-			.authorize_with_exhaustive(resource, requested, exhaustive)
+			.verify(
+				tangram_server_core::verify::Arg::new(resource)
+					.required(requested)
+					.search(exhaustive)
+					.syncs(exhaustive),
+			)
 			.await?
 			.check_exhaustion()?;
 

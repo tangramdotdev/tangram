@@ -50,6 +50,7 @@ pub struct Graph {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Checkout {
 	pub dependencies: Vec<tg::Id>,
+	pub pointer: Option<tg::graph::data::Pointer>,
 	pub put: [u8; 16],
 }
 
@@ -58,6 +59,7 @@ pub struct CheckoutFile {
 	pub dependencies: Vec<tg::Id>,
 	pub executable: bool,
 	pub id: tg::file::Id,
+	pub pointer: Option<tg::graph::data::Pointer>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -753,7 +755,13 @@ impl Graph {
 					return Ok(());
 				};
 				let dependencies = Self::checkout_file_dependencies(file, None);
-				self.insert_checkout_file(contents.clone(), dependencies, id, file.executable);
+				self.insert_checkout_file(
+					contents.clone(),
+					dependencies,
+					id,
+					file.executable,
+					None,
+				);
 			},
 			tg::object::Data::Graph(graph) => {
 				let Ok(graph_id) = tg::graph::Id::try_from(id.clone()) else {
@@ -801,7 +809,7 @@ impl Graph {
 								index: offset + local,
 								kind: tg::artifact::Kind::File,
 							};
-							let data = tg::file::Data::Pointer(pointer);
+							let data = tg::file::Data::Pointer(pointer.clone());
 							let Ok(bytes) = data.serialize() else {
 								continue;
 							};
@@ -813,6 +821,7 @@ impl Graph {
 								dependencies,
 								id,
 								file.executable,
+								Some(pointer),
 							);
 						}
 					},
@@ -877,12 +886,14 @@ impl Graph {
 		dependencies: Vec<tg::Id>,
 		id: tg::file::Id,
 		executable: bool,
+		pointer: Option<tg::graph::data::Pointer>,
 	) {
 		let files = self.checkout_files.entry(contents).or_default();
 		let file = CheckoutFile {
 			dependencies,
 			executable,
 			id,
+			pointer,
 		};
 		if !files.contains(&file) {
 			files.push(file);

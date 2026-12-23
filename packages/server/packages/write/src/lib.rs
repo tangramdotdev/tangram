@@ -12,6 +12,7 @@ use {
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::{
 		Session,
+		authorization::cache,
 		temp::Temp,
 		write::{Destination, Output},
 	},
@@ -115,10 +116,7 @@ impl Component {
 		);
 		session
 			.cache_permissions(
-				blob.id.clone().into(),
-				vec![permission],
-				None,
-				Some(permission_expires_at),
+				cache::Arg::new(blob.id.clone(), [permission]).expires_at(permission_expires_at),
 			)
 			.await;
 		let blob = tg::Referent::with_node(blob.id.clone());
@@ -627,6 +625,7 @@ impl Component {
 			vec![tangram_index::checkout::put::Arg {
 				dependencies: Vec::new(),
 				id: artifact.into(),
+				pointer: None,
 				put,
 				replace: false,
 				touched_at,

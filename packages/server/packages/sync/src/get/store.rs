@@ -334,16 +334,13 @@ impl Component {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
-		let authorizations = session
-			.authorize_batch(
-				batch
-					.iter()
-					.map(|node| (tg::Referent::with_node(node.id.clone()), permission.into()))
-					.collect::<Vec<_>>(),
-				Some(&state.id),
-			)
-			.await?;
-		tangram_server_core::authorization::check_exhaustion(&authorizations)?;
+		let args = batch.iter().map(|node| {
+			tangram_server_core::verify::Arg::new(node.id.clone())
+				.required(permission)
+				.current_sync(Some(&state.id))
+		});
+		let authorizations = session.verify_batch(args).await?;
+		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 
 		// Publish the accepted processes before requesting their descendants.
 		for (node, authorization) in batch.iter().zip(&authorizations) {

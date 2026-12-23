@@ -242,11 +242,11 @@ mod tests {
 	use super::*;
 
 	fn write() -> Write {
-		let arg = tangram_index::sync::put::Arg {
-			expires_at: 0,
-			id: tg::sync::Id::new(),
+		let arg = tangram_index::runner::put::Arg {
+			id: tg::runner::Id::new(),
+			scheduler: tg::scheduler::Id::new(),
 		};
-		let write = tangram_index::Write::PutSync(Box::new(arg));
+		let write = tangram_index::Write::PutRunner(Box::new(arg));
 		let arg = tangram_index::write::Arg {
 			writes: vec![write],
 		};

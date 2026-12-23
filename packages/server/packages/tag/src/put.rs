@@ -156,25 +156,17 @@ impl Component {
 				tg::tag::data::Target::Process(id) => tg::Id::from(id.clone()),
 			};
 			let permissions = tangram_server_authorization_common::capturable_permissions(&id)?;
-			args.push((
-				session.context.principal.clone(),
-				tg::Selector::Id(id),
-				permissions,
-				None,
-			));
+			args.push(
+				tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
+					.optional(permissions)
+					.search(false)
+					.syncs(false),
+			);
 		}
 
 		// Leave any search for missing permissions to the background capture.
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: None,
-			defer_sync_errors: true,
-			required: None,
-			search: false,
-		};
-		let outputs = session
-			.server
-			.authorize_batch(&session.context, args, arg)
-			.await?;
+
+		let outputs = session.verify_batch(args).await?;
 		let permissions = outputs
 			.into_iter()
 			.map(|output| output.permissions)
@@ -249,12 +241,11 @@ impl Component {
 
 		// Authorize the operations in batches.
 		for authorizations in authorizations.chunks(batch_size) {
-			let args = authorizations
-				.iter()
-				.map(|(resource, _, permissions)| (resource.clone(), *permissions))
-				.collect::<Vec<_>>();
-			let outputs = session.authorize_batch(args, None).await?;
-			tangram_server_core::authorization::check_exhaustion(&outputs)?;
+			let args = authorizations.iter().map(|(resource, _, permissions)| {
+				tangram_server_core::verify::Arg::new(resource.clone()).required(*permissions)
+			});
+			let outputs = session.verify_batch(args).await?;
+			tangram_server_core::verify::check_exhaustion(&outputs)?;
 			for ((resource, allow_unclaimed, permissions), output) in
 				std::iter::zip(authorizations, outputs)
 			{

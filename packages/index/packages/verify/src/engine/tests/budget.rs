@@ -38,8 +38,7 @@ async fn bounded(kind: Kind) {
 	let node = tg::authorization::Permission::Object(
 		tg::authorization::permission::object::Permission::Node,
 	);
-	let sync = tg::sync::Id::new();
-	let source = tg::authorization::Subject::Sync(sync);
+	let source = tg::authorization::Subject::User(tg::user::Id::new());
 	let user = tg::authorization::Subject::User(tg::user::Id::new());
 	let permissions = tg::authorization::permission::Set::from_permission(node);
 	let arg = Arg {

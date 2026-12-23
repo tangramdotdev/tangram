@@ -17,8 +17,8 @@ use {
 		Symlink, Variant,
 	},
 	tangram_server_core::{
-		Session, checkin, checkin::TaskOutput, checkpoint, context::Credentials, fs::Filesystem,
-		watch,
+		Session, authorization::cache, checkin, checkin::TaskOutput, checkpoint,
+		context::Credentials, fs::Filesystem, watch,
 	},
 	tracing::Instrument as _,
 };
@@ -311,10 +311,11 @@ impl Component {
 						.unwrap();
 				session
 					.cache_permissions(
-						id.clone().into(),
-						vec![tg::authorization::Permission::Object(permission)],
-						None,
-						Some(expires_at),
+						cache::Arg::new(
+							id.clone(),
+							[tg::authorization::Permission::Object(permission)],
+						)
+						.expires_at(expires_at),
 					)
 					.await;
 				let referent = tg::Referent { node: id, options };
@@ -350,28 +351,19 @@ impl Component {
 			let resource = tg::Referent::with_node(id.clone());
 			let permissions = tg::authorization::permission::Set::Object(permissions);
 			ids.push(id);
-			args.push((
-				session.context.principal.clone(),
-				resource,
-				permissions,
-				None,
-			));
+			args.push(
+				tangram_server_core::verify::Arg::new(resource)
+					.ignore_sync_errors(true)
+					.required(permissions)
+					.search(search),
+			);
 		}
 		if args.is_empty() {
 			return Ok(());
 		}
 
 		// Checkin can proceed without any permissions a failed sync could not prove.
-		let arg = tangram_server_core::authorization::BatchArg {
-			current_sync: None,
-			defer_sync_errors: true,
-			required: None,
-			search,
-		};
-		let outputs = session
-			.server
-			.authorize_batch(&session.context, args, arg)
-			.await?;
+		let outputs = session.verify_batch(args).await?;
 		for (id, output) in std::iter::zip(ids, outputs) {
 			let tg::authorization::permission::Set::Object(permissions) = output.permissions else {
 				unreachable!()

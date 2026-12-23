@@ -1,6 +1,6 @@
 use {
 	crate::Component, std::sync::Arc, tangram_client::prelude::*, tangram_futures::task::Stopper,
-	tangram_index::prelude::*, tangram_server_core::Session, tangram_server_service as service,
+	tangram_server_core::Session, tangram_server_service as service,
 };
 
 /// The name of the control service's checkpoints.
@@ -16,20 +16,16 @@ pub(crate) struct Handle {
 
 /// The arg of a control service.
 pub(crate) struct Arg {
-	pub indexed: bool,
 	pub parent: Option<tg::process::Id>,
-	pub runner: Option<tg::runner::Id>,
-	pub syncs: bool,
+	pub runner: tg::runner::Id,
 }
 
 /// The state of a control service.
 struct State {
 	id: tg::process::Id,
-	indexed: bool,
 	parent: Option<tg::process::Id>,
 	rejection: Option<tg::error::Data>,
 	runner: Option<tg::runner::Id>,
-	syncs: bool,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
@@ -39,9 +35,6 @@ pub(crate) enum Request {
 
 	#[tangram_serialize(id = 1)]
 	Parent(ParentRequest),
-
-	#[tangram_serialize(id = 2)]
-	Sync(SyncRequest),
 }
 
 /// A request that verifies that a principal may act for the process.
@@ -55,16 +48,6 @@ pub(crate) struct AuthorizeRequest {
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) struct ParentRequest {}
 
-/// A request for one of the process's syncs.
-#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
-pub(crate) struct SyncRequest {
-	#[tangram_serialize(id = 0)]
-	pub kind: tg::sync::join::Kind,
-
-	#[tangram_serialize(id = 1)]
-	pub principal: tg::Principal,
-}
-
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) struct Response {
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
@@ -72,15 +55,12 @@ pub(crate) struct Response {
 
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::process::Id>,
-
-	#[tangram_serialize(id = 2, default, skip_serializing_if = "Option::is_none")]
-	pub sync: Option<tg::Referent<tg::sync::Id>>,
 }
 
 impl State {
 	/// Get the response to a request.
-	async fn response(&self, session: &Session, request: &Request) -> Response {
-		match self.response_inner(session, request).await {
+	fn response(&self, request: &Request) -> Response {
+		match self.response_inner(request) {
 			Ok(response) => response,
 			Err(error) => {
 				let tg::Either::Left(error) = error.to_data_or_id() else {
@@ -94,7 +74,7 @@ impl State {
 		}
 	}
 
-	async fn response_inner(&self, session: &Session, request: &Request) -> tg::Result<Response> {
+	fn response_inner(&self, request: &Request) -> tg::Result<Response> {
 		// Reject every request for a process whose start was rejected.
 		if let Some(rejection) = &self.rejection {
 			let error = tg::Error::try_from(rejection.clone())
@@ -104,50 +84,23 @@ impl State {
 
 		let response = match request {
 			Request::Authorize(request) => {
-				self.authorize(session, &request.principal, false).await?;
+				self.authorize(&request.principal)?;
 				Response::default()
 			},
 			Request::Parent(_) => Response {
 				parent: self.parent.clone(),
 				..Default::default()
 			},
-			Request::Sync(request) => {
-				let parent = request.kind == tg::sync::join::Kind::Command;
-				self.authorize(session, &request.principal, parent).await?;
-				if !self.syncs {
-					return Err(tg::error!(process = %self.id, "the process has no syncs"));
-				}
-				let id = tg::sync::Id::with_process(&self.id, request.kind);
-				let sync = tg::Referent::with_node(id);
-				Response {
-					sync: Some(sync),
-					..Default::default()
-				}
-			},
 		};
 
 		Ok(response)
 	}
 
-	/// Verify that a principal is the process, the runner that runs it, the root, or, if the parent is allowed, the process's parent or, for an indexed process, an ancestor that the index records.
-	async fn authorize(
-		&self,
-		session: &Session,
-		principal: &tg::Principal,
-		parent: bool,
-	) -> tg::Result<()> {
+	/// Verify that the principal is the process, its runner, or the root.
+	fn authorize(&self, principal: &tg::Principal) -> tg::Result<()> {
 		let authorized = match principal {
 			tg::Principal::Process(process) if process == &self.id => true,
 			tg::Principal::Root => true,
-			tg::Principal::Process(process) if parent => {
-				self.parent.as_ref() == Some(process)
-					|| (self.indexed
-						&& session
-							.server
-							.index
-							.process_has_ancestor(&self.id, process)
-							.await?)
-			},
 			tg::Principal::Runner(runner) => self.runner.as_ref() == Some(runner),
 			_ => false,
 		};
@@ -173,11 +126,9 @@ impl Component {
 	) -> Handle {
 		let state = State {
 			id: id.clone(),
-			indexed: arg.indexed,
 			parent: arg.parent,
 			rejection: None,
-			runner: arg.runner,
-			syncs: arg.syncs,
+			runner: Some(arg.runner),
 		};
 		self.spawn_process_control_service_task_with_state(session, state)
 	}
@@ -194,11 +145,9 @@ impl Component {
 		};
 		let state = State {
 			id: id.clone(),
-			indexed: false,
 			parent: None,
 			rejection: Some(rejection),
 			runner: None,
-			syncs: false,
 		};
 		let handle = self.spawn_process_control_service_task_with_state(session, state);
 
@@ -256,14 +205,11 @@ impl Component {
 		let handle = Handle {
 			server: server.clone(),
 		};
-		let mut task_session = session.clone();
-		task_session.context.stopper = None;
 		self.control
 			.service_tasks
 			.spawn({
 				move |stopper| async move {
-					Self::process_control_service_task(&task_session, &state, &server, stopper)
-						.await;
+					Self::process_control_service_task(&state, &server, stopper).await;
 					drop(guard);
 					server.wait().await;
 					Ok(())
@@ -275,7 +221,6 @@ impl Component {
 	}
 
 	async fn process_control_service_task(
-		session: &Session,
 		state: &State,
 		server: &service::Server<Request, Response>,
 		stopper: Stopper,
@@ -288,90 +233,11 @@ impl Component {
 					let Some((request, reply)) = incoming else {
 						break;
 					};
-					let response = state.response(session, &request).await;
+					let response = state.response(&request);
 					reply.send(&response);
 				},
 			}
 		}
-	}
-
-	/// Get one of a process's syncs from its control service, falling back to the index for a process whose control connection has closed.
-	pub async fn try_resolve_process_control_sync(
-		&self,
-		session: &Session,
-		id: &tg::process::Id,
-		kind: tg::sync::join::Kind,
-	) -> tg::Result<Option<tg::Referent<tg::sync::Id>>> {
-		if !self.control.servers.contains_key(id)
-			&& let Some(sync) =
-				Self::try_resolve_process_control_sync_from_index(session, id, kind, true).await?
-		{
-			return Ok(Some(sync));
-		}
-		let request = Request::Sync(SyncRequest {
-			kind,
-			principal: session.context.principal.clone(),
-		});
-		if let Some(response) = self.request_process_control_service(id, request).await? {
-			return Ok(response.sync);
-		}
-		Self::try_resolve_process_control_sync_from_index(session, id, kind, false).await
-	}
-
-	async fn try_resolve_process_control_sync_from_index(
-		session: &Session,
-		id: &tg::process::Id,
-		kind: tg::sync::join::Kind,
-		finished_only: bool,
-	) -> tg::Result<Option<tg::Referent<tg::sync::Id>>> {
-		let Some(process) = session.server.index.try_get_process(id).await? else {
-			return Ok(None);
-		};
-		let finished = process
-			.status
-			.as_ref()
-			.is_some_and(tg::process::Status::is_finished);
-		if finished_only && !finished {
-			return Ok(None);
-		}
-		let Some(sandbox) = &process.sandbox else {
-			return Ok(None);
-		};
-		let runner = session
-			.server
-			.index
-			.try_get_sandbox(sandbox)
-			.await?
-			.and_then(|sandbox| sandbox.runner);
-		let parent = kind == tg::sync::join::Kind::Command;
-		let authorized = match &session.context.principal {
-			tg::Principal::Process(process) if process == id => true,
-			tg::Principal::Root => true,
-			tg::Principal::Process(process) if parent => {
-				session
-					.server
-					.index
-					.process_has_ancestor(id, process)
-					.await?
-			},
-			tg::Principal::Runner(principal) => runner.as_ref() == Some(principal),
-			_ => false,
-		};
-		if !authorized {
-			if finished_only || (runner.is_none() && !finished) {
-				return Ok(None);
-			}
-			return Err(tg::error!(
-				unauthorized,
-				principal = ?session.context.principal,
-				process = %id,
-				"the principal may not act for the process"
-			));
-		}
-		let id = tg::sync::Id::with_process(id, kind);
-		let sync = tg::Referent::with_node(id);
-
-		Ok(Some(sync))
 	}
 
 	/// Verify with a process's control service that a principal may act for the process, waiting until a control connection for the process can answer.

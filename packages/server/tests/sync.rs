@@ -6,31 +6,20 @@ use {
 };
 
 #[tokio::test]
-async fn joining_a_sync_requires_cached_permission() -> tg::Result<()> {
+async fn sync_nonces_can_be_reused_after_restart() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
-	let server = Server::start(config).await?;
+	let mut server = Server::start(config).await?;
 
-	// Rejoin by ID as the original principal.
-	let sync = open(&server, Some("root"), None).await?;
-	let join = tg::Referent::with_node(sync.node.clone());
-	let joined = open(&server, Some("root"), Some(join.clone())).await?;
-	assert_eq!(joined.node, sync.node);
+	// Reuse the nonce after restarting the server.
+	let nonce = tg::Nonce::new();
+	assert_eq!(open(&server, Some("root"), nonce).await?, nonce);
+	server.restart().await?;
+	assert_eq!(open(&server, Some("root"), nonce).await?, nonce);
 
-	// Reject a different principal and an unknown sync.
-	let unknown = tg::Referent::with_node(tg::sync::Id::new());
-	for (principal, join) in [(None, join), (Some("root"), unknown)] {
-		let error = open(&server, principal, Some(join))
-			.await
-			.expect_err("an invalid join should be rejected");
-		let message = error.trace().to_string();
-		assert!(message.contains("invalid sync authorization"), "{message}");
-	}
-
-	// Anonymous callers share one principal.
-	let anonymous = open(&server, None, None).await?;
-	let joined = open(&server, None, Some(anonymous.clone())).await?;
-	assert_eq!(joined.node, anonymous.node);
+	// Anonymous callers share a separate namespace.
+	assert_eq!(open(&server, None, nonce).await?, nonce);
+	assert_eq!(open(&server, None, nonce).await?, nonce);
 
 	server.stop().await?;
 
@@ -45,21 +34,40 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 	let session = server
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
-	let runner = tg::runner::Id::new();
+	let runner = session
+		.create_runner(tg::runner::create::Arg::default())
+		.await?
+		.data
+		.id;
+	let arg = tg::runner::control::Arg {
+		first: true,
+		heartbeat: tg::runner::control::HeartbeatClientNotification::default(),
+		host: "test".to_owned(),
+		id: runner.clone(),
+		location: None,
+		sandboxes: Vec::new(),
+		scheduler_time_to_live: std::time::Duration::from_secs(300),
+	};
+	let (header, control) = match session
+		.get_runner_control_stream(arg, futures::stream::pending().boxed())
+		.await?
+	{
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
 	let arg = tg::sync::Arg {
 		eager: false,
-		sync: Some(tg::sync::Join::Runner(runner.clone())),
+		nonce: header.sync,
+		runner: Some(runner),
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
+	let nonce = arg.nonce;
 	let (header, mut stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
-	assert_eq!(
-		header.sync.unwrap().node,
-		tg::sync::Id::with_runner(&runner)
-	);
+	assert_eq!(header.nonce, nonce);
 
 	// A runner cannot push as root, even when the connection was opened by the server.
 	for sequence in 0..2 {
@@ -95,23 +103,20 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 		.unwrap();
 	drop(sender);
 	drop(stream);
+	drop(control);
 	server.stop().await?;
 
 	Ok(())
 }
 
-/// Open a sync that gets a missing object, joining a sync if one is given, and return the sync's referent from the header.
-async fn open(
-	server: &Server,
-	token: Option<&str>,
-	join: Option<tg::Referent<tg::sync::Id>>,
-) -> tg::Result<tg::Referent<tg::sync::Id>> {
+/// Open a sync that gets a missing object.
+async fn open(server: &Server, token: Option<&str>, nonce: tg::Nonce) -> tg::Result<tg::Nonce> {
 	let missing = tg::blob::Id::new(tg::process::Id::new().to_string().as_bytes());
 	let arg = tg::sync::Arg {
 		get: vec![tg::sync::Root::new(tg::Referent::with_node(
 			tg::Selector::Id(missing.into()),
 		))],
-		sync: join.map(tg::sync::Join::Sync),
+		nonce,
 		..Default::default()
 	};
 	let session = server
@@ -126,11 +131,7 @@ async fn open(
 		ControlFlow::Break((header, _)) => header,
 		ControlFlow::Continue(error) => return Err(error),
 	};
-	let referent = header
-		.sync
-		.ok_or_else(|| tg::error!("expected the sync's referent"))?;
-
-	Ok(referent)
+	Ok(header.nonce)
 }
 
 #[tokio::test]

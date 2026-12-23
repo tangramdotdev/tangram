@@ -15,7 +15,7 @@ impl Component {
 		let resource = tg::Referent::with_node(id.clone());
 		let permission = tg::authorization::Permission::Sandbox(permission);
 		let permissions = session
-			.authorize(resource, permission)
+			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?
 			.check_exhaustion()?;
 		Ok(permissions.permissions.contains(permission))
