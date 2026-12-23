@@ -176,8 +176,12 @@ impl Writer {
 			.ok_or_else(|| tg::error!("the process is not available"))?;
 		let handle_process = crate::process::handle::Process::<tg::Value>(process, PhantomData);
 		let instance = handle_process.instance_with_instance(instance);
-		let (location, process) =
-			ensure_process_with_instance(state.process.clone(), &instance).await?;
+		let location = handle_process.location();
+		let process = handle_process
+			.id()
+			.right()
+			.cloned()
+			.ok_or_else(|| tg::error!("the process is not available"))?;
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: None,
 			location,
@@ -222,36 +226,4 @@ impl std::fmt::Debug for Writer {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("Writer").finish_non_exhaustive()
 	}
-}
-
-async fn ensure_process_with_instance<I>(
-	process: Option<Weak<tg::process::handle::Inner>>,
-	instance: &I,
-) -> tg::Result<(Option<tg::location::Arg>, tg::process::Id)>
-where
-	I: tg::Instance,
-{
-	let process = process
-		.and_then(|process| process.upgrade())
-		.ok_or_else(|| tg::error!("the process is not available"))?;
-	let handle_process = crate::process::handle::Process::<tg::Value>(process.clone(), PhantomData);
-	if process
-		.connection
-		.as_ref()
-		.is_none_or(tg::process::attach::Connection::detached)
-	{
-		handle_process
-			.ensure_location_with_instance(instance)
-			.await?;
-	}
-	let location = process.location.read().unwrap().clone();
-
-	let id = process
-		.id
-		.as_ref()
-		.right()
-		.cloned()
-		.ok_or_else(|| tg::error!("the process is not available"))?;
-
-	Ok((location, id))
 }

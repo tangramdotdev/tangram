@@ -26,6 +26,8 @@ pub(super) struct Output {
 
 	pub link_parent: bool,
 
+	pub name: tg::process::Name,
+
 	pub parent: Option<tg::process::Id>,
 
 	pub parent_sandbox: Option<tg::sandbox::Id>,
@@ -48,7 +50,7 @@ pub(super) struct SandboxArg {
 
 struct SpawnProcessLocalCreateProcessArg<'a> {
 	cacheable: bool,
-	command: &'a tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
+	command: &'a tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	host: &'a str,
 	parent_sandbox: Option<&'a tg::sandbox::Id>,
 	runner_derives_id: bool,
@@ -390,12 +392,8 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
-	) -> tg::Result<(
-		String,
-		tg::Referent<tg::Either<Box<tg::command::Data>, tg::command::Id>>,
-	)> {
-		let (host, node) = match &arg.command.node {
+	) -> tg::Result<(String, tg::Either<Box<tg::command::Data>, tg::command::Id>)> {
+		let output = match &arg.command {
 			tg::Either::Left(command_arg) => {
 				let host = command_arg
 					.host
@@ -405,14 +403,12 @@ impl Component {
 				(host, tg::Either::Left(Box::new(command)))
 			},
 			tg::Either::Right(id) => {
-				let command = tg::Command::with_id(command.node.clone());
+				let command = tg::Command::with_id(id.clone());
 				self.spawn_process_load_command(session, &command).await?;
 				let data = command.data_with_instance(session).await?;
 				(data.host, tg::Either::Right(id.clone()))
 			},
 		};
-		let command = tg::Referent::new(node, arg.command.options.clone());
-		let output = (host, command);
 
 		Ok(output)
 	}
@@ -494,15 +490,13 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
-		command: &tg::Referent<tg::command::Id>,
+		command: &tg::command::Id,
 		parent_sandbox: Option<&tg::sandbox::Id>,
 		cacheable: bool,
 		runner_derives_id: bool,
 	) -> tg::Result<Option<Output>> {
 		if !matches!(arg.cached, Some(true)) {
-			let (host, command) = self
-				.spawn_process_get_command(session, arg, command)
-				.await?;
+			let (host, command) = self.spawn_process_get_command(session, arg).await?;
 			let arg = SpawnProcessLocalCreateProcessArg {
 				cacheable,
 				command: &command,
@@ -732,6 +726,7 @@ impl Component {
 			id,
 			lease: None,
 			link_parent: !runner_derives_id && Self::spawn_process_links_parent(spawn_arg),
+			name: spawn_arg.name.clone(),
 			parent: spawn_arg.parent.clone(),
 			parent_sandbox: parent_sandbox.cloned(),
 			process_token,
@@ -815,7 +810,7 @@ impl Component {
 			lease: output.lease.as_ref(),
 			linked,
 			location: output.location.as_ref(),
-			options: &arg.command.options,
+			name: &arg.name,
 			outcome: output.outcome.as_ref(),
 			parent,
 		})

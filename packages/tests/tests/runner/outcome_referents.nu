@@ -47,7 +47,7 @@ tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $wa
 tg --url $remote.url --token $root_token index
 tg --url $remote.url --token $root_token index
 let root = tg --url $remote.url --token $alice.token process get --local $process | from json
-let child = $root.children.0.process | referent node
+let child = $root.children.0.id
 tg --url $remote.url --token $root_token index
 let child = tg --url $remote.url --token $alice.token process get --local $child | from json
 for data in [$root $child] {

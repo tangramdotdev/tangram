@@ -7,8 +7,8 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
-			let { arg } = await tg.Process.spawnArg({ executable: "echo" });
-			return typeof arg.command.node !== "string" && arg.command.node.host === undefined;
+			let arg = await tg.Process.spawnArg({ executable: "echo" });
+			return typeof arg.command !== "string" && arg.command.host === undefined;
 		}
 	'
 }

@@ -19,7 +19,7 @@ let other_local = server spawn --name other-local --config {
 # Only the parent node is transferred, including its child IDs and cached flags.
 let process = 'pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 let child = 'pcs_00081061050r3gg28a1c60t3gf20'
-let children = [{ cached: true, process: $child }]
+let children = [{ cached: true, id: $child }]
 let data = {
 	children: $children,
 	command: 'cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0',
@@ -59,7 +59,7 @@ let pull_output = job recv --tag $pull --timeout 10sec
 success $pull_output 'the pull should complete while the incoming sync is still open'
 let output = tg --url $other_local.url process children --local $process | from json
 assert equal ($output | length) 1 'the pull should preserve the child list'
-assert equal ($output.0.process | split row '?' | first) $child 'the pull should preserve the child ID'
+assert equal ($output.0.id) $child 'the pull should preserve the child ID'
 assert equal $output.0.cached true 'the pull should preserve the cached flag'
 
 # Finish the incoming sync only after the pull has succeeded.

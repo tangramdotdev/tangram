@@ -27,10 +27,10 @@ let anonymous = {|command| with-env { TANGRAM_CONFIG: $config } { do $command | 
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
-			const command = await tg.Command.javascriptArg(child, []);
-			const { arg } = await tg.Process.spawnArg(
+			const childArg = await tg.Command.javascriptArg(child, []);
+			const arg = await tg.Process.spawnArg(
 				{ sandbox: true, stderr: "log", stdin: "null", stdout: "log", tty: false },
-				{ command },
+				childArg,
 			);
 			delete arg.tty;
 			arg.public = true;

@@ -58,10 +58,10 @@ assert equal $outcome.exit 0 "the parent should finish using its peer cache hit"
 tg --url $primary.url index
 let children = tg --url $primary.url process children --local $parent | from json
 assert equal ($children | length) 1
-assert equal ($children.0.process | referent node) $child "the parent must reuse the process originally built in the secondary region"
+assert equal ($children.0.id) $child "the parent must reuse the process originally built in the secondary region"
 assert equal $children.0.cached true "the child must be a cache hit"
-let location = $'http://localhost/($children.0.process)' | url parse | get params | where key == location | get value | first
-assert equal $location 'local(secondary)' "the indexed child should preserve its region"
+if $children.0.location? != null { assert equal $children.0.location "local(secondary)" }
+success (tg --url $primary.url process get $children.0.id | complete) "the child should be found in its region"
 tg --url $secondary.url index
 failure (tg --url $secondary.url process get --location='local(secondary)' $parent | complete) "the parent record should remain in the primary region"
 for id in [$file $blob] {

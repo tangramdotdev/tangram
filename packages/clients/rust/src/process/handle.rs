@@ -25,6 +25,7 @@ pub(super) struct Inner {
 	pub(super) instance: Option<tg::instance::dynamic::Instance>,
 	pub(super) lease: Option<tg::process::Lease>,
 	pub(super) location: Arc<RwLock<Option<tg::location::Arg>>>,
+	pub(super) name: tg::process::Name,
 	pub(super) outcome: Mutex<Option<Outcome>>,
 	pub(super) owned: AtomicBool,
 	pub(super) state: RwLock<Option<Arc<State>>>,
@@ -42,6 +43,7 @@ pub struct Options {
 	pub cached: Option<bool>,
 	pub lease: Option<tg::process::Lease>,
 	pub location: Option<tg::location::Arg>,
+	pub name: tg::process::Name,
 	pub state: Option<State>,
 }
 
@@ -58,7 +60,8 @@ impl<O> Process<O> {
 	#[must_use]
 	pub fn with_referent(referent: tg::Referent<Id>) -> Self {
 		let options = tg::process::Options {
-			location: referent.options.location.map(Into::into),
+			location: referent.options.location.clone().map(Into::into),
+			name: referent.options.into(),
 			..Default::default()
 		};
 
@@ -81,6 +84,7 @@ impl<O> Process<O> {
 			cached,
 			lease,
 			location,
+			name,
 			state,
 		} = options;
 
@@ -97,6 +101,7 @@ impl<O> Process<O> {
 			instance,
 			lease,
 			location: location.clone(),
+			name,
 			outcome: Mutex::new(None),
 			owned,
 			state,
@@ -129,6 +134,10 @@ impl<O> Process<O> {
 	}
 
 	#[must_use]
+	pub fn name(&self) -> &tg::process::Name {
+		&self.0.name
+	}
+	#[must_use]
 	pub fn state(&self) -> &RwLock<Option<Arc<State>>> {
 		&self.0.state
 	}
@@ -137,7 +146,7 @@ impl<O> Process<O> {
 	pub fn to_referent(&self) -> tg::Referent<tg::Either<u32, Id>> {
 		let options = tg::referent::Options {
 			location: self.location().and_then(|location| location.to_location()),
-			..tg::referent::Options::default()
+			..self.name().clone().into()
 		};
 		tg::Referent::new(self.id().cloned(), options)
 	}
@@ -150,12 +159,6 @@ impl<O> Process<O> {
 			.unwrap()
 			.as_ref()
 			.map(Outcome::to_data)
-	}
-
-	pub(crate) fn inherit_location(&self, location: Option<tg::location::Arg>) {
-		if self.location().is_none() {
-			*self.0.location.write().unwrap() = location;
-		}
 	}
 
 	#[must_use]
@@ -219,17 +222,6 @@ impl<O> Process<O> {
 		self.0.stderr.clone()
 	}
 
-	pub(crate) async fn ensure_location_with_instance<I>(&self, instance: &I) -> tg::Result<()>
-	where
-		I: tg::Instance,
-	{
-		if self.id().is_left() || self.location().is_some() {
-			return Ok(());
-		}
-		self.try_load_with_instance(instance).await?;
-		Ok(())
-	}
-
 	pub async fn load(&self) -> tg::Result<Arc<tg::process::State>> {
 		let instance = tg::instance()?;
 		self.load_with_instance(instance).await
@@ -257,9 +249,6 @@ impl<O> Process<O> {
 		I: tg::Instance,
 	{
 		if let Some(state) = self.0.state.read().unwrap().clone() {
-			let location = self.location().and_then(|location| location.to_location());
-			state.inherit_location(location.as_ref());
-
 			return Ok(Some(state));
 		}
 		let Some(id) = self.id().right() else {
@@ -275,16 +264,10 @@ impl<O> Process<O> {
 		let Some(output) = instance.try_get_process(id, arg).await? else {
 			return Ok(None);
 		};
-		let location = output.location;
-		if let Some(location) = &location {
-			self.0
-				.location
-				.write()
-				.unwrap()
-				.replace(location.clone().into());
+		if let Some(location) = output.location {
+			self.0.location.write().unwrap().replace(location.into());
 		}
 		let state = tg::process::State::try_from(output.data)?;
-		state.inherit_location(location.as_ref());
 
 		let state = Arc::new(state);
 		self.0.state.write().unwrap().replace(state.clone());
@@ -304,7 +287,7 @@ impl<O> Process<O> {
 		I: tg::Instance,
 	{
 		let state = self.load_with_instance(instance).await?;
-		let command = match &state.command.node {
+		let command = match &state.command {
 			tg::Either::Left(command) => tg::Either::Left(command.as_ref().clone()),
 			tg::Either::Right(id) => tg::Either::Right(tg::Command::with_id(id.clone())),
 		};
@@ -364,16 +347,6 @@ impl<O> Process<O> {
 			return Ok(());
 		}
 
-		if self
-			.0
-			.connection
-			.as_ref()
-			.is_none_or(tg::process::attach::Connection::detached)
-			&& options.location.is_none()
-			&& self.location().is_none()
-		{
-			self.ensure_location_with_instance(instance).await?;
-		}
 		let arg = tg::process::signal::post::Arg {
 			location: options.location.or_else(|| self.location()),
 			signal,

@@ -32,7 +32,7 @@ fn inline_command_objects_are_distinct_process_children() {
 			user: None,
 		};
 		let command_id = command.id().unwrap();
-		data.command = tg::Referent::with_node(tg::Either::Left(Box::new(command)));
+		data.command = tg::Either::Left(Box::new(command));
 		let arg = tg::sync::Arg::default();
 		let mut graph = Graph::new(&arg, false);
 		update_process(&mut graph, &id, &data);
@@ -1190,12 +1190,12 @@ fn process_data(
 	let children = children.map(|children| {
 		children
 			.iter()
-			.map(|child| serde_json::json!({"process": child.to_string()}))
+			.map(|child| serde_json::json!({"id": child}))
 			.collect::<Vec<_>>()
 	});
 	serde_json::from_value(serde_json::json!({
 		"children": children,
-		"command": {"node": command.to_string()},
+		"command": command.to_string(),
 		"created_at": 0,
 		"host": "test",
 		"sandbox": tg::sandbox::Id::new().to_string(),

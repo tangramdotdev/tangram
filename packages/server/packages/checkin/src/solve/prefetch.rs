@@ -526,7 +526,7 @@ impl Component {
 		if let Some(target) = output.data.first().and_then(tg::list::Item::target)
 			&& let Some(id) = target.node.as_ref().left()
 		{
-			let options = ObjectOptions::from_referent_options(&target.options);
+			let options = ObjectOptions::default();
 			self.checkin_solve_get_or_spawn_object_task(session, prefetch, id, options);
 		}
 

@@ -26,7 +26,6 @@ from ..error import Error
 from ..file import File
 from ..file.xattrs import read_error, read_outcome, read_output
 from ..object import Object
-from ..referent import Referent, ReferentOptions
 from ..resolve import Unresolved, resolve
 from ..secret import Secret
 from ..symlink import Symlink
@@ -40,17 +39,11 @@ from . import ArgObject, Builder, Process, process_arg_resolved
 
 
 async def _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client):
-    options: ReferentOptions = {}
     commands: list[CommandInput] = []
     command = arg.get("command")
-    if isinstance(command, Referent):
-        options.update(command.options or {})
-        command = command.node
     if command is not None:
         commands.append(command)
 
-    if "name" in arg:
-        options["name"] = arg["name"]
     from . import env
 
     if (
@@ -109,13 +102,15 @@ async def _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client):
     if stdin is not None:
         data["stdin"] = stdin.id
     state = {
-        "command": Referent(data, options),
+        "command": data,
         "public": False,
         "retry": False,
         "stderr": arg.get("stderr") or "inherit",
         "stdin": process_stdin,
         "stdout": arg.get("stdout") or "inherit",
     }
+    if (name := arg.get("name")) is not None:
+        state["name"] = {"custom": name} if isinstance(name, str) else name
     for key in ("cached", "checksum", "cache_location", "location", "tty"):
         if key in arg and (key != "cached" or arg[key] is not None):
             state[key] = arg[key]
@@ -142,18 +137,15 @@ async def spawn_resolved(builder, resolved):
         arg = await process_arg_resolved(*resolved, client=client)
     _, state = await _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client)
     if sandbox is None:
-        return await spawn_unsandboxed(state, state["command"].options, client=client)
+        return await spawn_unsandboxed(state, client=client)
     return await spawn_sandboxed(
         state,
-        state["command"].options,
         mode=builder._connection if builder.operation == "spawn" else "run",
         client=client,
     )
 
 
-async def spawn_sandboxed(
-    arg, options=None, mode="spawn", *, client: Client | None = None
-):
+async def spawn_sandboxed(arg, mode="spawn", *, client: Client | None = None):
     from ..client import client as default_client
     from ..location import Arg as LocationArg
     from . import env, stdio
@@ -200,11 +192,9 @@ async def spawn_sandboxed(
             tty = {"size": size}
     local_tty = tty is not None and any(foreground.values())
     if tty is not None and has_tty_stream:
-        referent = state["command"]
-        if not isinstance(referent, Referent):
-            referent = Referent.from_data(referent)
-        if isinstance(referent.node, str):
-            command = Command.with_id(referent.node)
+        command_data = state["command"]
+        if isinstance(command_data, str):
+            command = Command.with_id(command_data)
             data = await command.object(client)
             command_env = dict(data["env"])
             changed = False
@@ -215,23 +205,16 @@ async def spawn_sandboxed(
             if changed:
                 command = Command.with_object({**data, "env": command_env})
                 command_id = await command.store(client)
-                state["command"] = Referent(
-                    command_id,
-                    {
-                        **(referent.options or {}),
-                    },
-                )
+                state["command"] = command_id
         else:
-            command_env = dict(referent.node.get("env", {}))
+            command_env = dict(command_data.get("env", {}))
             changed = False
             for name in ("COLORTERM", "TERM"):
                 if name in env and name not in command_env:
                     command_env[name] = command_value(env[name]).to_data()
                     changed = True
             if changed:
-                state["command"] = Referent(
-                    {**referent.node, "env": command_env}, referent.options
-                )
+                state["command"] = {**command_data, "env": command_env}
     state["retry"] = state.get("retry") or False
     if tty is not None:
         state["tty"] = tty
@@ -295,7 +278,8 @@ async def spawn_sandboxed(
         client=client,
         connection=connection,
         location=location,
-        options=options or {},
+        name=state.get("name"),
+        cached=output.get("cached", False),
         lease=output.get("lease"),
         outcome=Outcome.from_data(outcome) if outcome is not None else None,
     )
@@ -331,11 +315,7 @@ def builder(*args, **options):
         function_ = args[0]
 
         async def command():
-            return {
-                "command": await Command.python_arg(
-                    function_, function_args, client=client
-                )
-            }
+            return await Command.python_arg(function_, function_args, client=client)
 
         client = options.get("client")
         builder = Builder("spawn", command(), **options)
@@ -367,7 +347,8 @@ class LocalProcess(Process):
 
         self.id = child.pid
         self.connection = None
-        self.options = {}
+        self.name = {}
+        self.cached = False
         self._wait_result = None
         self._wait_promise = None
         self._stdio_promise = None
@@ -580,7 +561,7 @@ async def spawn_arg_from_resolved(arg, *, client: Client | None = None):
     defaults = [{"cwd": cwd, "env": dict(env)}] if sandbox is None else []
     arg = await process_arg_resolved(*defaults, arg, client=client)
     _, state = await _spawn_arg_from_resolved_with_sandbox(arg, sandbox, client)
-    return {"arg": state, "options": state["command"].options}
+    return state
 
 
 async def wait_unsandboxed(
@@ -687,13 +668,11 @@ async def prepare_unsandboxed_command(
         raise ValueError("sandboxing is not supported for unsandboxed processes")
     if str(arg.get("stdin") or "inherit").startswith("blb_"):
         raise ValueError("blob stdin is not supported for unsandboxed processes")
-    referent = arg["command"]
-    if not isinstance(referent, Referent):
-        referent = Referent.from_data(referent)
-    if isinstance(referent.node, str):
-        command = Command.with_id(referent.node)
+    command_data = arg["command"]
+    if isinstance(command_data, str):
+        command = Command.with_id(command_data)
     else:
-        data = dict(referent.node)
+        data = dict(command_data)
         command = Object.from_data({"kind": "command", "value": data})
     temp_path = await host.mkdtemp()
     output_path = output_path or os.path.join(temp_path, "output")
@@ -716,7 +695,7 @@ async def prepare_unsandboxed_command(
     }
 
 
-async def spawn_unsandboxed(arg, options=None, *, client: Client | None = None):
+async def spawn_unsandboxed(arg, *, client: Client | None = None):
     from ..client import client as default_client
 
     client = client or default_client
@@ -735,7 +714,7 @@ async def spawn_unsandboxed(arg, options=None, *, client: Client | None = None):
     process = LocalProcess(
         child, prepared["command"], client, prepared["temp_path"], stopper
     )
-    process.options = {**(options or {})}
+    process.name = arg.get("name", {})
     return process
 
 

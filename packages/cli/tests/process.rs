@@ -339,7 +339,7 @@ fn start_arg(
 		boot: 0,
 		data: data.clone(),
 		lease: *lease,
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		sequence: 0,
 		shortcut,
 	}

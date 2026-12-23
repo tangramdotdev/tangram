@@ -27,8 +27,8 @@ let path = artifact {
 		export default async () => {
 			// Exercise the standalone spawn endpoint, whose runner shortcut syncs the command.
 			let command = await tg.Command.javascript(child, []);
-			await command.node.store();
-			let object = await command.node.object();
+			await command.store();
+			let object = await command.object();
 			let arg = {
 				args: object.args.map(tg.Command.Value.toData),
 				executable: tg.Command.Executable.toData(object.executable),
@@ -37,7 +37,7 @@ let path = artifact {
 			// Spawn the child without the cache, so that the second run executes the child again instead of reusing the child of the first run.
 			let stream = await tg.client.spawnProcess({
 				cached: false,
-				command: { node: arg, options: command.options },
+				command: arg,
 				sandbox: {}, stderr: "log", stdin: "null", stdout: "log",
 			});
 			for await (let event of stream) {

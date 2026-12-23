@@ -6,11 +6,7 @@ export let builder = (...args: any): any => {
 		typeof args[0] === "function" &&
 		!(args[0] instanceof tg.Command.Builder)
 	) {
-		let command = tg.Command.javascriptArg(args[0], args.slice(1)).then(
-			(command) => ({
-				command,
-			}),
-		);
+		let command = tg.Command.javascriptArg(args[0], args.slice(1));
 		return new tg.Process.Builder("run", command);
 	} else if (Array.isArray(args[0]) && "raw" in args[0]) {
 		let strings = args[0] as TemplateStringsArray;
@@ -30,10 +26,9 @@ export let builder = (...args: any): any => {
 
 export async function run<O extends tg.Value>(
 	arg: tg.Process.Spawn.Arg,
-	options: tg.Referent.Options,
 	echo = false,
 ): Promise<O> {
-	let process = await attach.spawn<O>(arg, options, "run");
+	let process = await attach.spawn<O>(arg, "run");
 	if (!echo) {
 		return process.output();
 	}

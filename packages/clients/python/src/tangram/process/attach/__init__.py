@@ -202,10 +202,10 @@ async def attach(id, options=None, *, client: Client | None = None, **kwargs):
     return await Process.attach(id, client=client, **{**(options or {}), **kwargs})
 
 
-async def spawn(arg, options=None, mode="spawn", *, client: Client | None = None):
+async def spawn(arg, mode="spawn", *, client: Client | None = None):
     """Dispatch a prepared spawn argument to the sandboxed or local backend."""
     from ..spawn import spawn_sandboxed, spawn_unsandboxed
 
     if "sandbox" not in arg:
-        return await spawn_unsandboxed(arg, options or {}, client=client)
-    return await spawn_sandboxed(arg, options or {}, mode, client=client)
+        return await spawn_unsandboxed(arg, client=client)
+    return await spawn_sandboxed(arg, mode, client=client)

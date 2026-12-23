@@ -13,7 +13,7 @@ let data = {
 	host: "x86_64-linux",
 	status: "finished",
 }
-let parent_data = $data | update children [{ process: $child }]
+let parent_data = $data | update children [{ id: $child }]
 tg --url $remote.url process put $child ($data | to json)
 tg --url $remote.url process put $parent ($parent_data | to json)
 tg --url $remote.url index
@@ -49,7 +49,7 @@ for conflict in [true false] {
 	} else {
 		success $output
 		let children = tg --url $local.url process children --local $parent | from json
-		assert equal ($children.0.process | split row '?' | first) $child
+		assert equal ($children.0.id) $child
 		success (tg --url $local.url process get --local $child | complete)
 	}
 }

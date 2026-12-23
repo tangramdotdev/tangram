@@ -247,7 +247,6 @@ class Writer:
         self.available = not unavailable
         self.closed = False
         self._input = None
-        self._input_promise = None
         self._task = None
 
     def set_process(self, process):
@@ -271,7 +270,7 @@ class Writer:
         elif self.process is not None:
             if isinstance(self.process.id, int):
                 raise ValueError(f"{self.stream} is not available")
-            queue = await self._input_with_process()
+            queue = self._input_with_process()
             return await queue.write(bytes_)
         else:
             raise ValueError(f"{self.stream} is not available")
@@ -301,22 +300,21 @@ class Writer:
                 and self.process is not None
                 and isinstance(self.process.id, str)
             ):
-                queue = await self._input_with_process()
+                queue = self._input_with_process()
                 self.process = None
                 queue.close()
                 assert self._task is not None
                 await self._task
 
-    async def _create_input(self):
+    def _input_with_process(self):
         from ...client import client as default_client
 
+        if self._input is not None:
+            return self._input
         process = self.process
         if process is None or not isinstance(process.id, str):
             raise ValueError(f"{self.stream} is not available")
         location = process.location
-        if location is None and process.connection is None:
-            await process.load()
-            location = process.location
         queue = WriteQueue()
         client = (
             process.connection.stdio_client()
@@ -348,18 +346,6 @@ class Writer:
             lambda task: None if task.cancelled() else task.exception()
         )
         return queue
-
-    async def _input_with_process(self):
-        if self._input is not None:
-            return self._input
-        if self._input_promise is None:
-            self._input_promise = asyncio.create_task(self._create_input())
-        promise = self._input_promise
-        try:
-            return await asyncio.shield(promise)
-        finally:
-            if promise.done() and self._input_promise is promise:
-                self._input_promise = None
 
     async def __aenter__(self) -> Self:
         return self

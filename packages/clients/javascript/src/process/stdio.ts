@@ -290,7 +290,6 @@ export namespace Stdio {
 		#available: boolean;
 		#fd: number | null;
 		#input: WriteQueue | null;
-		#inputPromise: Promise<WriteQueue> | null;
 		#process: tg.Process | null;
 		#stream: "stdin";
 		#task: Promise<void> | null;
@@ -303,7 +302,6 @@ export namespace Stdio {
 			this.#available = !(arg.unavailable ?? false);
 			this.#fd = arg.fd ?? null;
 			this.#input = null;
-			this.#inputPromise = null;
 			this.#process = null;
 			this.#stream = arg.stream;
 			this.#task = null;
@@ -333,7 +331,7 @@ export namespace Stdio {
 				this.#process = null;
 				return;
 			}
-			let input = await this.#inputWithProcess();
+			let input = this.#inputWithProcess();
 			let task = this.#task!;
 			this.#fd = null;
 			this.#process = null;
@@ -365,7 +363,7 @@ export namespace Stdio {
 			if (typeof process!.id === "number") {
 				throw new Error(`${stream} is not available`);
 			}
-			let queue = await this.#inputWithProcess();
+			let queue = this.#inputWithProcess();
 			return await queue.write(input);
 		}
 
@@ -385,16 +383,15 @@ export namespace Stdio {
 			await this.close();
 		}
 
-		async #createInput(): Promise<WriteQueue> {
+		#inputWithProcess(): WriteQueue {
+			if (this.#input !== null) {
+				return this.#input;
+			}
 			let process = this.#process;
 			if (process === null || typeof process.id !== "string") {
 				throw new Error(`${this.#stream} is not available`);
 			}
 			let location = process.location;
-			if (location === null && process.connection === null) {
-				await process.load();
-				location = process.location;
-			}
 			let input = new WriteQueue();
 			let chunks = writeChunks(input, this.#stream);
 			let client = process.connection?.stdioClient() ?? tg.client;
@@ -415,20 +412,6 @@ export namespace Stdio {
 			);
 
 			return input;
-		}
-
-		async #inputWithProcess(): Promise<WriteQueue> {
-			if (this.#input !== null) {
-				return this.#input;
-			}
-			if (this.#inputPromise === null) {
-				this.#inputPromise = this.#createInput();
-			}
-			try {
-				return await this.#inputPromise;
-			} finally {
-				this.#inputPromise = null;
-			}
 		}
 	}
 }

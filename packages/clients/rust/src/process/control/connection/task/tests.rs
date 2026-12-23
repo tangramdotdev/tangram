@@ -115,7 +115,7 @@ async fn start_requires_a_successful_response_before_resume() {
 			boot: 0,
 			data: serde_json::from_value(value).unwrap(),
 			lease,
-			options: tg::referent::Options::default(),
+			name: tg::process::Name::default(),
 			sequence: 0,
 			shortcut: None,
 		};
@@ -179,7 +179,7 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 		boot: 0,
 		data: serde_json::from_value(value).unwrap(),
 		lease: tg::process::Lease::new(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		sequence: 0,
 		shortcut: None,
 	};

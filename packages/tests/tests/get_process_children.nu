@@ -1,6 +1,6 @@
 use ../util/test.nu *
 
-# The children of a build process report their named options and cached status, and named child processes can be built individually.
+# The children of a build process report their names and cached status, and named child processes can be built individually.
 
 let local = server spawn
 let path = artifact {
@@ -30,17 +30,23 @@ snapshot $output '{"exit":0,"output":["foo","bar"]}'
 
 let children = tg process children $process.process | from json
 
-let foo = $children | get 0 | to json
+let foo = $children | get 0 | reject -o location | to json
 snapshot --normalize-ids $foo '
 	{
 	  "cached": true,
-	  "process": "pcs_0000000000000000000000000000?location=local&name=foo"
+	  "id": "pcs_0000000000000000000000000000",
+	  "name": {
+	    "custom": "foo"
+	  }
 	}
 '
 
-let bar = $children | get 1 | to json
+let bar = $children | get 1 | reject -o location | to json
 snapshot --normalize-ids $bar '
 	{
-	  "process": "pcs_0000000000000000000000000000?location=local&name=bar"
+	  "id": "pcs_0000000000000000000000000000",
+	  "name": {
+	    "custom": "bar"
+	  }
 	}
 '

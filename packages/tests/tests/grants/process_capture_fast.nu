@@ -34,7 +34,7 @@ tg --token $root_token index --database
 
 let arg = {
 	cached: false
-	command: { node: $command }
+	command: $command
 	sandbox: {}
 	stderr: 'null'
 	stdin: 'null'

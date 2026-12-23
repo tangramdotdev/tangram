@@ -68,7 +68,6 @@ struct GraphObservation {
 #[derive(Clone, Debug)]
 struct Candidate {
 	index: Option<usize>,
-	location: Option<tg::Location>,
 	object: tg::object::Id,
 	tag: tg::Specifier,
 }
@@ -623,9 +622,7 @@ impl Component {
 				.try_unwrap_file_dependency_ref()
 				.ok()
 				.and_then(|reference| reference.options().get.clone());
-			let candidate_options = solution.candidate_options.clone();
-			let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
-			options.inherit(&candidate_options);
+			let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
 			let id = referent
 				.id()
 				.cloned()
@@ -660,7 +657,6 @@ impl Component {
 		let Some(candidate) = checkpoint.candidates.as_mut().unwrap().pop_front() else {
 			if state.arg.options.unsolved_dependencies {
 				let solution = Solution {
-					candidate_options: ObjectOptions::default(),
 					referent: None,
 					referrers: vec![],
 				};
@@ -675,9 +671,7 @@ impl Component {
 		};
 
 		// Create the traversal options.
-		let candidate_options = ObjectOptions::with_location(candidate.location.clone());
-		let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
-		options.inherit(&candidate_options);
+		let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
 
 		// Try to reuse a node if it exists. Otherwise, create a new edge.
 		let edge = if let Some(index) = candidate.index {
@@ -721,7 +715,6 @@ impl Component {
 		let referent = tg::Referent::new(edge, referent_options);
 
 		let solution = Solution {
-			candidate_options,
 			referent: Some(referent.clone()),
 			referrers: vec![],
 		};
@@ -785,11 +778,9 @@ impl Component {
 		};
 		let object = referent.id().cloned()?;
 		let tag = referent.tag().cloned()?;
-		let location = referent.options.location.clone();
 
 		let candidate = Candidate {
 			index,
-			location,
 			object: object.clone(),
 			tag,
 		};
@@ -815,16 +806,10 @@ impl Component {
 				}
 				let tag = output.specifier;
 				let target = output.target?;
-				let location = target.options.location;
 				let object = target.node.left()?;
 
 				let index = None;
-				let candidate = Candidate {
-					index,
-					location,
-					object,
-					tag,
-				};
+				let candidate = Candidate { index, object, tag };
 				Some(candidate)
 			})
 			.collect();

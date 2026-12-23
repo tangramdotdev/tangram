@@ -44,7 +44,9 @@ fn process_arg(
 		.into_iter()
 		.map(|child| tg::process::data::Child {
 			cached: false,
-			process: tg::Referent::with_node(child),
+			id: child,
+			location: None,
+			name: tg::process::Name::default(),
 		})
 		.collect();
 	tangram_index::process::put::Arg {
@@ -61,7 +63,7 @@ fn process_arg(
 		location: None,
 		log: Some(tg::update::Update::Clear),
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: Some(tg::update::Update::Clear),
 		parent: None,
 		permissions: Vec::new(),
@@ -239,7 +241,7 @@ async fn cleans_command_cache_key_without_command_objects() {
 	process.data = Some(
 		serde_json::from_value(serde_json::json!({
 			"cacheable": true,
-			"command": {"node": command.to_string()},
+			"command": command.to_string(),
 			"created_at": 0,
 			"host": "x86_64-linux",
 			"sandbox": tg::sandbox::Id::new(),
@@ -459,7 +461,7 @@ async fn account_storage_traverses_new_process_relationships() {
 		location: None,
 		log: None,
 		metadata: tg::process::Metadata::default(),
-		options: tg::referent::Options::default(),
+		name: tg::process::Name::default(),
 		output: None,
 		parent: None,
 		permissions: Vec::new(),

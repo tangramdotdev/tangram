@@ -865,7 +865,7 @@ mod tests {
 			cacheable: false,
 			checksum: tg::process::Checksum::default(),
 			children: None,
-			command: tg::Referent::with_node(tg::Either::Right(tg::command::Id::new(b"command"))),
+			command: tg::Either::Right(tg::command::Id::new(b"command")),
 			created_at: 0,
 			creator: tg::Principal::Root,
 			debug: None,
@@ -892,8 +892,8 @@ mod tests {
 			lease: tg::process::Lease::new(),
 			leases: Vec::new(),
 			link_parent: false,
+			name: tg::process::Name::default(),
 			open: Vec::new(),
-			options: tg::referent::Options::default(),
 			parent: None,
 			token: None,
 		}

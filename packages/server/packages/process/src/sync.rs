@@ -3,6 +3,7 @@ use {
 	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_server_core::{Session, authorization::cache},
+	tg::process::data::CommandExt as _,
 };
 
 impl Component {

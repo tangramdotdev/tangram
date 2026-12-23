@@ -106,9 +106,7 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to get the process children"))?
 		{
 			let location = tg::Location::Local(tg::location::Local::default());
-			let stream = Self::update_process_children_stream_referents_for_location(
-				session, stream, location,
-			);
+			let stream = Self::update_process_children_stream_locations(session, stream, location);
 			return Ok(Some(stream));
 		}
 
@@ -125,9 +123,7 @@ impl Component {
 				return Ok(None);
 			};
 			let location = tg::Location::Local(tg::location::Local::default());
-			let stream = Self::update_process_children_stream_referents_for_location(
-				session, stream, location,
-			);
+			let stream = Self::update_process_children_stream_locations(session, stream, location);
 			Ok(Some(stream))
 		};
 		let regions_and_remotes_future = async {
@@ -241,18 +237,7 @@ impl Component {
 							.get_range(start..end)
 							.unwrap()
 							.values()
-							.map(|child| {
-								let location = child
-									.data
-									.process
-									.options
-									.location
-									.clone()
-									.unwrap_or_else(|| runner.location.clone());
-								let mut child = child.data.clone();
-								child.process.options.location = Some(location);
-								child
-							})
+							.map(|child| child.data.clone())
 							.collect::<Vec<_>>();
 						Ok((position, children, process.data.status))
 					})
@@ -737,11 +722,8 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let stream = Self::update_process_children_stream_referents_for_location(
-			session,
-			stream.boxed(),
-			location,
-		);
+		let stream =
+			Self::update_process_children_stream_locations(session, stream.boxed(), location);
 		Ok(Some(stream))
 	}
 
@@ -816,15 +798,12 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let stream = Self::update_process_children_stream_referents_for_location(
-			session,
-			stream.boxed(),
-			location,
-		);
+		let stream =
+			Self::update_process_children_stream_locations(session, stream.boxed(), location);
 		Ok(Some(stream))
 	}
 
-	fn update_process_children_stream_referents_for_location(
+	fn update_process_children_stream_locations(
 		session: &Session,
 		stream: BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
 		location: tg::Location,
@@ -839,7 +818,7 @@ impl Component {
 							.server
 							.components
 							.authorization
-							.update_process_child_referent_for_location(child, &location);
+							.update_process_child_location(child, &location);
 					}
 				}
 

@@ -109,7 +109,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("archive".into()),
+		name: "archive".into(),
 		..Default::default()
 	};
 	let output = tg::process::build_with_instance(instance, arg).await?;
@@ -265,7 +265,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("checksum".into()),
+		name: "checksum".into(),
 		..Default::default()
 	};
 	let output = tg::process::build_with_instance(instance, arg).await?;
@@ -344,7 +344,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("compress".into()),
+		name: "compress".into(),
 		..Default::default()
 	};
 	let output = tg::process::build_with_instance(instance, arg).await?;
@@ -413,7 +413,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("decompress".into()),
+		name: "decompress".into(),
 		..Default::default()
 	};
 	let output = tg::process::build_with_instance(instance, arg).await?;
@@ -493,7 +493,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("download".into()),
+		name: "download".into(),
 		network: Some(tg::sandbox::Network::default()),
 		..Default::default()
 	};
@@ -564,7 +564,7 @@ where
 			path: Some("tg".into()),
 		}),
 		host: Some(tg::host::current().to_owned()),
-		name: Some("extract".into()),
+		name: "extract".into(),
 		..Default::default()
 	};
 	let output = tg::process::build_with_instance(instance, arg).await?;

@@ -44,7 +44,7 @@ async fn attach_cached() -> tg::Result<()> {
 	let process = node(&process);
 	remote.tg(None, ["wait", process]).await?;
 	let data = remote.get::<tg::process::Data>(None, process).await?;
-	let command = match data.command.node {
+	let command = match data.command {
 		tg::Either::Left(command) => {
 			let command = serde_json::to_value(command)
 				.and_then(serde_json::from_value)
@@ -436,7 +436,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 			.watch_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
 			.await?;
 		let arg = serde_json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
-			"command": { "node": { "executable": { "artifact": file } } },
+			"command": { "executable": { "artifact": file } },
 			"sandbox": {},
 			"stderr": "pipe",
 			"stdin": "pipe",
@@ -755,7 +755,8 @@ fn spawn_arg(
 		cache_location: None,
 		cached: None,
 		checksum: None,
-		command: tg::Referent::with_node(command),
+		command,
+		name: tg::process::Name::default(),
 		debug: None,
 		location: None,
 		parent: None,

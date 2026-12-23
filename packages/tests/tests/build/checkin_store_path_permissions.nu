@@ -26,7 +26,7 @@ if $result.exit != 0 {
 	tg get --depth inf $result.error
 	let children = tg process children $process | from json
 	for child in $children {
-		tg log ($child.process | split row '?' | first)
+		tg log ($child.id)
 	}
 }
 assert equal $result.exit 0
