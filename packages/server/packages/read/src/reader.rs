@@ -24,12 +24,18 @@ impl Component {
 		blob: tg::Blob,
 		ancestors: &[tg::Id],
 	) -> tg::Result<Reader> {
-		let ancestors =
-			if ancestors.len() <= session.server.config.verification.permissions.max_ancestors {
-				ancestors
-			} else {
-				&[]
-			};
+		let ancestors = if ancestors.len()
+			<= session
+				.server
+				.config
+				.verification
+				.permissions
+				.max_ancestor_hints
+		{
+			ancestors
+		} else {
+			&[]
+		};
 		let id = blob.id();
 		let checkout_pointer = if session.server.checkouts_enabled() {
 			let arg = tangram_server_core::cache::object::get::Arg {

@@ -200,7 +200,7 @@ impl Component {
 			.await?;
 
 		let start = Instant::now();
-		let delay = session.server.config.verification.delay;
+		let delay = session.server.config.verification.search_delay;
 		let mut backoff = Duration::from_millis(1);
 		loop {
 			let keys = items

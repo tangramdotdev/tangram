@@ -3,7 +3,7 @@ use ../../util/test.nu *
 let token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $token }, users: { providers: { insecure: true } } },
-	verification: { permissions: { initial: false, final: false, max_ancestors: 2 } },
+	verification: { permissions: { initial: false, final: false, max_ancestor_hints: 2 } },
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let alice = tg login --raw --name alice | from json

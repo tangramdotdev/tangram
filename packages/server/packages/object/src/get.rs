@@ -40,7 +40,14 @@ impl Component {
 		id: &tg::object::Id,
 		mut arg: tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		if arg.ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+		if arg.ancestors.len()
+			> session
+				.server
+				.config
+				.verification
+				.permissions
+				.max_ancestor_hints
+		{
 			arg.ancestors.clear();
 		}
 

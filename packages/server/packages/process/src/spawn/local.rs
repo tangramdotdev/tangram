@@ -637,7 +637,12 @@ impl Component {
 			.filter(|object| {
 				!object.ancestors.is_empty()
 					&& object.ancestors.len()
-						<= session.server.config.verification.permissions.max_ancestors
+						<= session
+							.server
+							.config
+							.verification
+							.permissions
+							.max_ancestor_hints
 			})
 			.map(|object| (object.node, object.ancestors))
 			.collect();

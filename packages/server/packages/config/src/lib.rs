@@ -289,8 +289,8 @@ pub struct Billing {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verification {
-	pub delay: Duration,
 	pub permissions: VerificationPermissions,
+	pub search_delay: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -298,7 +298,7 @@ pub struct VerificationPermissions {
 	pub cache: PermissionCache,
 	pub final_: PermissionSearches,
 	pub initial: PermissionSearches,
-	pub max_ancestors: usize,
+	pub max_ancestor_hints: usize,
 	pub objects: bool,
 	pub processes: bool,
 }
@@ -2082,8 +2082,8 @@ impl Default for Node {
 impl Default for Verification {
 	fn default() -> Self {
 		Self {
-			delay: Duration::from_millis(10),
 			permissions: VerificationPermissions::default(),
+			search_delay: Duration::from_millis(10),
 		}
 	}
 }
@@ -2094,7 +2094,7 @@ impl Default for VerificationPermissions {
 			cache: PermissionCache::default(),
 			final_: PermissionSearches::default(),
 			initial: permission_initial_default(),
-			max_ancestors: 64,
+			max_ancestor_hints: 64,
 			objects: true,
 			processes: true,
 		}

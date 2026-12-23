@@ -252,7 +252,12 @@ impl Indexer {
 		let resource = &root.node;
 		let mut ancestors = root.ancestors;
 		ancestors.push(resource.clone());
-		let limit = self.server.config.verification.permissions.max_ancestors;
+		let limit = self
+			.server
+			.config
+			.verification
+			.permissions
+			.max_ancestor_hints;
 		ancestors.drain(..ancestors.len().saturating_sub(limit));
 		if resource.kind().is_object() {
 			let id = tg::object::Id::try_from(resource.clone())?;

@@ -931,7 +931,7 @@ impl tangram_server_core::verify::Component for Component {
 			.object_ancestors(
 				principal,
 				id,
-				server.config.verification.permissions.max_ancestors,
+				server.config.verification.permissions.max_ancestor_hints,
 				server.clock.unix_timestamp(),
 			)
 			.into_iter()

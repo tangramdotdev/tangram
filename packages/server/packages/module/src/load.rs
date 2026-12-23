@@ -40,7 +40,14 @@ impl Component {
 
 		// Separate the request path from the module identity.
 		let mut ancestors = std::mem::take(&mut arg.module.referent.options.ancestors);
-		if ancestors.len() > session.server.config.verification.permissions.max_ancestors {
+		if ancestors.len()
+			> session
+				.server
+				.config
+				.verification
+				.permissions
+				.max_ancestor_hints
+		{
 			ancestors.clear();
 		}
 

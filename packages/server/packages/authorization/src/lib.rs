@@ -211,7 +211,12 @@ impl Component {
 			}
 			// Discard paths that verification would ignore before persisting the entry.
 			if resource.ancestors.len()
-				> session.server.config.verification.permissions.max_ancestors
+				> session
+					.server
+					.config
+					.verification
+					.permissions
+					.max_ancestor_hints
 			{
 				resource.ancestors.clear();
 			}

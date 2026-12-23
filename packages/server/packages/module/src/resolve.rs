@@ -23,7 +23,12 @@ impl Component {
 					let referrer = referrer.referent.clone().map(|_| edge);
 					let ancestors = &referrer.options.ancestors;
 					let ancestor = if ancestors.len()
-						<= session.server.config.verification.permissions.max_ancestors
+						<= session
+							.server
+							.config
+							.verification
+							.permissions
+							.max_ancestor_hints
 					{
 						tg::object::Ancestor::from_ids(ancestors)
 					} else {

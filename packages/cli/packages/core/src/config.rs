@@ -536,14 +536,14 @@ pub struct Billing {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Verification {
-	/// Give shared cache writes and live syncs time to prove availability before searching the index.
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub delay: Option<Duration>,
-
 	/// Configure permission checks and searches.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<VerificationPermissions>,
+
+	/// Give shared cache writes and live syncs time to prove availability before searching the index.
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub search_delay: Option<Duration>,
 }
 
 #[serde_as]
@@ -559,8 +559,9 @@ pub struct VerificationPermissions {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub initial: Option<BoolOr<PermissionSearches>>,
 
+	/// Limit the number of ancestor IDs in a hinted path.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_ancestors: Option<usize>,
+	pub max_ancestor_hints: Option<usize>,
 
 	/// Require permission to read objects by ID.
 	#[serde(default, skip_serializing_if = "Option::is_none")]

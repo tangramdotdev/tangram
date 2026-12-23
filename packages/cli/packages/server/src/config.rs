@@ -445,8 +445,8 @@ fn resolve_billing(source: Billing) -> tg::Result<server::Billing> {
 
 fn resolve_verification(source: Verification) -> tg::Result<server::Verification> {
 	let mut target = server::Verification::default();
-	if let Some(delay) = source.delay {
-		target.delay = delay;
+	if let Some(search_delay) = source.search_delay {
+		target.search_delay = search_delay;
 	}
 	if let Some(source) = source.permissions {
 		target.permissions = resolve_verification_permissions(&source)?;
@@ -491,8 +491,8 @@ fn resolve_verification_permissions(
 	if let Some(source) = source.initial {
 		target.initial = resolve_permission_searches_bool_or(source, target.initial)?;
 	}
-	if let Some(max_ancestors) = source.max_ancestors {
-		target.max_ancestors = max_ancestors;
+	if let Some(max_ancestor_hints) = source.max_ancestor_hints {
+		target.max_ancestor_hints = max_ancestor_hints;
 	}
 
 	Ok(target)
@@ -3212,12 +3212,12 @@ mod tests {
 			"index": { "kind": "lmdb" },
 			"node": { "write_retry": { "max_retries": 7 } },
 			"verification": {
-				"delay": 0.025,
+				"search_delay": 0.025,
 				"permissions": {
 					"cache": { "ttl": 15, "named_ttl": 5 },
 					"objects": false,
 					"processes": false,
-					"max_ancestors": 7,
+					"max_ancestor_hints": 7,
 					"final": {
 						"ancestor": { "max_edges": 2 },
 						"descendant": { "max_edges": 3 },
@@ -3241,7 +3241,7 @@ mod tests {
 		);
 		assert!(!verification.permissions.objects);
 		assert!(!verification.permissions.processes);
-		assert_eq!(verification.permissions.max_ancestors, 7);
+		assert_eq!(verification.permissions.max_ancestor_hints, 7);
 		assert_eq!(verification.permissions.final_.ancestor.max_edges, 2);
 		assert_eq!(verification.permissions.final_.descendant.max_edges, 3);
 		assert_eq!(verification.permissions.final_.subtree.max_objects, 4);
@@ -3253,9 +3253,9 @@ mod tests {
 		assert_eq!(verification.permissions.initial.subtree.max_depth, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_objects, 0);
 		assert_eq!(verification.permissions.initial.subtree.max_processes, 0);
-		assert_eq!(verification.delay, Duration::from_millis(25));
+		assert_eq!(verification.search_delay, Duration::from_millis(25));
 		assert_eq!(
-			server::Verification::default().delay,
+			server::Verification::default().search_delay,
 			Duration::from_millis(10)
 		);
 	}

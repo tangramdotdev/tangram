@@ -46,7 +46,7 @@ impl Lookup<'_> {
 	) -> tg::Result<()> {
 		// Read the edges of all eligible paths together.
 		let server = &self.session.server;
-		let limit = server.config.verification.permissions.max_ancestors;
+		let limit = server.config.verification.permissions.max_ancestor_hints;
 		let mut paths = Vec::new();
 		let mut requests = Vec::new();
 		for (position, item) in items.iter().enumerate() {

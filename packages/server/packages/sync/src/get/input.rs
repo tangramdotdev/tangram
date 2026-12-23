@@ -51,7 +51,12 @@ impl Component {
 
 			if let tg::sync::PutMessage::Missing(missing) = &mut message
 				&& missing.ancestors.len()
-					> session.server.config.verification.permissions.max_ancestors
+					> session
+						.server
+						.config
+						.verification
+						.permissions
+						.max_ancestor_hints
 			{
 				missing.ancestors = Vec::new();
 			}

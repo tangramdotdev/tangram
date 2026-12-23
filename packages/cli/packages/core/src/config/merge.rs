@@ -104,8 +104,8 @@ merge! {
 	super::PermissionCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
 	super::Billing { stripe: section }
 	super::Secrets { keys }
-	super::Verification { delay, permissions: section }
-	super::VerificationPermissions { cache: section, final_, initial, max_ancestors, objects, processes }
+	super::Verification { permissions: section, search_delay }
+	super::VerificationPermissions { cache: section, final_, initial, max_ancestor_hints, objects, processes }
 	super::Checkin { blob: section, checkout: section, copy, hash, solve: section }
 	super::CheckinBlob { concurrency }
 	super::CheckinCheckout { batch_size, concurrency }

@@ -33,7 +33,12 @@ impl Component {
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>> {
 		// Create the reader.
 		let ancestor = if arg.blob.ancestors.len()
-			<= session.server.config.verification.permissions.max_ancestors
+			<= session
+				.server
+				.config
+				.verification
+				.permissions
+				.max_ancestor_hints
 		{
 			tg::object::Ancestor::from_ids(&arg.blob.ancestors)
 		} else {
