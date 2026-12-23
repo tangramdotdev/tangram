@@ -1,22 +1,31 @@
 use {
 	futures::StreamExt as _,
-	std::{ops::ControlFlow, sync::OnceLock},
+	std::{
+		collections::{BTreeSet, HashMap},
+		ops::ControlFlow,
+		sync::{Mutex, OnceLock},
+	},
+	tangram_cache::permission::{Entry, Key, Write},
 	tangram_client::prelude::*,
 	tangram_futures::{retry, task::Task},
 	tangram_server_core::Server,
 };
 
-use tangram_cache::permission::{Entry, Key};
-
 pub struct Cache {
-	entries: moka::future::Cache<Key, Vec<Entry>>,
-	sender: OnceLock<async_channel::Sender<(Key, Entry)>>,
+	entries: Mutex<Entries>,
+	sender: OnceLock<async_channel::Sender<Write>>,
+}
+
+struct Entries {
+	by_principal: HashMap<tg::Principal, HashMap<tg::Id, Vec<Entry>>>,
+	capacity: u64,
+	expirations: BTreeSet<(i64, Key)>,
 }
 
 impl Cache {
 	#[must_use]
 	pub fn new(capacity: u64) -> Self {
-		let entries = moka::future::Cache::new(capacity);
+		let entries = Mutex::new(Entries::new(capacity));
 		Self {
 			entries,
 			sender: OnceLock::new(),
@@ -39,7 +48,7 @@ impl Cache {
 		Some(task)
 	}
 
-	async fn write_task(server: &Server, receiver: async_channel::Receiver<(Key, Entry)>) {
+	async fn write_task(server: &Server, receiver: async_channel::Receiver<Write>) {
 		let config = &server.config.authorization.cache;
 		let batches = tokio_stream::StreamExt::chunks_timeout(
 			receiver,
@@ -51,18 +60,22 @@ impl Cache {
 			max_retries: u64::MAX,
 			..Default::default()
 		};
-		while let Some(mut batch) = batches.next().await {
-			batch.sort_unstable();
-			batch.dedup();
+		while let Some(batch) = batches.next().await {
+			// Keep puts and deletions in queue order while batching adjacent writes of the same kind.
 			let result = retry::retry(&options, || async {
 				let now = server.clock.unix_timestamp();
-				match server.cache.put_permissions_batch(batch.clone(), now).await {
-					Ok(()) => Ok(ControlFlow::Break(())),
-					Err(error) => {
-						tracing::warn!(error = %error.trace(), "failed to cache the permissions");
-						Ok(ControlFlow::Continue(error))
-					},
+				for writes in batch.chunk_by(|left, right| {
+					std::mem::discriminant(left) == std::mem::discriminant(right)
+				}) {
+					let mut writes = writes.to_vec();
+					writes.sort_unstable();
+					writes.dedup();
+					if let Err(error) = server.cache.write_permissions_batch(writes, now).await {
+						tracing::warn!(error = %error.trace(), "failed to write the permissions");
+						return Ok(ControlFlow::Continue(error));
+					}
 				}
+				Ok(ControlFlow::Break(()))
 			})
 			.await;
 			if let Err(error) = result {
@@ -82,10 +95,22 @@ impl Cache {
 		self.sender.get().is_some()
 	}
 
-	pub async fn get(&self, key: &Key, now: i64) -> Vec<Entry> {
-		let mut entries = self.entries.get(key).await.unwrap_or_default();
-		entries.retain(|entry| entry.expires_at > now);
+	pub fn get(&self, key: &Key, now: i64) -> Vec<Entry> {
+		let mut entries = self.entries.lock().unwrap();
+		entries.expire(now);
 		entries
+			.by_principal
+			.get(&key.principal)
+			.and_then(|resources| resources.get(&key.resource))
+			.cloned()
+			.unwrap_or_default()
+	}
+
+	pub async fn evict_principal(&self, principal: tg::Principal) {
+		self.entries.lock().unwrap().remove_principal(&principal);
+		if let Some(sender) = self.sender.get() {
+			sender.send(Write::DeletePrincipal(principal)).await.ok();
+		}
 	}
 
 	pub async fn get_shared_batch(
@@ -101,7 +126,10 @@ impl Cache {
 		for (key, values) in keys.into_iter().zip(&entries) {
 			for entry in values {
 				if entry.expires_at > now {
-					self.insert_local(key.clone(), entry.clone(), now).await;
+					self.entries
+						.lock()
+						.unwrap()
+						.insert(&key, entry.clone(), now);
 				}
 			}
 		}
@@ -113,30 +141,88 @@ impl Cache {
 			return;
 		}
 		if let Some(sender) = self.sender.get() {
-			self.insert_local(key.clone(), entry.clone(), now).await;
-			sender.send((key, entry)).await.ok();
+			self.entries
+				.lock()
+				.unwrap()
+				.insert(&key, entry.clone(), now);
+			sender.send(Write::Put(key, entry)).await.ok();
 		} else {
-			self.insert_local(key, entry, now).await;
+			self.entries.lock().unwrap().insert(&key, entry, now);
+		}
+	}
+}
+
+impl Entries {
+	fn new(capacity: u64) -> Self {
+		Self {
+			by_principal: HashMap::new(),
+			capacity,
+			expirations: BTreeSet::new(),
 		}
 	}
 
-	async fn insert_local(&self, key: Key, entry: Entry, now: i64) {
-		self.entries
-			.entry(key)
-			.and_upsert_with(move |current| async move {
-				let mut entries = current.map_or_default(moka::Entry::into_value);
+	fn expire(&mut self, now: i64) {
+		while let Some((expires_at, key)) = self.expirations.first() {
+			if *expires_at > now {
+				break;
+			}
+			self.update(&key.clone(), |entries| {
 				entries.retain(|entry| entry.expires_at > now);
-				entry.merge_into(&mut entries);
-				entries
-			})
-			.await;
+			});
+		}
+	}
+
+	fn insert(&mut self, key: &Key, entry: Entry, now: i64) {
+		self.expire(now);
+		self.update(key, |entries| entry.merge_into(entries));
+		if self.expirations.len() as u64 > self.capacity
+			&& let Some((_, key)) = self.expirations.first()
+		{
+			self.update(&key.clone(), Vec::clear);
+		}
+	}
+
+	fn remove_principal(&mut self, principal: &tg::Principal) {
+		if let Some(resources) = self.by_principal.remove(principal) {
+			for (resource, entries) in resources {
+				let key = Key {
+					principal: principal.clone(),
+					resource,
+				};
+				let expires_at = entries.iter().map(|entry| entry.expires_at).min().unwrap();
+				self.expirations.remove(&(expires_at, key));
+			}
+		}
+	}
+
+	// Track only the next expiration for each resource, even when several grants share it.
+	fn update(&mut self, key: &Key, change: impl FnOnce(&mut Vec<Entry>)) {
+		let resources = self.by_principal.entry(key.principal.clone()).or_default();
+		let entries = resources.entry(key.resource.clone()).or_default();
+		let before = entries.iter().map(|entry| entry.expires_at).min();
+		change(entries);
+		let after = entries.iter().map(|entry| entry.expires_at).min();
+		if before != after {
+			if let Some(time) = before {
+				self.expirations.remove(&(time, key.clone()));
+			}
+			if let Some(time) = after {
+				self.expirations.insert((time, key.clone()));
+			}
+		}
+		if entries.is_empty() {
+			resources.remove(&key.resource);
+			if resources.is_empty() {
+				self.by_principal.remove(&key.principal);
+			}
+		}
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Cache, Entry, Key},
+		super::{Cache, Entry, Key, Write},
 		tangram_cache::permission::Sync,
 		tangram_client::prelude::*,
 	};
@@ -179,10 +265,97 @@ mod tests {
 			..direct
 		};
 		cache.insert(key.clone(), older, 0).await;
-		assert_eq!(cache.get(&other, 1).await, Vec::<Entry>::new());
-		assert_eq!(cache.get(&key, 9).await.len(), 2);
-		assert_eq!(cache.get(&key, 10).await, vec![delegated]);
-		assert_eq!(cache.get(&key, 20).await, Vec::<Entry>::new());
+		assert_eq!(cache.get(&other, 1), Vec::<Entry>::new());
+		assert_eq!(cache.get(&key, 9).len(), 2);
+		assert_eq!(cache.get(&key, 10), vec![delegated]);
+		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
+	}
+
+	#[tokio::test]
+	async fn eviction_is_local_before_the_writer_runs() {
+		let cache = Cache::new(10);
+		let (sender, receiver) = async_channel::bounded(8);
+		cache.sender.set(sender).unwrap();
+		let key = Key {
+			principal: tg::Principal::Process(tg::process::Id::new()),
+			resource: tg::blob::Id::new(b"first").into(),
+		};
+		let second = Key {
+			resource: tg::blob::Id::new(b"second").into(),
+			..key.clone()
+		};
+		let other = Key {
+			principal: tg::Principal::Sandbox(tg::sandbox::Id::new()),
+			..key.clone()
+		};
+		let entry = Entry {
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			)],
+			sync: None,
+		};
+		let mut delegated = entry.clone();
+		delegated.sync = Some(Sync {
+			nonce: tg::Nonce::new(),
+			principal: tg::Principal::Root,
+			root: None,
+			subject: other.principal.to_subject(),
+		});
+		for (key, entry) in [
+			(&key, &entry),
+			(&second, &entry),
+			(&other, &entry),
+			(&key, &delegated),
+		] {
+			cache.insert(key.clone(), entry.clone(), 0).await;
+			assert_eq!(
+				receiver.try_recv().unwrap(),
+				Write::Put(key.clone(), entry.clone())
+			);
+		}
+		cache.evict_principal(key.principal.clone()).await;
+		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
+		assert_eq!(cache.get(&second, 1), Vec::<Entry>::new());
+		assert_eq!(cache.get(&other, 1), vec![entry]);
+		assert_eq!(cache.entries.lock().unwrap().expirations.len(), 1);
+		assert_eq!(
+			receiver.try_recv().unwrap(),
+			Write::DeletePrincipal(key.principal)
+		);
+	}
+
+	#[tokio::test]
+	async fn capacity_is_shared_across_principals() {
+		let cache = Cache::new(2);
+		let mut keys = Vec::new();
+		for index in 0..3 {
+			let key = Key {
+				principal: tg::Principal::Process(tg::process::Id::new()),
+				resource: tg::blob::Id::new(b"shared").into(),
+			};
+			let entry = Entry {
+				expires_at: 10 + index,
+				permissions: vec![tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Node,
+				)],
+				sync: None,
+			};
+			cache.insert(key.clone(), entry, 0).await;
+			keys.push(key);
+		}
+		assert_eq!(
+			keys.iter()
+				.filter(|key| !cache.get(key, 0).is_empty())
+				.count(),
+			2
+		);
+		for key in &keys {
+			assert_eq!(cache.get(key, 12), Vec::<Entry>::new());
+		}
+		let entries = cache.entries.lock().unwrap();
+		assert!(entries.by_principal.is_empty());
+		assert!(entries.expirations.is_empty());
 	}
 
 	#[tokio::test]
@@ -211,13 +384,16 @@ mod tests {
 		let write = cache.insert(second.clone(), entry.clone(), 0);
 		tokio::pin!(write);
 		assert!(futures::poll!(&mut write).is_pending());
-		assert_eq!(cache.get(&second, 1).await, vec![entry.clone()]);
+		assert_eq!(cache.get(&second, 1), vec![entry.clone()]);
 
 		// Free one slot and drain the remaining write after closing the queue.
-		assert_eq!(receiver.recv().await.unwrap(), (key, entry.clone()));
+		assert_eq!(
+			receiver.recv().await.unwrap(),
+			Write::Put(key, entry.clone())
+		);
 		write.await;
 		cache.close();
-		assert_eq!(receiver.recv().await.unwrap(), (second, entry));
+		assert_eq!(receiver.recv().await.unwrap(), Write::Put(second, entry));
 		assert!(receiver.recv().await.is_err());
 	}
 }

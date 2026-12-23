@@ -2489,7 +2489,19 @@ impl Component {
 			Ok::<_, tg::Error>(())
 		};
 		self.serve_control_while(session, &boot, Phase::Ended, &mut control, linger)
-			.await
+			.await?;
+
+		// Only destroyed sandboxes retain their control stream through linger.
+		session
+			.server
+			.evict_permissions(tg::Principal::Sandbox(boot.sandbox.clone()))
+			.await;
+		let message = tg::sandbox::control::ClientMessage::Notification(
+			tg::sandbox::control::ClientNotification::End,
+		);
+		control.sender().send(message).await.ok();
+
+		Ok(())
 	}
 
 	/// Run a future while serving the requests of a boot's control stream in a phase of the boot that is not its run, until the future completes. A failure to serve a request is logged, and the future still completes.
@@ -3175,6 +3187,10 @@ impl Component {
 		sender: &crate::RunnerSender,
 	) -> tg::Result<()> {
 		self.remove_stopped_sandbox_directory(session, id).await?;
+		session
+			.server
+			.evict_permissions(tg::Principal::Sandbox(id.clone()))
+			.await;
 		let arg = tg::runner::control::DestroySandboxClientRequestArg {
 			error: error.map(tg::Either::Left),
 			sandbox: id.clone(),

@@ -64,6 +64,12 @@ pub struct Sync {
 	pub subject: tg::authorization::Subject,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Write {
+	DeletePrincipal(tg::Principal),
+	Put(Key, Entry),
+}
+
 impl Entry {
 	#[must_use]
 	pub fn into_grant(self, resource: tg::Id) -> tg::authorization::Grant {

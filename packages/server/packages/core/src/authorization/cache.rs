@@ -63,6 +63,10 @@ impl<'a> Arg<'a> {
 }
 
 impl Server {
+	pub async fn evict_permissions(&self, principal: tg::Principal) {
+		self.components.verify.evict_permissions(principal).await;
+	}
+
 	#[must_use]
 	pub fn permission_expiration(&self, resource: &tg::Id) -> i64 {
 		let config = &self.config.authorization.cache;

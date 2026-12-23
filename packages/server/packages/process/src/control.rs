@@ -341,6 +341,14 @@ impl Component {
 							}
 						},
 						tg::process::control::ClientMessage::Notification(
+							tg::process::control::ClientNotification::End,
+						) => {
+							session
+								.server
+								.evict_permissions(tg::Principal::Process(id.clone()))
+								.await;
+						},
+						tg::process::control::ClientMessage::Notification(
 							tg::process::control::ClientNotification::ChildSpawned,
 						) => {
 							Self::publish_process_child_spawned(&session.server, &id).await?;

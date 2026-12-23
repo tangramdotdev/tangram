@@ -78,7 +78,10 @@ pub struct ClientAck {
 	tangram_serialize::Serialize,
 )]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
-pub enum ClientNotification {}
+pub enum ClientNotification {
+	#[tangram_serialize(id = 0)]
+	End,
+}
 
 #[derive(
 	Clone,
@@ -679,6 +682,15 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 				tangram_http::sse::Event {
 					data,
 					event: Some("ack".to_owned()),
+					..Default::default()
+				}
+			},
+			ClientMessage::Notification(notification) => {
+				let data = serde_json::to_string(&notification)
+					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
+				tangram_http::sse::Event {
+					data,
+					event: Some("notification".to_owned()),
 					..Default::default()
 				}
 			},

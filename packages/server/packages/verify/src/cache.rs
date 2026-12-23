@@ -28,7 +28,7 @@ impl Component {
 			let Some(key) = item.cache_key(subject) else {
 				continue;
 			};
-			for entry in cache.get(&key, session.server.clock.unix_timestamp()).await {
+			for entry in cache.get(&key, session.server.clock.unix_timestamp()) {
 				if cache.shared() {
 					seen.insert((position, entry.clone()));
 				}
@@ -39,8 +39,7 @@ impl Component {
 				&& !item.permissions().contains(item.requested)
 				&& let Ok(artifact) = tg::artifact::Id::try_from(key.resource)
 			{
-				self.verify_sandbox_artifact(session, item, index, process, &artifact)
-					.await;
+				self.verify_sandbox_artifact(session, item, index, process, &artifact);
 			}
 		}
 		let start = Instant::now();
@@ -145,7 +144,7 @@ impl Component {
 		}
 	}
 
-	async fn verify_sandbox_artifact(
+	fn verify_sandbox_artifact(
 		&self,
 		session: &Session,
 		item: &mut Item,
@@ -169,11 +168,7 @@ impl Component {
 			principal: tg::Principal::Sandbox(sandbox),
 			resource: artifact.clone().into(),
 		};
-		for entry in self
-			.cache
-			.get(&key, session.server.clock.unix_timestamp())
-			.await
-		{
+		for entry in self.cache.get(&key, session.server.clock.unix_timestamp()) {
 			if entry.sync.is_none() {
 				item.insert_grant(&entry.into_grant(key.resource.clone()));
 			}
