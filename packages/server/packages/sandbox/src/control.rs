@@ -440,9 +440,7 @@ impl Component {
 							tg::sandbox::control::ClientNotification::End,
 						) => {
 							session
-								.server
-								.evict_permissions(tg::Principal::Sandbox(id.clone()))
-								.await;
+								.schedule_permission_eviction(tg::Principal::Sandbox(id.clone()));
 						},
 						tg::sandbox::control::ClientMessage::Request(request) => {
 							let request_id = request.id;

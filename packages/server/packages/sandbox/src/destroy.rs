@@ -431,10 +431,7 @@ impl Component {
 		if !recorded {
 			return Ok(false);
 		}
-		session
-			.server
-			.evict_permissions(tg::Principal::Sandbox(id.clone()))
-			.await;
+		session.schedule_permission_eviction(tg::Principal::Sandbox(id.clone()));
 		Self::spawn_publish_sandbox_status_task(&session.server, id);
 
 		// Hand the removal of the sandbox's directory to the scheduler of the runner that has it, which removes the directory and records the destruction. A runner's next connection resumes the removal if the request does not arrive.

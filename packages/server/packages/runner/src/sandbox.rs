@@ -2490,10 +2490,7 @@ impl Component {
 			.await?;
 
 		// Only destroyed sandboxes retain their control stream through linger.
-		session
-			.server
-			.evict_permissions(tg::Principal::Sandbox(boot.sandbox.clone()))
-			.await;
+		session.schedule_permission_eviction(tg::Principal::Sandbox(boot.sandbox.clone()));
 		let message = tg::sandbox::control::ClientMessage::Notification(
 			tg::sandbox::control::ClientNotification::End,
 		);
@@ -3185,10 +3182,7 @@ impl Component {
 		sender: &crate::RunnerSender,
 	) -> tg::Result<()> {
 		self.remove_stopped_sandbox_directory(session, id).await?;
-		session
-			.server
-			.evict_permissions(tg::Principal::Sandbox(id.clone()))
-			.await;
+		session.schedule_permission_eviction(tg::Principal::Sandbox(id.clone()));
 		let arg = tg::runner::control::DestroySandboxClientRequestArg {
 			error: error.map(tg::Either::Left),
 			sandbox: id.clone(),

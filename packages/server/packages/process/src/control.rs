@@ -346,9 +346,7 @@ impl Component {
 							tg::process::control::ClientNotification::End,
 						) => {
 							session
-								.server
-								.evict_permissions(tg::Principal::Process(id.clone()))
-								.await;
+								.schedule_permission_eviction(tg::Principal::Process(id.clone()));
 						},
 						tg::process::control::ClientMessage::Notification(
 							tg::process::control::ClientNotification::ChildSpawned,

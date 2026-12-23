@@ -71,10 +71,6 @@ impl<'a> Arg<'a> {
 }
 
 impl Server {
-	pub async fn evict_permissions(&self, principal: tg::Principal) {
-		self.components.verify.evict_permissions(principal).await;
-	}
-
 	#[must_use]
 	pub fn permission_expiration(&self, resource: &tg::Id) -> i64 {
 		let config = &self.config.authorization.cache;
@@ -140,5 +136,27 @@ impl Session {
 		self.server
 			.cache_permissions(&self.context.principal, arg)
 			.await;
+	}
+
+	/// Keep the cached permissions available until the index can answer reads of the finished process or destroyed sandbox.
+	pub fn schedule_permission_eviction(&self, principal: tg::Principal) {
+		let session = self.clone();
+		tokio::spawn(async move {
+			let updates = [
+				tg::index::Update::Permission,
+				tg::index::Update::StorageAndMetadata,
+			]
+			.into();
+			if let Err(error) = session.wait_for_index(false, updates).await {
+				tracing::warn!(%principal, error = %error.trace(), "failed to await indexing before evicting permissions");
+				return;
+			}
+			session
+				.server
+				.components
+				.verify
+				.evict_permissions(principal)
+				.await;
+		});
 	}
 }
