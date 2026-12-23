@@ -332,10 +332,7 @@ impl Component {
 			() = linger_stopper.wait() => false,
 		};
 		if pushed {
-			session
-				.server
-				.evict_permissions(session.context.principal.clone())
-				.await;
+			session.schedule_permission_eviction(session.context.principal.clone());
 		}
 
 		let stdio_task = async {
