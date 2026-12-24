@@ -2,6 +2,7 @@ use {
 	crate::{Cli, Config, config::Telemetry as TelemetryConfig},
 	opentelemetry as otel, opentelemetry_otlp as otel_otlp, opentelemetry_sdk as otel_sdk,
 	otel_otlp::{WithExportConfig as _, WithTonicConfig as _},
+	std::time::Duration,
 };
 
 pub struct Telemetry {
@@ -80,15 +81,46 @@ impl Telemetry {
 		}
 	}
 
-	pub fn shutdown(&self) {
-		if let Err(error) = self.tracer_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown tracer provider");
+	/// Give all three providers one shared budget to flush before the CLI exits.
+	pub async fn shutdown(self) {
+		let flush = async {
+			tokio::join!(
+				shutdown_provider("traces", move || self.tracer_provider.shutdown()),
+				shutdown_provider("metrics", move || self.meter_provider.shutdown()),
+				shutdown_provider("logs", move || self.logger_provider.shutdown()),
+			);
+		};
+		if tokio::time::timeout(Duration::from_millis(500), flush)
+			.await
+			.is_err()
+		{
+			tracing::trace!("timed out shutting down telemetry");
 		}
-		if let Err(error) = self.meter_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown meter provider");
-		}
-		if let Err(error) = self.logger_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown logger provider");
-		}
+	}
+}
+
+// The exporters need the CLI's current-thread runtime to keep polling I/O.
+// Use independent threads because the metrics SDK ignores its shutdown timeout
+// and Tokio waits for outstanding spawn_blocking tasks when the runtime drops.
+async fn shutdown_provider(
+	provider: &'static str,
+	shutdown: impl FnOnce() -> otel_sdk::error::OTelSdkResult + Send + 'static,
+) {
+	let (sender, receiver) = tokio::sync::oneshot::channel();
+	let result = std::thread::Builder::new().spawn(move || {
+		let _ = sender.send(shutdown());
+	});
+	if let Err(error) = result {
+		tracing::trace!(?error, provider, "failed to start telemetry shutdown");
+		return;
+	}
+	match receiver.await {
+		Ok(Ok(())) => (),
+		Ok(Err(error)) => tracing::trace!(?error, provider, "failed to shut down telemetry"),
+		Err(error) => tracing::trace!(
+			?error,
+			provider,
+			"telemetry shutdown thread exited unexpectedly"
+		),
 	}
 }

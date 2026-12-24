@@ -458,9 +458,9 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		client.disconnect().await;
 	}
 
-	// Shutdown telemetry.
+	// Shut down telemetry.
 	if let Some(telemetry) = telemetry {
-		telemetry.shutdown();
+		telemetry.shutdown().await;
 	}
 
 	exit
