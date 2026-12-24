@@ -11,6 +11,8 @@ fn insert(
 	let (sender, receiver) = tokio::sync::oneshot::channel();
 	let request = Request {
 		id: id.into(),
+		phase_started: std::time::Instant::now(),
+		span: tracing::Span::none(),
 		sender,
 		state: request_state,
 	};

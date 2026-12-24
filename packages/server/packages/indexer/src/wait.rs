@@ -1,7 +1,7 @@
 use {
 	crate::{Indexer, queue::Queue},
 	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
-	std::collections::BTreeMap,
+	std::{collections::BTreeMap, time::Instant},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_server_core::Server,
@@ -22,6 +22,8 @@ struct State {
 
 pub(super) struct Request {
 	id: String,
+	phase_started: Instant,
+	span: tracing::Span,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
 	state: RequestState,
 }
@@ -34,8 +36,25 @@ pub(super) enum RequestState {
 	TasksPending,
 }
 
+impl Request {
+	fn finish_phase(&mut self, field: &'static str) {
+		let now = Instant::now();
+		self.span
+			.record(field, (now - self.phase_started).as_secs_f64() * 1000.0);
+		self.phase_started = now;
+	}
+}
+
 impl Indexer {
-	#[tracing::instrument(name = "indexer.wait", level = "info", skip_all, fields(%id), err)]
+	#[tracing::instrument(name = "indexer.wait", level = "info", skip_all, fields(
+		%id,
+		admission_ms = tracing::field::Empty,
+		batch_wait_ms = tracing::field::Empty,
+		object_puts_ms = tracing::field::Empty,
+		queue_ms = tracing::field::Empty,
+		queue_read = tracing::field::Empty,
+		queue_target = tracing::field::Empty,
+	), err)]
 	pub(crate) async fn wait_for_indexing(
 		&self,
 		wait_sender: &Sender,
@@ -50,6 +69,8 @@ impl Indexer {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let request = Request {
 			id,
+			phase_started: Instant::now(),
+			span: tracing::Span::current(),
 			sender,
 			state: RequestState::Tasks,
 		};
@@ -101,7 +122,8 @@ impl Indexer {
 			tokio::select! {
 				() = stopper.wait() => return Ok(()),
 				request = receiver.recv(), if state.waits.len() < self.server.config.indexer.request.wait_concurrency => {
-					let request = request.ok_or_else(|| tg::error!("the indexer wait request channel closed"))?;
+					let mut request = request.ok_or_else(|| tg::error!("the indexer wait request channel closed"))?;
+					request.finish_phase("admission_ms");
 					state.waits.insert(request.id.clone(), request);
 				},
 				Some(ids) = state.task_waits.next(), if !state.task_waits.is_empty() => {
@@ -126,6 +148,9 @@ impl State {
 		// Capture the private index queue cutoff for the next batch of requests.
 		for request in self.waits.values_mut() {
 			if matches!(request.state, RequestState::Queues) {
+				request.finish_phase("object_puts_ms");
+				request.span.record("queue_read", read);
+				request.span.record("queue_target", target);
 				request.state = RequestState::QueuesPending {
 					index_sequence: target,
 				};
@@ -144,7 +169,8 @@ impl State {
 			})
 			.collect::<Vec<_>>();
 		for id in ids {
-			if let Some(request) = self.waits.remove(&id) {
+			if let Some(mut request) = self.waits.remove(&id) {
+				request.finish_phase("queue_ms");
 				request.sender.send(Ok(())).ok();
 			}
 		}
@@ -161,6 +187,7 @@ impl State {
 				if !matches!(request.state, RequestState::Tasks) {
 					return None;
 				}
+				request.finish_phase("batch_wait_ms");
 				request.state = RequestState::TasksPending;
 				Some(id.clone())
 			})
