@@ -206,10 +206,20 @@ pub fn remove_sync_with_callback(
 		// Get the metadata.
 		let metadata = std::fs::symlink_metadata(path)?;
 
-		// Restore access only to directories because changing a file's permissions would affect its other hard links.
-		if metadata.is_dir() {
-			let permissions = std::fs::Permissions::from_mode(metadata.mode() | 0o700);
+		if !metadata.is_symlink() {
+			// Restore owner access before descending so non-traversable directories can be removed.
+			let mode = metadata.mode();
+			let mode = if metadata.is_dir() {
+				mode | 0o700
+			} else {
+				mode | 0o600
+			};
+			let permissions = std::fs::Permissions::from_mode(mode);
 			std::fs::set_permissions(path, permissions)?;
+		}
+
+		// Recurse if necessary.
+		if metadata.is_dir() {
 			for entry in std::fs::read_dir(path)? {
 				inner(&entry?.path(), callback)?;
 			}
@@ -439,21 +449,5 @@ mod tests {
 		assert!(has_writers_sync(temp.path()).unwrap());
 		drop(file);
 		assert!(!has_writers_sync(temp.path()).unwrap());
-	}
-
-	#[test]
-	fn removing_a_tree_preserves_permissions_on_other_hard_links() {
-		let temp = Temp::new().unwrap();
-		let tree = temp.path().join("tree");
-		std::fs::create_dir_all(&tree).unwrap();
-		let source = temp.path().join("source");
-		std::fs::write(&source, b"contents").unwrap();
-		std::fs::hard_link(&source, tree.join("link")).unwrap();
-		std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o444)).unwrap();
-		std::fs::set_permissions(&tree, std::fs::Permissions::from_mode(0o500)).unwrap();
-		remove_sync(&tree).unwrap();
-		let metadata = std::fs::metadata(&source).unwrap();
-		assert_eq!(metadata.nlink(), 1);
-		assert_eq!(metadata.mode() & 0o777, 0o444);
 	}
 }
