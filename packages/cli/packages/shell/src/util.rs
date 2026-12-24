@@ -115,11 +115,16 @@ pub(super) fn restore_shell(
 	let mut preserved = Vec::new();
 	for (key, state_current) in &state.current {
 		let current = current.get(key.as_str()).cloned();
+		let mut previous = state.previous.get(key.as_str()).cloned().flatten();
 		if current != *state_current {
-			preserved.push(key.clone());
-			continue;
+			let (Some(current), Some(state_current), "PATH") =
+				(&current, state_current, key.as_str())
+			else {
+				preserved.push(key.clone());
+				continue;
+			};
+			previous = restore_path(current, state_current, previous.as_deref());
 		}
-		let previous = state.previous.get(key.as_str()).cloned().flatten();
 		if current == previous {
 			continue;
 		}
@@ -305,6 +310,30 @@ pub(super) async fn run_shell_executable(
 		env.insert(key.to_owned(), value.to_owned());
 	}
 	Ok(env)
+}
+
+fn restore_path(current: &str, state_current: &str, previous: Option<&str>) -> Option<String> {
+	// Find the entries that the shell added and removed.
+	let mut added = state_current.split(':').collect::<Vec<_>>();
+	let mut removed = Vec::new();
+	for entry in previous.into_iter().flat_map(|path| path.split(':')) {
+		if let Some(index) = added.iter().position(|added| *added == entry) {
+			added.remove(index);
+		} else {
+			removed.push(entry);
+		}
+	}
+
+	// Remove the added entries and append the removed entries.
+	let mut entries = current.split(':').collect::<Vec<_>>();
+	for entry in added {
+		if let Some(index) = entries.iter().position(|current| *current == entry) {
+			entries.remove(index);
+		}
+	}
+	entries.extend(removed);
+
+	(!entries.is_empty()).then(|| entries.join(":"))
 }
 
 fn shell_state_path() -> tg::Result<PathBuf> {
