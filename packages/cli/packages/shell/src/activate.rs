@@ -1,5 +1,8 @@
 use {
-	crate::{Kind, util::State},
+	crate::{
+		Kind,
+		util::{self, Mutation, State},
+	},
 	std::collections::BTreeMap,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
@@ -9,6 +12,7 @@ use {
 /// Activate a shell environment.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// Set or reload the base environment used between shell activations.
 	#[usage(long)]
 	pub permanent: bool,
 
@@ -20,40 +24,67 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let mut output = String::new();
-
+	// Restore the environment beneath the active shell.
+	let active = util::load_shell_state(util::STATE)?;
 	let mut current = std::env::vars().collect::<BTreeMap<_, _>>();
-
-	if let Some(deactivate) = crate::util::deactivate_shell()? {
-		let code = crate::util::create_shell_code(args.shell, &deactivate.mutations);
-		output.push_str(&code);
-		crate::util::apply_shell_mutations(&mut current, &deactivate.mutations);
-		crate::util::print_shell_preserved_variable_messages(&deactivate.preserved);
+	let mut mutations = Vec::new();
+	if let Some(active) = &active {
+		mutations = util::restore_shell(active, &mut current);
 	}
 
-	let path = crate::util::build_shell_executable(cli, &args.reference).await?;
-	let env = crate::util::run_shell_executable(&path, &current).await?;
-	let (activate, previous, current) = crate::util::create_shell_mutations(&current, &env);
-	let code = crate::util::create_shell_code(args.shell, &activate);
-	output.push_str(&code);
-
-	if args.permanent {
-		let code = crate::util::create_shell_state_code(args.shell, None);
-		output.push_str(&code);
+	// Replace the base before reapplying the current directory's shell.
+	let mut base = None;
+	let next = if args.permanent {
+		if let Some(base) = util::load_shell_state(util::BASE)? {
+			mutations.extend(util::restore_shell(&base, &mut current));
+		}
+		let (changes, state) = activate(cli, &current, args.reference, false).await?;
+		util::apply_shell_mutations(&mut current, &changes);
+		mutations.extend(changes);
+		base = Some(state);
+		if active.is_some_and(|state| state.directory) {
+			crate::directory::update::reference(cli)?.map(|reference| (reference, true))
+		} else {
+			None
+		}
 	} else {
-		let path = crate::util::shell_state_path()?;
-		let state = State {
-			current,
-			directory: false,
-			previous,
-			reference: args.reference.clone(),
-		};
-		crate::util::write_shell_state(&path, &state)?;
-		let code = crate::util::create_shell_state_code(args.shell, Some(&path));
-		output.push_str(&code);
+		Some((args.reference, false))
+	};
+
+	// Apply the temporary shell.
+	if let Some((reference, directory)) = next {
+		let (changes, state) = activate(cli, &current, reference, directory).await?;
+		mutations.extend(changes);
+		mutations.push(util::save_shell_state(util::STATE, &state)?);
+	} else if std::env::var_os(util::STATE).is_some() {
+		mutations.push(Mutation::Unset {
+			key: util::STATE.to_owned(),
+		});
+	}
+	if let Some(base) = base {
+		mutations.push(util::save_shell_state(util::BASE, &base)?);
 	}
 
-	print!("{output}");
+	let code = util::create_shell_code(args.shell, &mutations);
+	print!("{code}");
 
 	Ok(())
+}
+
+pub(super) async fn activate(
+	cli: &mut Cli,
+	env: &BTreeMap<String, String>,
+	reference: tg::Reference,
+	directory: bool,
+) -> tg::Result<(Vec<Mutation>, State)> {
+	let path = util::build_shell_executable(cli, &reference).await?;
+	let target = util::run_shell_executable(&path, env).await?;
+	let (mutations, previous, current) = util::create_shell_mutations(env, &target);
+	let state = State {
+		current,
+		directory,
+		previous,
+		reference,
+	};
+	Ok((mutations, state))
 }

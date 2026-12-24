@@ -1,5 +1,8 @@
 use {
-	crate::{Kind, util::State},
+	crate::{
+		Kind,
+		util::{self, Mutation},
+	},
 	std::collections::BTreeMap,
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
@@ -14,75 +17,55 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	let reference = reference(cli)?;
+	let state = util::load_shell_state(util::STATE)?;
+	let active = state
+		.as_ref()
+		.filter(|state| state.directory)
+		.map(|state| &state.reference);
+	if active == reference.as_ref() {
+		return Ok(());
+	}
+
+	// Restore the base environment before switching directories.
+	let mut current = std::env::vars().collect::<BTreeMap<_, _>>();
+	let mut mutations = Vec::new();
+	if let Some(state) = &state {
+		mutations = util::restore_shell(state, &mut current);
+	}
+
+	// Activate the new directory or clear the previous one.
+	if let Some(reference) = reference {
+		let (changes, state) = crate::activate::activate(cli, &current, reference, true).await?;
+		mutations.extend(changes);
+		mutations.push(util::save_shell_state(util::STATE, &state)?);
+		cli.print_info_message(&format!("activated {}", state.reference.node()));
+	} else if let Some(active) = active {
+		mutations.push(Mutation::Unset {
+			key: util::STATE.to_owned(),
+		});
+		cli.print_info_message(&format!("deactivated {active}"));
+	}
+	let code = util::create_shell_code(args.shell, &mutations);
+	print!("{code}");
+
+	Ok(())
+}
+
+pub(crate) fn reference(cli: &Cli) -> tg::Result<Option<tg::Reference>> {
 	let path = std::env::current_dir()
 		.map_err(|error| tg::error!(!error, "failed to get the current directory"))?;
 	let path = std::fs::canonicalize(path)
 		.map_err(|error| tg::error!(!error, "failed to canonicalize the current directory"))?;
-	let directory = crate::util::get_shell_directory(cli, &path);
-	let shell_state_path = std::env::var("TANGRAM_SHELL_STATE").ok();
-	let state = shell_state_path
-		.as_deref()
-		.map(crate::util::load_shell_state)
-		.transpose()?
-		.flatten();
-	let mut current = std::env::vars().collect::<BTreeMap<_, _>>();
-	let mut output = String::new();
-
-	let Some((directory_path, desired)) = directory else {
-		if state.as_ref().is_some_and(|state| state.directory) {
-			let deactivate = crate::util::deactivate_shell()?
-				.ok_or_else(|| tg::error!("expected an active shell environment"))?;
-			let code = crate::util::create_shell_code(args.shell, &deactivate.mutations);
-			output.push_str(&code);
-			let code = crate::util::create_shell_state_code(args.shell, None);
-			output.push_str(&code);
-			print!("{output}");
-			cli.print_info_message(&format!("deactivated {}", deactivate.reference));
-			crate::util::print_shell_preserved_variable_messages(&deactivate.preserved);
-		}
-		return Ok(());
+	let Some((directory, desired)) = util::get_shell_directory(cli, &path) else {
+		return Ok(None);
 	};
-	let directory = directory_path
+	let directory = directory
 		.to_str()
-		.ok_or_else(|| tg::error!("the directory path is not valid UTF-8"))?
-		.to_owned();
+		.ok_or_else(|| tg::error!("the directory path is not valid UTF-8"))?;
 	let reference = format!("{directory}#{}", desired.export)
 		.parse::<tg::Reference>()
 		.map_err(|error| tg::error!(!error, "failed to parse the shell directory reference"))?;
 
-	if state
-		.as_ref()
-		.is_some_and(|state| state.directory && state.reference == reference)
-	{
-		return Ok(());
-	}
-
-	if state.is_some() {
-		let deactivate = crate::util::deactivate_shell()?
-			.ok_or_else(|| tg::error!("expected an active shell environment"))?;
-		let code = crate::util::create_shell_code(args.shell, &deactivate.mutations);
-		output.push_str(&code);
-		crate::util::apply_shell_mutations(&mut current, &deactivate.mutations);
-		crate::util::print_shell_preserved_variable_messages(&deactivate.preserved);
-	}
-
-	let path = crate::util::build_shell_executable(cli, &reference).await?;
-	let env = crate::util::run_shell_executable(&path, &current).await?;
-	let (activate, previous, current) = crate::util::create_shell_mutations(&current, &env);
-	let code = crate::util::create_shell_code(args.shell, &activate);
-	output.push_str(&code);
-	let state_path = crate::util::shell_state_path()?;
-	let state = State {
-		current,
-		directory: true,
-		previous,
-		reference: reference.clone(),
-	};
-	crate::util::write_shell_state(&state_path, &state)?;
-	let code = crate::util::create_shell_state_code(args.shell, Some(&state_path));
-	output.push_str(&code);
-	print!("{output}");
-	cli.print_info_message(&format!("activated {directory}"));
-
-	Ok(())
+	Ok(Some(reference))
 }

@@ -3,12 +3,17 @@ use {
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		fmt::Write as _,
+		io::Write as _,
+		os::unix::fs::OpenOptionsExt as _,
 		path::{Path, PathBuf},
 		process::Stdio,
 	},
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 };
+
+pub(super) const BASE: &str = "TANGRAM_SHELL_BASE";
+pub(super) const STATE: &str = "TANGRAM_SHELL_STATE";
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct State {
@@ -28,13 +33,6 @@ pub struct State {
 pub enum Mutation {
 	Set { key: String, value: String },
 	Unset { key: String },
-}
-
-#[derive(Clone, Debug)]
-pub struct DeactivateShellOutput {
-	pub mutations: Vec<Mutation>,
-	pub preserved: Vec<String>,
-	pub reference: tg::Reference,
 }
 
 pub(super) fn get_shell_directory(
@@ -60,27 +58,11 @@ pub(super) fn get_shell_directory(
 	Some(directory)
 }
 
-pub(super) fn shell_state_path() -> tg::Result<PathBuf> {
-	let path = std::env::var_os("XDG_STATE_HOME")
-		.map(PathBuf::from)
-		.or_else(|| {
-			let path = std::env::home_dir()?.join(".local/state");
-			Some(path)
-		})
-		.ok_or_else(|| tg::error!("failed to get the home directory, set XDG_STATE_HOME"))?
-		.join("tangram/shell/state");
-	std::fs::create_dir_all(&path)
-		.map_err(|error| tg::error!(!error, "failed to create the state directory"))?;
-	let bytes = rand::random::<[u8; 10]>();
-	let bytes = tg::id::ENCODING.encode(&bytes);
-	let name = format!("{bytes}.json");
-	let path = path.join(name);
-	Ok(path)
-}
-
-pub(super) fn load_shell_state(path: impl AsRef<Path>) -> tg::Result<Option<State>> {
-	let path = path.as_ref();
-	let state = match std::fs::read_to_string(path) {
+pub(super) fn load_shell_state(key: &str) -> tg::Result<Option<State>> {
+	let Some(path) = std::env::var_os(key).map(PathBuf::from) else {
+		return Ok(None);
+	};
+	let state = match std::fs::read_to_string(&path) {
 		Ok(state) => state,
 		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
 			return Ok(None);
@@ -99,26 +81,36 @@ pub(super) fn load_shell_state(path: impl AsRef<Path>) -> tg::Result<Option<Stat
 	Ok(Some(state))
 }
 
-pub(super) fn write_shell_state(path: &Path, state: &State) -> tg::Result<()> {
+pub(super) fn save_shell_state(key: &str, state: &State) -> tg::Result<Mutation> {
+	let path = shell_state_path()?;
 	let json = serde_json::to_vec_pretty(state)
 		.map_err(|error| tg::error!(!error, "failed to serialize the shell state"))?;
 	let temporary = path.with_extension("json.tmp");
-	std::fs::write(&temporary, json)
-		.map_err(|error| tg::error!(!error, "failed to write the shell state file"))?;
-	std::fs::rename(&temporary, path)
+	let mut file = std::fs::OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.mode(0o600)
+		.open(&temporary)
+		.map_err(|error| tg::error!(!error, "failed to create the shell state file"))?;
+	file.write_all(&json)
+		.map_err(|error| tg::error!(!error, "failed to write the shell state"))?;
+	std::fs::rename(&temporary, &path)
 		.map_err(|error| tg::error!(!error, "failed to commit the shell state file"))?;
-	Ok(())
+	let value = path
+		.into_os_string()
+		.into_string()
+		.map_err(|_| tg::error!("the shell state path is not valid UTF-8"))?;
+	let mutation = Mutation::Set {
+		key: key.to_owned(),
+		value,
+	};
+	Ok(mutation)
 }
 
-pub(super) fn deactivate_shell() -> tg::Result<Option<DeactivateShellOutput>> {
-	let shell_state_path = std::env::var("TANGRAM_SHELL_STATE").ok();
-	let Some(path) = shell_state_path.as_deref() else {
-		return Ok(None);
-	};
-	let Some(state) = load_shell_state(path)? else {
-		return Ok(None);
-	};
-	let current = std::env::vars().collect::<BTreeMap<_, _>>();
+pub(super) fn restore_shell(
+	state: &State,
+	current: &mut BTreeMap<String, String>,
+) -> Vec<Mutation> {
 	let mut mutations = Vec::new();
 	let mut preserved = Vec::new();
 	for (key, state_current) in &state.current {
@@ -143,22 +135,15 @@ pub(super) fn deactivate_shell() -> tg::Result<Option<DeactivateShellOutput>> {
 			},
 		}
 	}
-	let deactivate = DeactivateShellOutput {
-		mutations,
-		preserved,
-		reference: state.reference,
-	};
-	Ok(Some(deactivate))
-}
-
-pub(super) fn print_shell_preserved_variable_messages(keys: &[String]) {
-	if keys.is_empty() {
-		return;
+	if !preserved.is_empty() {
+		Cli::print_warning_message(&format!(
+			"preserved environment variables: {}.",
+			preserved.join(", ")
+		));
 	}
-	Cli::print_warning_message(&format!(
-		"preserved environment variables: {}.",
-		keys.join(", ")
-	));
+	apply_shell_mutations(current, &mutations);
+
+	mutations
 }
 
 pub(super) fn create_shell_mutations(
@@ -237,31 +222,6 @@ pub(super) fn create_shell_code(shell: super::Kind, mutations: &[Mutation]) -> S
 	output
 }
 
-pub(super) fn create_shell_state_code(shell: super::Kind, path: Option<&Path>) -> String {
-	match path {
-		Some(path) => {
-			let path = path.to_str().unwrap();
-			let path = quote(shell, path);
-			match shell {
-				super::Kind::Bash | super::Kind::Zsh => {
-					format!("export TANGRAM_SHELL_STATE={path}\n")
-				},
-				super::Kind::Fish => {
-					format!("set -gx TANGRAM_SHELL_STATE {path}\n")
-				},
-				super::Kind::Nu => {
-					format!("load-env {{ TANGRAM_SHELL_STATE: {path} }}\n")
-				},
-			}
-		},
-		None => match shell {
-			super::Kind::Bash | super::Kind::Zsh => "unset TANGRAM_SHELL_STATE\n".to_owned(),
-			super::Kind::Fish => "set -e TANGRAM_SHELL_STATE\n".to_owned(),
-			super::Kind::Nu => "hide-env TANGRAM_SHELL_STATE\n".to_owned(),
-		},
-	}
-}
-
 pub(super) fn apply_shell_mutations(env: &mut BTreeMap<String, String>, mutations: &[Mutation]) {
 	for mutation in mutations {
 		match mutation {
@@ -302,7 +262,8 @@ pub(super) async fn run_shell_executable(
 		.arg("-0")
 		.env_clear()
 		.envs(current)
-		.env_remove("TANGRAM_SHELL_STATE")
+		.env_remove(BASE)
+		.env_remove(STATE)
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::inherit())
@@ -346,6 +307,24 @@ pub(super) async fn run_shell_executable(
 	Ok(env)
 }
 
+fn shell_state_path() -> tg::Result<PathBuf> {
+	let path = std::env::var_os("XDG_STATE_HOME")
+		.map(PathBuf::from)
+		.or_else(|| {
+			let path = std::env::home_dir()?.join(".local/state");
+			Some(path)
+		})
+		.ok_or_else(|| tg::error!("failed to get the home directory, set XDG_STATE_HOME"))?
+		.join("tangram/shell/state");
+	std::fs::create_dir_all(&path)
+		.map_err(|error| tg::error!(!error, "failed to create the state directory"))?;
+	let bytes = rand::random::<[u8; 10]>();
+	let bytes = tg::id::ENCODING.encode(&bytes);
+	let name = format!("{bytes}.json");
+	let path = path.join(name);
+	Ok(path)
+}
+
 fn ignored(key: &str) -> bool {
 	matches!(
 		key,
@@ -353,7 +332,8 @@ fn ignored(key: &str) -> bool {
 			| "PPID"
 			| "PWD"
 			| "SHLVL"
-			| "TANGRAM_SHELL_STATE"
+			| BASE
+			| STATE
 			| "TANGRAM_CONFIG"
 			| "TANGRAM_DIRECTORY"
 			| "TANGRAM_OUTPUT"

@@ -50,19 +50,19 @@ def __tg_shell_expand_reference [reference] {
 	$"($path)#($export)"
 }
 
-def --env "tg shell activate" [reference, --base] {
+def --env "tg shell activate" [reference, --permanent] {
 	let reference = (__tg_shell_expand_reference $reference)
-	if $base {
-		__tg_shell_eval shell activate nu '--base' $reference
+	if $permanent {
+		__tg_shell_eval shell activate nu '--permanent' $reference
 		return
 	}
 	__tg_shell_eval shell activate nu $reference
 }
 
-def --env "tangram shell activate" [reference, --base] {
+def --env "tangram shell activate" [reference, --permanent] {
 	let reference = (__tg_shell_expand_reference $reference)
-	if $base {
-		__tg_shell_eval shell activate nu '--base' $reference
+	if $permanent {
+		__tg_shell_eval shell activate nu '--permanent' $reference
 		return
 	}
 	__tg_shell_eval shell activate nu $reference

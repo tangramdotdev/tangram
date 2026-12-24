@@ -1,4 +1,12 @@
-use {crate::Kind, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	crate::{
+		Kind,
+		util::{self, Mutation},
+	},
+	tangram_cli_core::Cli,
+	tangram_client::prelude::*,
+	usage_rs as usage,
+};
 
 /// Deactivate the shell environment.
 #[derive(Clone, Debug, usage::Args)]
@@ -8,52 +16,30 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let path = std::env::current_dir()
-		.map_err(|error| tg::error!(!error, "failed to get the current directory"))?;
-	let path = std::fs::canonicalize(path)
-		.map_err(|error| tg::error!(!error, "failed to canonicalize the current directory"))?;
-	let directory = crate::util::get_shell_directory(cli, &path);
-	if directory.is_some() {
-		let error = tg::error!("cannot deactivate the current directory's shell environment");
-		return Err(error);
+	let state = util::load_shell_state(util::STATE)?;
+	if crate::directory::update::reference(cli)?.is_some()
+		|| state.as_ref().is_some_and(|state| state.directory)
+	{
+		return Err(tg::error!(
+			"cannot deactivate the current directory's shell environment"
+		));
 	}
-
-	let shell_state_path = std::env::var("TANGRAM_SHELL_STATE").ok();
-	let has_state_env = shell_state_path.is_some();
-	let state = shell_state_path
-		.as_deref()
-		.map(crate::util::load_shell_state)
-		.transpose()?
-		.flatten();
-	let Some(state) = state else {
-		if has_state_env {
-			let code = crate::util::create_shell_state_code(args.shell, None);
-			print!("{code}");
-		}
+	if std::env::var_os(util::STATE).is_none() {
 		return Ok(());
-	};
-	if state.directory {
-		let error = tg::error!("cannot deactivate the current directory's shell environment");
-		return Err(error);
 	}
-
-	let deactivate_output = crate::util::deactivate_shell()?;
-	let Some(deactivate_output) = deactivate_output else {
-		if has_state_env {
-			let code = crate::util::create_shell_state_code(args.shell, None);
-			print!("{code}");
-		}
-		return Ok(());
+	let mut mutations = if let Some(state) = state {
+		let mut current = std::env::vars().collect();
+		let mutations = util::restore_shell(&state, &mut current);
+		cli.print_info_message(&format!("deactivated {}", state.reference));
+		mutations
+	} else {
+		Vec::new()
 	};
-	let mut output = String::new();
-	let code = crate::util::create_shell_code(args.shell, &deactivate_output.mutations);
-	output.push_str(&code);
-	let code = crate::util::create_shell_state_code(args.shell, None);
-	output.push_str(&code);
-	print!("{output}");
-
-	cli.print_info_message(&format!("deactivated {}", deactivate_output.reference));
-	crate::util::print_shell_preserved_variable_messages(&deactivate_output.preserved);
+	mutations.push(Mutation::Unset {
+		key: util::STATE.to_owned(),
+	});
+	let code = util::create_shell_code(args.shell, &mutations);
+	print!("{code}");
 
 	Ok(())
 }
