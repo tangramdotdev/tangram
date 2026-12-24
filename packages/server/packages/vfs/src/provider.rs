@@ -2540,6 +2540,7 @@ impl Provider {
 		graph: Option<&tg::graph::Id>,
 		transaction: Option<&Transaction<'_>>,
 	) -> std::io::Result<()> {
+		let mut ids = Vec::new();
 		for dependency in dependencies.values() {
 			let Some(dependency) = self.file_dependency_artifact(
 				&artifact.authority,
@@ -2551,8 +2552,27 @@ impl Provider {
 				continue;
 			};
 			self.register_dependency(source, &dependency);
+			ids.push(dependency.id);
 		}
+		self.cache_file_dependencies(artifact, &ids);
 		Ok(())
+	}
+
+	// Keep permissions for the file's dependencies after the kernel forgets the file's inode.
+	fn cache_file_dependencies(&self, artifact: &ArtifactState, dependencies: &[tg::artifact::Id]) {
+		if dependencies.is_empty() {
+			return;
+		}
+		let Some(principal) = self.principal.lock().unwrap().clone() else {
+			return;
+		};
+		let Some(expires_at) =
+			self.authority_expiration(&artifact.authority, self.server.clock.unix_timestamp())
+		else {
+			return;
+		};
+		self.server
+			.cache_dependency_permissions(&principal, dependencies, Some(expires_at));
 	}
 
 	fn register_dependency(&self, source: u64, dependency: &ArtifactState) {
@@ -4464,12 +4484,6 @@ impl Drop for PendingNodes<'_> {
 }
 
 impl tangram_server_vfs_core::Provider for Weak {
-	fn cache_subtree(&self, id: &tg::object::Id, expires_at: i64) {
-		if let Some(provider) = self.upgrade() {
-			provider.insert_expiration(id, expires_at);
-		}
-	}
-
 	fn set_principal(&self, principal: tg::Principal) {
 		if let Some(provider) = self.upgrade() {
 			provider.set_principal(principal);

@@ -12,7 +12,7 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
-	tangram_server_core::{Session, fs::Filesystem},
+	tangram_server_core::{Session, fs::Filesystem, verify},
 	tangram_util::read::InspectReader,
 };
 
@@ -79,11 +79,14 @@ impl Component {
 					.map_err(
 						|error| tg::error!(!error, artifact = %artifact_id, "failed to ensure the artifact is available"),
 					);
-				if let Err(error) = result {
-					tracing::warn!(error = %error.trace());
-					progress.error(error);
-					return;
-				}
+				let authorization = match result {
+					Ok(output) => output,
+					Err(error) => {
+						tracing::warn!(error = %error.trace());
+						progress.error(error);
+						return;
+					},
+				};
 
 				progress.spinner("checkout", "checkout");
 				progress.start(
@@ -106,6 +109,7 @@ impl Component {
 					&filesystem,
 					artifact_id,
 					arg,
+					&authorization,
 					&progress,
 				))
 				.catch_unwind()
@@ -143,25 +147,23 @@ impl Component {
 		session: &Session,
 		artifact: &tg::node::Arg<tg::artifact::Id>,
 		progress: &tg::progress::Handle<tg::checkout::Output>,
-	) -> tg::Result<()> {
+	) -> tg::Result<verify::Output> {
 		let permissions = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::SUBTREE,
 		);
 		let storage = tg::storage::Set::Object(
 			tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE,
 		);
-		if session
+		let output = session
 			.verify(
-				tangram_server_core::verify::Arg::new(artifact.clone())
+				verify::Arg::new(artifact.clone())
 					.required(permissions)
 					.storage(storage),
 			)
 			.await?
-			.check_exhaustion()?
-			.outcome
-			== tangram_server_core::authorization::Outcome::Satisfied
-		{
-			return Ok(());
+			.check_exhaustion()?;
+		if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
+			return Ok(output);
 		}
 
 		// Pull from the default remote when it is configured.
@@ -180,7 +182,12 @@ impl Component {
 			while let Some(event) = stream.try_next().await? {
 				if event.is_output() {
 					progress.finish_all();
-					return Ok(());
+					let arg = verify::Arg::new(artifact.clone())
+						.optional(permissions)
+						.search(false)
+						.syncs(false);
+					let output = session.verify(arg).await?;
+					return Ok(output);
 				}
 				progress.forward(Ok(event));
 			}
@@ -197,6 +204,7 @@ impl Component {
 		filesystem: &Filesystem,
 		artifact: tg::artifact::Id,
 		arg: tg::checkout::Arg,
+		authorization: &verify::Output,
 		progress: &tg::progress::Handle<tg::checkout::Output>,
 	) -> tg::Result<tg::checkout::Output> {
 		// Get the path.
@@ -211,7 +219,7 @@ impl Component {
 		}
 
 		// Checkout.
-		let path = Task::spawn_blocking({
+		let (path, dependencies) = Task::spawn_blocking({
 			let component = self.clone();
 			let filesystem = filesystem.clone();
 			let session = session.clone();
@@ -287,21 +295,39 @@ impl Component {
 					Self::checkout_write_lock(&filesystem, &state)
 						.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
 
-					Ok::<_, tg::Error>(())
+					Ok::<_, tg::Error>(state.visited.into_iter().collect::<Vec<_>>())
 				};
 
 				// Remove the output if checkout failed.
-				if let Err(error) = checkout() {
+				let dependencies = checkout().inspect_err(|_| {
 					filesystem.remove(&path).ok();
-					return Err(error);
-				}
+				})?;
 
-				Ok::<_, tg::Error>(path)
+				Ok::<_, tg::Error>((path, dependencies))
 			}
 		})
 		.wait()
 		.await
 		.map_err(|error| tg::error!(!error, "the checkout task panicked"))??;
+
+		// Cache the dependencies for the sandbox that will open them, or the caller on the host.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		if !dependencies.is_empty() && authorization.permissions.contains(subtree) {
+			let principal = session
+				.server
+				.try_get_request_origin_sandbox(session.context.origin)?
+				.map_or_else(
+					|| session.context.principal.clone(),
+					|sandbox| tg::Principal::Sandbox(sandbox.id.clone()),
+				);
+			session.server.cache_dependency_permissions(
+				&principal,
+				&dependencies,
+				authorization.expires_at,
+			);
+		}
 
 		let output = tg::checkout::Output { paths: vec![path] };
 
@@ -316,6 +342,8 @@ impl Component {
 		item: &Item,
 	) -> tg::Result<()> {
 		if !state.arg.dependencies {
+			// Remember the dependency even when the caller only wants a copy of the file.
+			state.visited.insert(item.id.clone());
 			return Ok(());
 		}
 

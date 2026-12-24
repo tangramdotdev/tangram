@@ -912,6 +912,16 @@ impl tangram_server_core::verify::Component for Component {
 	fn close_cache(&self) {
 		self.cache.close();
 	}
+	fn cache_dependency_permissions(
+		&self,
+		principal: &tg::Principal,
+		dependencies: &[tg::artifact::Id],
+		expires_at: i64,
+		now: i64,
+	) {
+		self.cache
+			.insert_dependencies(principal, dependencies, expires_at, now);
+	}
 	fn cache_permissions(
 		&self,
 		key: tangram_cache::permission::Key,

@@ -266,6 +266,54 @@ impl Cache {
 		Ok(entries)
 	}
 
+	pub fn insert_dependencies(
+		&self,
+		principal: &tg::Principal,
+		dependencies: &[tg::artifact::Id],
+		expires_at: i64,
+		now: i64,
+	) {
+		debug_assert!(!self.shared());
+		if expires_at <= now {
+			return;
+		}
+
+		// Limit the time a large checkout holds the cache lock.
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for batch in dependencies.chunks(64) {
+			let mut entries = self.entries.lock().unwrap();
+			let mut resources = entries.by_principal.get(principal);
+			for dependency in batch {
+				let resource: &tg::Id = dependency;
+				let covered = resources
+					.and_then(|resources| resources.get(resource))
+					.is_some_and(|resource| {
+						resource.entries.iter().any(|entry| {
+							entry.sync.is_none()
+								&& entry.expires_at >= expires_at
+								&& entry.permissions == [subtree]
+						})
+					});
+				if covered {
+					continue;
+				}
+				let key = Key {
+					principal: principal.clone(),
+					resource: resource.clone(),
+				};
+				let entry = Entry {
+					expires_at,
+					permissions: vec![subtree],
+					sync: None,
+				};
+				entries.insert(&key, entry, None, now);
+				resources = entries.by_principal.get(principal);
+			}
+		}
+	}
+
 	pub async fn insert(&self, key: Key, entry: Entry, parent: Option<tg::object::Id>, now: i64) {
 		if entry.expires_at <= now || entry.permissions.is_empty() {
 			return;
@@ -364,6 +412,45 @@ mod tests {
 		tangram_cache::permission::Sync,
 		tangram_client::prelude::*,
 	};
+
+	#[test]
+	fn repeated_dependency_batches_preserve_the_longest_expiration() {
+		let cache = Cache::new(100);
+		let principal = tg::Principal::Sandbox(tg::sandbox::Id::new());
+		let dependencies = (0u8..100)
+			.map(|index| tg::artifact::Id::from(tg::file::Id::new(&[index])))
+			.collect::<Vec<_>>();
+		let key = Key {
+			principal: principal.clone(),
+			resource: dependencies.last().unwrap().clone().into(),
+		};
+		cache.insert_dependencies(&principal, &dependencies, 10, 0);
+		cache.insert_dependencies(&principal, &dependencies, 5, 1);
+		cache.insert_dependencies(&principal, &dependencies, 10, 2);
+		assert_eq!(cache.get(&key, 6).len(), 1);
+		cache.insert_dependencies(&principal, &dependencies, 20, 7);
+		assert_eq!(cache.get(&key, 10)[0].expires_at, 20);
+		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
+		cache.insert_dependencies(&principal, &dependencies, 20, 20);
+		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
+	}
+
+	#[test]
+	fn dependency_permissions_are_restored_after_eviction() {
+		let cache = Cache::new(1);
+		let principal = tg::Principal::Sandbox(tg::sandbox::Id::new());
+		let first = tg::artifact::Id::from(tg::file::Id::new(b"first"));
+		let second = tg::artifact::Id::from(tg::file::Id::new(b"second"));
+		let key = Key {
+			principal: principal.clone(),
+			resource: first.clone().into(),
+		};
+		cache.insert_dependencies(&principal, std::slice::from_ref(&first), 10, 0);
+		cache.insert_dependencies(&principal, &[second], 20, 0);
+		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
+		cache.insert_dependencies(&principal, &[first], 30, 1);
+		assert_eq!(cache.get(&key, 1)[0].expires_at, 30);
+	}
 
 	#[tokio::test]
 	async fn ancestors_follow_the_first_parent_for_each_principal() {

@@ -87,6 +87,28 @@ impl Server {
 			.saturating_add_unsigned(time_to_live.as_secs())
 	}
 
+	// Checkouts require a local cache, so their dependency permissions can be cached synchronously.
+	pub fn cache_dependency_permissions(
+		&self,
+		principal: &tg::Principal,
+		dependencies: &[tg::artifact::Id],
+		expires_at: Option<i64>,
+	) {
+		let config = &self.config.verification.permissions;
+		if !config.objects || dependencies.is_empty() {
+			return;
+		}
+		let now = self.clock.unix_timestamp();
+		let end = now.saturating_add_unsigned(config.cache.time_to_live.as_secs());
+		let expires_at = expires_at.map_or(end, |time| time.min(end));
+		self.components.verify.cache_dependency_permissions(
+			principal,
+			dependencies,
+			expires_at,
+			now,
+		);
+	}
+
 	pub async fn cache_permissions(&self, principal: &tg::Principal, mut arg: Arg<'_>) {
 		// Keep syncs so reads can still wait for storage.
 		if arg.sync.is_none() {

@@ -57,7 +57,7 @@ impl Component {
 
 		// Allow the sandbox to load the checked out artifacts through its virtual store.
 		if let Destination::Store(origin) = destination
-			&& let Some(provider) = session.server.try_get_store_provider(origin)?
+			&& session.server.try_get_store_provider(origin)?.is_some()
 		{
 			let sandbox = session
 				.server
@@ -73,17 +73,8 @@ impl Component {
 				let outputs = session.verify_batch(args).await?;
 				for (artifact, output) in std::iter::zip(artifacts, outputs) {
 					let resource = tg::Id::from(tg::object::Id::from(artifact.node.clone()));
-					let arg = cache::Arg::from_verification(resource.clone(), &output);
+					let arg = cache::Arg::from_verification(resource, &output);
 					session.server.cache_permissions(&principal, arg).await;
-					if output
-						.permissions
-						.contains(tg::authorization::Permission::Object(
-							tg::authorization::permission::object::Permission::Subtree,
-						)) {
-						let end = session.server.permission_expiration(&resource);
-						let expires_at = output.expires_at.map_or(end, |time| time.min(end));
-						provider.cache_subtree(&artifact.node.into(), expires_at);
-					}
 				}
 			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());

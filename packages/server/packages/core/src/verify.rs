@@ -50,6 +50,13 @@ pub struct Sync {
 pub trait Component: crate::Component {
 	fn start_cache(&self, server: &Server) -> Option<Task<()>>;
 	fn close_cache(&self);
+	fn cache_dependency_permissions(
+		&self,
+		principal: &tg::Principal,
+		dependencies: &[tg::artifact::Id],
+		expires_at: i64,
+		now: i64,
+	);
 	fn cache_permissions(
 		&self,
 		key: tangram_cache::permission::Key,
