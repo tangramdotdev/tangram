@@ -1,11 +1,11 @@
-use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {tangram_client::prelude::*, usage_rs as usage};
 
-pub mod activate;
+mod stack;
+mod util;
+
 pub mod completion;
-pub mod deactivate;
-pub mod directory;
+pub mod environment;
 pub mod integration;
-pub mod util;
 
 /// Manage shell integration.
 #[derive(Clone, Debug, usage::Args)]
@@ -16,10 +16,7 @@ pub struct Args {
 
 #[derive(Clone, Debug, usage::Subcommands)]
 pub enum Command {
-	Activate(self::activate::Args),
 	Completion(self::completion::Args),
-	Deactivate(self::deactivate::Args),
-	Directory(self::directory::Args),
 	Integration(self::integration::Args),
 }
 
@@ -32,22 +29,12 @@ pub enum Kind {
 }
 
 pub async fn run(
-	cli: &mut Cli,
 	args: Args,
 	completion: impl FnOnce(usage::complete::Shell) -> String,
 ) -> tg::Result<()> {
 	match args.command {
-		Command::Activate(args) => {
-			crate::activate::run(cli, args).await?;
-		},
 		Command::Completion(args) => {
 			crate::completion::run(args, completion);
-		},
-		Command::Deactivate(args) => {
-			crate::deactivate::run(cli, args).await?;
-		},
-		Command::Directory(args) => {
-			crate::directory::run(cli, args).await?;
 		},
 		Command::Integration(args) => {
 			crate::integration::run(args).await?;

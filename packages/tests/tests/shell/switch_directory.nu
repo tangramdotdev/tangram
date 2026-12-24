@@ -13,14 +13,15 @@ let path = artifact {
 	}
 }
 cd $path
-tg shell directory add a shell
-tg shell directory add b shell
+tg env directory add a shell
+tg env directory add b shell
 
 let output = ^bash -ec '
-	unset TANGRAM_SHELL_STATE BUILD_MODE PROMPT_COMMAND
+	unset TANGRAM_ENVIRONMENT_STATE BUILD_MODE PROMPT_COMMAND
 	export EDITOR=original
 	cd a
 	eval "$(tg shell integration bash)"
+	eval "$PROMPT_COMMAND"
 	echo "$EDITOR $BUILD_MODE"
 	cd ../b
 	eval "$PROMPT_COMMAND"

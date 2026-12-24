@@ -352,8 +352,6 @@ tested:
   the tests under `lsp/`.
 - `serve` (and `server run`) — the foreground daemon. Every test exercises it,
   because the `server spawn` helper starts a server.
-- `shell activate`, `shell deactivate`, and `shell integration` — these mutate
-  the host shell environment.
 - `self update` — it replaces the running binary.
 - `builtin` and the hidden `sandbox serve`/`container`/`seatbelt`/`vm`
   subcommands — platform plumbing exercised indirectly by every sandboxed run.

@@ -11,41 +11,26 @@ _tg_shell_eval() {
 	return 0
 }
 
-_tg_shell_activate() {
-	case "${1-}" in
-		bash|fish|nu|zsh)
-			_tg_shell_eval shell activate "$@"
-			;;
-		*)
-			_tg_shell_eval shell activate bash "$@"
-			;;
-	esac
-}
-
-_tg_shell_deactivate() {
-	case "${1-}" in
-		bash|fish|nu|zsh)
-			_tg_shell_eval shell deactivate "$1"
-			;;
-		*)
-			_tg_shell_eval shell deactivate bash
-			;;
-	esac
-}
-
 _tg_shell_update() {
-	_tg_shell_eval shell directory update bash
+	_tg_shell_eval environment directory update bash
 }
 
 _tg_shell_dispatch() {
-	if [[ "${1-}" == "shell" && "${2-}" == "activate" ]]; then
-		shift 2
-		_tg_shell_activate "$@"
-		return $?
-	fi
-	if [[ "${1-}" == "shell" && "${2-}" == "deactivate" ]]; then
-		_tg_shell_deactivate
-		return $?
+	if [[ "${1-}" == env || "${1-}" == environment ]]; then
+		case "${2-}" in
+			activate|deactivate|reload)
+				local action="$2" argument
+				for argument in "$@"; do
+					if [[ "$argument" == --help || "$argument" == -h ]]; then
+						command tangram "$@"
+						return $?
+					fi
+				done
+				shift 2
+				_tg_shell_eval environment "$action" --shell bash "$@"
+				return $?
+				;;
+		esac
 	fi
 	command tangram "$@"
 }
@@ -69,5 +54,3 @@ if [[ -n "${PROMPT_COMMAND:-}" ]]; then
 else
 	PROMPT_COMMAND="_tg_shell_update"
 fi
-
-_tg_shell_update

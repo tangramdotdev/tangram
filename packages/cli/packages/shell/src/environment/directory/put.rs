@@ -1,8 +1,16 @@
 use {std::path::PathBuf, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-/// Delete a shell directory.
+/// Activate an environment automatically in this directory and its descendants.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	#[usage(default = "env", index = 2)]
+	pub export: String,
+
+	/// Start from the host environment.
+	#[usage(long)]
+	pub no_inherit: bool,
+
+	#[usage(index = 1)]
 	pub path: PathBuf,
 }
 
@@ -24,27 +32,15 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		)
 	})?;
 	let mut config = cli.read_config_for_write()?;
-	let directories = config
-		.shell
-		.as_mut()
-		.and_then(|shell| shell.directories.as_mut())
-		.ok_or_else(|| {
-			tg::error!(
-				path = %args.path.display(),
-				"the shell directory is not configured"
-			)
-		})?;
-	let removed = directories.remove(&key).is_some();
-	let directories_empty = directories.is_empty();
-	if !removed {
-		return Err(tg::error!(
-			path = %args.path.display(),
-			"the shell directory is not configured"
-		));
-	}
-	if directories_empty {
-		config.shell = None;
-	}
+	let shell = config.shell.get_or_insert_default();
+	let directory = tangram_cli_core::config::ShellDirectory {
+		export: args.export,
+		no_inherit: args.no_inherit,
+	};
+	shell
+		.directories
+		.get_or_insert_default()
+		.insert(key, directory);
 	cli.write_config(&config)?;
 	Ok(())
 }

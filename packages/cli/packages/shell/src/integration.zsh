@@ -11,30 +11,8 @@ _tg_shell_eval() {
 	return 0
 }
 
-_tg_shell_activate() {
-	case "${1-}" in
-		bash|fish|nu|zsh)
-			_tg_shell_eval shell activate "$@"
-			;;
-		*)
-			_tg_shell_eval shell activate zsh "$@"
-			;;
-	esac
-}
-
-_tg_shell_deactivate() {
-	case "${1-}" in
-		bash|fish|nu|zsh)
-			_tg_shell_eval shell deactivate "$1"
-			;;
-		*)
-			_tg_shell_eval shell deactivate zsh
-			;;
-	esac
-}
-
 _tg_shell_update() {
-	_tg_shell_eval shell directory update zsh
+	_tg_shell_eval environment directory update zsh
 }
 
 _tg_shell_update_on_chpwd() {
@@ -56,14 +34,21 @@ _tg_shell_update_on_precmd() {
 }
 
 _tg_shell_dispatch() {
-	if [[ "${1-}" == "shell" && "${2-}" == "activate" ]]; then
-		shift 2
-		_tg_shell_activate "$@"
-		return $?
-	fi
-	if [[ "${1-}" == "shell" && "${2-}" == "deactivate" ]]; then
-		_tg_shell_deactivate
-		return $?
+	if [[ "${1-}" == env || "${1-}" == environment ]]; then
+		case "${2-}" in
+			activate|deactivate|reload)
+				local action="$2" argument
+				for argument in "$@"; do
+					if [[ "$argument" == --help || "$argument" == -h ]]; then
+						command tangram "$@"
+						return $?
+					fi
+				done
+				shift 2
+				_tg_shell_eval environment "$action" --shell zsh "$@"
+				return $?
+				;;
+		esac
 	fi
 	command tangram "$@"
 }
@@ -86,5 +71,3 @@ add-zsh-hook -D chpwd _tg_shell_update_on_chpwd >/dev/null 2>&1
 add-zsh-hook -D precmd _tg_shell_update_on_precmd >/dev/null 2>&1
 add-zsh-hook chpwd _tg_shell_update_on_chpwd
 add-zsh-hook precmd _tg_shell_update_on_precmd
-
-_tg_shell_update
