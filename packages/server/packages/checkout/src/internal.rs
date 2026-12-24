@@ -1295,13 +1295,11 @@ impl Component {
 		let dst = path;
 
 		// Attempt to hard link the file.
-		let hard_link_prohibited = if cfg!(target_os = "macos") {
-			dst.to_str()
+		let hard_link_prohibited = cfg!(target_os = "macos")
+			&& dst
+				.to_str()
 				.ok_or_else(|| tg::error!("invalid path"))?
-				.contains(".app/Contents")
-		} else {
-			false
-		};
+				.contains(".app/Contents");
 		if !hard_link_prohibited {
 			let result = std::fs::hard_link(src, dst);
 			if result.is_ok()

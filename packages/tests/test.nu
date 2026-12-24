@@ -112,16 +112,14 @@ def main [
 	# Build the Node.js client with the tangram that was on the path before the build's binaries were added to it.
 	let bootstrap_args = if $bootstrap { ['--bootstrap'] } else { [] }
 	if $node {
-		let client_profile = if $release { 'release' } else { 'dev' }
 		let client_build_args = if $tangram_path == null { ['--skip-extension-build'] } else { [] }
-		with-env { PATH: $path } { ^node packages/clients/javascript/build.ts --profile $client_profile ...$client_build_args ...$bootstrap_args }
+		with-env { PATH: $path } { ^node packages/clients/javascript/build.ts --profile $profile ...$client_build_args ...$bootstrap_args }
 	}
 
 	# Build the Python client with an installed Python 3.12 or later.
 	if $python {
-		let client_profile = if $release { 'release' } else { 'dev' }
 		let python_executable = $env.TANGRAM_PYTHON? | default 'python3'
-		with-env { PATH: $path } { ^$python_executable packages/clients/python/build.py --profile $client_profile ...$bootstrap_args }
+		with-env { PATH: $path } { ^$python_executable packages/clients/python/build.py --profile $profile ...$bootstrap_args }
 		path add ($repository_path | path join '.venv/bin')
 	}
 

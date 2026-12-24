@@ -3,6 +3,10 @@
 # Build the container image with Docker for `--bootstrap`, instead of with Tangram and `build.tg.ts#image`.
 FROM --platform=$BUILDPLATFORM rust:1.100.1-trixie AS build
 
+# Pin the toolchain for the host and cross-compilation targets.
+ENV RUSTUP_TOOLCHAIN=1.101.0
+RUN rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
 ARG TARGETARCH
 
 # Accept the commit to report in the version.

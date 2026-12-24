@@ -37,7 +37,7 @@ export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
 
 /** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
 const parse = (args: string[], run = false) => {
-	let dev = run;
+	let debug = run;
 	let targetDir = run ? "target" : undefined;
 	let bootstrap = false;
 	let unwrapped = false;
@@ -47,7 +47,7 @@ const parse = (args: string[], run = false) => {
 	while (args.length) {
 		const flag = args.shift()!;
 		if (flag === "--bootstrap") bootstrap = true;
-		else if (flag === "--dev") dev = true;
+		else if (flag === "--debug") debug = true;
 		else if (flag === "--unwrapped") unwrapped = true;
 		else if (flag === "--all-features") allFeatures = true;
 		else if (flag === "--no-default-features") disableDefaultFeatures = true;
@@ -76,7 +76,7 @@ const parse = (args: string[], run = false) => {
 	return {
 		...(allFeatures ? { allFeatures } : {}),
 		bootstrap,
-		dev,
+		debug,
 		disableDefaultFeatures,
 		features,
 		unwrapped,

@@ -60,7 +60,7 @@ const warmTargetDirectoryPath = "target/.tangram-target-directory";
 
 export type CliArg = cargo.Features & {
 	bootstrap?: boolean;
-	dev?: boolean;
+	debug?: boolean;
 	targetDir?: string;
 	unwrapped?: boolean;
 };
@@ -69,7 +69,7 @@ export type CliArg = cargo.Features & {
 export const cli = async (...args: tg.Args<CliArg>) => {
 	const {
 		bootstrap = false,
-		dev = false,
+		debug = false,
 		targetDir,
 		unwrapped = false,
 		...features
@@ -78,7 +78,7 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 		map: (arg) => arg,
 		reduce: { features: "append" },
 	});
-	if (dev && !features.disableDefaultFeatures && !features.features?.length)
+	if (debug && !features.disableDefaultFeatures && !features.features?.length)
 		features.allFeatures ??= true;
 	const host = std.triple.host();
 	const darwin = std.triple.os(host) === "darwin";
@@ -93,7 +93,7 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 		...(targetDir && !bootstrap
 			? { passthrough: !unwrapped, sdk: localSdk(host) }
 			: {}),
-		profile: dev ? "dev" : "release",
+		profile: debug ? "debug" : "release",
 		packages: ["tangram_cli"],
 		unwrapped: unwrapped && { libraries },
 	};
@@ -106,7 +106,7 @@ export const cli = async (...args: tg.Args<CliArg>) => {
 	};
 
 	// Use the same toolchain as the all-features check so Cargo can reuse its build script inputs.
-	if (dev && features.allFeatures && !bootstrap && !unwrapped) {
+	if (debug && features.allFeatures && !bootstrap && !unwrapped) {
 		const cert = tg`${std.caCertificates()}/cacert.pem`;
 		const output = await cargo.build({
 			...options,
@@ -515,7 +515,7 @@ export const testCloud = async () => {
 };
 
 export const testProxy = async () => {
-	await assertHelp(self({ profile: "dev", proxy: true }));
+	await assertHelp(self({ profile: "debug", proxy: true }));
 };
 
 const mergeArgs = async (args: tg.Args<Arg>) => {

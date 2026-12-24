@@ -20,6 +20,5 @@ workspace = true
 bytes = { workspace = true }
 futures = { workspace = true }
 num = { workspace = true }
-sync_wrapper = { workspace = true }
 tangram_client = { workspace = true }
 tokio = { workspace = true }

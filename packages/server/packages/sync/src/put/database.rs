@@ -60,17 +60,14 @@ impl Component {
 			.await?
 			.check_exhaustion()?;
 		let authorized = authorization.permissions.contains(permission);
-		let visible = if node.id.kind() == tg::id::Kind::Tag {
-			session
+		let visible = node.id.kind() == tg::id::Kind::Tag
+			&& session
 				.server
 				.index
 				.visible(std::slice::from_ref(&node.id), &session.context.principal)
 				.await?
 				.pop()
-				.unwrap()
-		} else {
-			false
-		};
+				.unwrap();
 		if !authorized && !visible {
 			if node.send {
 				self.sync_put_database_missing(state, &node.id).await;

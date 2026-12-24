@@ -37,23 +37,23 @@ Keep the [tool definitions](scripts/environment.tg.ts) independent of the CLI bu
 
 Packaged builds preserve `Cargo.lock`. The sandboxed build uses vendored sources and frozen Cargo resolution. Local builds and installs can download locked dependencies. To update dependencies explicitly, run `tg run .#shell -- cargo update`.
 
-- `--dev` selects the debug profile.
+- `--debug` selects the debug profile.
 - `--target-dir <path>` builds in the live workspace with a persistent Cargo target directory. Relative paths start at the repository root.
 - `--unwrapped` produces an executable without a Tangram wrapper. A CLI built with the FoundationDB feature still needs its client library at runtime. On Linux a bootstrap build also uses the host’s libcap-ng and libseccomp.
 - `--bootstrap` skips the development environment and uses the caller’s tools on the host. Without `--target-dir`, the build uses a private temporary target directory.
 
 `self`, `tg`, and `install` use Cargo’s default features for a release and all features for a debug build. Supplying any Cargo feature flag overrides that choice. Use `--features` or `-F` to add features to Cargo’s defaults, `--no-default-features` to turn off those defaults, and `--all-features` to enable everything. Repeat `-F` or separate names with commas or spaces.
 
-The `tg` export defaults to `--dev --target-dir target`. Place build flags before CLI arguments. Use a second `--` to forward a flag that also names a build option.
+The `tg` export defaults to `--debug --target-dir target`. Place build flags before CLI arguments. Use a second `--` to forward a flag that also names a build option.
 
 ```sh
 tg build .
-tg run .#self -- --dev --target-dir target
+tg run .#self -- --debug --target-dir target
 tg run .#self -- --bootstrap
 tg run .#self -- --features postgres,foundationdb
 tg run .#self -- --no-default-features -F sqlite,lmdb,tls
 tg run .#tg -- --features default -- --version
-tg run .#install -- --dev -F postgres
+tg run .#install -- --debug -F postgres
 tg run .#shell -- cargo --version
 tg run --build .#shell -- bash
 tg run .#tg -- --bootstrap --version

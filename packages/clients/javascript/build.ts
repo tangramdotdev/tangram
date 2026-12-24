@@ -20,8 +20,7 @@ let targetPath = resolve(
 	workspacePath,
 	process.env.CARGO_TARGET_DIR ?? "target",
 );
-let profilePath = args.profile === "dev" ? "debug" : args.profile;
-let libraryPath = resolve(targetPath, profilePath, libraryName);
+let libraryPath = resolve(targetPath, args.profile, libraryName);
 let nativeName = `tangram_javascript_native.${process.platform}-${process.arch}.node`;
 
 if (!args["skip-extension-build"]) {

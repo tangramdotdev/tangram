@@ -825,9 +825,10 @@ impl Component {
 			permissions
 				.iter()
 				.all(|permission| matches!(permission, tg::authorization::Permission::Object(_)))
-		} else if target.kind() == tg::id::Kind::Process {
-			permissions.iter().all(|permission| {
-				matches!(
+		} else {
+			target.kind() == tg::id::Kind::Process
+				&& permissions.iter().all(|permission| {
+					matches!(
 						permission,
 						tg::authorization::Permission::Process(
 							tg::authorization::permission::process::Permission::Node
@@ -842,9 +843,7 @@ impl Component {
 								| tg::authorization::permission::process::Permission::SubtreeOutputObjects
 						)
 					)
-			})
-		} else {
-			false
+				})
 		}
 	}
 

@@ -196,7 +196,7 @@ members = [
   "packages/vfs/packages/provider",
   "packages/zed",
 ]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 authors = ["Tangram <root@tangram.dev"]
@@ -205,7 +205,7 @@ edition = "2024"
 homepage = "https://www.tangram.dev"
 license = "MIT"
 repository = "https://github.com/tangramdotdev/tangram"
-rust-version = "1.100"
+rust-version = "1.101"
 version = "0.0.0"
 
 [workspace.lints.clippy]
@@ -365,7 +365,6 @@ smallvec = "1"
 sourcemap = "9"
 syn = { version = "3", features = ["full"] }
 syntect = "5"
-sync_wrapper = "1"
 tangram_archive = { path = "packages/archive" }
 tangram_archive_s3 = { path = "packages/archive/packages/s3" }
 tangram_billing = { path = "packages/billing" }

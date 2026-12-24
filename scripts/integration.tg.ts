@@ -357,7 +357,7 @@ const buildIntegration = async (arg: {
 		host,
 		sdk,
 		source: root,
-		profile: "dev",
+		profile: "debug",
 		passthrough: true,
 		locked: true,
 		network: true,
