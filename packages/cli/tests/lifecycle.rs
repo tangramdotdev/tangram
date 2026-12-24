@@ -4,29 +4,6 @@ use {
 };
 
 #[tokio::test]
-async fn shutdown_flushes_telemetry_without_waiting_for_a_stalled_collector() -> tg::Result<()> {
-	// Accept the export connection but never reply to the HTTP/2 handshake.
-	let collector = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let endpoint = format!("http://{}", collector.local_addr().unwrap());
-	let mut config = Config::new();
-	config.merge(serde_json::json!({
-		"telemetry": { "endpoint": endpoint },
-		"tracing": { "filter": "tangram_server=trace", "output": "otlp" }
-	}));
-	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
-	server.client()?.health(tg::health::Arg::default()).await?;
-
-	// Allow scheduling overhead but stay below a single SDK timeout of five seconds.
-	let (result, connection) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-		tokio::join!(server.stop(), collector.accept())
-	})
-	.await
-	.expect("the server should attempt an export and exit even when the collector stalls");
-	connection.unwrap();
-	result
-}
-
-#[tokio::test]
 async fn a_server_serves_requests_after_a_crash() -> tg::Result<()> {
 	let mut server = Server::start(env!("CARGO_BIN_EXE_tangram"), Config::new()).await?;
 	server.client()?.health(tg::health::Arg::default()).await?;

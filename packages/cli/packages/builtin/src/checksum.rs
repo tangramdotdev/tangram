@@ -1,6 +1,7 @@
 use {
 	std::path::PathBuf, tangram_client::prelude::*,
-	tangram_futures::read::shared_position_reader::SharedPositionReader, usage_rs as usage,
+	tangram_futures::read::shared_position_reader::SharedPositionReader,
+	tokio::io::AsyncWriteExt as _, usage_rs as usage,
 };
 
 #[derive(Clone, Debug, usage::Args)]
@@ -47,7 +48,15 @@ pub async fn run(args: Args, progress_interval: std::time::Duration) -> tg::Resu
 		.await
 		.map_err(|error| tg::error!(!error, "failed to checksum the input"))?;
 	let checksum = writer.finalize();
-	tangram_cli_core::output::write(output.as_deref(), checksum.to_string().as_bytes()).await?;
+	let mut output = super::util::open_output(output.as_deref()).await?;
+	output
+		.write_all(checksum.to_string().as_bytes())
+		.await
+		.map_err(|error| tg::error!(!error, "failed to write the output"))?;
+	output
+		.shutdown()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
 	progress.finish("finished computing checksum")?;
 
 	Ok(())

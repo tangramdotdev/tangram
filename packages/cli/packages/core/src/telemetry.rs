@@ -2,7 +2,6 @@ use {
 	crate::{Cli, Config, config::Telemetry as TelemetryConfig},
 	opentelemetry as otel, opentelemetry_otlp as otel_otlp, opentelemetry_sdk as otel_sdk,
 	otel_otlp::{WithExportConfig as _, WithTonicConfig as _},
-	std::time::Duration,
 };
 
 pub struct Telemetry {
@@ -81,32 +80,15 @@ impl Telemetry {
 		}
 	}
 
-	/// Give all three providers one shared budget to flush before the CLI exits.
-	pub async fn shutdown(self) {
-		let flush = async {
-			tokio::join!(
-				shutdown_provider("traces", move || self.tracer_provider.shutdown()),
-				shutdown_provider("metrics", move || self.meter_provider.shutdown()),
-				shutdown_provider("logs", move || self.logger_provider.shutdown()),
-			);
-		};
-		if tokio::time::timeout(Duration::from_millis(500), flush)
-			.await
-			.is_err()
-		{
-			tracing::trace!("timed out shutting down telemetry");
+	pub fn shutdown(&self) {
+		if let Err(error) = self.tracer_provider.shutdown() {
+			tracing::trace!(?error, "failed to shutdown tracer provider");
 		}
-	}
-}
-
-// The exporters need the CLI's current-thread runtime to keep polling I/O.
-async fn shutdown_provider(
-	provider: &'static str,
-	shutdown: impl FnOnce() -> otel_sdk::error::OTelSdkResult + Send + 'static,
-) {
-	match tokio::task::spawn_blocking(shutdown).await {
-		Ok(Ok(())) => (),
-		Ok(Err(error)) => tracing::trace!(?error, provider, "failed to shut down telemetry"),
-		Err(error) => tracing::trace!(?error, provider, "telemetry shutdown task failed"),
+		if let Err(error) = self.meter_provider.shutdown() {
+			tracing::trace!(?error, "failed to shutdown meter provider");
+		}
+		if let Err(error) = self.logger_provider.shutdown() {
+			tracing::trace!(?error, "failed to shutdown logger provider");
+		}
 	}
 }

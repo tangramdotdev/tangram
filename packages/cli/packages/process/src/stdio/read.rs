@@ -81,23 +81,37 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process stdio"))?
 		.ok_or_else(|| tg::error!(%id, "failed to get the process stdio"))?;
 
-	tangram_cli_core::output::with_stdio(async move |stdout, stderr| {
-		while let Some(chunk) = stdio.try_next().await? {
-			let writer = match chunk.stream {
-				tg::process::stdio::Stream::Stderr => &mut *stderr,
-				tg::process::stdio::Stream::Stdin => {
-					return Err(tg::error!("invalid stdio stream"));
-				},
-				tg::process::stdio::Stream::Stdout => &mut *stdout,
-			};
-			writer
-				.write_all(&chunk.bytes)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to write the process output"))?;
+	let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
+	let mut stderr = tokio::io::BufWriter::new(tokio::io::stderr());
+	while let Some(chunk) = stdio.try_next().await? {
+		match chunk.stream {
+			tg::process::stdio::Stream::Stdout => {
+				stdout
+					.write_all(&chunk.bytes)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
+			},
+			tg::process::stdio::Stream::Stderr => {
+				stderr
+					.write_all(&chunk.bytes)
+					.await
+					.map_err(|error| tg::error!(!error, "failed to write to stderr"))?;
+			},
+			tg::process::stdio::Stream::Stdin => {
+				return Err(tg::error!("invalid stdio stream"));
+			},
 		}
-		Ok(())
-	})
-	.await
+	}
+	stdout
+		.flush()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
+	stderr
+		.flush()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to flush stderr"))?;
+
+	Ok(())
 }
 
 impl Timeout {

@@ -1,6 +1,7 @@
 use {
 	std::path::PathBuf, tangram_client::prelude::*,
-	tangram_futures::read::shared_position_reader::SharedPositionReader, usage_rs as usage,
+	tangram_futures::read::shared_position_reader::SharedPositionReader,
+	tokio::io::AsyncWriteExt as _, usage_rs as usage,
 };
 
 #[derive(Clone, Debug, usage::Args)]
@@ -50,7 +51,14 @@ pub async fn run(args: Args, progress_interval: std::time::Duration) -> tg::Resu
 			Box::new(async_compression::tokio::bufread::ZstdEncoder::new(input))
 		},
 	};
-	tangram_cli_core::output::copy(output.as_deref(), &mut input).await?;
+	let mut output = super::util::open_output(output.as_deref()).await?;
+	tokio::io::copy(&mut input, &mut output)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to compress the input"))?;
+	output
+		.shutdown()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
 	progress.finish("finished compressing")?;
 
 	Ok(())

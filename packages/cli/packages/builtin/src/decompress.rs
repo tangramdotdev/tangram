@@ -1,7 +1,9 @@
 use {
-	std::path::PathBuf, tangram_client::prelude::*,
+	std::path::PathBuf,
+	tangram_client::prelude::*,
 	tangram_futures::read::shared_position_reader::SharedPositionReader,
-	tokio::io::AsyncBufReadExt as _, usage_rs as usage,
+	tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _},
+	usage_rs as usage,
 };
 
 #[derive(Clone, Debug, usage::Args)]
@@ -54,7 +56,14 @@ pub async fn run(args: Args, progress_interval: std::time::Duration) -> tg::Resu
 			Box::new(async_compression::tokio::bufread::ZstdDecoder::new(input))
 		},
 	};
-	tangram_cli_core::output::copy(output.as_deref(), &mut input).await?;
+	let mut output = super::util::open_output(output.as_deref()).await?;
+	tokio::io::copy(&mut input, &mut output)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to decompress the input"))?;
+	output
+		.shutdown()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
 	progress.finish("finished decompressing")?;
 
 	Ok(())

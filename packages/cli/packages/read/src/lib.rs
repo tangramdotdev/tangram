@@ -1,4 +1,7 @@
-use {std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
+use {
+	std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*,
+	tokio::io::AsyncWriteExt as _, usage_rs as usage,
+};
 
 /// Read files and blobs.
 #[derive(Clone, Debug, usage::Args)]
@@ -8,6 +11,8 @@ pub struct Args {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
+
+	let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
 
 	for reference in &args.references {
 		let referent = tangram_cli_reference::resolve_with_follow(cli, reference).await?;
@@ -85,7 +90,16 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		let reader = blob
 			.read_with_instance(&client, tg::read::Options::default())
 			.await?;
-		tangram_cli_core::output::copy(None, &mut pin!(reader)).await?;
+		tokio::io::copy(&mut pin!(reader), &mut stdout)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to write the blob to stdout"))?;
 	}
+
+	// Flush.
+	stdout
+		.flush()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
+
 	Ok(())
 }

@@ -1,4 +1,8 @@
-use {tangram_client::prelude::*, tokio::io::AsyncReadExt as _, usage_rs as usage};
+use {
+	tangram_client::prelude::*,
+	tokio::io::{AsyncReadExt as _, AsyncWriteExt as _},
+	usage_rs as usage,
+};
 
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
@@ -28,5 +32,15 @@ pub async fn run(args: Args) -> tg::Result<()> {
 		return Err(tg::error!("invalid id"));
 	};
 
-	tangram_cli_core::output::write(None, &output).await
+	let mut stdout = tokio::io::stdout();
+	stdout
+		.write_all(&output)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
+	stdout
+		.flush()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
+
+	Ok(())
 }

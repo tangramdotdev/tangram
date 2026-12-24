@@ -254,10 +254,7 @@ fn main() -> std::process::ExitCode {
 				.enable_all()
 				.build()
 				.unwrap();
-			let exit = runtime.block_on(main_inner(args.global, command));
-			// A blocked task (for example, a stdin read) must not prevent exit.
-			runtime.shutdown_timeout(std::time::Duration::from_millis(100));
-			return exit;
+			return runtime.block_on(main_inner(args.global, command));
 		},
 	};
 
@@ -461,9 +458,9 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		client.disconnect().await;
 	}
 
-	// Shut down telemetry.
+	// Shutdown telemetry.
 	if let Some(telemetry) = telemetry {
-		telemetry.shutdown().await;
+		telemetry.shutdown();
 	}
 
 	exit

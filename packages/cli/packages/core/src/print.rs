@@ -414,7 +414,7 @@ impl Cli {
 				if selection.names().is_none() {
 					table.sort();
 				}
-				crate::output::write(None, options.render(table).as_bytes()).await?;
+				write_output(&options.render(table)).await?;
 			},
 		}
 		Ok(())
@@ -512,7 +512,7 @@ impl Cli {
 				options.render(table)
 			},
 		};
-		crate::output::write(None, output.as_bytes()).await?;
+		write_output(&output).await?;
 		Ok(())
 	}
 
@@ -720,9 +720,16 @@ impl Cli {
 			indent: 0,
 			indentation: options.style.pretty().then_some(INDENTATION),
 		};
-		let mut output = value.print(options);
-		output.push('\n');
-		crate::output::write(None, output.as_bytes()).await
+		let output = value.print(options);
+		let mut stdout = tokio::io::BufWriter::new(tokio::io::stdout());
+		stdout
+			.write_all(output.as_bytes())
+			.await
+			.map_err(write_error)?;
+		stdout.write_all(b"\n").await.map_err(write_error)?;
+		stdout.flush().await.map_err(write_error)?;
+
+		Ok(())
 	}
 
 	pub fn print_info_message(&self, string: &str) {
@@ -774,7 +781,17 @@ fn width() -> usize {
 async fn write_json<T: serde::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<()> {
 	let mut output = json(value, pretty)?;
 	output.push('\n');
-	crate::output::write(None, output.as_bytes()).await?;
+	write_output(&output).await?;
+	Ok(())
+}
+
+async fn write_output(output: &str) -> tg::Result<()> {
+	let mut stdout = tokio::io::stdout();
+	stdout
+		.write_all(output.as_bytes())
+		.await
+		.map_err(write_error)?;
+	stdout.flush().await.map_err(write_error)?;
 	Ok(())
 }
 

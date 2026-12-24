@@ -97,7 +97,14 @@ async fn tar(
 			},
 			None => reader.boxed(),
 		};
-		tangram_cli_core::output::copy(output, &mut reader).await
+		let mut output = super::util::open_output(output).await?;
+		tokio::io::copy(&mut reader, &mut output)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to write the archive"))?;
+		tokio::io::AsyncWriteExt::shutdown(&mut output)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
+		Ok::<_, tg::Error>(())
 	};
 	let (archive_result, output_result) = future::join(archive_future, output_future).await;
 	archive_result?;
@@ -167,18 +174,17 @@ where
 }
 
 async fn zip(input: &Path, output: Option<&Path>, position: &Arc<AtomicU64>) -> tg::Result<()> {
-	tangram_cli_core::output::with_writer(output, async move |output| {
-		let mut builder = async_zip::base::write::ZipFileWriter::new(output.compat_write());
-		for (name, path) in read_directory(input).await? {
-			zip_inner(&mut builder, &path, Path::new(&name), position).await?;
-		}
-		builder
-			.close()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to finish the archive"))?;
-		Ok(())
-	})
-	.await
+	let output = super::util::open_output(output).await?;
+	let mut builder = async_zip::base::write::ZipFileWriter::new(output.compat_write());
+	for (name, path) in read_directory(input).await? {
+		zip_inner(&mut builder, &path, Path::new(&name), position).await?;
+	}
+	builder
+		.close()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to finish the archive"))?;
+
+	Ok(())
 }
 
 async fn zip_inner<W>(
