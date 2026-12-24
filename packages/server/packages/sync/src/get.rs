@@ -53,6 +53,13 @@ struct Completion {
 	result: tg::Result<()>,
 }
 
+#[derive(Clone)]
+struct TouchedProcess {
+	children: Option<Vec<tg::process::data::Child>>,
+	data: tg::process::Data,
+	process: tangram_index::process::Process,
+}
+
 struct SyncGetTouchAuthorizedProcessesArg<'a> {
 	graph: &'a Arc<Mutex<Graph>>,
 	ids: &'a [tg::process::Id],
@@ -517,7 +524,7 @@ impl Component {
 		session: &Session,
 		arg: SyncGetTouchAuthorizedProcessesArg<'_>,
 	) -> tg::Result<(
-		Vec<Option<(tangram_index::process::Process, tg::process::Data)>>,
+		Vec<Option<TouchedProcess>>,
 		Vec<Option<tg::authorization::permission::Set>>,
 	)> {
 		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
@@ -543,7 +550,25 @@ impl Component {
 		let mut outputs = vec![None; ids.len()];
 		for (index, output) in std::iter::zip(touch_indices, touched) {
 			// Treat a process without data as absent.
-			outputs[index] = output.and_then(|(process, data)| Some((process, data?)));
+			let Some((process, Some(data))) = output else {
+				continue;
+			};
+			let id = &ids[index];
+			let children = if graph.lock().unwrap().needs_process_children(id) {
+				session
+					.server
+					.components
+					.process
+					.try_get_process_children_from_index(session, id, process.set.children)
+					.await?
+			} else {
+				None
+			};
+			outputs[index] = Some(TouchedProcess {
+				children,
+				data,
+				process,
+			});
 		}
 		Ok((outputs, permissions))
 	}

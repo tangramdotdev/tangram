@@ -342,13 +342,12 @@ pub trait Component: crate::Component {
 		handle: HolderHandle,
 	) -> BoxFuture<'a, tg::Result<tangram_futures::task::Task<tg::Result<()>>>>;
 
-	fn set_process_children_from_index<'a>(
+	fn try_get_process_children_from_index<'a>(
 		&'a self,
 		session: &'a Session,
 		id: &'a tg::process::Id,
 		children_set: bool,
-		data: &'a mut tg::process::Data,
-	) -> BoxFuture<'a, tg::Result<()>>;
+	) -> BoxFuture<'a, tg::Result<Option<Vec<tg::process::data::Child>>>>;
 
 	fn spawn_process_finish_tasks<'a>(
 		&'a self,

@@ -7,13 +7,15 @@ use {
 	},
 	num::ToPrimitive as _,
 	std::time::Duration,
-	tangram_client::prelude::*,
+	tangram_client::{authorization::permission::process::Permission, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_messenger::prelude::*,
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session, authorization::cache, location::await_local_future_over_regions_remotes_futures,
+	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
 
@@ -165,20 +167,16 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		if self
-			.authorize_process_runner(
-				session,
-				id,
-				tg::authorization::permission::process::Set::NODE,
-			)
+		let Some(permissions) = self
+			.authorize_process_runner(session, id, Self::process_read_permissions(session))
 			.await?
-			.is_none()
-		{
+		else {
 			return Ok(None);
-		}
+		};
 		let (sender, receiver) = tokio::sync::mpsc::channel(1);
 		let stopper = session.context.stopper.clone();
 		let component = self.clone();
+		let cache_session = session.clone();
 		let session = session.clone();
 		let id = id.clone();
 		let arg_ = arg.clone();
@@ -191,6 +189,7 @@ impl Component {
 			}
 		});
 		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = Self::cache_process_children_stream(cache_session, permissions, stream);
 		let stream = match arg.timeout.filter(|timeout| !timeout.is_zero()) {
 			Some(timeout) => stream.take_until(tokio::time::sleep(timeout)).boxed(),
 			None => stream,
@@ -308,19 +307,10 @@ impl Component {
 		arg: tg::process::children::get::Arg,
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
-		let resource = id.clone();
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Node,
-		);
-		let permissions = session
-			.verify(
-				tangram_server_core::verify::Arg::new(resource)
-					.required(permission)
-					.search(exhaustive)
-					.syncs(exhaustive),
-			)
-			.await?
-			.check_exhaustion()?;
+		let permissions = self
+			.authorize_process_get(session, id, true, exhaustive)
+			.await?;
+		let permission = tg::authorization::Permission::Process(Permission::Node);
 		if !permissions.permissions.contains(permission) {
 			return Ok(None);
 		}
@@ -415,6 +405,7 @@ impl Component {
 
 		// Spawn the task.
 		let component = self.clone();
+		let cache_session = session.clone();
 		let session = session.clone();
 		let id = id.clone();
 		let task = Task::spawn(|_| async move {
@@ -434,8 +425,90 @@ impl Component {
 		});
 
 		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream =
+			Self::cache_process_children_stream(cache_session, permissions.permissions, stream);
 
 		Ok(Some(stream))
+	}
+
+	fn cache_process_children_stream(
+		session: Session,
+		permissions: tg::authorization::permission::Set,
+		stream: BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
+	) -> BoxStream<'static, tg::Result<tg::process::children::get::Event>> {
+		let tg::authorization::permission::Set::Process(permissions) = permissions else {
+			unreachable!()
+		};
+		stream
+			.then(move |event| {
+				let session = session.clone();
+				async move {
+					if let Ok(tg::process::children::get::Event::Chunk(chunk)) = &event {
+						Self::cache_process_children(&session, &chunk.data, permissions).await;
+					}
+					event
+				}
+			})
+			.boxed()
+	}
+
+	async fn cache_process_children(
+		session: &Session,
+		children: &[tg::process::data::Child],
+		permissions: tg::authorization::permission::process::Set,
+	) {
+		if !session.server.config.verification.permissions.processes
+			&& !session.server.config.verification.permissions.objects
+		{
+			return;
+		}
+		let permissions = permissions
+			.iter()
+			.filter(|permission| {
+				*permission != Permission::Parent && *permission == permission.to_subtree()
+			})
+			.map(tg::authorization::Permission::Process)
+			.collect::<Vec<_>>();
+		if permissions.is_empty() {
+			return;
+		}
+		for child in children {
+			session
+				.cache_permissions(cache::Arg::new(
+					child.process.node.clone(),
+					permissions.clone(),
+				))
+				.await;
+		}
+	}
+
+	pub async fn try_get_process_children_from_index(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		children_set: bool,
+	) -> tg::Result<Option<Vec<tg::process::data::Child>>> {
+		if !children_set {
+			return Ok(None);
+		}
+		let mut children = Vec::new();
+		let mut position = 0;
+		let length = 256;
+		loop {
+			let output = session
+				.server
+				.index
+				.try_get_process_children(id, std::io::SeekFrom::Start(position), length)
+				.await?
+				.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
+			let output_length = u64::try_from(output.len()).unwrap();
+			children.extend(output);
+			if output_length < length {
+				break;
+			}
+			position += output_length;
+		}
+		Ok(Some(children))
 	}
 
 	async fn get_process_children_local_inner(

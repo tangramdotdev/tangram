@@ -153,9 +153,10 @@ impl Component {
 		&self,
 		session: &Session,
 		data: &tg::process::Data,
+		children: &[tg::process::data::Child],
 	) -> tg::Result<tg::authorization::permission::process::Set> {
 		// Collect the process children and outcome objects.
-		let children = data.children.as_deref().unwrap_or_default();
+
 		let mut resources = children
 			.iter()
 			.map(|child| tg::Id::from(child.process.node.clone()))
@@ -486,14 +487,13 @@ impl tangram_server_core::process::Component for Component {
 		self.serve_process_holder(server, id, handle).boxed()
 	}
 
-	fn set_process_children_from_index<'a>(
+	fn try_get_process_children_from_index<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		id: &'a tg::process::Id,
 		children_set: bool,
-		data: &'a mut tg::process::Data,
-	) -> BoxFuture<'a, tg::Result<()>> {
-		self.set_process_children_from_index(session, id, children_set, data)
+	) -> BoxFuture<'a, tg::Result<Option<Vec<tg::process::data::Child>>>> {
+		self.try_get_process_children_from_index(session, id, children_set)
 			.boxed()
 	}
 

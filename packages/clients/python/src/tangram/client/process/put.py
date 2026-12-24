@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 
 if TYPE_CHECKING:
     from tangram.client import Client
-    from tangram.process import ProcessDataObject
+    from tangram.process import ProcessChildData, ProcessDataObject
 
 from typing import NotRequired
 
@@ -16,6 +16,7 @@ from tangram.location import ArgObject as LocationArgObject
 
 class Put:
     class Arg(TypedDict):
+        children: NotRequired[list["ProcessChildData"] | None]
         data: "ProcessDataObject"
         location: NotRequired[LocationArgObject | None]
         public: NotRequired[bool]

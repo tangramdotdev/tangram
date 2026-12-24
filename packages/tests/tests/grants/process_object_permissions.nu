@@ -52,7 +52,7 @@ tg --token $eve.token wait $parent | ignore
 tg --token $eve.token index
 let parent_data = tg --token $eve.token process get $parent | from json
 failure (read $stranger.token $parent_data.output.value)
-let child = $parent_data.children.0.process.node
+let child = tg --token $eve.token process children $parent | from json | get 0.id
 failure (tg --token $stranger.token process get $child | complete)
 let child_data = tg --token $eve.token process get $child | from json
 failure (read $stranger.token $child_data.output.value)
@@ -60,7 +60,6 @@ failure (read $stranger.token $child_data.output.value)
 # Eve puts a finished process that names herself as its creator, and Alice's objects as its command, error, log, and output.
 let put_process = 'pcs_00081061050r3gg28a1c60t3gf20'
 let data = {
-	children: []
 	command: $command
 	created_at: 0
 	creator: $eve.user.id
@@ -74,7 +73,7 @@ let data = {
 	owner: $eve.user.id
 	status: finished
 }
-tg --token $eve.token process put ($data | to json) | ignore
+tg --token $eve.token process put --children '[]' ($data | to json) | ignore
 tg --token $eve.token index
 let put = tg --token $eve.token process get $put_process | from json
 failure (read $stranger.token $put.output.value)

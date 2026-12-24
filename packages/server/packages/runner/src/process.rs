@@ -129,6 +129,7 @@ struct FinishProcessRunOutput {
 }
 
 struct IndexFinishedProcessTaskArg {
+	children: Vec<tg::process::data::Child>,
 	data: tg::process::Data,
 	location: tg::Location,
 }
@@ -518,7 +519,7 @@ impl Component {
 		let sandbox_index = sandbox.index();
 
 		// Store the process state before starting the process, and enqueue any shortcut command push after the boot has accepted the process.
-		let mut data = state.to_data();
+		let data = state.to_data();
 		let command_objects = data.command.object_args(&command_ancestors);
 		let command_push =
 			if shortcut.is_some() && !Self::is_local_process_location(&session, &location) {
@@ -528,15 +529,12 @@ impl Component {
 				None
 			};
 		let mut children = indexmap::IndexMap::default();
-		for child in data.children.take().unwrap_or_default() {
-			let id = child.process.node.clone();
-			let saved = resume
-				.as_ref()
-				.and_then(|process| process.children.get(&id));
+		for saved in resume.iter().flat_map(|process| &process.children) {
+			let id = saved.data.process.node.clone();
 			let child = tangram_server_process_core::Child {
-				data: child,
-				lease: saved.and_then(|child| child.lease),
-				location: saved.and_then(|child| child.location.clone()),
+				data: saved.data.clone(),
+				lease: saved.lease,
+				location: saved.location.clone(),
 			};
 			if children.insert(id, child).is_some() {
 				return Err(tg::error!("the process children must be unique"));
@@ -1396,7 +1394,7 @@ impl Component {
 		let process_state = processes
 			.get(&id)
 			.ok_or_else(|| tg::error!(?id, "failed to find the process"))?;
-		let mut data = process_state.data();
+		let mut data = process_state.data.clone();
 		drop(process_state);
 		if matches!(
 			error_code,
@@ -1470,8 +1468,9 @@ impl Component {
 			.await
 			.map_err(|_| tg::error!("the process connection failed before initialization"))?;
 
-		// Publish completion, which records the children that the finished data lists.
-		self.publish_finished_process(session, &id, &processes, &mut data)
+		// Publish completion and snapshot the children.
+		let children = self
+			.publish_finished_process(session, &id, &processes, &data)
 			.await?;
 
 		// Number the finish with the process's boot, and write nothing more for a boot that the runner abandoned, whose abandonment records the end in this server's local copies.
@@ -1484,6 +1483,7 @@ impl Component {
 
 		// Index completion and capture permissions independently of the output transfer.
 		let arg = IndexFinishedProcessTaskArg {
+			children: children.clone(),
 			data: data.clone(),
 			location: location.clone(),
 		};
@@ -1511,6 +1511,7 @@ impl Component {
 		let finish_data = data.clone();
 		let arg = tg::process::control::ClientRequestArg::Finish(
 			tg::process::control::FinishClientRequestArg {
+				children,
 				data: finish_data,
 				sequence,
 			},
@@ -1644,7 +1645,11 @@ impl Component {
 		session: &Session,
 		arg: IndexFinishedProcessTaskArg,
 	) -> tg::Result<()> {
-		let IndexFinishedProcessTaskArg { data, location } = arg;
+		let IndexFinishedProcessTaskArg {
+			children,
+			data,
+			location,
+		} = arg;
 		let id = data.id.clone();
 		let options = tangram_server_process_core::put::Options {
 			defer_index: false,
@@ -1654,6 +1659,7 @@ impl Component {
 			store_data: location.is_remote(),
 		};
 		let arg = tg::process::put::Arg {
+			children: Some(children),
 			data,
 			location: None,
 			public: false,
@@ -1694,8 +1700,8 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		processes: &tangram_server_process_core::Processes,
-		data: &mut tg::process::Data,
-	) -> tg::Result<()> {
+		data: &tg::process::Data,
+	) -> tg::Result<Vec<tg::process::data::Child>> {
 		let mut process_state = processes
 			.get_mut(id)
 			.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
@@ -1709,13 +1715,17 @@ impl Component {
 		process_state.data.status = tg::process::Status::Finished;
 
 		// List the children while holding the lock that finishes the process, so that every child that was added before the process finished is listed.
-		data.children = process_state.data().children;
+		let children = process_state
+			.children
+			.values()
+			.map(|child| child.data.clone())
+			.collect();
 		process_state.changed.send_replace(());
 		drop(process_state);
 		tangram_server_core::checkpoint!(session.server, "runner.process.finished", process = %id)
 			.await;
 
-		Ok(())
+		Ok(children)
 	}
 
 	async fn release_finished_process_children(

@@ -113,7 +113,6 @@ class ProcessChecksumData(TypedDict):
 class ProcessDataObject(TypedDict):
     cacheable: NotRequired[bool]
     checksum: NotRequired[ProcessChecksumData]
-    children: NotRequired[list[ProcessChildData] | None]
     command: CommandData | str
     created_at: int | float
     creator: NotRequired[str]
@@ -1106,11 +1105,6 @@ class State:
             "expected": checksum.get("expected"),
         }
         state["command"] = data["command"]
-        state["children"] = (
-            None
-            if data.get("children") is None
-            else [State.child_from_data(child) for child in data["children"]]
-        )
         state["error"] = (
             Error.from_data(data["error"]) if data.get("error") is not None else None
         )
@@ -1152,10 +1146,6 @@ class State:
         for key in ("stdin", "stdout", "stderr"):
             if state.get(key, "inherit") != "inherit":
                 data[key] = state[key]
-        if state.get("children") is not None:
-            data["children"] = [
-                State.child_to_data(child) for child in state["children"]
-            ]
         if state.get("error") is not None:
             data["error"] = state["error"].to_data_or_id()
         if state.get("log") is not None:
@@ -1171,11 +1161,6 @@ class Data:
         from ..object import ObjectDataNamespace
 
         output = dict(data)
-        if data.get("children") is not None:
-            output["children"] = [
-                {key: value for key, value in child.items() if key != "location"}
-                for child in data["children"]
-            ]
         if not isinstance(data["command"], str):
             output["command"] = Command.Data.without_location(data["command"])
         error = data.get("error")

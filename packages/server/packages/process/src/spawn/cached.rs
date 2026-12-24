@@ -355,18 +355,17 @@ impl Component {
 					cycle.get_or_insert_with(|| source.clone());
 					continue;
 				}
-				let mut data = data.clone();
-				self.set_process_children_from_index(
-					session,
-					source,
-					process.set.children,
-					&mut data,
-				)
-				.await?;
+				let children = self
+					.try_get_process_children_from_index(session, source, process.set.children)
+					.await?;
 				let host = data.host.clone();
-				let output = Box::pin(
-					self.create_mismatched_checksum_process(session, spawn_arg, &host, data),
-				)
+				let output = Box::pin(self.create_mismatched_checksum_process(
+					session,
+					spawn_arg,
+					&host,
+					data.clone(),
+					children,
+				))
 				.await?;
 
 				return Ok(Some(output));
@@ -483,7 +482,11 @@ impl Component {
 		let runner = Self::try_get_process_runner_inner(session, &id, Some(&location));
 		let control = runner.as_ref().and_then(|runner| {
 			let process = runner.processes.get(&id)?;
-			let data = process.data.status.is_finished().then(|| process.data());
+			let data = process
+				.data
+				.status
+				.is_finished()
+				.then(|| process.data.clone());
 			Some((process.control_sender.clone(), data))
 		});
 		let response = if let Some((control_sender, data)) = control {
@@ -538,7 +541,11 @@ impl Component {
 			Err(error) => {
 				if let Some(data) = runner.as_ref().and_then(|runner| {
 					let process = runner.processes.get(&id)?;
-					process.data.status.is_finished().then(|| process.data())
+					process
+						.data
+						.status
+						.is_finished()
+						.then(|| process.data.clone())
 				}) {
 					output.data = data;
 					return Ok(output.data.cacheable.then_some(output));
@@ -673,6 +680,7 @@ impl Component {
 		arg: &tg::process::spawn::Arg,
 		host: &str,
 		source: tg::process::Data,
+		children: Option<Vec<tg::process::data::Child>>,
 	) -> tg::Result<LocalOutput> {
 		let expected_checksum = arg.checksum.clone().unwrap();
 		let actual_checksum = source.checksum.actual.clone().unwrap();
@@ -712,7 +720,6 @@ impl Component {
 		let data = tg::process::Data {
 			cacheable: true,
 			checksum,
-			children: source.children,
 			command: source.command,
 			created_at: now,
 			creator,
@@ -735,6 +742,7 @@ impl Component {
 			tty,
 		};
 		let entry = tg::process::put::Arg {
+			children,
 			data: data.clone(),
 			location: None,
 			public: false,

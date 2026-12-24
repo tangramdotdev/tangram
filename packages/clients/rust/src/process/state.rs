@@ -4,7 +4,6 @@ use crate::prelude::*;
 pub struct State {
 	pub cacheable: bool,
 	pub checksum: tg::process::Checksum,
-	pub children: Option<Vec<tg::Process>>,
 	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 	pub created_at: i64,
 	pub creator: tg::Principal,
@@ -32,12 +31,6 @@ impl State {
 	pub fn to_data(&self) -> tg::process::Data {
 		let cacheable = self.cacheable;
 		let checksum = self.checksum.clone();
-		let children = self.children.as_ref().map(|children| {
-			children
-				.iter()
-				.map(tg::process::data::Child::from)
-				.collect()
-		});
 		let command = self.command.clone();
 		let created_at = self.created_at;
 		let creator = self.creator.clone();
@@ -64,7 +57,6 @@ impl State {
 		tg::process::Data {
 			cacheable,
 			checksum,
-			children,
 			command,
 			created_at,
 			creator,
@@ -91,9 +83,6 @@ impl State {
 	pub fn try_from_data(value: tg::process::Data) -> tg::Result<Self> {
 		let cacheable = value.cacheable;
 		let checksum = value.checksum;
-		let children = value
-			.children
-			.map(|children| children.into_iter().map(tg::Process::from).collect());
 		let command = value.command;
 		let created_at = value.created_at;
 		let creator = value.creator;
@@ -123,7 +112,6 @@ impl State {
 		Ok(Self {
 			cacheable,
 			checksum,
-			children,
 			command,
 			created_at,
 			creator,

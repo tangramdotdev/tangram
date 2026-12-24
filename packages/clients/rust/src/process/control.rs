@@ -201,6 +201,9 @@ pub enum ClientRequestArg {
 	tangram_serialize::Serialize,
 )]
 pub struct FinishClientRequestArg {
+	#[tangram_serialize(id = 2)]
+	pub children: Vec<tg::process::data::Child>,
+
 	#[tangram_serialize(id = 0)]
 	pub data: tg::process::Data,
 

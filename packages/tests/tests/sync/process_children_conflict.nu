@@ -5,7 +5,6 @@ let remote = server spawn --name remote --config { checkpoints: true }
 let parent = "pcs_00081061050r3gg28a1c60t3gf20"
 let child = "pcs_00041061050r3gg28a1c60t3gf20"
 let data = {
-	children: [],
 	command: "cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0",
 	created_at: 0,
 	exit: 0,
@@ -14,9 +13,9 @@ let data = {
 	id: $parent,
 	status: "finished",
 }
-let parent_data = $data | update children [{ process: { node: $child } }]
-tg --url $remote.url process put ($data | update id $child | to json)
-tg --url $remote.url process put ($parent_data | to json)
+let children = [{ process: { node: $child } }]
+tg --url $remote.url process put --children '[]' ($data | update id $child | to json)
+tg --url $remote.url process put --children ($children | to json) ($data | to json)
 tg --url $remote.url index
 
 for conflict in [true false] {
@@ -36,8 +35,8 @@ for conflict in [true false] {
 		$output | job send --tag $job_id 0
 	}
 	tg --url $remote.url checkpoint wait --timeout 10s sync.put.store.process $watch | ignore
-	let local_data = if $conflict { $data } else { $data | reject children }
-	tg --url $local.url process put ($local_data | to json)
+	let args = if $conflict { ["--children" "[]"] } else { [] }
+	tg --url $local.url process put ...$args ($data | to json)
 	tg --url $remote.url checkpoint unwatch sync.put.store.process $watch
 
 	# A conflict must fail before fetching the child, while a missing list can be completed.

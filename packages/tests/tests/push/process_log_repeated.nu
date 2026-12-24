@@ -9,7 +9,7 @@ timeout 10s tg wait $process
 let data = tg get $process | from json
 for iteration in [0 1] {
  tg push --eager --process-log-objects $process
- tg --url $remote.url process put ($data | to json)
+ tg --url $remote.url process put --children '[]' ($data | to json)
  assert equal (tg --url $remote.url get $process | from json | get log) $data.log
  let output = tg --url $remote.url log $process --no-timeout | complete
  success $output

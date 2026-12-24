@@ -21,7 +21,6 @@ let process = 'pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 let child = 'pcs_00081061050r3gg28a1c60t3gf20'
 let children = [{ cached: true, process: { node: $child } }]
 let data = {
-	children: $children,
 	command: 'cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0',
 	created_at: 0,
 	finished_at: 0,
@@ -30,7 +29,7 @@ let data = {
 	sandbox: 'sbx_00041061050r3gg28a1c60t3gf20',
 	status: finished,
 }
-tg --url $alice_local.url process put ($data | to json)
+tg --url $alice_local.url process put --children ($children | to json) ($data | to json)
 let blocker = tg --url $alice_local.url put 'tg.blob("later")' | referent node
 
 # Keep the push open after the process is stored, before its permissions can be indexed.

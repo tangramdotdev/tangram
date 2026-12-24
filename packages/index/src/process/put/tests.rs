@@ -598,7 +598,6 @@ fn data(
 	tg::process::Data {
 		cacheable: false,
 		checksum: tg::process::Checksum::default(),
-		children: None,
 		command: tg::Either::Right(tg::command::Id::new(b"command")),
 		created_at: 0,
 		creator: tg::Principal::Root,

@@ -16,7 +16,7 @@ let path = artifact { tangram.ts: 'export default function () { return tg.build(
 let parent = tg --url $remote.url --token $token build --detach $path | referent node
 tg --url $remote.url --token $token wait $parent | ignore
 tg --url $remote.url --token $token index
-let child = tg --url $remote.url --token $token get $parent | from json | get children.0.process.node
+let child = tg --url $remote.url --token $token process children $parent | from json | get 0.id
 tg --url $remote.url --token $token grant $alice.user.id process_subtree $parent | ignore
 tg --url $remote.url --token $token index
 tg --url $remote.url --token $alice.token grant $bob.user.id process_subtree $parent | ignore

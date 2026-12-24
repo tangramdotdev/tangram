@@ -14,8 +14,8 @@ let path = artifact {
 }
 let process = tg --url $local_source.url build --detach $path | referent node
 tg --url $local_source.url wait $process
-let source_process = tg --url $local_source.url process get --local $process | from json
-assert equal $source_process.children [] "the source leaf process should have an empty children list"
+let source_process = tg --url $local_source.url process children --local $process | from json
+assert equal $source_process [] "the source leaf process should have an empty children list"
 
 # Hold the asynchronous final index batch so only the awaited sync store write is visible.
 tg --url $remote.url index
@@ -27,9 +27,9 @@ let watch = (
 tg --url $local_source.url push $process
 tg --url $remote.url checkpoint wait index.write $watch | ignore
 
-let output = tg --url $remote.url process get --local $process | complete
+let output = tg --url $remote.url process children --local $process | complete
 tg --url $remote.url checkpoint continue index.write $watch 0
 tg --url $remote.url checkpoint unwatch index.write $watch
 success $output
 let remote_process = $output.stdout | from json
-assert equal $remote_process.children [] "the pushed leaf process should immediately have an empty children list"
+assert equal $remote_process [] "the pushed leaf process should immediately have an empty children list"

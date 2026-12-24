@@ -5,6 +5,9 @@ use {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Arg {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub children: Option<Vec<tg::process::data::Child>>,
+
 	pub data: tg::process::Data,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]

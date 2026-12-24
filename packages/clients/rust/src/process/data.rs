@@ -30,10 +30,6 @@ pub struct Data {
 	)]
 	pub checksum: tg::process::Checksum,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
-	pub children: Option<Vec<tg::process::data::Child>>,
-
 	#[tangram_serialize(id = 3)]
 	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 
@@ -153,9 +149,6 @@ impl Data {
 		self.command = self
 			.command
 			.map_left(|command| Box::map(command, tg::command::Data::without_location));
-		self.children = self
-			.children
-			.map(|children| children.into_iter().map(Child::without_location).collect());
 		self.error = self
 			.error
 			.map(|error| error.map_left(|data| Box::map(data, tg::error::Data::without_location)));

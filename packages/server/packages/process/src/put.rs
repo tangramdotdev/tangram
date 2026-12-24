@@ -55,6 +55,9 @@ impl Component {
 		options: Options,
 	) -> tg::Result<tg::process::put::Output> {
 		tangram_server_process_common::validate_process_data(&arg.data)?;
+		if let Some(children) = &arg.children {
+			tangram_server_process_common::validate_process_children(children)?;
+		}
 		let principal = session.context.principal.clone();
 		let output = self
 			.put_process_local_inner(session, arg, principal, options)
@@ -68,13 +71,16 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		data: tg::process::Data,
+		children: Vec<tg::process::data::Child>,
 		options: Options,
 	) -> tg::Result<()> {
 		data.validate_id(id)?;
 		tangram_server_process_common::validate_process_data(&data)?;
+		tangram_server_process_common::validate_process_children(&children)?;
 		let principal = tg::Principal::Process(id.clone());
 
 		let entry = tg::process::put::Arg {
+			children: Some(children),
 			data,
 			location: None,
 			public: false,
@@ -136,7 +142,6 @@ impl Component {
 		// Keep the complete referents for capture and strip locations from the stored data.
 		let process_data = arg.data.clone();
 		let id = &process_data.id;
-		let children = arg.data.children.take();
 		arg.data = arg.data.without_location();
 
 		// Create the index arguments.
@@ -186,7 +191,7 @@ impl Component {
 			boot: None,
 			cached: false,
 			captures,
-			children,
+			children: arg.children.clone(),
 			command: Some(arg.data.command.objects()),
 			command_id: arg.data.command.command_id()?.into(),
 			data,
@@ -255,7 +260,7 @@ impl Component {
 			.await?;
 
 		// Put the process in the index.
-		let arg = tangram_index::write::Arg {
+		let write = tangram_index::write::Arg {
 			writes: vec![tangram_index::Write::PutProcess(Box::new(put_process_arg))],
 		};
 		let result = if defer_index {
@@ -265,14 +270,14 @@ impl Component {
 				.indexer
 				.enqueue(
 					&session.server,
-					tangram_server_core::indexer::EnqueueArg::with_index(arg),
+					tangram_server_core::indexer::EnqueueArg::with_index(write),
 				)
 				.await
 		} else {
 			session
 				.server
 				.index
-				.write(arg)
+				.write(write)
 				.await
 				.and_then(std::convert::identity)
 				.map(|_| ())
@@ -284,9 +289,13 @@ impl Component {
 			let inherent = session.context.principal.is_root()
 				|| session.context.principal == tg::Principal::Process(id.clone());
 			let permissions = if inherent {
-				self.process_permission_for_data(session, &process_data)
-					.await?
-			} else if process_data.children.is_some() {
+				self.process_permission_for_data(
+					session,
+					&process_data,
+					arg.children.as_deref().unwrap_or_default(),
+				)
+				.await?
+			} else if arg.children.is_some() {
 				tg::authorization::permission::process::Set::NODE
 			} else {
 				tg::authorization::permission::process::Set::empty()

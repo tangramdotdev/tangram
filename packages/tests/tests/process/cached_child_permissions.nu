@@ -51,10 +51,7 @@ for reader in [$carol $bob] {
 	assert equal $children.0.cached true
 	if $children.0.location? != null { assert equal $children.0.location remote }
 	let data = tg --url $local.url --token $reader.token process get --local $parent | from json
-	assert equal ($data.children | length) 1
-	assert equal $data.children.0.process.node $children.0.id
-	assert equal $data.children.0.process.name? $children.0.name?
-	assert equal $data.children.0.cached $children.0.cached
+	assert not ('children' in $data)
 	failure (tg --url $local.url --token $reader.token wait $children.0.id | complete) "listing children must not give the reader remote access"
 }
 

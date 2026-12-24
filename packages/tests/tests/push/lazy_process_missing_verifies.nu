@@ -37,7 +37,7 @@ tg --url $alice_local.url push $parent --process-children --process-command-obje
 tg --url $remote.url index
 
 # Bob has only the parent process node, and Alice grants the organization the process subtree.
-tg --url $alice_local.url get $parent | tg --url $bob_local.url put --kind process
+copy-process $alice_local.url $bob_local.url $parent
 tg --url $bob_local.url index
 tg --url $remote.url --token $alice.token grant $organization.id process_subtree $parent | ignore
 tg --url $remote.url index --database

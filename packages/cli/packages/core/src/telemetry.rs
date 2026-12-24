@@ -96,7 +96,7 @@ impl Telemetry {
 		match tokio::time::timeout(Duration::from_millis(500), receiver).await {
 			Ok(Ok(())) => (),
 			Ok(Err(error)) => {
-				tracing::trace!(?error, "telemetry shutdown thread exited unexpectedly")
+				tracing::trace!(?error, "telemetry shutdown thread exited unexpectedly");
 			},
 			Err(_) => tracing::trace!("timed out shutting down telemetry"),
 		}

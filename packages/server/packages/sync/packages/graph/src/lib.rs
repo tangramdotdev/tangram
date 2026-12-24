@@ -138,6 +138,7 @@ pub struct ObjectNode {
 
 #[derive(Clone, Debug, Default)]
 pub struct ProcessNode {
+	child_data: Option<Vec<tg::process::data::Child>>,
 	children: Option<Vec<usize>>,
 	data: Option<tg::process::Data>,
 	local_availability: Option<tg::process::Availability>,
@@ -207,6 +208,7 @@ pub struct UpdateObjectLocalArg<'a> {
 }
 
 pub struct UpdateProcessLocalArg<'a> {
+	pub children: Option<&'a [tg::process::data::Child]>,
 	pub data: Option<&'a tg::process::Data>,
 	pub id: &'a tg::process::Id,
 	pub marked: Option<bool>,
@@ -957,6 +959,7 @@ impl Graph {
 
 	pub fn update_process_local(&mut self, update: UpdateProcessLocalArg) {
 		let UpdateProcessLocalArg {
+			children: child_data,
 			data,
 			id,
 			marked,
@@ -968,23 +971,19 @@ impl Graph {
 		let index = self.nodes.ensure(id.clone().into());
 
 		// Collect the children.
-		let children = if let Some(data) = data {
-			data.children.as_ref().map(|children| {
-				let mut child_indices = HashSet::<usize, fnv::FnvBuildHasher>::default();
-				children
-					.iter()
-					.filter_map(|child| {
-						let child = child.process.node.clone();
-						let child_index = self.nodes.ensure(child.into());
-						let parent = Parent::Process(index);
-						self.insert_local_edge(parent, child_index);
-						child_indices.insert(child_index).then_some(child_index)
-					})
-					.collect::<Vec<_>>()
-			})
-		} else {
-			None
-		};
+		let children = child_data.map(|children| {
+			let mut child_indices = HashSet::<usize, fnv::FnvBuildHasher>::default();
+			children
+				.iter()
+				.filter_map(|child| {
+					let child = child.process.node.clone();
+					let child_index = self.nodes.ensure(child.into());
+					let parent = Parent::Process(index);
+					self.insert_local_edge(parent, child_index);
+					child_indices.insert(child_index).then_some(child_index)
+				})
+				.collect::<Vec<_>>()
+		});
 
 		// Collect the objects.
 		let objects = if let Some(data) = data {
@@ -1058,16 +1057,13 @@ impl Graph {
 						inserted_remote_children.push(child);
 					}
 				}
+				node.child_data = child_data.map(<[_]>::to_vec);
 				node.children = Some(children);
 				node.remote_pending_children = remote_pending_children;
 			}
 
 			if let Some(data) = data {
-				let mut data = data.clone();
-				if data.children.is_none() {
-					data.children = node.data.as_ref().and_then(|data| data.children.clone());
-				}
-				node.data = Some(data);
+				node.data = Some(data.clone());
 			}
 
 			if let Some(storage) = storage {
@@ -1886,6 +1882,7 @@ impl Graph {
 			tangram_server_core::sync::service::Output::Process(output) => {
 				let id = id.clone().try_into()?;
 				let arg = UpdateProcessLocalArg {
+					children: None,
 					data: None,
 					id: &id,
 					marked: None,
@@ -1936,6 +1933,7 @@ impl Graph {
 	) {
 		let permissions = Self::normalize_permissions(permissions);
 		let update = UpdateProcessLocalArg {
+			children: None,
 			data: None,
 			id,
 			marked: None,
@@ -2980,6 +2978,11 @@ impl ObjectNode {
 }
 
 impl ProcessNode {
+	#[must_use]
+	pub fn child_data(&self) -> Option<&[tg::process::data::Child]> {
+		self.child_data.as_deref()
+	}
+
 	#[must_use]
 	pub fn children(&self) -> Option<&Vec<usize>> {
 		self.children.as_ref()

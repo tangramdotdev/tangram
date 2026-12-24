@@ -134,7 +134,7 @@ impl Component {
 					Some(lease)
 				};
 				tg::process::control::AcquireLeaseClientResponseOutput {
-					data: process.data(),
+					data: process.data.clone(),
 					lease,
 				}
 			})

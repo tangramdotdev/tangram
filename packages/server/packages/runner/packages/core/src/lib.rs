@@ -243,7 +243,7 @@ impl State {
 		let sandbox = self.try_get_process_sandbox(id)?;
 		let sandbox = self.try_get_held_boot(&sandbox)?;
 		let process = sandbox.processes.get(id)?;
-		Some(process.data())
+		Some(process.data.clone())
 	}
 
 	#[must_use]

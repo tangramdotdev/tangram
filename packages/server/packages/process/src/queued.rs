@@ -136,7 +136,6 @@ impl Component {
 		sequence: u64,
 	) -> tg::Result<()> {
 		data.cacheable = false;
-		data.children.get_or_insert_default();
 		data.exit = Some(1);
 		data.finished_at = Some(server.clock.unix_timestamp());
 		data.set_error(Some(error));
@@ -146,6 +145,7 @@ impl Component {
 		context.principal = tg::Principal::Process(id.clone());
 		let session = server.session(&context);
 		let entry = tg::process::put::Arg {
+			children: Some(Vec::new()),
 			data,
 			location: None,
 			public: false,

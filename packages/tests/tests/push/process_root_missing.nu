@@ -61,7 +61,7 @@ def test [...args] {
 	}
 
 	# Put the process to the remote server only (root missing locally).
-	tg --url $local_source.url get $process_id | tg --url $remote.url put --kind process
+	tg --url $local_source.url get $process_id | tg --url $remote.url put --kind process --children '[]'
 
 	# Put the module to the local server.
 	tg --url $local_source.url get --bytes $module_id | tg --url $local.url put --bytes --kind fil | referent node

@@ -15,7 +15,6 @@ let second = tg --token $root put 'tg.directory({"b": tg.file("second")})' | ref
 tg --token $root index
 let process = 'pcs_00081061050r3gg28a1c60t3gf80'
 let data = {
-	children: []
 	command: {
 		args: [
 			{ kind: value, value: { kind: object, value: $first } }
@@ -31,7 +30,7 @@ let data = {
 	id: $process
 	status: finished
 }
-http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { data: $data } | ignore
+http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { children: [], data: $data } | ignore
 tg --token $root grant $alice.user.id process_parent $process | ignore
 tg --token $root index
 

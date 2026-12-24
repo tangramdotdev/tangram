@@ -8,6 +8,12 @@ const repository_path = path self '../../../'
 const supervisors_name = 'supervisors'
 export const vfs_cleanup_marker_name = '.tangram_test_vfs_cleanup'
 
+# Copy the process record and its child list without copying any descendants.
+export def copy-process [source: string, destination: string, id: string] {
+	let children = tg --url $source process children --raw $id | lines | each { from json | get data } | flatten
+	tg --url $source process get $id | tg --url $destination process put --children ($children | to json)
+}
+
 export def foundationdb_cluster_description [] {
 	if $nu.os-info.name == 'linux' { 'local:local@127.0.0.1:4500' } else { 'docker:docker@127.0.0.1:4500' }
 }

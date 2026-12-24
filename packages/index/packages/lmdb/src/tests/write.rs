@@ -33,7 +33,6 @@ fn process_arg(
 	let data = tg::process::Data {
 		cacheable: false,
 		checksum: tg::process::Checksum::default(),
-		children: None,
 		command: tg::Either::Right(command.clone()),
 		created_at: 0,
 		creator: tg::Principal::Root,
@@ -219,7 +218,6 @@ async fn process_children_are_stored_separately_from_data() {
 	let data = tg::process::Data {
 		cacheable: false,
 		checksum: tg::process::Checksum::default(),
-		children: Some(expected.clone()),
 		command: tg::Either::Right(command.clone()),
 		created_at: 0,
 		creator: tg::Principal::Root,
@@ -280,7 +278,7 @@ async fn process_children_are_stored_separately_from_data() {
 		.pop()
 		.unwrap()
 		.unwrap();
-	assert!(data.unwrap().children.is_none());
+	assert_eq!(data.unwrap().id, process);
 	assert!(indexed.set.children);
 	assert_eq!(
 		index

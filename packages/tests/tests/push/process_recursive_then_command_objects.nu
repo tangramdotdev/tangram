@@ -7,8 +7,8 @@ use ../../util/command.nu
 def collect_commands [process_id: string] {
 	let process = tg get $process_id | from json
 	mut commands = [(command module-input $process.command)]
-	for child in $process.children {
-		$commands = $commands | append (collect_commands $child.process.node)
+	for child in (tg process children $process_id | from json) {
+		$commands = $commands | append (collect_commands $child.id)
 	}
 	$commands
 }
@@ -32,7 +32,6 @@ def test [path: string, ...args] {
 
 	let output = tg get $process_id | from json
 	let command = (command module-input $output.command)
-	let children = $output.children
 
 	# Push the process without commands.
 	tg push "--process-children" ...$args $process_id

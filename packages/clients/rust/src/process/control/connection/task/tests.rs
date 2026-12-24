@@ -247,6 +247,7 @@ fn request(id: &str) -> ClientMessage {
 		"status": "finished",
 	});
 	let finish = FinishClientRequestArg {
+		children: Vec::new(),
 		data: serde_json::from_value(value).unwrap(),
 		sequence: 0,
 	};

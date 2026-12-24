@@ -521,24 +521,10 @@ impl Component {
 			ids: &ids,
 			sync: &state.id,
 		};
-		let (mut outputs, permissions) = self
+		let (outputs, permissions) = self
 			.sync_get_touch_authorized_processes_with_data(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to touch and get process metadata"))?;
-		for (id, output) in std::iter::zip(&ids, &mut outputs) {
-			if state.graph.lock().unwrap().needs_process_children(id) {
-				let Some((process, data)) = output else {
-					continue;
-				};
-				let children_set = process.set.children;
-				session
-					.server
-					.components
-					.process
-					.set_process_children_from_index(session, id, children_set, data)
-					.await?;
-			}
-		}
 
 		for ((node, output), permissions) in
 			std::iter::zip(std::iter::zip(nodes, outputs), permissions)
@@ -557,13 +543,18 @@ impl Component {
 
 			// Update the graph.
 			let arg = UpdateProcessLocalArg {
-				data: output.as_ref().map(|(_, data)| data),
+				children: output
+					.as_ref()
+					.and_then(|output| output.children.as_deref()),
+				data: output.as_ref().map(|output| &output.data),
 				id: &node.id,
 				marked: None,
-				metadata: output.as_ref().map(|(process, _)| process.metadata.clone()),
+				metadata: output
+					.as_ref()
+					.map(|output| output.process.metadata.clone()),
 				permissions,
 				requested: None,
-				storage: output.as_ref().map(|(process, _)| process.storage),
+				storage: output.as_ref().map(|output| output.process.storage),
 			};
 			state.graph.lock().unwrap().update_process_local(arg);
 			let mut availability = state
@@ -615,7 +606,12 @@ impl Component {
 				};
 
 				// If the process is not stored, then error.
-				let Some((process, data)) = &output else {
+				let Some(super::TouchedProcess {
+					children,
+					data,
+					process,
+				}) = &output
+				else {
 					return Err(tg::error!(id = %node.id, "failed to find the process"));
 				};
 				availability = state
@@ -633,19 +629,12 @@ impl Component {
 					&process.metadata,
 				);
 
-				// Update the graph.
-				let arg = UpdateProcessLocalArg {
-					data: Some(data),
-					id: &node.id,
-					marked: None,
-					metadata: None,
-					permissions: None,
-					requested: None,
-					storage: None,
-				};
-				state.graph.lock().unwrap().update_process_local(arg);
-
-				Self::sync_get_enqueue_process_children(state, data, &availability);
+				Self::sync_get_enqueue_process_children(
+					state,
+					data,
+					children.as_deref(),
+					&availability,
+				);
 			}
 		}
 
@@ -659,7 +648,7 @@ impl Component {
 		session: &Session,
 		state: &State,
 		id: &tg::process::Id,
-	) -> tg::Result<Option<(tangram_index::process::Process, tg::process::Data)>> {
+	) -> tg::Result<Option<super::TouchedProcess>> {
 		let arg = super::SyncGetTouchAuthorizedProcessesArg {
 			graph: &state.graph,
 			ids: std::slice::from_ref(id),
@@ -669,28 +658,20 @@ impl Component {
 			.sync_get_touch_authorized_processes_with_data(session, arg)
 			.await?;
 		let permissions = permissions.pop().flatten();
-		let Some((process, mut data)) = outputs.pop().flatten() else {
+		let Some(output) = outputs.pop().flatten() else {
 			return Ok(None);
 		};
-		if state.graph.lock().unwrap().needs_process_children(id) {
-			session
-				.server
-				.components
-				.process
-				.set_process_children_from_index(session, id, process.set.children, &mut data)
-				.await?;
-		}
 		let arg = UpdateProcessLocalArg {
-			data: Some(&data),
+			children: output.children.as_deref(),
+			data: Some(&output.data),
 			id,
 			marked: None,
-			metadata: Some(process.metadata.clone()),
+			metadata: Some(output.process.metadata.clone()),
 			permissions,
 			requested: None,
-			storage: Some(process.storage),
+			storage: Some(output.process.storage),
 		};
 		state.graph.lock().unwrap().update_process_local(arg);
-		let output = (process, data);
 
 		Ok(Some(output))
 	}
@@ -1356,10 +1337,7 @@ impl Component {
 						let data = node
 							.data()
 							.ok_or_else(|| tg::error!("expected the process data to be set"))?;
-						let children = data
-							.children
-							.clone()
-							.ok_or_else(|| tg::error!("expected the process children to be set"))?;
+						let children = node.child_data().map(<[_]>::to_vec);
 						let command_id = data.command.command_id()?.into();
 						let storage = node.local_storage();
 						let metadata = node.metadata().cloned().unwrap();
@@ -1404,7 +1382,7 @@ impl Component {
 							boot: None,
 							cached: false,
 							captures: tangram_index::capture::Captures::default(),
-							children: Some(children),
+							children,
 							command: Some(command_objects),
 							command_id,
 							data: Some(data.clone().without_location()),

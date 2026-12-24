@@ -44,7 +44,6 @@ tangram_cli_core::columns!(
 	id,
 	cacheable,
 	checksum,
-	children,
 	command,
 	created_at,
 	creator,

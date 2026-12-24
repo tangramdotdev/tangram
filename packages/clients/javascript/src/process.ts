@@ -1322,7 +1322,6 @@ export namespace Process {
 	export type State = {
 		cacheable: boolean;
 		checksum: tg.Process.Checksum;
-		children: Array<tg.Process> | null;
 		command: tg.Command.Data | tg.Command.Id;
 		createdAt: number;
 		debug: tg.Process.Debug | null;
@@ -1408,9 +1407,6 @@ export namespace Process {
 					output.checksum.expected = value.checksum.expected;
 				}
 			}
-			if (value.children !== null) {
-				output.children = value.children.map(childToData);
-			}
 			if (value.debug !== null) {
 				output.debug = value.debug;
 			}
@@ -1461,10 +1457,6 @@ export namespace Process {
 					actual: data.checksum?.actual ?? null,
 					expected: data.checksum?.expected ?? null,
 				},
-				children:
-					data.children !== undefined && data.children !== null
-						? data.children.map(childFromData)
-						: null,
 				command,
 				createdAt: data.created_at,
 				debug: data.debug ?? null,
@@ -1537,7 +1529,6 @@ export namespace Process {
 	export type Data = {
 		cacheable?: boolean;
 		checksum?: tg.Process.Data.Checksum;
-		children?: Array<tg.Process.Data.Child> | null;
 		command: tg.Command.Data | tg.Command.Id;
 		created_at: number;
 		creator?: string;
@@ -1573,13 +1564,6 @@ export namespace Process {
 		};
 		export let withoutLocation = (data: tg.Process.Data): tg.Process.Data => {
 			let output = { ...data };
-			if (data.children !== undefined && data.children !== null) {
-				output.children = data.children.map((child) => {
-					let output = { ...child };
-					delete output.location;
-					return output;
-				});
-			}
 			if (typeof data.command !== "string")
 				output.command = tg.Command.Data.withoutLocation(data.command);
 			if (

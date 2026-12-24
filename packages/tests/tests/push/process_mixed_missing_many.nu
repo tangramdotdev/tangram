@@ -47,11 +47,11 @@ def test [...args] {
 	let process_data = tg --url $local_source.url get $process_id | from json
 	let main_module_id = (command module-input $process_data.command)
 	let main_output_id = $process_data.output.value
-	let children = $process_data.children
+	let children = tg --url $local_source.url process children $process_id | from json
 	tg --url $local_source.url index
 
 	# Put the main process to the local server.
-	tg --url $local_source.url get $process_id | tg --url $local.url put --kind process
+	copy-process $local_source.url $local.url $process_id
 
 	# Put the main module to the local server.
 	tg --url $local_source.url get --bytes $main_module_id | tg --url $local.url put --bytes --kind fil | referent node
@@ -111,7 +111,7 @@ def test [...args] {
 	let child_count = $children | length
 	for i in 0..<$child_count {
 		let child = $children | get $i
-		let child_id = $child.process.node
+		let child_id = $child.id
 		let child_data = tg --url $local_source.url get $child_id | from json
 		let child_module_id = (command module-input $child_data.command)
 		let child_output_id = $child_data.output.value
@@ -123,10 +123,10 @@ def test [...args] {
 		# Put some child processes to local, some to remote (process root missing).
 		if ($i mod 4) == 0 {
 			# Put to remote only (root missing locally).
-			tg --url $local_source.url get $child_id | tg --url $remote.url put --kind process
+			tg --url $local_source.url get $child_id | tg --url $remote.url put --kind process --children '[]'
 		} else {
 			# Put to local.
-			tg --url $local_source.url get $child_id | tg --url $local.url put --kind process
+			tg --url $local_source.url get $child_id | tg --url $local.url put --kind process --children '[]'
 		}
 
 		# Get all the child module's descendants recursively.

@@ -22,7 +22,7 @@ let process = tg --url $local_source.url build --detach $path | referent node
 tg --url $local_source.url wait $process
 tg --url $local_source.url push --process-children $process
 tg --url $remote.url wait $process
-let child = tg --url $remote.url get $process | from json | get children | first | get process.node
+let child = tg --url $remote.url process children $process | from json | get 0.id
 
 tg pull --process-children $process
 

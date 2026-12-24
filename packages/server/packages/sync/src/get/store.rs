@@ -28,6 +28,7 @@ pub struct ObjectNode {
 }
 
 pub struct ProcessNode {
+	pub children: Option<Vec<tg::process::data::Child>>,
 	pub data: tg::process::Data,
 	pub eager: bool,
 	pub metadata: Option<tg::process::Metadata>,
@@ -284,7 +285,7 @@ impl Component {
 					boot: None,
 					cached: false,
 					captures: tangram_index::capture::Captures::default(),
-					children: data.children.clone(),
+					children: node.children.clone(),
 					command: Some(data.command.objects()),
 					command_id: data.command.command_id()?.into(),
 					data: Some(data.clone()),
@@ -343,6 +344,7 @@ impl Component {
 			let availability = {
 				let mut graph = state.graph.lock().unwrap();
 				let arg = UpdateProcessLocalArg {
+					children: node.children.as_deref(),
 					data: Some(&node.data),
 					id: &node.data.id,
 					marked: Some(true),
@@ -353,18 +355,21 @@ impl Component {
 				};
 				graph.update_process_local(arg);
 				if node.eager {
-					if let Some(children) = &node.data.children {
-						let goal = graph.local_process_goal(&node.data.id.clone().into());
-						let goal = crate::Graph::process_availability_for_child(&goal);
-						for child in children {
-							graph.require_local_process(&child.process.node.clone().into(), &goal);
-						}
+					let goal = graph.local_process_goal(&node.data.id.clone().into());
+					let goal = crate::Graph::process_availability_for_child(&goal);
+					for child in node.children.iter().flatten() {
+						graph.require_local_process(&child.process.node.clone().into(), &goal);
 					}
 					continue;
 				}
 				graph.get_process_local_availability(&node.data.id)
 			};
-			Self::sync_get_enqueue_process_children(state, &node.data, &availability);
+			Self::sync_get_enqueue_process_children(
+				state,
+				&node.data,
+				node.children.as_deref(),
+				&availability,
+			);
 		}
 
 		// Update the progress.

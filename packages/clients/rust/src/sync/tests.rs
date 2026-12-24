@@ -12,6 +12,7 @@ fn json_preserves_binary_node_data() {
 	};
 	let process = PutNodeProcessMessage {
 		bytes,
+		children: None,
 		id: tg::process::Id::new(),
 		metadata: None,
 	};
@@ -27,6 +28,30 @@ fn json_preserves_binary_node_data() {
 			tangram_serialize::to_vec(&decoded).unwrap(),
 			tangram_serialize::to_vec(&message).unwrap(),
 		);
+	}
+}
+
+#[test]
+fn process_children_distinguish_unknown_from_empty() {
+	let child = tg::process::data::Child {
+		cached: true,
+		location: None,
+		process: tg::Named::new(tg::process::Id::new(), tg::Name::default()),
+	};
+	for children in [None, Some(Vec::new()), Some(vec![child])] {
+		let message = PutNodeProcessMessage {
+			bytes: Bytes::new(),
+			children,
+			id: tg::process::Id::new(),
+			metadata: None,
+		};
+		let json = serde_json::to_value(&message).unwrap();
+		assert_eq!(json.get("children").is_some(), message.children.is_some());
+		let decoded: PutNodeProcessMessage = serde_json::from_value(json.clone()).unwrap();
+		assert_eq!(serde_json::to_value(decoded).unwrap(), json);
+		let bytes = tangram_serialize::to_vec(&message).unwrap();
+		let decoded: PutNodeProcessMessage = tangram_serialize::from_slice(&bytes).unwrap();
+		assert_eq!(serde_json::to_value(decoded).unwrap(), json);
 	}
 }
 
