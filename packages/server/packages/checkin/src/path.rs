@@ -99,7 +99,15 @@ impl Component {
 				tg::authorization::permission::object::Permission::Subtree,
 			);
 			let arg = verify::Arg::new(artifact.clone()).required(subtree);
-			let authorization = session.verify(arg).await?.check_exhaustion()?;
+			let authorization = session
+				.server
+				.verify(
+					session.context.origin,
+					session.context.principal.to_subject(),
+					arg,
+				)
+				.await?
+				.check_exhaustion()?;
 			if !authorization.permissions.contains(subtree) {
 				return Err(tg::error!("unauthorized"));
 			}

@@ -225,6 +225,17 @@ impl Server {
 }
 
 impl Session {
+	/// Whether this caller shares the physical store with other sandboxes.
+	#[must_use]
+	pub fn has_physical_store_access(&self) -> bool {
+		self.server.checkouts_enabled()
+			&& self.server.config.vfs.is_none()
+			&& matches!(
+				self.context.principal,
+				tg::Principal::Process(_) | tg::Principal::Sandbox(_)
+			)
+	}
+
 	pub async fn verify(&self, arg: Arg) -> tg::Result<Output> {
 		let mut outputs = self.verify_batch([arg]).await?;
 		Ok(outputs.pop().unwrap())
