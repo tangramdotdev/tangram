@@ -87,6 +87,21 @@ impl Server {
 			.saturating_add_unsigned(time_to_live.as_secs())
 	}
 
+	pub async fn cache_dependency_permissions(
+		&self,
+		principal: &tg::Principal,
+		dependencies: impl IntoIterator<Item = tg::artifact::Id>,
+		expires_at: Option<i64>,
+	) {
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for dependency in dependencies {
+			let arg = Arg::new(dependency, [subtree]).expires_at(expires_at);
+			self.cache_permissions(principal, arg).await;
+		}
+	}
+
 	pub async fn cache_permissions(&self, principal: &tg::Principal, mut arg: Arg<'_>) {
 		// Keep syncs so reads can still wait for storage.
 		if arg.sync.is_none() {

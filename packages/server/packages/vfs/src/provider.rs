@@ -1474,7 +1474,16 @@ impl Provider {
 		};
 
 		// Register the file's dependencies so that a process can open them by store path.
-		self.register_file_dependencies(id, &artifact, &file.dependencies, graph.as_ref(), None)?;
+		let dependencies = self.register_file_dependencies(
+			id,
+			&artifact,
+			&file.dependencies,
+			graph.as_ref(),
+			None,
+		)?;
+		if !dependencies.is_empty() {
+			self.cache_file_dependencies(&artifact, dependencies).await;
+		}
 
 		// Create the file handle.
 		let file_handle = FileHandle {
@@ -1519,13 +1528,18 @@ impl Provider {
 		};
 
 		// Register the file's dependencies so that a process can open them by store path.
-		self.register_file_dependencies(
+		let dependencies = self.register_file_dependencies(
 			id,
 			&artifact,
 			&file.dependencies,
 			graph.as_ref(),
 			transaction,
 		)?;
+
+		if !dependencies.is_empty() {
+			self.runtime
+				.block_on(self.cache_file_dependencies(&artifact, dependencies));
+		}
 
 		// Attempt to open a backing file for passthrough.
 		let backing_fd = self.try_open_backing_fd_sync_inner(&blob, transaction)?;
@@ -2539,7 +2553,8 @@ impl Provider {
 		dependencies: &BTreeMap<tg::Reference, Option<tg::graph::data::Dependency>>,
 		graph: Option<&tg::graph::Id>,
 		transaction: Option<&Transaction<'_>>,
-	) -> std::io::Result<()> {
+	) -> std::io::Result<Vec<tg::artifact::Id>> {
+		let mut ids = Vec::new();
 		for dependency in dependencies.values() {
 			let Some(dependency) = self.file_dependency_artifact(
 				&artifact.authority,
@@ -2551,8 +2566,28 @@ impl Provider {
 				continue;
 			};
 			self.register_dependency(source, &dependency);
+			ids.push(dependency.id);
 		}
-		Ok(())
+		Ok(ids)
+	}
+
+	// Keep permissions for the file's dependencies after the kernel forgets the file's inode.
+	async fn cache_file_dependencies(
+		&self,
+		artifact: &ArtifactState,
+		dependencies: Vec<tg::artifact::Id>,
+	) {
+		let Some(principal) = self.principal.lock().unwrap().clone() else {
+			return;
+		};
+		let Some(expires_at) =
+			self.authority_expiration(&artifact.authority, self.server.clock.unix_timestamp())
+		else {
+			return;
+		};
+		self.server
+			.cache_dependency_permissions(&principal, dependencies, Some(expires_at))
+			.await;
 	}
 
 	fn register_dependency(&self, source: u64, dependency: &ArtifactState) {
@@ -4464,12 +4499,6 @@ impl Drop for PendingNodes<'_> {
 }
 
 impl tangram_server_vfs_core::Provider for Weak {
-	fn cache_subtree(&self, id: &tg::object::Id, expires_at: i64) {
-		if let Some(provider) = self.upgrade() {
-			provider.insert_expiration(id, expires_at);
-		}
-	}
-
 	fn set_principal(&self, principal: tg::Principal) {
 		if let Some(provider) = self.upgrade() {
 			provider.set_principal(principal);
