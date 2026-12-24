@@ -1,3 +1,6 @@
+[build]
+profile = "debug"
+
 [env]
 MACOSX_DEPLOYMENT_TARGET = "26.0"
 PYO3_CONFIG_FILE = { value = "packages/python/packages/build/pyo3.txt", relative = true }
