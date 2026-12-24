@@ -50,10 +50,10 @@ def __tg_shell_expand_reference [reference] {
 	$"($path)#($export)"
 }
 
-def --env "tg environment activate" [reference?: string, --no-inherit, --protect] {
+def --env "tg environment activate" [reference?: string, --lock, --no-inherit] {
 	mut args = []
 	if $no_inherit { $args = ($args | append '--no-inherit') }
-	if $protect { $args = ($args | append '--protect') }
+	if $lock { $args = ($args | append '--lock') }
 	if $reference != null { $args = ($args | append (__tg_shell_expand_reference $reference)) }
 	__tg_shell_eval environment activate '--shell' nu ...$args
 }

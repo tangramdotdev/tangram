@@ -29,7 +29,7 @@ let output = ^bash -ec '
 	export STACK=host
 	cd code/website/src
 	eval "$(tg shell integration bash)"
-	tg env activate --protect ../../../home#env
+	tg env activate --lock ../../../home#env
 	show() {
 		eval "$PROMPT_COMMAND"
 		echo "$STACK"

@@ -23,13 +23,13 @@ let output = ^bash -ec '
 	export STACK=host
 	original=$PATH
 	eval "$(tg shell integration bash)"
-	tg env activate --protect ./home#env
+	tg env activate --lock ./home#env
 	export PATH=/user:$PATH
 	tangram environment activate ./project#env
 	echo "$STACK $OLD"
 	bash -ec "
 		eval \"\$(tg shell integration bash)\"
-		tg env activate --protect ./home#env
+		tg env activate --lock ./home#env
 		test \"\$STACK\" = host/home/project
 		test \"\$PATH\" = \"/first:/user:$original\"
 	"

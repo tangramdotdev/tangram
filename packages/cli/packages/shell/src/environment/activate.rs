@@ -11,13 +11,13 @@ use {
 /// Push an environment or reload an existing one in place.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// Require --force to deactivate this environment.
+	#[usage(long)]
+	pub lock: bool,
+
 	/// Start from the host environment.
 	#[usage(long)]
 	pub no_inherit: bool,
-
-	/// Require --force to deactivate this environment.
-	#[usage(long)]
-	pub protect: bool,
 
 	#[usage(default = ".#env")]
 	pub reference: tg::Reference,
@@ -37,14 +37,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	{
 		let entry = &mut entries[index];
 		entry.no_inherit |= args.no_inherit;
-		entry.protected |= args.protect;
+		entry.locked |= args.lock;
 		index
 	} else {
 		let index = entries.len();
 		let entry = Entry {
 			directory: false,
+			locked: args.lock,
 			no_inherit: args.no_inherit,
-			protected: args.protect,
 			reference,
 		};
 		entries.push(entry);

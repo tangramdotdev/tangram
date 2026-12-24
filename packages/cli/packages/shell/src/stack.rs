@@ -30,8 +30,8 @@ pub(super) struct Change {
 #[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Entry {
 	pub directory: bool,
+	pub locked: bool,
 	pub no_inherit: bool,
-	pub protected: bool,
 	pub reference: tg::Reference,
 }
 

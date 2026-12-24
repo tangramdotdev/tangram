@@ -11,7 +11,7 @@ use {
 /// Pop the top environment or remove a specific environment.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
-	/// Allow removal of a protected environment.
+	/// Allow removal of a locked environment.
 	#[usage(long)]
 	pub force: bool,
 
@@ -36,9 +36,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	} else {
 		entries.len() - 1
 	};
-	if entries[index].protected && !args.force {
+	if entries[index].locked && !args.force {
 		return Err(
-			tg::error!(reference = %entries[index].reference, "the environment is protected, use --force to deactivate it"),
+			tg::error!(reference = %entries[index].reference, "the environment is locked, use --force to deactivate it"),
 		);
 	}
 	entries.remove(index);

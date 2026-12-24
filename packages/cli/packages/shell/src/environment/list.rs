@@ -18,13 +18,13 @@ pub struct Args {
 	pub print: tangram_cli_core::print::Options,
 }
 
-tangram_cli_core::columns!(directory, inherit, protected, reference);
+tangram_cli_core::columns!(directory, inherit, locked, reference);
 
 #[derive(serde::Serialize)]
 struct Entry {
 	directory: bool,
 	inherit: bool,
-	protected: bool,
+	locked: bool,
 	reference: tg::Reference,
 }
 
@@ -36,17 +36,17 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.map(|entry| Entry {
 			directory: entry.directory,
 			inherit: !entry.no_inherit,
-			protected: entry.protected,
+			locked: entry.locked,
 			reference: entry.reference,
 		})
 		.collect::<Vec<_>>();
 	cli.print_table(&entries, args.print, |entries| {
-		let mut table = Table::new(["Directory", "Inherit", "Protected", "Reference"]);
+		let mut table = Table::new(["Directory", "Inherit", "Locked", "Reference"]);
 		for entry in entries {
 			table.push(Row::new([
 				Cell::boolean(entry.directory),
 				Cell::boolean(entry.inherit),
-				Cell::boolean(entry.protected),
+				Cell::boolean(entry.locked),
 				Cell::text(&entry.reference),
 			]));
 		}

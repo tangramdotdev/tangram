@@ -38,8 +38,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			);
 			let entry = Entry {
 				directory: true,
+				locked: false,
 				no_inherit: directory.no_inherit,
-				protected: false,
 				reference,
 			};
 			desired.push(entry);
@@ -61,7 +61,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let mut entries = old.clone();
 	entries.retain(|entry| {
 		!entry.directory
-			|| entry.protected
+			|| entry.locked
 			|| desired[..shared]
 				.iter()
 				.any(|other| other.reference == entry.reference)
