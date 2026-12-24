@@ -314,7 +314,10 @@ impl Component {
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
 		);
-		if !dependencies.is_empty() && authorization.permissions.contains(subtree) {
+		if !session.has_physical_store_access()
+			&& !dependencies.is_empty()
+			&& authorization.permissions.contains(subtree)
+		{
 			let principal = session
 				.server
 				.try_get_request_origin_sandbox(session.context.origin)?

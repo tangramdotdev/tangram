@@ -667,13 +667,15 @@ impl Component {
 		let component = self.clone();
 		let session = session.clone();
 		async move {
-			// Cache the verified subtree for each dependency even when its checkout already exists.
-			let subtree = tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Subtree,
-			);
-			session
-				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
-				.await;
+			if !session.has_physical_store_access() {
+				// Cache the verified subtree for each dependency even when its checkout already exists.
+				let subtree = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				session
+					.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
+					.await;
+			}
 
 			let task = component.tasks.get_or_spawn_with_context(
 				item.id.clone(),
@@ -944,14 +946,16 @@ impl Component {
 			return Ok(());
 		}
 
-		// Cache access to the graph targets that are materialized under their own IDs.
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		for item in &items {
-			session
-				.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
-				.await;
+		if !session.has_physical_store_access() {
+			// Cache access to the graph targets that are materialized under their own IDs.
+			let subtree = tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			);
+			for item in &items {
+				session
+					.cache_permissions(cache::Arg::new(item.id.clone(), [subtree]))
+					.await;
+			}
 		}
 
 		// Check if all items already exist in the checkouts directory.

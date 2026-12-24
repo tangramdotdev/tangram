@@ -167,7 +167,17 @@ impl Component {
 		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<()> {
 		let config = &session.server.config.verification.permissions;
+		let physical_store = session.has_physical_store_access();
 		for item in items.iter_mut() {
+			// Allow physical store reads without supplying optional permissions for grants.
+			if physical_store
+				&& item.principal == session.context.principal
+				&& matches!(&item.resource, tg::Selector::Id(id) if id.kind().is_object())
+				&& matches!(item.required, tg::authorization::permission::Set::Object(_))
+			{
+				item.insert_direct(item.required);
+			}
+
 			// Apply unrestricted reads before checking the principal.
 			if (!config.objects || !config.processes)
 				&& matches!(item.resource, tg::Selector::Id(_))

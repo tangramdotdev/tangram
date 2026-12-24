@@ -200,7 +200,10 @@ impl Component {
 			{
 				tangram_index::verify::validate(id, permissions)?;
 				if !session
+					.server
 					.verify(
+						session.context.origin,
+						session.context.principal.to_subject(),
 						tangram_server_core::verify::Arg::new(arg.resource.clone())
 							.required(permissions),
 					)

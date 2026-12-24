@@ -139,10 +139,8 @@ impl Indexer {
 			self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
 				.await;
 		}
-		let mut context = self.server.context.clone();
-		context.principal = arg.principal.clone();
-		context.token = None;
-		let session = self.server.session(&context);
+		// Capture the principal's grants without acting as the principal.
+		let subject = arg.principal.to_subject();
 
 		let mut stack = arg.roots.iter().rev().cloned().collect::<Vec<_>>();
 		let mut visited = BTreeMap::new();
@@ -155,7 +153,12 @@ impl Indexer {
 			let Some(verification) = capture_verification(&root, previous)? else {
 				continue;
 			};
-			let output = match session.verify(verification).boxed().await {
+			let output = match self
+				.server
+				.verify(self.server.context.origin, subject.clone(), verification)
+				.boxed()
+				.await
+			{
 				Ok(output) => output,
 				Err(source) => {
 					error.get_or_insert(source);
