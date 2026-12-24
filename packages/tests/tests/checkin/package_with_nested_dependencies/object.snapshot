@@ -1,12 +1,11 @@
 tg.directory({
-  "bar": tg.directory({
+  "bar": {
     "tangram.ts": tg.file({
-      "contents": tg.blob("import * as baz from \"../baz\";"),
+      "contents": "import * as baz from \"../baz\";",
       "dependencies": {
         "../baz": {
           "node": tg.directory({
             "tangram.ts": tg.file({
-              "contents": tg.blob(""),
               "module": "typescript",
             }),
           }),
@@ -17,25 +16,23 @@ tg.directory({
       },
       "module": "typescript",
     }),
-  }),
-  "baz": tg.directory({
+  },
+  "baz": {
     "tangram.ts": tg.file({
-      "contents": tg.blob(""),
       "module": "typescript",
     }),
-  }),
+  },
   "tangram.ts": tg.file({
-    "contents": tg.blob("import * as bar from \"./bar\";\nimport * as baz from \"./baz\";"),
+    "contents": "import * as bar from \"./bar\";\nimport * as baz from \"./baz\";",
     "dependencies": {
       "./bar": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob("import * as baz from \"../baz\";"),
+            "contents": "import * as baz from \"../baz\";",
             "dependencies": {
               "../baz": {
                 "node": tg.directory({
                   "tangram.ts": tg.file({
-                    "contents": tg.blob(""),
                     "module": "typescript",
                   }),
                 }),
@@ -54,7 +51,6 @@ tg.directory({
       "./baz": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob(""),
             "module": "typescript",
           }),
         }),

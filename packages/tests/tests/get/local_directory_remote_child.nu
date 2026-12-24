@@ -13,4 +13,4 @@ assert equal $local_directory $directory
 failure (tg get --local --depth 2 $directory | complete)
 let output = tg get --depth 2 $directory | complete
 success $output
-assert ($output.stdout | str contains '"contents"')
+assert equal ($output.stdout | str trim) 'tg.directory({"file":blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg})'

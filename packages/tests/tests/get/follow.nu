@@ -25,11 +25,7 @@ let output = tg get $"($tag.id)?follow=true"
 assert equal $output 'tg.directory({"file":fil_01zxnj3x8es5hd13s3z91f9jy8e9ytqrgqvyt1h78v5fp8sc93ks60})'
 
 let file = tg get --pretty "foo?follow=true&get=file"
-assert equal ($file | lines) [
-	"tg.file({"
-	'  "contents": blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg,'
-	"})"
-]
+assert equal $file 'tg.file(blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg)'
 
 tg tag -p package/1.0.0 $id
 let output = with-env { TANGRAM_QUIET: "false" } { tg get package | complete }

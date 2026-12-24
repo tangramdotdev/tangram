@@ -121,21 +121,26 @@ class Printer:
         assert object_["kind"] == "blob", "expected a blob object"
         return self.blob_object(object_["value"])
 
-    def directory(self, value: Directory) -> str:
+    def directory(self, value: Directory, entry: bool = False) -> str:
         state = value.state
         object_ = state.object
         if object_ is None:
             return self.object_id(state)
         assert object_["kind"] == "directory", "expected a directory object"
-        return self.directory_object(object_["value"])
+        directory = object_["value"]
+        if entry and not Pointer.is_(directory):
+            return self.directory_node_entries(
+                cast("DirectoryLeaf | DirectoryBranch", directory)
+            ) or self.map({})
+        return self.directory_object(directory)
 
-    def file(self, value: File) -> str:
+    def file(self, value: File, entry: bool = False) -> str:
         state = value.state
         object_ = state.object
         if object_ is None:
             return self.object_id(state)
         assert object_["kind"] == "file", "expected a file object"
-        return self.file_object(object_["value"])
+        return self.file_object(object_["value"], entry)
 
     def symlink(self, value: Symlink) -> str:
         state = value.state
@@ -205,24 +210,22 @@ class Printer:
             return self.file(value)
         return self.symlink(value)
 
+    def blob_text(self, leaf: BlobLeaf) -> str | None:
+        try:
+            return bytes(leaf["bytes"]).decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
     def blob_object(self, object_: BlobValue) -> str:
         if "bytes" in object_:
-            try:
-                string = bytes(cast("BlobLeaf", object_)["bytes"]).decode(
-                    "utf-8", errors="replace"
-                )
-                if self.bytes_equal(
-                    string.encode("utf-8"), cast("BlobLeaf", object_)["bytes"]
-                ):
-                    return self.call("blob", self.value(string))
-            except UnicodeError:
-                return self.call("blob")
-            return self.call("blob")
+            text = self.blob_text(cast("BlobLeaf", object_))
+            return self.call(
+                "blob",
+                self.value(
+                    text if text is not None else cast("BlobLeaf", object_)["bytes"]
+                ),
+            )
         children = object_["children"]
-        if len(children) == 0:
-            return self.call("blob", self.map({}))
-        if len(children) == 1:
-            return self.call("blob", self.blob_child(children[0]))
         return self.call(
             "blob",
             self.map(
@@ -258,9 +261,18 @@ class Printer:
     def directory_node_entries(
         self, directory: DirectoryLeaf | DirectoryBranch | DirectoryNode
     ) -> str | None:
+        from ..directory import Directory
+        from ..file import File
+
         if "entries" in directory:
             entries = {
-                name: lambda edge=edge: self.graph_edge_artifact(edge)
+                name: lambda edge=edge: (
+                    self.directory(edge, True)
+                    if isinstance(edge, Directory)
+                    else self.file(edge, True)
+                    if isinstance(edge, File)
+                    else self.graph_edge_artifact(edge)
+                )
                 for name, edge in cast("DirectoryLeaf", directory)["entries"].items()
             }
             return self.map(entries) if entries else None
@@ -306,16 +318,45 @@ class Printer:
             }
         )
 
-    def file_object(self, object_: FileValue | Pointer) -> str:
+    def file_object(self, object_: FileValue | Pointer, entry: bool = False) -> str:
         if Pointer.is_(object_):
             return self.call("file", self.graph_pointer(object_))
-        return self.call("file", self.graph_file(cast("FileNode", object_), False))
+        file = cast("FileNode", object_)
+        text = self.file_text(file["contents"])
+        if (
+            not file.get("dependencies")
+            and not file.get("executable")
+            and file.get("module") is None
+        ):
+            contents = (
+                self.value(text) if text is not None else self.blob(file["contents"])
+            )
+            return contents if entry else self.call("file", contents)
+        return self.call("file", self.graph_file(file, False, text))
 
-    def graph_file(self, file: FileNode, tag: bool) -> str:
+    def file_text(self, blob: Blob) -> str | None:
+        from .. import _native
+
+        object_ = blob.state.object
+        if (
+            object_ is None
+            or object_["kind"] != "blob"
+            or "bytes" not in object_["value"]
+        ):
+            return None
+        leaf = cast("BlobLeaf", object_["value"])
+        if len(_native.blob_chunk_lengths(leaf["bytes"])) > 1:
+            return None
+        return self.blob_text(leaf)
+
+    def graph_file(self, file: FileNode, tag: bool, text: str | None) -> str:
         entries = {}
         if tag:
             entries["kind"] = lambda: self.value("file")
-        entries["contents"] = lambda: self.blob(file["contents"])
+        if text != "":
+            entries["contents"] = lambda: (
+                self.value(text) if text is not None else self.blob(file["contents"])
+            )
         dependencies = file.get("dependencies") or {}
         if dependencies:
             entries["dependencies"] = lambda: self.map(
@@ -339,9 +380,11 @@ class Printer:
             return self.null()
         entries = {}
         node = field(dependency, "node")
-        if node is not None:
-            entries["node"] = lambda: self.graph_edge_object(node)
         options = field(dependency, "options")
+        if node is not None:
+            if not self.has_referent_options(options):
+                return self.graph_edge_object(node)
+            entries["node"] = lambda: self.graph_edge_object(node)
         if self.has_referent_options(options):
             entries["options"] = lambda: self.referent_options(options)
         return self.map(entries)
@@ -349,9 +392,15 @@ class Printer:
     def symlink_object(self, object_: SymlinkValue | Pointer) -> str:
         if Pointer.is_(object_):
             return self.call("symlink", self.graph_pointer(object_))
-        return self.call(
-            "symlink", self.graph_symlink(cast("SymlinkNode", object_), False)
-        )
+        symlink = cast("SymlinkNode", object_)
+        if symlink.get("artifact") is None and symlink.get("path") is not None:
+            return self.call("symlink", self.value(symlink["path"]))
+        artifact = symlink.get("artifact")
+        if symlink.get("path") is None and isinstance(artifact, Object):
+            return self.call(
+                "symlink", self.artifact(cast("Directory | File | Symlink", artifact))
+            )
+        return self.call("symlink", self.graph_symlink(symlink, False))
 
     def graph_symlink(self, symlink: SymlinkNode, tag: bool) -> str:
         entries = {}
@@ -391,7 +440,7 @@ class Printer:
         if node["kind"] == "directory":
             return self.graph_directory(node, True)
         if node["kind"] == "file":
-            return self.graph_file(node, True)
+            return self.graph_file(node, True, self.file_text(node["contents"]))
         if node["kind"] == "symlink":
             return self.graph_symlink(node, True)
         raise ValueError("invalid graph node kind")
@@ -452,18 +501,33 @@ class Printer:
         return self.call("command", self.map(entries))
 
     def command_executable(self, executable: ExecutableObject) -> str:
+        artifact = field(executable, "artifact")
+        path = field(executable, "path")
+        if artifact is None and path is not None:
+            return self.value(path)
+        if artifact is not None and path is None:
+            return self.artifact(artifact)
         entries = {}
-        if field(executable, "artifact") is not None:
-            entries["artifact"] = lambda: self.artifact(field(executable, "artifact"))
-        if field(executable, "path") is not None:
-            entries["path"] = lambda: self.value(field(executable, "path"))
+        if artifact is not None:
+            entries["artifact"] = lambda: self.artifact(artifact)
+        if path is not None:
+            entries["path"] = lambda: self.value(path)
         return self.map(entries)
 
     def command_arg(self, arg: CommandValue) -> str:
+        kind = field(arg, "kind")
+        value = field(arg, "value")
+        tagged = (
+            isinstance(value, Mapping)
+            and value.keys() == {"kind", "value"}
+            and value["kind"] in ("string", "value")
+        )
+        if kind == "string" and not tagged:
+            return self.value(value)
         return self.map(
             {
-                "kind": lambda: self.value(field(arg, "kind")),
-                "value": lambda: self.value(field(arg, "value")),
+                "kind": lambda: self.value(kind),
+                "value": lambda: self.value(value),
             }
         )
 
@@ -506,6 +570,8 @@ class Printer:
                     for key, value in object_["values"].items()
                 }
             )
+        if len(entries) == 1 and "message" in entries:
+            return self.call("error", entries["message"]())
         return self.call("error", self.map(entries))
 
     def error_source(self, source: Named[ErrorObjectValue | Error]) -> str:
@@ -526,7 +592,7 @@ class Printer:
         from ..error import Error
 
         if isinstance(node, Error):
-            return self.error(node)
+            return self.object_id(node.state) if node.state.stored else self.error(node)
         return self.error_object(node)
 
     def error_location(self, location: ErrorLocationObject) -> str:
@@ -643,20 +709,9 @@ class Printer:
         return self.call("secret", (self.style(",") + " ").join(args))
 
     def template(self, value: Template) -> str:
-        return (
-            self.style("tg")
-            + self.style("`", colors["green"])
-            + "".join(
-                self.style(self.escape_template_string(component), colors["green"])
-                if isinstance(component, str)
-                else self.style("${") + self.value(component) + self.style("}")
-                for component in value.components
-            )
-            + self.style("`", colors["green"])
-        )
-
-    def escape_template_string(self, value: str) -> str:
-        return value.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
+        separator = self.style(",") + (" " if self.indentation is not None else "")
+        args = separator.join(self.value(component) for component in value.components)
+        return self.call("template", args)
 
     def array(self, values: Sequence[Callable[[], str]]) -> str:
         if self.indentation is None:
@@ -722,13 +777,6 @@ class Printer:
 
     def object_id(self, state: ObjectState) -> str:
         return self.id(state.id)
-
-    def bytes_equal(
-        self, a: bytes | bytearray | memoryview, b: bytes | bytearray | memoryview
-    ) -> bool:
-        return len(a) == len(b) and all(
-            value == b[index] for index, value in enumerate(a)
-        )
 
     def indent(self) -> str:
         return (self.indentation or "") * self.indent_

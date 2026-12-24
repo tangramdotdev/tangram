@@ -9,7 +9,7 @@ tg.directory({
       },
       {
         "kind": "file",
-        "contents": tg.blob("import * as bar from \"../bar\";"),
+        "contents": "import * as bar from \"../bar\";",
         "dependencies": {
           "../bar": {
             "node": 0,
@@ -22,7 +22,7 @@ tg.directory({
       },
       {
         "kind": "file",
-        "contents": tg.blob("import * as foo from \"../foo\";"),
+        "contents": "import * as foo from \"../foo\";",
         "dependencies": {
           "../foo": {
             "node": 3,

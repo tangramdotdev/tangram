@@ -87,24 +87,27 @@ export class Printer {
 		return this.blobObject(object.value);
 	}
 
-	private directory(value: tg.Directory): string {
+	private directory(value: tg.Directory, entry = false): string {
 		let state = value.state;
 		let object = state.object;
 		if (object === null) {
 			return this.objectId(state);
 		}
 		tg.assert(object.kind === "directory", "expected a directory object");
+		if (entry && !tg.Graph.Pointer.is(object.value)) {
+			return this.directoryNodeEntries(object.value) ?? this.map({});
+		}
 		return this.directoryObject(object.value);
 	}
 
-	private file(value: tg.File): string {
+	private file(value: tg.File, entry = false): string {
 		let state = value.state;
 		let object = state.object;
 		if (object === null) {
 			return this.objectId(state);
 		}
 		tg.assert(object.kind === "file", "expected a file object");
-		return this.fileObject(object.value);
+		return this.fileObject(object.value, entry);
 	}
 
 	private symlink(value: tg.Symlink): string {
@@ -175,23 +178,22 @@ export class Printer {
 		}
 	}
 
+	private blobText(bytes: Uint8Array): string | undefined {
+		try {
+			let string = tg.encoding.utf8.decode(bytes);
+			if (this.bytesEqual(tg.encoding.utf8.encode(string), bytes)) {
+				return string;
+			}
+		} catch {
+			return undefined;
+		}
+		return undefined;
+	}
+
 	private blobObject(object: tg.Blob.Object): string {
 		if ("bytes" in object) {
-			try {
-				let string = tg.encoding.utf8.decode(object.bytes);
-				if (this.bytesEqual(tg.encoding.utf8.encode(string), object.bytes)) {
-					return this.call("blob", this.value(string));
-				}
-			} catch {
-				return this.call("blob");
-			}
-			return this.call("blob");
-		}
-		if (object.children.length === 0) {
-			return this.call("blob", this.map({}));
-		}
-		if (object.children.length === 1) {
-			return this.call("blob", this.blobChild(object.children[0]!));
+			let text = this.blobText(object.bytes);
+			return this.call("blob", this.value(text ?? object.bytes));
 		}
 		return this.call(
 			"blob",
@@ -224,7 +226,15 @@ export class Printer {
 		if (tg.Graph.Directory.isLeaf(directory)) {
 			let entries = Object.entries(directory.entries).map(
 				([name, edge]) =>
-					[name, () => this.graphEdgeArtifact(edge)] satisfies [string, Print],
+					[
+						name,
+						() =>
+							edge instanceof tg.Directory
+								? this.directory(edge, true)
+								: edge instanceof tg.File
+									? this.file(edge, true)
+									: this.graphEdgeArtifact(edge),
+					] satisfies [string, Print],
 			);
 			return entries.length > 0
 				? this.map(Object.fromEntries(entries))
@@ -272,19 +282,48 @@ export class Printer {
 		});
 	}
 
-	private fileObject(object: tg.File.Object): string {
+	private fileObject(object: tg.File.Object, entry: boolean): string {
 		if (tg.Graph.Pointer.is(object)) {
 			return this.call("file", this.graphPointer(object));
 		}
-		return this.call("file", this.graphFile(object, false));
+		let text = this.fileText(object.contents);
+		if (
+			!object.executable &&
+			object.module === null &&
+			Object.keys(object.dependencies).length === 0
+		) {
+			let contents =
+				text === undefined ? this.blob(object.contents) : this.value(text);
+			return entry ? contents : this.call("file", contents);
+		}
+		return this.call("file", this.graphFile(object, false, text));
 	}
 
-	private graphFile(file: tg.Graph.File, tag: boolean): string {
+	private fileText(blob: tg.Blob): string | undefined {
+		let object = blob.state.object;
+		if (object?.kind !== "blob" || !("bytes" in object.value)) {
+			return undefined;
+		}
+		let bytes = object.value.bytes;
+		if (tg.host.blobChunkLengths(bytes).length > 1) {
+			return undefined;
+		}
+		return this.blobText(bytes);
+	}
+
+	private graphFile(
+		file: tg.Graph.File,
+		tag: boolean,
+		text: string | undefined,
+	): string {
 		let entries: { [key: string]: Print } = {};
 		if (tag) {
 			entries.kind = () => this.value("file");
 		}
-		entries.contents = () => this.blob(file.contents);
+		if (text !== "") {
+			entries.contents = () =>
+				text === undefined ? this.blob(file.contents) : this.value(text);
+		}
 		let dependencies = Object.entries(file.dependencies);
 		if (dependencies.length > 0) {
 			entries.dependencies = () =>
@@ -316,6 +355,9 @@ export class Printer {
 		let entries: { [key: string]: Print } = {};
 		if (dependency.node !== null) {
 			let node = dependency.node;
+			if (!this.hasReferentOptions(dependency.options)) {
+				return this.graphEdgeObject(node);
+			}
 			entries.node = () => this.graphEdgeObject(node);
 		}
 		if (this.hasReferentOptions(dependency.options)) {
@@ -328,6 +370,12 @@ export class Printer {
 	private symlinkObject(object: tg.Symlink.Object): string {
 		if (tg.Graph.Pointer.is(object)) {
 			return this.call("symlink", this.graphPointer(object));
+		}
+		if (object.artifact === null && object.path !== null) {
+			return this.call("symlink", this.value(object.path));
+		}
+		if (object.path === null && tg.Artifact.is(object.artifact)) {
+			return this.call("symlink", this.artifact(object.artifact));
 		}
 		return this.call("symlink", this.graphSymlink(object, false));
 	}
@@ -377,7 +425,7 @@ export class Printer {
 				return this.graphDirectory(node, true);
 			}
 			case "file": {
-				return this.graphFile(node, true);
+				return this.graphFile(node, true, this.fileText(node.contents));
 			}
 			case "symlink": {
 				return this.graphSymlink(node, true);
@@ -454,6 +502,12 @@ export class Printer {
 	}
 
 	private commandExecutable(executable: tg.Command.Executable): string {
+		if (executable.artifact === null && executable.path !== null) {
+			return this.value(executable.path);
+		}
+		if (executable.artifact !== null && executable.path === null) {
+			return this.artifact(executable.artifact);
+		}
 		let entries: { [key: string]: Print } = {};
 		if (executable.artifact !== null) {
 			entries.artifact = () => this.artifact(executable.artifact!);
@@ -465,6 +519,14 @@ export class Printer {
 	}
 
 	private commandArg(arg: tg.Command.Value): string {
+		let tagged =
+			tg.Value.isMap(arg.value) &&
+			Object.keys(arg.value).length === 2 &&
+			Object.hasOwn(arg.value, "value") &&
+			(arg.value.kind === "string" || arg.value.kind === "value");
+		if (arg.kind === "string" && !tagged) {
+			return this.value(arg.value);
+		}
 		return this.map({
 			kind: () => this.value(arg.kind),
 			value: () => this.value(arg.value),
@@ -515,6 +577,9 @@ export class Printer {
 					),
 				);
 		}
+		if (object.message !== null && Object.keys(entries).length === 1) {
+			return this.call("error", this.string(object.message));
+		}
 		return this.call("error", this.map(entries));
 	}
 
@@ -535,7 +600,7 @@ export class Printer {
 
 	private errorSourceNode(node: tg.Error.Object | tg.Error): string {
 		if (node instanceof tg.Error) {
-			return this.error(node);
+			return node.state.stored ? this.objectId(node.state) : this.error(node);
 		}
 		return this.errorObject(node);
 	}
@@ -687,23 +752,10 @@ export class Printer {
 		return this.call("secret", args.join(`${this.style(",")} `));
 	}
 
-	private template(value_: tg.Template): string {
-		return `${this.style("tg")}${this.style("`", colors.green)}${value_.components
-			.map((component) => {
-				if (typeof component === "string") {
-					return this.style(this.escapeTemplateString(component), colors.green);
-				} else {
-					return `${this.style("${")}${this.value(component)}${this.style("}")}`;
-				}
-			})
-			.join("")}${this.style("`", colors.green)}`;
-	}
-
-	private escapeTemplateString(value: string): string {
-		return value
-			.replaceAll("\\", "\\\\")
-			.replaceAll("`", "\\`")
-			.replaceAll("${", "\\${");
+	private template(value: tg.Template): string {
+		let separator = this.style(",") + (this.indentation === null ? "" : " ");
+		let args = value.components.map((component) => this.value(component));
+		return this.call("template", args.join(separator));
 	}
 
 	private array(values: Array<Print>): string {

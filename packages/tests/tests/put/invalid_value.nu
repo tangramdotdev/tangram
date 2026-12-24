@@ -6,9 +6,9 @@ let local = server spawn
 
 let output = tg put 'tg.bogus(((' | complete
 failure $output
-snapshot --normalize ($output.stderr | str replace --regex '(?m)[ \t]+$' '') '
+snapshot --normalize ($output.stderr | str trim) '
 	error an error occurred
 	-> failed to parse the value
-	->
-
+	-> tg.bogus(((
+	      ^
 '

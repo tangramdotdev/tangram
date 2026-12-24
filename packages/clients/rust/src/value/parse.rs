@@ -14,8 +14,9 @@ use {
 type Input<'a> = winnow::stream::LocatingSlice<&'a str>;
 
 pub fn parse(input: &str) -> tg::Result<tg::Value> {
-	value(&mut Input::new(input))
-		.map_err(|error| tg::error!("{}", error.into_inner().unwrap().to_string()))
+	value
+		.parse(Input::new(input))
+		.map_err(|error| tg::error!("{}", error))
 }
 
 fn value(input: &mut Input) -> ModalResult<tg::Value> {
@@ -214,91 +215,44 @@ fn object_id(input: &mut Input) -> ModalResult<tg::Object> {
 
 fn blob(input: &mut Input) -> ModalResult<tg::Object> {
 	preceded(
-		("blob", whitespace, "(", whitespace),
-		cut_err(delimited(
-			whitespace,
-			alt((blob_leaf, blob_branch)),
-			(whitespace, ")"),
-		)),
+		("blob", whitespace, "("),
+		cut_err(delimited(whitespace, value.try_map(parse_blob), ")")),
 	)
 	.parse_next(input)
 }
 
-fn blob_leaf(input: &mut Input) -> ModalResult<tg::Object> {
-	string
-		.map(|s| {
-			let bytes = Bytes::from(s.into_bytes());
-			let leaf = tg::blob::object::Leaf { bytes };
-			let object = tg::blob::Object::Leaf(leaf);
-			tg::Blob::with_object(object).into()
-		})
-		.parse_next(input)
-}
-
-fn blob_branch(input: &mut Input) -> ModalResult<tg::Object> {
-	delimited(
-		("{", whitespace),
-		cut_err(separated(
-			0..,
-			separated_pair(
-				string,
-				(whitespace, ":", whitespace),
-				|input: &mut Input| {
-					alt((
-						preceded(
-							("length", whitespace, ":", whitespace),
-							number.map(|value| ("length", tg::Value::Number(value))),
-						),
-						preceded(
-							("blob", whitespace, ":", whitespace),
-							value.map(|value| ("blob", value)),
-						),
-					))
-					.parse_next(input)
-				},
-			),
-			(whitespace, ",", whitespace),
-		)),
-		(whitespace, opt(","), whitespace, "}"),
-	)
-	.try_map(|entries: Vec<(String, (&str, tg::Value))>| {
-		let mut length = None;
-		let mut blob = None;
-		for (key, (field, value)) in entries {
-			match (key.as_str(), field) {
-				("length", "length") => {
-					let n = value
-						.try_unwrap_number_ref()
-						.map_err(|_| tg::error!("expected number for length"))?;
-					length = Some(
-						n.to_u64()
-							.ok_or_else(|| tg::error!("length must be a positive integer"))?,
-					);
-				},
-				("blob", "blob") => {
-					let value = value
-						.try_unwrap_object_ref()
-						.map_err(|_| tg::error!("expected object for blob"))?;
-					let value = value
-						.try_unwrap_blob_ref()
-						.map_err(|_| tg::error!("expected blob object for blob field"))?;
-					blob = Some(value.clone());
-				},
-				_ => {
-					return Err(tg::error!("unexpected field in blob branch: {}", key));
-				},
-			}
-		}
-		let length = length.ok_or_else(|| tg::error!("missing length field"))?;
-		let blob = blob.ok_or_else(|| tg::error!("missing blob field"))?;
-		let child = tg::blob::object::Child { blob, length };
-		let branch = tg::blob::object::Branch {
-			children: vec![child],
-		};
-		let object = tg::blob::Object::Branch(branch);
-		Ok(tg::Blob::with_object(object).into())
-	})
-	.parse_next(input)
+fn parse_blob(value: tg::Value) -> tg::Result<tg::Object> {
+	let blob = match value {
+		tg::Value::Bytes(bytes) => tg::Blob::leaf(bytes),
+		tg::Value::Map(map) => {
+			let [("children", tg::Value::Array(children))] = fields(&map)? else {
+				return Err(tg::error!("expected a blob's children"));
+			};
+			let children = children
+				.iter()
+				.map(|child| {
+					let tg::Value::Map(child) = child else {
+						return Err(tg::error!("expected a blob child"));
+					};
+					let [
+						("blob", tg::Value::Object(tg::Object::Blob(blob))),
+						("length", length),
+					] = fields(child)?
+					else {
+						return Err(tg::error!("expected a blob and a length"));
+					};
+					let blob = blob.clone();
+					let length = parse_integer(length)?;
+					Ok(tg::blob::Child { blob, length })
+				})
+				.collect::<tg::Result<_>>()?;
+			let branch = tg::blob::object::Branch { children };
+			tg::Blob::with_object(tg::blob::Object::Branch(branch))
+		},
+		tg::Value::String(text) => tg::Blob::leaf(text.into_bytes()),
+		_ => return Err(tg::error!("expected a string, bytes, or a blob branch")),
+	};
+	Ok(blob.into())
 }
 
 fn directory(input: &mut Input) -> ModalResult<tg::Object> {
@@ -306,306 +260,150 @@ fn directory(input: &mut Input) -> ModalResult<tg::Object> {
 		("directory", whitespace, "(", whitespace),
 		cut_err(delimited(
 			whitespace,
-			alt((directory_pointer, directory_node)),
+			opt(map).try_map(|map| {
+				let map = map.unwrap_or_default();
+				if is_pointer(&map) {
+					let pointer = parse_graph_pointer(&map)?;
+					return Ok::<_, tg::Error>(tg::Directory::with_pointer(pointer).into());
+				}
+				Ok(parse_directory(&map)?.into())
+			}),
 			(whitespace, ")"),
 		)),
 	)
 	.parse_next(input)
 }
 
-fn directory_pointer(input: &mut Input) -> ModalResult<tg::Object> {
-	graph_pointer
-		.map(|pointer| {
-			let object = tg::directory::Object::Pointer(pointer);
-			tg::Directory::with_object(object).into()
-		})
-		.parse_next(input)
-}
-
-fn directory_node(input: &mut Input) -> ModalResult<tg::Object> {
-	alt((
-		// Branch directory: { children: [...] }
-		delimited(
-			("{", whitespace, "children", whitespace, ":", whitespace),
-			cut_err(directory_branch_children),
-			(whitespace, opt(","), whitespace, "}"),
-		)
-		.map(|children: Vec<tg::graph::DirectoryChild>| {
-			let branch = tg::graph::DirectoryBranch { children };
-			let node = tg::graph::Directory::Branch(branch);
-			let object = tg::directory::Object::Node(node);
-			tg::Directory::with_object(object).into()
-		}),
-		// Leaf directory: { "name": entry, ... }
-		delimited(
-			("{", whitespace),
-			cut_err(separated(
-				0..,
-				separated_pair(string, (whitespace, ":", whitespace), directory_node_entry),
-				(whitespace, ",", whitespace),
-			)),
-			(whitespace, opt(","), whitespace, "}"),
-		)
-		.map(|entries: Vec<(String, tg::graph::Edge<tg::Artifact>)>| {
-			let entries = entries.into_iter().collect::<BTreeMap<_, _>>();
-			let node = tg::graph::Directory::with_entries(entries);
-			let object = tg::directory::Object::Node(node);
-			tg::Directory::with_object(object).into()
-		}),
-		// Empty directory
-		whitespace.map(|()| {
-			let node = tg::graph::Directory::with_entries(BTreeMap::new());
-			let object = tg::directory::Object::Node(node);
-			tg::Directory::with_object(object).into()
-		}),
-	))
-	.parse_next(input)
-}
-
-fn directory_branch_children(input: &mut Input) -> ModalResult<Vec<tg::graph::DirectoryChild>> {
-	delimited(
-		("[", whitespace),
-		separated(0.., directory_branch_child, (whitespace, ",", whitespace)),
-		(whitespace, opt(","), whitespace, "]"),
+fn is_pointer(map: &tg::value::Map) -> bool {
+	matches!(
+		map.get("graph"),
+		Some(tg::Value::Object(tg::Object::Graph(_)))
 	)
-	.parse_next(input)
 }
 
-fn directory_branch_child(input: &mut Input) -> ModalResult<tg::graph::DirectoryChild> {
-	delimited(
-		("{", whitespace),
-		(
-			preceded(
-				("directory", whitespace, ":", whitespace),
-				graph_edge_directory,
-			),
-			preceded(
-				(
-					whitespace, ",", whitespace, "count", whitespace, ":", whitespace,
-				),
-				number,
-			),
-			preceded(
-				(
-					whitespace, ",", whitespace, "last", whitespace, ":", whitespace,
-				),
-				string,
-			),
-			(whitespace, opt(",")),
-		),
-		(whitespace, "}"),
-	)
-	.try_map(|(directory, count, last, _)| {
-		let count = count
-			.to_u64()
-			.ok_or_else(|| tg::error!("expected count to be a non-negative integer"))?;
-		Ok::<_, tg::Error>(tg::graph::DirectoryChild {
-			directory,
-			count,
-			last,
-		})
-	})
-	.parse_next(input)
+fn parse_directory(map: &tg::value::Map) -> tg::Result<tg::Directory> {
+	let node = if map.len() == 1
+		&& let Some(tg::Value::Array(children)) = map.get("children")
+	{
+		parse_directory_branch(children)?
+	} else {
+		let entries = map
+			.iter()
+			.map(|(name, value)| {
+				let edge = parse_directory_entry(value)?;
+				Ok((name.clone(), edge))
+			})
+			.collect::<tg::Result<_>>()?;
+		tg::graph::Directory::with_entries(entries)
+	};
+	let object = tg::directory::Object::Node(node);
+	Ok(tg::Directory::with_object(object))
 }
 
-fn directory_node_entry(input: &mut Input) -> ModalResult<tg::graph::Edge<tg::Artifact>> {
-	alt((
-		string.map(|s| {
-			let blob = tg::Blob::with_bytes(s.into_bytes());
-			let node = tg::graph::File {
-				contents: blob,
-				dependencies: BTreeMap::new(),
-				executable: false,
-				module: None,
+fn parse_directory_branch(children: &[tg::Value]) -> tg::Result<tg::graph::Directory> {
+	let children = children
+		.iter()
+		.map(|child| {
+			let tg::Value::Map(child) = child else {
+				return Err(tg::error!("expected a directory child"));
 			};
-			let object = tg::file::Object::Node(node);
-			let file = tg::File::with_object(object);
-			tg::graph::Edge::Object(tg::Artifact::File(file))
-		}),
-		graph_edge_artifact,
-	))
-	.parse_next(input)
+			let [
+				("count", count),
+				("directory", directory),
+				("last", tg::Value::String(last)),
+			] = fields(child)?
+			else {
+				return Err(tg::error!(
+					"expected a count, a directory, and a last entry"
+				));
+			};
+			let count = parse_integer(count)?;
+			let directory = match parse_graph_edge_object(directory)? {
+				tg::graph::Edge::Index(index) => tg::graph::Edge::Index(index),
+				tg::graph::Edge::Object(tg::Object::Directory(directory)) => {
+					tg::graph::Edge::Object(directory)
+				},
+				tg::graph::Edge::Object(_) => return Err(tg::error!("expected a directory")),
+				tg::graph::Edge::Pointer(pointer) => tg::graph::Edge::Pointer(pointer),
+			};
+			let last = last.clone();
+			Ok(tg::graph::DirectoryChild {
+				directory,
+				count,
+				last,
+			})
+		})
+		.collect::<tg::Result<_>>()?;
+	let branch = tg::graph::DirectoryBranch { children };
+	Ok(tg::graph::Directory::Branch(branch))
+}
+
+fn parse_directory_entry(value: &tg::Value) -> tg::Result<tg::graph::Edge<tg::Artifact>> {
+	let artifact = match value {
+		tg::Value::Map(map) if !is_pointer(map) => tg::Artifact::Directory(parse_directory(map)?),
+		tg::Value::Object(tg::Object::Blob(_)) | tg::Value::String(_) => {
+			let contents = parse_file_contents(value)?;
+			tg::Artifact::File(tg::File::with_contents(contents))
+		},
+		_ => return parse_graph_edge_artifact(value),
+	};
+	Ok(tg::graph::Edge::Object(artifact))
 }
 
 fn file(input: &mut Input) -> ModalResult<tg::Object> {
 	preceded(
-		("file", whitespace, "(", whitespace),
+		("file", whitespace, "("),
 		cut_err(delimited(
 			whitespace,
-			alt((file_string, file_pointer, file_node)),
-			(whitespace, ")"),
+			value.try_map(|value| {
+				let file = match &value {
+					tg::Value::Map(map) if is_pointer(map) => {
+						tg::File::with_pointer(parse_graph_pointer(map)?)
+					},
+					tg::Value::Map(map) => {
+						let node = parse_file_node(map)?;
+						let object = tg::file::Object::Node(node);
+						tg::File::with_object(object)
+					},
+					_ => tg::File::with_contents(parse_file_contents(&value)?),
+				};
+				Ok::<_, tg::Error>(file.into())
+			}),
+			")",
 		)),
 	)
-	.parse_next(input)
-}
-
-fn file_string(input: &mut Input) -> ModalResult<tg::Object> {
-	string
-		.map(|s| {
-			let blob = tg::Blob::with_bytes(s.into_bytes());
-			let node = tg::graph::File {
-				contents: blob,
-				dependencies: BTreeMap::new(),
-				executable: false,
-				module: None,
-			};
-			let object = tg::file::Object::Node(node);
-			tg::File::with_object(object).into()
-		})
-		.parse_next(input)
-}
-
-fn file_pointer(input: &mut Input) -> ModalResult<tg::Object> {
-	graph_pointer
-		.map(|pointer| {
-			let object = tg::file::Object::Pointer(pointer);
-			tg::File::with_object(object).into()
-		})
-		.parse_next(input)
-}
-
-fn file_node(input: &mut Input) -> ModalResult<tg::Object> {
-	delimited(
-		("{", whitespace),
-		cut_err(separated(
-			0..,
-			separated_pair(string, (whitespace, ":", whitespace), value),
-			(whitespace, ",", whitespace),
-		)),
-		(whitespace, opt(","), whitespace, "}"),
-	)
-	.try_map(|entries: Vec<(String, tg::Value)>| {
-		let mut contents = None;
-		let mut dependencies = Vec::new();
-		let mut executable = false;
-		let mut module = None;
-		for (key, value) in entries {
-			match key.as_str() {
-				"contents" => {
-					let blob = if let Ok(s) = value.try_unwrap_string_ref() {
-						tg::Blob::with_bytes(s.as_bytes().to_vec())
-					} else {
-						let object = value
-							.try_unwrap_object_ref()
-							.map_err(|_| tg::error!("expected object or string for contents"))?;
-						let blob = object
-							.try_unwrap_blob_ref()
-							.map_err(|_| tg::error!("expected blob object for contents"))?;
-						blob.clone()
-					};
-					contents = Some(blob);
-				},
-				"dependencies" => {
-					let map = value
-						.try_unwrap_map_ref()
-						.map_err(|_| tg::error!("expected map for dependencies"))?;
-					for (key, value) in map {
-						let reference = key
-							.parse::<tg::Reference>()
-							.map_err(|error| tg::error!(!error, "invalid reference key"))?;
-						let option = if value.is_null() {
-							None
-						} else {
-							let value = value
-								.try_unwrap_map_ref()
-								.map_err(|_| tg::error!("expected map for dependency"))?;
-							Some(parse_dependency(value)?)
-						};
-						dependencies.push((reference, option));
-					}
-				},
-				"executable" => {
-					let value = value
-						.try_unwrap_bool_ref()
-						.map_err(|_| tg::error!("expected boolean for executable"))?;
-					executable = *value;
-				},
-				"module" => {
-					let value = value
-						.try_unwrap_string_ref()
-						.map_err(|_| tg::error!("expected a string for module"))?
-						.parse()
-						.map_err(|_| tg::error!("expected a module kind"))?;
-					module.replace(value);
-				},
-				_ => {
-					return Err(tg::error!("unexpected field in file: {}", key));
-				},
-			}
-		}
-		let contents = contents.ok_or_else(|| tg::error!("missing contents field"))?;
-		let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
-		let node = tg::graph::File {
-			contents,
-			dependencies,
-			executable,
-			module,
-		};
-		let object = tg::file::Object::Node(node);
-		Ok(tg::File::with_object(object).into())
-	})
 	.parse_next(input)
 }
 
 fn symlink(input: &mut Input) -> ModalResult<tg::Object> {
 	preceded(
-		("symlink", whitespace, "(", whitespace),
+		("symlink", whitespace, "("),
 		cut_err(delimited(
 			whitespace,
-			alt((symlink_pointer, symlink_node)),
-			(whitespace, ")"),
+			value.try_map(|value| {
+				if let tg::Value::Map(map) = &value
+					&& is_pointer(map)
+				{
+					let pointer = parse_graph_pointer(map)?;
+					return Ok::<_, tg::Error>(tg::Symlink::with_pointer(pointer).into());
+				}
+				let node = match &value {
+					tg::Value::Map(map) => parse_symlink_node(map)?,
+					tg::Value::String(path) => tg::graph::Symlink {
+						artifact: None,
+						path: Some(path.into()),
+					},
+					_ => tg::graph::Symlink {
+						artifact: Some(parse_graph_edge_artifact(&value)?),
+						path: None,
+					},
+				};
+				let object = tg::symlink::Object::Node(node);
+				Ok(tg::Symlink::with_object(object).into())
+			}),
+			")",
 		)),
 	)
-	.parse_next(input)
-}
-
-fn symlink_pointer(input: &mut Input) -> ModalResult<tg::Object> {
-	graph_pointer
-		.map(|pointer| {
-			let object = tg::symlink::Object::Pointer(pointer);
-			tg::Symlink::with_object(object).into()
-		})
-		.parse_next(input)
-}
-
-fn symlink_node(input: &mut Input) -> ModalResult<tg::Object> {
-	delimited(
-		("{", whitespace),
-		cut_err(separated(
-			0..,
-			separated_pair(string, (whitespace, ":", whitespace), value),
-			(whitespace, ",", whitespace),
-		)),
-		(whitespace, opt(","), whitespace, "}"),
-	)
-	.try_map(|entries: Vec<(String, tg::Value)>| {
-		let mut artifact = None;
-		let mut path = None;
-		for (key, value) in entries {
-			match key.as_str() {
-				"artifact" => {
-					let value = value
-						.try_unwrap_object_ref()
-						.map_err(|_| tg::error!("expected object for artifact"))?;
-					let value = tg::Artifact::try_from(value.clone())
-						.map_err(|error| tg::error!(!error, "expected artifact object"))?;
-					artifact = Some(tg::graph::Edge::Object(value));
-				},
-				"path" => {
-					let value = value
-						.try_unwrap_string_ref()
-						.map_err(|_| tg::error!("expected string for path"))?;
-					path = Some(PathBuf::from(value));
-				},
-				_ => {
-					return Err(tg::error!("unexpected field in symlink: {}", key));
-				},
-			}
-		}
-		let node = tg::graph::Symlink { artifact, path };
-		let object = tg::symlink::Object::Node(node);
-		Ok(tg::Symlink::with_object(object).into())
-	})
 	.parse_next(input)
 }
 
@@ -643,11 +441,8 @@ fn graph_inner(input: &mut Input) -> ModalResult<tg::Object> {
 							.map_err(|_| tg::error!("expected object for graph child"))?;
 						let count = child
 							.get("count")
-							.ok_or_else(|| tg::error!("missing count in graph child"))?
-							.try_unwrap_number_ref()
-							.map_err(|_| tg::error!("expected number for count"))?
-							.to_u64()
-							.ok_or_else(|| tg::error!("count must be a positive integer"))?;
+							.ok_or_else(|| tg::error!("missing the graph child count"))?;
+						let count = parse_integer(count)?;
 						let graph = child
 							.get("graph")
 							.ok_or_else(|| tg::error!("missing graph in graph child"))?
@@ -714,16 +509,15 @@ fn command_inner(input: &mut Input) -> ModalResult<tg::Object> {
 		let mut env = BTreeMap::new();
 		let mut executable = None;
 		let mut host = None;
+		let mut stdin = None;
+		let mut user = None;
 		for (key, value) in entries {
 			match key.as_str() {
 				"args" => {
 					let value = value
 						.try_unwrap_array_ref()
 						.map_err(|_| tg::error!("expected array for args"))?;
-					args = value
-						.iter()
-						.map(parse_command_arg)
-						.collect::<tg::Result<_>>()?;
+					args = value.iter().map(parse_command_arg).collect();
 				},
 				"cwd" => {
 					let value = value
@@ -737,8 +531,8 @@ fn command_inner(input: &mut Input) -> ModalResult<tg::Object> {
 						.map_err(|_| tg::error!("expected map for env"))?;
 					env = value
 						.iter()
-						.map(|(key, value)| Ok((key.clone(), parse_command_arg(value)?)))
-						.collect::<tg::Result<_>>()?;
+						.map(|(key, value)| (key.clone(), parse_command_arg(value)))
+						.collect();
 				},
 				"executable" => {
 					executable = Some(parse_executable(&value)?);
@@ -748,6 +542,13 @@ fn command_inner(input: &mut Input) -> ModalResult<tg::Object> {
 						.try_unwrap_string_ref()
 						.map_err(|_| tg::error!("expected string for host"))?;
 					host = Some(value.clone());
+				},
+				"stdin" => stdin = Some(parse_file_contents(&value)?),
+				"user" => {
+					let tg::Value::String(name) = value else {
+						return Err(tg::error!("expected a string for the user"));
+					};
+					user = Some(name);
 				},
 				_ => {
 					return Err(tg::error!("unexpected field in command: {}", key));
@@ -762,8 +563,8 @@ fn command_inner(input: &mut Input) -> ModalResult<tg::Object> {
 			env,
 			executable,
 			host,
-			stdin: None,
-			user: None,
+			stdin,
+			user,
 		};
 		Ok(tg::Command::with_object(object).into())
 	})
@@ -773,9 +574,25 @@ fn command_inner(input: &mut Input) -> ModalResult<tg::Object> {
 fn error(input: &mut Input) -> ModalResult<tg::Object> {
 	preceded(
 		("error", whitespace, "(", whitespace),
-		cut_err(delimited(whitespace, error_inner, (whitespace, ")"))),
+		cut_err(delimited(
+			whitespace,
+			alt((error_message, error_inner)),
+			(whitespace, ")"),
+		)),
 	)
 	.parse_next(input)
+}
+
+fn error_message(input: &mut Input) -> ModalResult<tg::Object> {
+	string
+		.map(|message| {
+			let object = tg::error::Object {
+				message: Some(message),
+				..Default::default()
+			};
+			tg::Error::with_object(object).into()
+		})
+		.parse_next(input)
 }
 
 fn error_inner(input: &mut Input) -> ModalResult<tg::Object> {
@@ -1106,9 +923,7 @@ fn parse_position(value: &tg::Value) -> tg::Result<tg::Position> {
 	for (key, value) in value {
 		match key.as_str() {
 			"line" => {
-				let value = value
-					.try_unwrap_number_ref()
-					.map_err(|_| tg::error!("expected number for line"))?;
+				let value = parse_integer(value)?;
 				line = Some(
 					value
 						.to_u32()
@@ -1116,9 +931,7 @@ fn parse_position(value: &tg::Value) -> tg::Result<tg::Position> {
 				);
 			},
 			"character" => {
-				let value = value
-					.try_unwrap_number_ref()
-					.map_err(|_| tg::error!("expected number for character"))?;
+				let value = parse_integer(value)?;
 				character = Some(
 					value
 						.to_u32()
@@ -1296,45 +1109,42 @@ fn template(input: &mut Input) -> ModalResult<tg::Template> {
 }
 
 fn template_inner(input: &mut Input) -> ModalResult<tg::Template> {
-	delimited(
-		("[", whitespace),
-		cut_err(separated(0.., value, (whitespace, ",", whitespace))),
-		(whitespace, opt(","), whitespace, "]"),
-	)
-	.try_map(|values: Vec<tg::Value>| {
-		let mut components = Vec::new();
-		for value in values {
-			if value.is_string() {
-				let value = value
-					.try_unwrap_string()
-					.map_err(|_| tg::error!("expected string"))?;
-				components.push(tg::template::Component::String(value));
-			} else if value.is_object() {
-				let value = value
-					.try_unwrap_object()
-					.map_err(|_| tg::error!("expected object"))?;
-				let artifact = tg::Artifact::try_from(value)
-					.map_err(|error| tg::error!(!error, "expected artifact object in template"))?;
-				components.push(tg::template::Component::Artifact(artifact));
-			} else if value.is_placeholder() {
-				let value = value
-					.try_unwrap_placeholder()
-					.map_err(|_| tg::error!("expected placeholder"))?;
-				components.push(tg::template::Component::Placeholder(value));
-			} else if value.is_secret() {
-				let value = value
-					.try_unwrap_secret()
-					.map_err(|_| tg::error!("expected secret"))?;
-				components.push(tg::template::Component::Secret(value));
-			} else {
-				return Err(tg::error!(
-					"template components must be strings, artifacts, placeholders, or secrets"
-				));
+	separated(0.., value, (whitespace, ",", whitespace))
+		.try_map(|values: Vec<tg::Value>| {
+			let mut components = Vec::new();
+			for value in values {
+				if value.is_string() {
+					let value = value
+						.try_unwrap_string()
+						.map_err(|_| tg::error!("expected string"))?;
+					components.push(tg::template::Component::String(value));
+				} else if value.is_object() {
+					let value = value
+						.try_unwrap_object()
+						.map_err(|_| tg::error!("expected object"))?;
+					let artifact = tg::Artifact::try_from(value).map_err(|error| {
+						tg::error!(!error, "expected artifact object in template")
+					})?;
+					components.push(tg::template::Component::Artifact(artifact));
+				} else if value.is_placeholder() {
+					let value = value
+						.try_unwrap_placeholder()
+						.map_err(|_| tg::error!("expected placeholder"))?;
+					components.push(tg::template::Component::Placeholder(value));
+				} else if value.is_secret() {
+					let value = value
+						.try_unwrap_secret()
+						.map_err(|_| tg::error!("expected secret"))?;
+					components.push(tg::template::Component::Secret(value));
+				} else {
+					return Err(tg::error!(
+						"template components must be strings, artifacts, placeholders, or secrets"
+					));
+				}
 			}
-		}
-		Ok(tg::Template { components })
-	})
-	.parse_next(input)
+			Ok(tg::Template { components })
+		})
+		.parse_next(input)
 }
 
 fn placeholder(input: &mut Input) -> ModalResult<tg::Placeholder> {
@@ -1379,124 +1189,52 @@ fn secret(input: &mut Input) -> ModalResult<tg::Secret> {
 	.parse_next(input)
 }
 
-fn graph_pointer(input: &mut Input) -> ModalResult<tg::graph::Pointer> {
-	delimited(
-		("{", whitespace),
-		cut_err(separated(
-			0..,
-			separated_pair(string, (whitespace, ":", whitespace), value),
-			(whitespace, ",", whitespace),
+fn fields<const N: usize>(map: &tg::value::Map) -> tg::Result<[(&str, &tg::Value); N]> {
+	let mut entries = map.iter();
+	if entries.len() != N {
+		return Err(tg::error!("expected {N} fields"));
+	}
+	Ok(std::array::from_fn(|_| {
+		let (key, value) = entries.next().unwrap();
+		(key.as_str(), value)
+	}))
+}
+
+fn parse_integer(value: &tg::Value) -> tg::Result<u64> {
+	if let tg::Value::Number(number) = value
+		&& number.fract() == 0.0
+		&& let Some(integer) = number.to_u64()
+	{
+		return Ok(integer);
+	}
+	Err(tg::error!("expected a non-negative integer"))
+}
+
+fn parse_file_contents(value: &tg::Value) -> tg::Result<tg::Blob> {
+	match value {
+		tg::Value::Object(tg::Object::Blob(blob)) => Ok(blob.clone()),
+		tg::Value::String(text) => Ok(tg::Blob::with_bytes(text.as_bytes().to_vec())),
+		_ => Err(tg::error!(
+			"expected a blob or a string for the file contents"
 		)),
-		(whitespace, opt(","), whitespace, "}"),
-	)
-	.try_map(|entries: Vec<(String, tg::Value)>| {
-		let mut graph = None;
-		let mut index = None;
-		let mut kind = None;
-		for (key, value) in entries {
-			match key.as_str() {
-				"graph" => {
-					let value = value
-						.try_unwrap_object_ref()
-						.map_err(|_| tg::error!("expected object for graph"))?;
-					let value = value
-						.try_unwrap_graph_ref()
-						.map_err(|_| tg::error!("expected graph object for graph field"))?;
-					graph = Some(value.clone());
-				},
-				"index" => {
-					let value = value
-						.try_unwrap_number_ref()
-						.map_err(|_| tg::error!("expected number for index"))?;
-					let n = value
-						.to_usize()
-						.ok_or_else(|| tg::error!("index must be a non-negative integer"))?;
-					index = Some(n);
-				},
-				"kind" => {
-					let value = value
-						.try_unwrap_string_ref()
-						.map_err(|_| tg::error!("expected string for kind"))?
-						.parse()
-						.map_err(|_| tg::error!("invalid kind"))?;
-					kind = Some(value);
-				},
-				_ => {
-					return Err(tg::error!("unexpected field in graph pointer: {}", key));
-				},
-			}
-		}
-		let graph = graph.ok_or_else(|| tg::error!("missing graph field"))?;
-		let index = index.ok_or_else(|| tg::error!("missing index field"))?;
-		let kind = kind.ok_or_else(|| tg::error!("missing kind field"))?;
-		Ok(tg::graph::Pointer { graph, index, kind })
-	})
-	.parse_next(input)
+	}
 }
 
-fn graph_edge_artifact(input: &mut Input) -> ModalResult<tg::graph::Edge<tg::Artifact>> {
-	alt((
-		number
-			.verify_map(|index| {
-				index
-					.to_usize()
-					.filter(|_| index >= 0.0 && index.fract() == 0.0)
-			})
-			.map(tg::graph::Edge::Index),
-		graph_pointer.map(tg::graph::Edge::Pointer),
-		value.verify_map(|value| {
-			if let tg::Value::Object(value) = value {
-				tg::Artifact::try_from(value)
-					.ok()
-					.map(tg::graph::Edge::Object)
-			} else {
-				None
-			}
-		}),
-	))
-	.parse_next(input)
-}
-
-fn graph_edge_directory(input: &mut Input) -> ModalResult<tg::graph::Edge<tg::Directory>> {
-	alt((
-		number
-			.verify_map(|index| {
-				index
-					.to_usize()
-					.filter(|_| index >= 0.0 && index.fract() == 0.0)
-			})
-			.map(tg::graph::Edge::Index),
-		graph_pointer.map(tg::graph::Edge::Pointer),
-		value.verify_map(|value| {
-			if let tg::Value::Object(tg::Object::Directory(directory)) = value {
-				Some(tg::graph::Edge::Object(directory))
-			} else {
-				None
-			}
-		}),
-	))
-	.parse_next(input)
-}
-
-fn parse_dependency(map: &tg::value::Map) -> tg::Result<tg::graph::Dependency> {
+fn parse_dependency(value: &tg::Value) -> tg::Result<tg::graph::Dependency> {
+	let map = match value {
+		tg::Value::Map(map) if !map.contains_key("graph") => map,
+		_ => {
+			let node = Some(parse_graph_edge_object(value)?);
+			return Ok(tg::graph::Dependency(tg::Referent::with_node(node)));
+		},
+	};
 	let mut node = None;
 	let mut options = tg::referent::Options::default();
 	for (key, value) in map {
 		match key.as_str() {
 			"node" => {
 				if !value.is_null() {
-					let edge = match value {
-						tg::Value::Number(index) if *index >= 0.0 && index.fract() == 0.0 => {
-							let index = index
-								.to_usize()
-								.ok_or_else(|| tg::error!("invalid node index"))?;
-							tg::graph::Edge::Index(index)
-						},
-						tg::Value::Map(map) => tg::graph::Edge::Pointer(parse_graph_pointer(map)?),
-						tg::Value::Object(object) => tg::graph::Edge::Object(object.clone()),
-						_ => return Err(tg::error!("expected a graph edge")),
-					};
-					node = Some(edge);
+					node = Some(parse_graph_edge_object(value)?);
 				}
 			},
 			"options" => {
@@ -1511,6 +1249,21 @@ fn parse_dependency(map: &tg::value::Map) -> tg::Result<tg::graph::Dependency> {
 		}
 	}
 	Ok(tg::graph::Dependency(tg::Referent { node, options }))
+}
+
+fn parse_graph_edge_object(value: &tg::Value) -> tg::Result<tg::graph::Edge<tg::Object>> {
+	let edge = match value {
+		tg::Value::Number(index) if *index >= 0.0 && index.fract() == 0.0 => {
+			let index = index
+				.to_usize()
+				.ok_or_else(|| tg::error!("invalid node index"))?;
+			tg::graph::Edge::Index(index)
+		},
+		tg::Value::Map(map) => tg::graph::Edge::Pointer(parse_graph_pointer(map)?),
+		tg::Value::Object(object) => tg::graph::Edge::Object(object.clone()),
+		_ => return Err(tg::error!("expected a graph edge")),
+	};
+	Ok(edge)
 }
 
 fn parse_referent_options(map: &tg::value::Map) -> tg::Result<tg::referent::Options> {
@@ -1591,39 +1344,49 @@ fn parse_referent_options(map: &tg::value::Map) -> tg::Result<tg::referent::Opti
 }
 
 fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
-	let mut kind = None;
-	let mut entries = BTreeMap::new();
+	let Some(tg::Value::String(kind)) = map.get("kind") else {
+		return Err(tg::error!("expected a graph node kind"));
+	};
+	let node = match kind.as_str() {
+		"directory" => {
+			let directory = if map.len() == 1 {
+				tg::graph::Directory::with_entries(BTreeMap::new())
+			} else {
+				match fields(map)? {
+					[("children", tg::Value::Array(children)), ("kind", _)] => {
+						parse_directory_branch(children)?
+					},
+					[("entries", tg::Value::Map(entries)), ("kind", _)] => {
+						let entries = entries
+							.iter()
+							.map(|(key, value)| {
+								let edge = parse_graph_edge_artifact(value)?;
+								Ok((key.clone(), edge))
+							})
+							.collect::<tg::Result<_>>()?;
+						tg::graph::Directory::Leaf(tg::graph::DirectoryLeaf { entries })
+					},
+					_ => return Err(tg::error!("expected directory entries or children")),
+				}
+			};
+			tg::graph::Node::Directory(directory)
+		},
+		"file" => tg::graph::Node::File(parse_file_node(map)?),
+		"symlink" => tg::graph::Node::Symlink(parse_symlink_node(map)?),
+		_ => return Err(tg::error!("unknown graph node kind: {}", kind)),
+	};
+	Ok(node)
+}
+
+fn parse_file_node(map: &tg::value::Map) -> tg::Result<tg::graph::File> {
 	let mut contents = None;
 	let mut dependencies = Vec::new();
 	let mut executable = false;
 	let mut module = None;
-	let mut artifact = None;
-	let mut path = None;
 	for (key, value) in map {
 		match key.as_str() {
-			"kind" => {
-				let s = value
-					.try_unwrap_string_ref()
-					.map_err(|_| tg::error!("expected string for kind"))?;
-				kind = Some(s.clone());
-			},
-			"entries" => {
-				let value = value
-					.try_unwrap_map_ref()
-					.map_err(|_| tg::error!("expected map for entries"))?;
-				for (key, value) in value {
-					let edge = parse_graph_edge_artifact(value)?;
-					entries.insert(key.clone(), edge);
-				}
-			},
 			"contents" => {
-				let obj = value
-					.try_unwrap_object_ref()
-					.map_err(|_| tg::error!("expected object for contents"))?;
-				let blob = obj
-					.try_unwrap_blob_ref()
-					.map_err(|_| tg::error!("expected blob object for contents"))?;
-				contents = Some(blob.clone());
+				contents = Some(parse_file_contents(value)?);
 			},
 			"dependencies" => {
 				let value = value
@@ -1636,9 +1399,6 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 					let option = if value.is_null() {
 						None
 					} else {
-						let value = value
-							.try_unwrap_map_ref()
-							.map_err(|_| tg::error!("expected map or null for dependency value"))?;
 						Some(parse_dependency(value)?)
 					};
 					dependencies.push((reference, option));
@@ -1650,6 +1410,33 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 					.map_err(|_| tg::error!("expected bool for executable"))?;
 				executable = *value;
 			},
+			"module" => {
+				let value = value
+					.try_unwrap_string_ref()
+					.map_err(|_| tg::error!("expected a string for module"))?
+					.parse()
+					.map_err(|_| tg::error!("expected a module kind"))?;
+				module.replace(value);
+			},
+			"kind" if matches!(value, tg::Value::String(kind) if kind == "file") => {},
+			_ => return Err(tg::error!("unexpected field in the file: {key}")),
+		}
+	}
+	let contents = contents.unwrap_or_else(|| tg::Blob::leaf(Bytes::new()));
+	let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
+	Ok(tg::graph::File {
+		contents,
+		dependencies,
+		executable,
+		module,
+	})
+}
+
+fn parse_symlink_node(map: &tg::value::Map) -> tg::Result<tg::graph::Symlink> {
+	let mut artifact = None;
+	let mut path = None;
+	for (key, value) in map {
+		match key.as_str() {
 			"artifact" => {
 				artifact = Some(parse_graph_edge_artifact(value)?);
 			},
@@ -1659,42 +1446,11 @@ fn parse_graph_node(map: &tg::value::Map) -> tg::Result<tg::graph::Node> {
 					.map_err(|_| tg::error!("expected string for path"))?;
 				path = Some(PathBuf::from(value));
 			},
-			"module" => {
-				let value = value
-					.try_unwrap_string_ref()
-					.map_err(|_| tg::error!("expected a string for module"))?
-					.parse()
-					.map_err(|_| tg::error!("expected a module kind"))?;
-				module.replace(value);
-			},
-			_ => {
-				return Err(tg::error!("unexpected field in graph node: {}", key));
-			},
+			"kind" if matches!(value, tg::Value::String(kind) if kind == "symlink") => {},
+			_ => return Err(tg::error!("unexpected field in the symlink: {key}")),
 		}
 	}
-	let kind = kind.ok_or_else(|| tg::error!("missing kind field"))?;
-	match kind.as_str() {
-		"directory" => {
-			let leaf = tg::graph::DirectoryLeaf { entries };
-			Ok(tg::graph::Node::Directory(tg::graph::Directory::Leaf(leaf)))
-		},
-		"file" => {
-			let contents =
-				contents.ok_or_else(|| tg::error!("missing contents field for file node"))?;
-			let dependencies = tg::graph::File::normalize_dependencies(dependencies)?;
-			Ok(tg::graph::Node::File(tg::graph::File {
-				contents,
-				dependencies,
-				executable,
-				module,
-			}))
-		},
-		"symlink" => Ok(tg::graph::Node::Symlink(tg::graph::Symlink {
-			artifact,
-			path,
-		})),
-		_ => Err(tg::error!("unknown graph node kind: {}", kind)),
-	}
+	Ok(tg::graph::Symlink { artifact, path })
 }
 
 fn parse_graph_edge_artifact(value: &tg::Value) -> tg::Result<tg::graph::Edge<tg::Artifact>> {
@@ -1734,9 +1490,7 @@ fn parse_graph_pointer(map: &tg::value::Map) -> tg::Result<tg::graph::Pointer> {
 				graph = Some(value.clone());
 			},
 			"index" => {
-				let value = value
-					.try_unwrap_number_ref()
-					.map_err(|_| tg::error!("expected number for index"))?;
+				let value = parse_integer(value)?;
 				let n = value
 					.to_usize()
 					.ok_or_else(|| tg::error!("index must be a non-negative integer"))?;
@@ -1763,6 +1517,14 @@ fn parse_graph_pointer(map: &tg::value::Map) -> tg::Result<tg::graph::Pointer> {
 
 fn parse_executable(value: &tg::Value) -> tg::Result<tg::command::Executable> {
 	match value {
+		tg::Value::Object(object) => {
+			let artifact = tg::Artifact::try_from(object.clone())
+				.map_err(|error| tg::error!(!error, "expected an artifact for the executable"))?;
+			Ok(tg::command::Executable {
+				artifact: Some(artifact),
+				path: None,
+			})
+		},
 		tg::Value::String(value) => {
 			let path = PathBuf::from(value);
 			Ok(tg::command::Executable {
@@ -1797,26 +1559,21 @@ fn parse_executable(value: &tg::Value) -> tg::Result<tg::command::Executable> {
 			}
 			Ok(tg::command::Executable { artifact, path })
 		},
-		_ => Err(tg::error!("executable must be a string or map")),
+		_ => Err(tg::error!(
+			"expected a string, an artifact, or a map for the executable"
+		)),
 	}
 }
 
-fn parse_command_arg(value: &tg::Value) -> tg::Result<tg::command::Value> {
-	let map = value
-		.try_unwrap_map_ref()
-		.map_err(|_| tg::error!("expected a map for a command arg"))?;
-	let kind = map
-		.get("kind")
-		.and_then(|value| value.try_unwrap_string_ref().ok())
-		.ok_or_else(|| tg::error!("expected a string kind for a command arg"))?;
-	let value = map
-		.get("value")
-		.ok_or_else(|| tg::error!("missing a value for a command arg"))?;
-	match kind.as_str() {
-		"string" => Ok(tg::command::Value::String(value.clone())),
-		"value" => Ok(tg::command::Value::Value(value.clone())),
-		_ => Err(tg::error!("invalid command arg kind")),
+fn parse_command_arg(value: &tg::Value) -> tg::command::Value {
+	if let Some((kind, inner)) = super::command_arg_fields(value) {
+		return match kind {
+			"string" => tg::command::Value::String(inner.clone()),
+			"value" => tg::command::Value::Value(inner.clone()),
+			_ => unreachable!(),
+		};
 	}
+	tg::command::Value::String(value.clone())
 }
 
 fn parse_module(value: &tg::Value) -> tg::Result<tg::Module> {
@@ -1860,19 +1617,8 @@ fn parse_module_referent(map: &tg::value::Map) -> tg::Result<tg::Referent<tg::mo
 		match key.as_str() {
 			"node" => {
 				node = Some(match value {
-					tg::Value::Map(map) => {
-						let pointer = parse_graph_pointer(map)?;
-						let edge = tg::graph::Edge::Pointer(pointer);
-						tg::module::Source::Edge(edge)
-					},
-					tg::Value::Object(object) => {
-						let edge = tg::graph::Edge::Object(object.clone());
-						tg::module::Source::Edge(edge)
-					},
 					tg::Value::String(value) => tg::module::Source::Path(PathBuf::from(value)),
-					_ => {
-						return Err(tg::error!("expected a map, object, or string for node"));
-					},
+					_ => tg::module::Source::Edge(parse_graph_edge_object(value)?),
 				});
 			},
 			"options" => {
@@ -1923,43 +1669,43 @@ mod tests {
 			"env": {
 				"AR_x86_64_unknown_linux_musl":tg.mutation({
 					"kind": "set",
-					"value":tg.template([
+					"value":tg.template(
 						"ar"
-					])
+					)
 				}),
 				"CC_x86_64_unknown_linux_musl":tg.mutation({
 					"kind": "set",
-					"value":tg.template([
+					"value":tg.template(
 						"cc"
-					])
+					)
 				}),
 				"LD_x86_64_unknown_linux_musl":tg.mutation({
 					"kind": "set",
-					"value":tg.template([
+					"value":tg.template(
 						"ld"
-					])
+					)
 				}),
 				"LIBRARY_PATH":tg.mutation({
 					"kind": "prefix",
 					"separator": ":",
-					"template":tg.template([dir_013z883yx1kx09apy23dqtcaf86wsnqn2ja0fk8zwqwf9q7qxv3a80,
+					"template":tg.template(dir_013z883yx1kx09apy23dqtcaf86wsnqn2ja0fk8zwqwf9q7qxv3a80,
 						"/lib"
-					])
+					)
 				}),
 				"PATH":tg.mutation({
 					"kind": "prefix",
 					"separator": ":",
-					"template":tg.template([dir_013z883yx1kx09apy23dqtcaf86wsnqn2ja0fk8zwqwf9q7qxv3a80,
+					"template":tg.template(dir_013z883yx1kx09apy23dqtcaf86wsnqn2ja0fk8zwqwf9q7qxv3a80,
 						"/bin"
-					])
+					)
 				})
 			},
 			"network": false,
 			"phases": {
-				"build":tg.template([
+				"build":tg.template(
 					"# Create output directory.\nmkdir ",
 					tg.placeholder("output")
-				]),
+				),
 				"install": null,
 				"prepare": null
 			}

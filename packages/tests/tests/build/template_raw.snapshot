@@ -1,1 +1,1 @@
-tg.template(["\n\tHello, World!\n"])
+tg.template("\n\tHello, World!\n")

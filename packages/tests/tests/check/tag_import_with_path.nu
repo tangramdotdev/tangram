@@ -28,11 +28,11 @@ let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import { helper } from \"my-lib\" with { get: \"lib/utils.tg.ts\" };\nexport default function () { return helper(); }"),
+	    "contents": "import { helper } from \"my-lib\" with { get: \"lib/utils.tg.ts\" };\nexport default function () { return helper(); }",
 	    "dependencies": {
 	      "my-lib?get=lib/utils.tg.ts": {
 	        "node": tg.file({
-	          "contents": tg.blob("export function helper() { return \"helper\"; }"),
+	          "contents": "export function helper() { return \"helper\"; }",
 	          "module": "typescript",
 	        }),
 	        "options": {

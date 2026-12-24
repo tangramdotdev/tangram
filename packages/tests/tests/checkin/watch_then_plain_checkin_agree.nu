@@ -29,7 +29,7 @@ let object = tg get $plain --blobs --depth=inf --pretty
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("export default () => \"two\";"),
+	    "contents": "export default () => \"two\";",
 	    "module": "typescript",
 	  }),
 	})

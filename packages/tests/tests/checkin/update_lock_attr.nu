@@ -47,12 +47,12 @@ tg index
 let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.file({
-	  "contents": tg.blob("\n\t\t\timport a from \"a/^1\";\n\t\t"),
+	  "contents": "\n\t\t\timport a from \"a/^1\";\n\t\t",
 	  "dependencies": {
 	    "a/^1": {
 	      "node": tg.directory({
 	        "tangram.ts": tg.file({
-	          "contents": tg.blob("// a 1.1.0"),
+	          "contents": "// a 1.1.0",
 	          "module": "typescript",
 	        }),
 	      }),

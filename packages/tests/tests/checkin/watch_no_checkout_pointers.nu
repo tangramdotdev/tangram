@@ -17,7 +17,7 @@ let object1 = tg object get --blobs --depth=inf --pretty $id1
 snapshot $object1 '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import * as a from \"a/^1\";"),
+	    "contents": "import * as a from \"a/^1\";",
 	    "dependencies": {
 	      "a/^1": null,
 	    },
@@ -38,12 +38,11 @@ let object2 = tg object get --blobs --depth=inf --pretty $id2
 snapshot $object2 '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import * as a from \"a/^1\";"),
+	    "contents": "import * as a from \"a/^1\";",
 	    "dependencies": {
 	      "a/^1": {
 	        "node": tg.directory({
 	          "tangram.ts": tg.file({
-	            "contents": tg.blob(""),
 	            "module": "typescript",
 	          }),
 	        }),

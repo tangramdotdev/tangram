@@ -1,11 +1,10 @@
 tg.directory({
   "tangram.ts": tg.file({
-    "contents": tg.blob("import * as bar from \"../bar\";"),
+    "contents": "import * as bar from \"../bar\";",
     "dependencies": {
       "../bar": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob(""),
             "module": "typescript",
           }),
         }),

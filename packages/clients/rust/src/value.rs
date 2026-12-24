@@ -23,3 +23,16 @@ impl Default for Config {
 		}
 	}
 }
+
+fn command_arg_fields(value: &crate::Value) -> Option<(&str, &crate::Value)> {
+	let crate::Value::Map(map) = value else {
+		return None;
+	};
+	let crate::Value::String(kind) = map.get("kind")? else {
+		return None;
+	};
+	if map.len() != 2 || !matches!(kind.as_str(), "string" | "value") {
+		return None;
+	}
+	Some((kind, map.get("value")?))
+}

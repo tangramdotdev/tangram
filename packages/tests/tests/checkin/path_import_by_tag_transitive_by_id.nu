@@ -35,29 +35,27 @@ let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import * as inner from \"dir_01h57w69sh76j08bxsv8pbwp3v3x1t66gb3drb500ntpmrb0s8qp40\";"),
+	    "contents": "import * as inner from \"dir_01h57w69sh76j08bxsv8pbwp3v3x1t66gb3drb500ntpmrb0s8qp40\";",
 	    "dependencies": {
-	      "dir_01h57w69sh76j08bxsv8pbwp3v3x1t66gb3drb500ntpmrb0s8qp40": {
-	        "node": tg.directory({
-	          "tangram.ts": tg.file({
-	            "contents": tg.blob("import { helper } from \"my-lib\" with { get: \"lib/utils.tg.ts\" };"),
-	            "dependencies": {
-	              "my-lib?get=lib/utils.tg.ts": {
-	                "node": tg.file({
-	                  "contents": tg.blob("export function helper() { return \"helper\"; }"),
-	                  "module": "typescript",
-	                }),
-	                "options": {
-	                  "id": "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0",
-	                  "path": "lib/utils.tg.ts",
-	                  "tag": "my-lib",
-	                },
+	      "dir_01h57w69sh76j08bxsv8pbwp3v3x1t66gb3drb500ntpmrb0s8qp40": tg.directory({
+	        "tangram.ts": tg.file({
+	          "contents": "import { helper } from \"my-lib\" with { get: \"lib/utils.tg.ts\" };",
+	          "dependencies": {
+	            "my-lib?get=lib/utils.tg.ts": {
+	              "node": tg.file({
+	                "contents": "export function helper() { return \"helper\"; }",
+	                "module": "typescript",
+	              }),
+	              "options": {
+	                "id": "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0",
+	                "path": "lib/utils.tg.ts",
+	                "tag": "my-lib",
 	              },
 	            },
-	            "module": "typescript",
-	          }),
+	          },
+	          "module": "typescript",
 	        }),
-	      },
+	      }),
 	    },
 	    "module": "typescript",
 	  }),

@@ -25,7 +25,7 @@ let object = tg get $watched --blobs --depth=inf --pretty
 snapshot $object '
 	tg.directory({
 	  "run.sh": tg.file({
-	    "contents": tg.blob("echo hi"),
+	    "contents": "echo hi",
 	    "executable": true,
 	  }),
 	})

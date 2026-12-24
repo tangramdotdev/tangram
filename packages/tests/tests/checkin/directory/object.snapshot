@@ -1,13 +1,7 @@
 tg.directory({
-  "hello.txt": tg.file({
-    "contents": tg.blob("Hello, world!"),
-  }),
-  "link": tg.symlink({
-    "path": "hello.txt",
-  }),
-  "subdirectory": tg.directory({
-    "sublink": tg.symlink({
-      "path": "../link",
-    }),
-  }),
+  "hello.txt": "Hello, world!",
+  "link": tg.symlink("hello.txt"),
+  "subdirectory": {
+    "sublink": tg.symlink("../link"),
+  },
 })

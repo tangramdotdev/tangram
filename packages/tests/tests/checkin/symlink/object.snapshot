@@ -1,5 +1,3 @@
 tg.directory({
-  "link": tg.symlink({
-    "path": ".",
-  }),
+  "link": tg.symlink("."),
 })

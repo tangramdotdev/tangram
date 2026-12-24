@@ -9,4 +9,4 @@ let path = artifact {
 }
 
 let output = tg build $path
-snapshot $output 'tg.template(["\n\t\tline1\n\t\tline2\n\t"])'
+snapshot $output 'tg.template("\n\t\tline1\n\t\tline2\n\t")'

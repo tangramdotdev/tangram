@@ -1,11 +1,11 @@
 tg.directory({
   "tangram.ts": tg.file({
-    "contents": tg.blob("import * as a from \"a/*\";\nimport * as b from \"b/*\";"),
+    "contents": "import * as a from \"a/*\";\nimport * as b from \"b/*\";",
     "dependencies": {
       "a/*": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob("import * as c from \"c/^1\""),
+            "contents": "import * as c from \"c/^1\"",
             "dependencies": {
               "c/^1": null,
             },
@@ -20,7 +20,7 @@ tg.directory({
       "b/*": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob("import * as c from \"c/^2\""),
+            "contents": "import * as c from \"c/^2\"",
             "dependencies": {
               "c/^2": null,
             },

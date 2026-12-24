@@ -22,9 +22,7 @@ let output = tg --no-quiet get --pretty "test?follow=true&get=foo/bar/file.txt" 
 
 # Verify the output is a file ID.
 snapshot $output.stdout '
-	tg.file({
-	  "contents": blb_01b7mbpwtwk7vv4n50rn5cab07zcxvpq8d7pggwc2g54d0cjd8nnm0,
-	})
+	tg.file(blb_01b7mbpwtwk7vv4n50rn5cab07zcxvpq8d7pggwc2g54d0cjd8nnm0)
 
 '
 assert ($output.stderr | str contains "fil_0161g41yea30wb48ta1dt778xfgfxrm09e1p1dznezech34e27tp60") "the referent should include the file ID"
