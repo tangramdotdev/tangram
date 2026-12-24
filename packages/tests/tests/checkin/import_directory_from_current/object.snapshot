@@ -4,7 +4,7 @@ tg.directory({
       "nodes": [
         {
           "kind": "file",
-          "contents": tg.blob("import a from \".\";"),
+          "contents": "import a from \".\";",
           "dependencies": {
             ".": {
               "node": 1,

@@ -34,16 +34,16 @@ let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import * as inner from \"inner-pkg\";"),
+	    "contents": "import * as inner from \"inner-pkg\";",
 	    "dependencies": {
 	      "inner-pkg": {
 	        "node": tg.directory({
 	          "tangram.ts": tg.file({
-	            "contents": tg.blob("import { helper } from \"../sibling\" with { get: \"lib/utils.tg.ts\" };"),
+	            "contents": "import { helper } from \"../sibling\" with { get: \"lib/utils.tg.ts\" };",
 	            "dependencies": {
 	              "../sibling?get=lib/utils.tg.ts": {
 	                "node": tg.file({
-	                  "contents": tg.blob("export function helper() { return \"helper\"; }"),
+	                  "contents": "export function helper() { return \"helper\"; }",
 	                  "module": "typescript",
 	                }),
 	                "options": {

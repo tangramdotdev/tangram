@@ -1,6 +1,6 @@
 tg.directory({
   "tangram.ts": tg.file({
-    "contents": tg.blob("import * as a from \"a/*\";\nimport * as b from \"b/*\";"),
+    "contents": "import * as a from \"a/*\";\nimport * as b from \"b/*\";",
     "dependencies": {
       "a/*": {
         "node": {
@@ -15,7 +15,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as b from \"./tangram.ts\";"),
+                "contents": "import * as b from \"./tangram.ts\";",
                 "dependencies": {
                   "./tangram.ts": {
                     "node": 2,
@@ -28,7 +28,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as a from \"a/*\";\nimport * as foo from \"./foo.tg.ts\";"),
+                "contents": "import * as a from \"a/*\";\nimport * as foo from \"./foo.tg.ts\";",
                 "dependencies": {
                   "./foo.tg.ts": {
                     "node": 1,
@@ -48,7 +48,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as b from \"b/*\";"),
+                "contents": "import * as b from \"b/*\";",
                 "dependencies": {
                   "b/*": {
                     "node": 0,
@@ -89,7 +89,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as b from \"./tangram.ts\";"),
+                "contents": "import * as b from \"./tangram.ts\";",
                 "dependencies": {
                   "./tangram.ts": {
                     "node": 2,
@@ -102,7 +102,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as a from \"a/*\";\nimport * as foo from \"./foo.tg.ts\";"),
+                "contents": "import * as a from \"a/*\";\nimport * as foo from \"./foo.tg.ts\";",
                 "dependencies": {
                   "./foo.tg.ts": {
                     "node": 1,
@@ -122,7 +122,7 @@ tg.directory({
               },
               {
                 "kind": "file",
-                "contents": tg.blob("import * as b from \"b/*\";"),
+                "contents": "import * as b from \"b/*\";",
                 "dependencies": {
                   "b/*": {
                     "node": 0,

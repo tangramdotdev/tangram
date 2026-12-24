@@ -35,28 +35,26 @@ let object = tg object get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import * as inner from \"dir_0193vz0b2a2z8abvr5tqt0jnmzynmjz51evvn1tfbkfe0j6y0kgceg\";"),
+	    "contents": "import * as inner from \"dir_0193vz0b2a2z8abvr5tqt0jnmzynmjz51evvn1tfbkfe0j6y0kgceg\";",
 	    "dependencies": {
-	      "dir_0193vz0b2a2z8abvr5tqt0jnmzynmjz51evvn1tfbkfe0j6y0kgceg": {
-	        "node": tg.directory({
-	          "tangram.ts": tg.file({
-	            "contents": tg.blob("import { helper } from \"dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0\" with { get: \"lib/utils.tg.ts\" };"),
-	            "dependencies": {
-	              "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0?get=lib/utils.tg.ts": {
-	                "node": tg.file({
-	                  "contents": tg.blob("export function helper() { return \"helper\"; }"),
-	                  "module": "typescript",
-	                }),
-	                "options": {
-	                  "id": "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0",
-	                  "path": "lib/utils.tg.ts",
-	                },
+	      "dir_0193vz0b2a2z8abvr5tqt0jnmzynmjz51evvn1tfbkfe0j6y0kgceg": tg.directory({
+	        "tangram.ts": tg.file({
+	          "contents": "import { helper } from \"dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0\" with { get: \"lib/utils.tg.ts\" };",
+	          "dependencies": {
+	            "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0?get=lib/utils.tg.ts": {
+	              "node": tg.file({
+	                "contents": "export function helper() { return \"helper\"; }",
+	                "module": "typescript",
+	              }),
+	              "options": {
+	                "id": "dir_01xgcmweyrtb2fbjzqrt5sgvtjnsf2thm6e8nqd21kyszykspf2nb0",
+	                "path": "lib/utils.tg.ts",
 	              },
 	            },
-	            "module": "typescript",
-	          }),
+	          },
+	          "module": "typescript",
 	        }),
-	      },
+	      }),
 	    },
 	    "module": "typescript",
 	  }),

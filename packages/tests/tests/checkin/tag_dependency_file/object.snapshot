@@ -1,10 +1,9 @@
 tg.directory({
   "tangram.ts": tg.file({
-    "contents": tg.blob("import \"foo\""),
+    "contents": "import \"foo\"",
     "dependencies": {
       "foo": {
         "node": tg.file({
-          "contents": tg.blob(""),
           "module": "typescript",
         }),
         "options": {

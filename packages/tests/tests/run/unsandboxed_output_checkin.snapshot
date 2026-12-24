@@ -1,5 +1,3 @@
 tg.directory({
-  "message.txt": tg.file({
-    "contents": tg.blob("Hello, World!\n"),
-  }),
+  "message.txt": "Hello, World!\n",
 })

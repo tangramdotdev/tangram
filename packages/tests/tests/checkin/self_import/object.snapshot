@@ -4,7 +4,7 @@ tg.directory({
       "nodes": [
         {
           "kind": "file",
-          "contents": tg.blob("import * as self from \"./tangram.ts\";"),
+          "contents": "import * as self from \"./tangram.ts\";",
           "dependencies": {
             "./tangram.ts": {
               "node": 0,

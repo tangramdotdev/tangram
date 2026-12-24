@@ -1,14 +1,12 @@
 tg.directory({
-  "bar": tg.directory({
+  "bar": {
     "tangram.ts": tg.file({
-      "contents": tg.blob(""),
       "module": "typescript",
     }),
-  }),
-  "foo": tg.directory({
+  },
+  "foo": {
     "tangram.ts": tg.file({
-      "contents": tg.blob(""),
       "module": "typescript",
     }),
-  }),
+  },
 })

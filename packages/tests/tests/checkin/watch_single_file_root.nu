@@ -19,8 +19,4 @@ let cold = tg checkin --no-watch $path | referent node
 assert ($watched == $cold) "the incremental checkin should equal a cold checkin"
 
 let object = tg get $watched --blobs --depth=inf --pretty
-snapshot $object '
-	tg.file({
-	  "contents": tg.blob("beta"),
-	})
-'
+snapshot $object 'tg.file("beta")'

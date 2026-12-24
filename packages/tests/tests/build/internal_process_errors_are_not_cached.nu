@@ -32,9 +32,7 @@ snapshot --normalize-ids --redact $path $first_error_pretty '
 	      "message": "failed to spawn",
 	      "source": tg.error({
 	        "message": "failed to spawn the child process",
-	        "source": tg.error({
-	          "message": "No such file or directory (os error 2)",
-	        }),
+	        "source": tg.error("No such file or directory (os error 2)"),
 	        "values": {
 	          "executable": "/not-a-real-executable",
 	        },

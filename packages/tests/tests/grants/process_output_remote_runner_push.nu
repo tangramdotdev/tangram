@@ -40,6 +40,6 @@ let file = $result.stdout | str trim
 let output = tg --url $local.url get $file | complete
 success $output
 snapshot --normalize $output.stdout '
-	tg.file({"contents":blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg})
+	tg.file(blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg)
 
 '

@@ -9,4 +9,4 @@ let path = artifact {
 }
 
 let output = tg build $path
-snapshot $output 'tg.template(["a:c"])'
+snapshot $output 'tg.template("a:c")'

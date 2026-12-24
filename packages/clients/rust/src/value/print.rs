@@ -1,7 +1,6 @@
 use {
 	crate::prelude::*,
 	bytes::Bytes,
-	num::ToPrimitive as _,
 	std::fmt::{Display, Result},
 };
 
@@ -272,17 +271,24 @@ where
 	fn blob_object(&mut self, object: &tg::blob::Object) -> Result {
 		self.call_start("blob")?;
 		match object {
-			tg::blob::Object::Leaf(object) => {
-				if let Ok(string) = String::from_utf8(object.bytes.to_vec()) {
-					self.string(&string)?;
-				}
+			tg::blob::Object::Leaf(object) => match std::str::from_utf8(&object.bytes) {
+				Ok(text) => self.string(text)?,
+				Err(_) => self.bytes(&object.bytes)?,
 			},
 			tg::blob::Object::Branch(object) => {
 				self.start_map()?;
-				for child in &object.children {
-					self.map_entry("length", |s| s.number(child.length.to_f64().unwrap()))?;
-					self.map_entry("blob", |s| s.blob(&child.blob))?;
-				}
+				self.map_entry("children", |s| {
+					s.start_array()?;
+					for child in &object.children {
+						s.array_value(|s| {
+							s.start_map()?;
+							s.map_entry("length", |s| s.number_display(child.length))?;
+							s.map_entry("blob", |s| s.blob(&child.blob))?;
+							s.finish_map()
+						})?;
+					}
+					s.finish_array()
+				})?;
 				self.finish_map()?;
 			},
 		}
@@ -291,12 +297,20 @@ where
 	}
 
 	pub fn directory(&mut self, value: &tg::Directory) -> Result {
+		self.directory_inner(value, false)
+	}
+
+	fn directory_inner(&mut self, value: &tg::Directory, entry: bool) -> Result {
 		let state = value.state();
 		let recurse = self.depth < self.options.depth.unwrap_or(u64::MAX);
 		self.depth += 1;
 		if let (Some(object), true) = (state.object(), recurse) {
 			let object = object.unwrap_directory_ref();
-			self.directory_object(object)?;
+			if entry && let tg::directory::Object::Node(node) = object.as_ref() {
+				self.directory_node_entries(node)?;
+			} else {
+				self.directory_object(object)?;
+			}
 		} else {
 			self.object_id(state)?;
 		}
@@ -311,7 +325,9 @@ where
 				self.graph_pointer(pointer)?;
 			},
 			tg::directory::Object::Node(node) => {
-				self.directory_node_entries(node)?;
+				if !matches!(node, tg::graph::Directory::Leaf(leaf) if leaf.entries.is_empty()) {
+					self.directory_node_entries(node)?;
+				}
 			},
 		}
 		self.call_finish()?;
@@ -321,13 +337,19 @@ where
 	fn directory_node_entries(&mut self, node: &tg::directory::object::Node) -> Result {
 		match node {
 			tg::graph::Directory::Leaf(leaf) => {
-				if !leaf.entries.is_empty() {
-					self.start_map()?;
-					for (name, edge) in &leaf.entries {
-						self.map_entry(name, |s| s.graph_edge_artifact(edge))?;
-					}
-					self.finish_map()?;
+				self.start_map()?;
+				for (name, edge) in &leaf.entries {
+					self.map_entry(name, |s| match edge {
+						tg::graph::Edge::Object(tg::Artifact::Directory(directory)) => {
+							s.directory_inner(directory, true)
+						},
+						tg::graph::Edge::Object(tg::Artifact::File(file)) => {
+							s.file_inner(file, true)
+						},
+						_ => s.graph_edge_artifact(edge),
+					})?;
 				}
+				self.finish_map()?;
 			},
 			tg::graph::Directory::Branch(branch) => {
 				self.start_map()?;
@@ -388,12 +410,16 @@ where
 	}
 
 	pub fn file(&mut self, value: &tg::File) -> Result {
+		self.file_inner(value, false)
+	}
+
+	fn file_inner(&mut self, value: &tg::File, entry: bool) -> Result {
 		let state = value.state();
 		let recurse = self.depth < self.options.depth.unwrap_or(u64::MAX);
 		self.depth += 1;
 		if let (Some(object), true) = (state.object(), recurse) {
 			let object = object.unwrap_file_ref();
-			self.file_object(object)?;
+			self.file_object(object, entry)?;
 		} else {
 			self.object_id(state)?;
 		}
@@ -401,18 +427,51 @@ where
 		Ok(())
 	}
 
-	fn file_object(&mut self, object: &tg::file::Object) -> Result {
+	fn file_object(&mut self, object: &tg::file::Object, entry: bool) -> Result {
+		if let tg::file::Object::Node(file) = object
+			&& file.dependencies.is_empty()
+			&& !file.executable
+			&& file.module.is_none()
+		{
+			if !entry {
+				self.call_start("file")?;
+			}
+			self.file_contents(&file.contents)?;
+			if !entry {
+				self.call_finish()?;
+			}
+			return Ok(());
+		}
 		self.call_start("file")?;
 		match object {
-			tg::file::Object::Pointer(pointer) => {
-				self.graph_pointer(pointer)?;
-			},
-			tg::file::Object::Node(node) => {
-				self.file_node(node, false)?;
-			},
+			tg::file::Object::Pointer(pointer) => self.graph_pointer(pointer)?,
+			tg::file::Object::Node(node) => self.file_node(node, false)?,
 		}
-		self.call_finish()?;
-		Ok(())
+		self.call_finish()
+	}
+
+	fn file_contents(&mut self, blob: &tg::Blob) -> Result {
+		match self.file_text(blob) {
+			Some(text) => self.string(&text),
+			None => self.blob(blob),
+		}
+	}
+
+	fn file_text(&self, blob: &tg::Blob) -> Option<String> {
+		if !self.options.blobs || self.depth >= self.options.depth.unwrap_or(u64::MAX) {
+			return None;
+		}
+		let object = blob.state().object()?;
+		let tg::blob::Object::Leaf(leaf) = object.unwrap_blob_ref().as_ref() else {
+			return None;
+		};
+
+		// Preserve the leaf when parsing the string would split it into multiple chunks.
+		if leaf.bytes.len() > tg::blob::MIN_LEAF_SIZE && tg::blob::chunks(&leaf.bytes).len() > 1 {
+			return None;
+		}
+
+		String::from_utf8(leaf.bytes.to_vec()).ok()
 	}
 
 	fn file_node(&mut self, file: &tg::file::object::Node, tag: bool) -> Result {
@@ -420,7 +479,13 @@ where
 		if tag {
 			self.map_entry("kind", |s| s.string("file"))?;
 		}
-		self.map_entry("contents", |s| s.blob(&file.contents))?;
+		let text = self.file_text(&file.contents);
+		if text.as_deref() != Some("") {
+			self.map_entry("contents", |s| match text {
+				Some(text) => s.string(&text),
+				None => s.blob(&file.contents),
+			})?;
+		}
 		if !file.dependencies.is_empty() {
 			self.map_entry("dependencies", |s| {
 				s.start_map()?;
@@ -430,11 +495,17 @@ where
 							s.null()?;
 							return Ok(());
 						};
+						let has_options = Self::has_referent_options(&dependency.0.options);
+						if let Some(node) = dependency.0.node()
+							&& !has_options
+						{
+							return s.graph_edge_object(node);
+						}
 						s.start_map()?;
 						if let Some(node) = dependency.0.node() {
 							s.map_entry("node", |s| s.graph_edge_object(node))?;
 						}
-						if Self::has_referent_options(&dependency.0.options) {
+						if has_options {
 							s.map_entry("options", |s| s.referent_options(&dependency.0.options))?;
 						}
 						s.finish_map()?;
@@ -474,8 +545,10 @@ where
 			tg::symlink::Object::Pointer(pointer) => {
 				self.graph_pointer(pointer)?;
 			},
-			tg::symlink::Object::Node(node) => {
-				self.symlink_node(node, false)?;
+			tg::symlink::Object::Node(node) => match (&node.artifact, &node.path) {
+				(None, Some(path)) => self.string(&path.to_string_lossy())?,
+				(Some(tg::graph::Edge::Object(artifact)), None) => self.artifact(artifact)?,
+				_ => self.symlink_node(node, false)?,
 			},
 		}
 		self.call_finish()?;
@@ -538,7 +611,7 @@ where
 					for child in &branch.children {
 						s.array_value(|s| {
 							s.start_map()?;
-							s.map_entry("count", |s| s.number(child.count.to_f64().unwrap()))?;
+							s.map_entry("count", |s| s.number_display(child.count))?;
 							s.map_entry("graph", |s| s.graph(&child.graph))?;
 							s.finish_map()?;
 							Ok(())
@@ -596,7 +669,7 @@ where
 	fn graph_pointer(&mut self, pointer: &tg::graph::Pointer) -> Result {
 		self.start_map()?;
 		self.map_entry("graph", |s| s.graph(&pointer.graph))?;
-		self.map_entry("index", |s| s.number(pointer.index.to_f64().unwrap()))?;
+		self.map_entry("index", |s| s.number_display(pointer.index))?;
 		self.map_entry("kind", |s| s.string(&pointer.kind.to_string()))?;
 		self.finish_map()?;
 		Ok(())
@@ -650,6 +723,18 @@ where
 
 	fn error_object(&mut self, object: &tg::error::Object) -> Result {
 		self.call_start("error")?;
+		if let Some(message) = &object.message
+			&& object.code.is_none()
+			&& object.diagnostics.is_none()
+			&& object.kind.is_none()
+			&& object.location.is_none()
+			&& object.source.is_none()
+			&& object.stack.is_none()
+			&& object.values.is_empty()
+		{
+			self.string(message)?;
+			return self.call_finish();
+		}
 		self.start_map()?;
 		if let Some(code) = &object.code {
 			self.map_entry("code", |s| s.string(&code.to_string()))?;
@@ -677,7 +762,7 @@ where
 			self.map_entry("source", |s| {
 				let node = |s: &mut Self| match &source.node {
 					tg::Either::Left(obj) => s.error_object(obj),
-					tg::Either::Right(handle) => s.error(handle),
+					tg::Either::Right(handle) => s.object_id(handle.state()),
 				};
 				if source.name == tg::Name::default() {
 					return node(s);
@@ -812,27 +897,37 @@ where
 		}
 		self.map_entry("executable", |s| s.command_executable(&object.executable))?;
 		self.map_entry("host", |s| s.string(&object.host))?;
+		if let Some(stdin) = &object.stdin {
+			self.map_entry("stdin", |s| s.blob(stdin))?;
+		}
+		if let Some(user) = &object.user {
+			self.map_entry("user", |s| s.string(user))?;
+		}
 		self.finish_map()?;
 		self.call_finish()?;
 		Ok(())
 	}
 
 	pub fn command_arg(&mut self, arg: &tg::command::Value) -> Result {
+		let (kind, value) = match arg {
+			tg::command::Value::String(value) if super::command_arg_fields(value).is_none() => {
+				return self.value(value);
+			},
+			tg::command::Value::String(value) => ("string", value),
+			tg::command::Value::Value(value) => ("value", value),
+		};
 		self.start_map()?;
-		match arg {
-			tg::command::Value::String(value) => {
-				self.map_entry("kind", |s| s.string("string"))?;
-				self.map_entry("value", |s| s.value(value))?;
-			},
-			tg::command::Value::Value(value) => {
-				self.map_entry("kind", |s| s.string("value"))?;
-				self.map_entry("value", |s| s.value(value))?;
-			},
-		}
+		self.map_entry("kind", |s| s.string(kind))?;
+		self.map_entry("value", |s| s.value(value))?;
 		self.finish_map()
 	}
 
 	pub fn command_executable(&mut self, executable: &tg::command::Executable) -> Result {
+		match (&executable.artifact, &executable.path) {
+			(None, Some(path)) => return self.string(&path.to_string_lossy()),
+			(Some(artifact), None) => return self.artifact(artifact),
+			_ => {},
+		}
 		self.start_map()?;
 		if let Some(artifact) = &executable.artifact {
 			self.map_entry("artifact", |s| s.artifact(artifact))?;
@@ -967,27 +1062,22 @@ where
 	pub fn template(&mut self, value: &tg::Template) -> Result {
 		self.depth += 1;
 		self.call_start("template")?;
-		self.start_array()?;
-		for component in &value.components {
-			self.array_value(|s| {
-				match component {
-					tg::template::Component::Artifact(artifact) => {
-						s.artifact(artifact)?;
-					},
-					tg::template::Component::String(string) => {
-						s.string(string)?;
-					},
-					tg::template::Component::Placeholder(placeholder) => {
-						s.placeholder(placeholder)?;
-					},
-					tg::template::Component::Secret(secret) => {
-						s.secret(secret)?;
-					},
+		for (index, component) in value.components.iter().enumerate() {
+			if index > 0 {
+				write!(self.writer, ",")?;
+				if self.options.indentation.is_some() {
+					write!(self.writer, " ")?;
 				}
-				Ok(())
-			})?;
+			}
+			match component {
+				tg::template::Component::Artifact(artifact) => self.artifact(artifact)?,
+				tg::template::Component::Placeholder(placeholder) => {
+					self.placeholder(placeholder)?;
+				},
+				tg::template::Component::Secret(secret) => self.secret(secret)?,
+				tg::template::Component::String(string) => self.string(string)?,
+			}
 		}
-		self.finish_array()?;
 		self.call_finish()?;
 		self.depth -= 1;
 		Ok(())

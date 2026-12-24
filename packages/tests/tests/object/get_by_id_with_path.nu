@@ -20,9 +20,7 @@ let id = tg checkin $path | referent node
 let output = tg --no-quiet get --pretty $"($id)?get=foo/bar/file.txt" | complete
 
 snapshot $output.stdout '
-	tg.file({
-	  "contents": blb_01b7mbpwtwk7vv4n50rn5cab07zcxvpq8d7pggwc2g54d0cjd8nnm0,
-	})
+	tg.file(blb_01b7mbpwtwk7vv4n50rn5cab07zcxvpq8d7pggwc2g54d0cjd8nnm0)
 
 '
 snapshot $output.stderr '

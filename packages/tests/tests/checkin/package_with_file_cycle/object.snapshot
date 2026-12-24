@@ -3,7 +3,7 @@ tg.file({
     "nodes": [
       {
         "kind": "file",
-        "contents": tg.blob("import \"./tangram.ts\";"),
+        "contents": "import \"./tangram.ts\";",
         "dependencies": {
           "./tangram.ts": {
             "node": 1,
@@ -16,7 +16,7 @@ tg.file({
       },
       {
         "kind": "file",
-        "contents": tg.blob("import \"./foo.tg.ts\";"),
+        "contents": "import \"./foo.tg.ts\";",
         "dependencies": {
           "./foo.tg.ts": {
             "node": 0,

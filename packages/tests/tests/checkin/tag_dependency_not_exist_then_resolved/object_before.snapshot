@@ -1,6 +1,6 @@
 tg.directory({
   "tangram.ts": tg.file({
-    "contents": tg.blob("import * as a from \"a/^1\";"),
+    "contents": "import * as a from \"a/^1\";",
     "dependencies": {
       "a/^1": null,
     },

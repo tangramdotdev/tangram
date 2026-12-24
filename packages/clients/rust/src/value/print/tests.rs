@@ -1,6 +1,86 @@
 use crate::prelude::*;
 
 #[test]
+fn command_strings_round_trip() {
+	let input = r#"tg.command({"args":["echo",{"kind":"value","value":"hello"}],"env":{"LANG":"C"},"executable":"sh","host":"builtin"})"#;
+	let value = tg::value::parse(input).unwrap();
+	assert_eq!(value.print(tg::value::print::Options::default()), input);
+}
+
+#[test]
+fn compact_objects_round_trip() {
+	let id = tg::file::Id::new(b"executable");
+	for input in [
+		r#"tg.file("hello")"#.to_owned(),
+		r#"tg.file({"contents":"hello","executable":true})"#.to_owned(),
+		r#"tg.directory({"a":"hello","b":tg.symlink("../a")})"#.to_owned(),
+		format!(r#"tg.command({{"executable":{id},"host":"builtin"}})"#),
+		format!(r#"tg.command({{"executable":{{"artifact":{id},"path":"sh"}},"host":"builtin"}})"#),
+		format!(r#"tg.file({{"dependencies":{{"foo":{id}}}}})"#),
+		r#"tg.graph({"nodes":[{"kind":"file","contents":"hello","dependencies":{"foo":0}}]})"#
+			.to_owned(),
+	] {
+		let options = tg::value::print::Options {
+			blobs: true,
+			..Default::default()
+		};
+		let value = tg::value::parse(&input).unwrap();
+		assert_eq!(value.print(options), input);
+	}
+}
+
+#[test]
+fn expanded_objects_round_trip() {
+	let blob = tg::blob::Id::new(b"contents");
+	let file = tg::file::Id::new(b"file");
+	let graph = tg::graph::Id::new(b"graph");
+	let error = tg::error::Id::new(b"error");
+	for input in [
+		format!("tg.file({blob})"),
+		format!(r#"tg.directory({{"a":{blob},"b":{{"c":"hi"}},"d":{{}}}})"#),
+		format!("tg.symlink({file})"),
+		format!(r#"tg.error({{"source":{error}}})"#),
+		format!(r#"tg.command({{"args":[{file},tg.template("x"),{{"kind":"string","value":{{"kind":"value","value":1}}}}],"env":{{"A":null}},"executable":"sh","host":"builtin","stdin":{blob},"user":"alice"}})"#),
+		format!(r#"tg.template("cat ",{file},tg.placeholder("output"))"#),
+		format!(r#"tg.symlink({{"artifact":{{"graph":{graph},"index":0,"kind":"file"}}}})"#),
+		"tg.template()".to_owned(),
+		r#"tg.file({"executable":true})"#.to_owned(),
+		r#"tg.error("oops")"#.to_owned(),
+		r#"tg.blob(tg.bytes("/w=="))"#.to_owned(),
+		r#"tg.blob({"children":[{"length":1,"blob":tg.blob("a")},{"length":1,"blob":tg.blob("b")}]})"#.to_owned(),
+		r#"tg.directory({"children":[{"directory":tg.directory({"a":"x"}),"count":1,"last":"a"}]})"#.to_owned(),
+		r#"tg.graph({"nodes":[{"kind":"directory","children":[{"directory":1,"count":1,"last":"a"}]},{"kind":"directory","entries":{"a":2}},{"kind":"file","contents":"x"}]})"#.to_owned(),
+		r#"tg.module({"kind":"typescript","referent":{"node":0}})"#.to_owned(),
+	] {
+		let value = tg::value::parse(&input).unwrap();
+		for indentation in [None, Some("  ")] {
+			let options = tg::value::print::Options {
+				blobs: true,
+				indentation,
+				..Default::default()
+			};
+			let output = value.print(options);
+			if indentation.is_none() {
+				assert_eq!(output, input);
+			}
+			let parsed = tg::value::parse(&output).unwrap();
+			assert_eq!(parsed.to_string(), value.to_string());
+		}
+	}
+}
+
+#[test]
+fn reject_invalid_values() {
+	for input in [
+		"1 2",
+		r#"tg.graph({"nodes":[{"kind":"directory","contents":"ignored"}]})"#,
+		r#"tg.graph({"children":[{"count":1.5,"graph":tg.graph({})}]})"#,
+	] {
+		assert!(tg::value::parse(input).is_err(), "{input}");
+	}
+}
+
+#[test]
 fn empty_referent_options_are_omitted() {
 	let options = tg::referent::Options::default();
 	let expected = print_values(options.clone());
@@ -95,7 +175,7 @@ fn referent_preserves_path() {
 
 #[test]
 fn named_error_source_roundtrip() {
-	let input = r#"tg.error({"source":{"name":{"custom":"compile","path":"src/main.ts"},"node":tg.error({"message":"failed"})}})"#;
+	let input = r#"tg.error({"source":{"name":{"custom":"compile","path":"src/main.ts"},"node":tg.error("failed")}})"#;
 	let value = tg::value::parse(input).unwrap();
 	let output = value.print(tg::value::print::Options::default());
 	assert_eq!(input, output);

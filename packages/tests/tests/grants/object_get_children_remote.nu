@@ -25,5 +25,5 @@ for trusted in [false true] {
 	let reference = $'($directory)?location=remote'
 	let output = tg --url $local.url get --depth inf $reference | complete
 	success $output
-	assert ($output.stdout | str contains '"contents"')
+	assert equal ($output.stdout | str trim) 'tg.directory({"file":blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg})'
 }

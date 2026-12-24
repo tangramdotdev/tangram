@@ -4,7 +4,7 @@ tg.directory({
       "nodes": [
         {
           "kind": "file",
-          "contents": tg.blob("import * as root from \"./tangram.ts\";"),
+          "contents": "import * as root from \"./tangram.ts\";",
           "dependencies": {
             "./tangram.ts": {
               "node": 1,
@@ -17,7 +17,7 @@ tg.directory({
         },
         {
           "kind": "file",
-          "contents": tg.blob("import * as foo from \"./foo.tg.ts\";"),
+          "contents": "import * as foo from \"./foo.tg.ts\";",
           "dependencies": {
             "./foo.tg.ts": {
               "node": 0,
@@ -38,7 +38,7 @@ tg.directory({
       "nodes": [
         {
           "kind": "file",
-          "contents": tg.blob("import * as root from \"./tangram.ts\";"),
+          "contents": "import * as root from \"./tangram.ts\";",
           "dependencies": {
             "./tangram.ts": {
               "node": 1,
@@ -51,7 +51,7 @@ tg.directory({
         },
         {
           "kind": "file",
-          "contents": tg.blob("import * as foo from \"./foo.tg.ts\";"),
+          "contents": "import * as foo from \"./foo.tg.ts\";",
           "dependencies": {
             "./foo.tg.ts": {
               "node": 0,

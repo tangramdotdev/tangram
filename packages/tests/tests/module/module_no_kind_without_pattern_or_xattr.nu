@@ -11,4 +11,4 @@ let path = artifact {
 let id = tg checkin ($path | path join "foo.ts") | referent node
 let obj = tg object get $id
 
-snapshot --normalize-ids --redact $path $obj 'tg.file({"contents":blb_010000000000000000000000000000000000000000000000000000})'
+snapshot --normalize-ids --redact $path $obj 'tg.file(blb_010000000000000000000000000000000000000000000000000000)'

@@ -1,18 +1,14 @@
 tg.directory({
   "bar.tg.ts": tg.file({
-    "contents": tg.blob("export default bar = \"bar\";"),
+    "contents": "export default bar = \"bar\";",
     "module": "typescript",
   }),
-  "foo.tg.ts": tg.symlink({
-    "path": "bar.tg.ts",
-  }),
+  "foo.tg.ts": tg.symlink("bar.tg.ts"),
   "tangram.ts": tg.file({
-    "contents": tg.blob("import foo from \"./foo.tg.ts\" with { kind: \"symlink\" };"),
+    "contents": "import foo from \"./foo.tg.ts\" with { kind: \"symlink\" };",
     "dependencies": {
       "./foo.tg.ts": {
-        "node": tg.symlink({
-          "path": "bar.tg.ts",
-        }),
+        "node": tg.symlink("bar.tg.ts"),
         "options": {
           "path": "foo.tg.ts",
         },

@@ -26,13 +26,9 @@ assert ($watched == $cold) "the incremental checkin should equal a cold checkin"
 let object = tg get $watched --blobs --depth=inf --pretty
 snapshot $object '
 	tg.directory({
-	  "a.txt": tg.file({
-	    "contents": tg.blob("alpha"),
-	  }),
-	  "sub": tg.directory({
-	    "x.txt": tg.file({
-	      "contents": tg.blob("two"),
-	    }),
-	  }),
+	  "a.txt": "alpha",
+	  "sub": {
+	    "x.txt": "two",
+	  },
 	})
 '

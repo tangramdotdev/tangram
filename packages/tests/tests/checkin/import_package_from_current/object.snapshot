@@ -7,14 +7,13 @@ tg.directory({
           "entries": {
             "mod.tg.ts": 1,
             "tangram.ts": tg.file({
-              "contents": tg.blob(""),
               "module": "typescript",
             }),
           },
         },
         {
           "kind": "file",
-          "contents": tg.blob("import * as a from \".\";"),
+          "contents": "import * as a from \".\";",
           "dependencies": {
             ".": {
               "node": 0,

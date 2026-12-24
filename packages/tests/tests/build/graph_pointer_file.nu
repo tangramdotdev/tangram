@@ -23,7 +23,7 @@ snapshot ($output.stdout | str trim) '
 	  "nodes": [
 	    {
 	      "kind": "file",
-	      "contents": tg.blob("export default () => \"Hello, World!\";"),
+	      "contents": "export default () => \"Hello, World!\";",
 	      "module": "typescript",
 	    },
 	  ],

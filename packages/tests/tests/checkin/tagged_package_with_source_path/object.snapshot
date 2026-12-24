@@ -1,17 +1,17 @@
 tg.directory({
-  "a": tg.directory({
+  "a": {
     "tangram.ts": tg.file({
-      "contents": tg.blob("export default () => \"a\";"),
+      "contents": "export default () => \"a\";",
       "module": "typescript",
     }),
-  }),
+  },
   "tangram.ts": tg.file({
-    "contents": tg.blob("import a from \"a\" with { source: \"../a\" };\nexport default tg.command(async () => {\n\treturn await a();\n});"),
+    "contents": "import a from \"a\" with { source: \"../a\" };\nexport default tg.command(async () => {\n\treturn await a();\n});",
     "dependencies": {
       "a?source=../a": {
         "node": tg.directory({
           "tangram.ts": tg.file({
-            "contents": tg.blob("export default () => \"a\";"),
+            "contents": "export default () => \"a\";",
             "module": "typescript",
           }),
         }),

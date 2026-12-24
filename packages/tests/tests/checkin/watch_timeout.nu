@@ -22,7 +22,6 @@ let object = tg get $id --blobs --depth=inf --pretty
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob(""),
 	    "module": "typescript",
 	  }),
 	})

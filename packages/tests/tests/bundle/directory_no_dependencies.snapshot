@@ -1,8 +1,4 @@
 tg.directory({
-  "file": tg.file({
-    "contents": tg.blob("hello"),
-  }),
-  "link": tg.symlink({
-    "path": "link",
-  }),
+  "file": "hello",
+  "link": tg.symlink("link"),
 })

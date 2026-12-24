@@ -41,12 +41,12 @@ let object = tg get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import a from \"a/^1\";"),
+	    "contents": "import a from \"a/^1\";",
 	    "dependencies": {
 	      "a/^1": {
 	        "node": tg.directory({
 	          "tangram.ts": tg.file({
-	            "contents": tg.blob("// a 1.0.0"),
+	            "contents": "// a 1.0.0",
 	            "module": "typescript",
 	          }),
 	        }),
@@ -73,7 +73,7 @@ let object = tg get --blobs --depth=inf --pretty $id
 snapshot $object '
 	tg.directory({
 	  "tangram.ts": tg.file({
-	    "contents": tg.blob("import a from \"a/^1\";// watermark"),
+	    "contents": "import a from \"a/^1\";// watermark",
 	    "dependencies": {
 	      "a/^1": null,
 	    },
