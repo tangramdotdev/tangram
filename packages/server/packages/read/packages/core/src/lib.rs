@@ -5,9 +5,9 @@ use {
 	std::{
 		io::{BufRead, Cursor, Read, Seek},
 		pin::Pin,
-		task::Poll,
+		sync::SyncView,
+		task::{Poll, ready},
 	},
-	sync_wrapper::SyncWrapper,
 	tangram_client::prelude::*,
 	tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncRead, AsyncSeek, AsyncSeekExt as _},
 };
@@ -40,7 +40,7 @@ pub struct Object {
 	length: u64,
 	loader: Box<dyn Loader>,
 	position: u64,
-	read: Option<SyncWrapper<ReadFuture>>,
+	read: Option<SyncView<ReadFuture>>,
 }
 
 impl File {
@@ -85,6 +85,22 @@ impl Object {
 			position: 0,
 			read: None,
 		}
+	}
+
+	fn poll_cursor(
+		&mut self,
+		cx: &mut std::task::Context<'_>,
+	) -> Poll<std::io::Result<Option<&mut Cursor<Bytes>>>> {
+		if self.cursor.is_none() {
+			let read = self.read.get_or_insert_with(|| {
+				SyncView::new(self.loader.read(self.blob.clone(), self.position))
+			});
+			let result = ready!(Pin::new(read).poll(cx));
+			self.read.take();
+			self.cursor = result.map_err(std::io::Error::other)?;
+		}
+
+		Poll::Ready(Ok(self.cursor.as_mut()))
 	}
 }
 
@@ -327,44 +343,18 @@ impl AsyncRead for Object {
 	) -> Poll<std::io::Result<()>> {
 		let this = self.get_mut();
 
-		// Create the read future if necessary.
-		if this.cursor.is_none() && this.read.is_none() {
-			let blob = this.blob.clone();
-			let read = SyncWrapper::new(this.loader.read(blob, this.position));
-			this.read.replace(read);
-		}
-
-		// Poll the read future if necessary.
-		if let Some(read) = this.read.as_mut() {
-			match read.get_mut().as_mut().poll(cx) {
-				Poll::Pending => {
-					return Poll::Pending;
-				},
-				Poll::Ready(Err(error)) => {
-					this.read.take();
-					return Poll::Ready(Err(std::io::Error::other(error)));
-				},
-				Poll::Ready(Ok(None)) => {
-					this.read.take();
-					return Poll::Ready(Ok(()));
-				},
-				Poll::Ready(Ok(Some(cursor))) => {
-					this.read.take();
-					this.cursor.replace(cursor);
-				},
-			}
-		}
-
-		// Read.
-		let cursor = this.cursor.as_mut().unwrap();
+		let Some(cursor) = ready!(this.poll_cursor(cx))? else {
+			return Poll::Ready(Ok(()));
+		};
 		let bytes = cursor.get_ref();
 		let position = cursor.position().to_usize().unwrap();
 		let n = std::cmp::min(buf.remaining(), bytes.len() - position);
 		buf.put_slice(&bytes[position..position + n]);
-		this.position += n as u64;
 		let position = position + n;
 		cursor.set_position(position as u64);
-		if position == cursor.get_ref().len() {
+		let empty = position == cursor.get_ref().len();
+		this.position += n as u64;
+		if empty {
 			this.cursor.take();
 		}
 
@@ -379,36 +369,9 @@ impl AsyncBufRead for Object {
 	) -> Poll<std::io::Result<&[u8]>> {
 		let this = self.get_mut();
 
-		// Create the read future if necessary.
-		if this.cursor.is_none() && this.read.is_none() {
-			let blob = this.blob.clone();
-			let read = SyncWrapper::new(this.loader.read(blob, this.position));
-			this.read.replace(read);
-		}
-
-		// Poll the read future if necessary.
-		if let Some(read) = this.read.as_mut() {
-			match read.get_mut().as_mut().poll(cx) {
-				Poll::Pending => {
-					return Poll::Pending;
-				},
-				Poll::Ready(Err(error)) => {
-					this.read.take();
-					return Poll::Ready(Err(std::io::Error::other(error)));
-				},
-				Poll::Ready(Ok(None)) => {
-					this.read.take();
-					return Poll::Ready(Ok(&[]));
-				},
-				Poll::Ready(Ok(Some(cursor))) => {
-					this.read.take();
-					this.cursor.replace(cursor);
-				},
-			}
-		}
-
-		// Read.
-		let cursor = this.cursor.as_ref().unwrap();
+		let Some(cursor) = ready!(this.poll_cursor(cx))? else {
+			return Poll::Ready(Ok(&[]));
+		};
 		let bytes = &cursor.get_ref()[cursor.position().to_usize().unwrap()..];
 
 		Poll::Ready(Ok(bytes))

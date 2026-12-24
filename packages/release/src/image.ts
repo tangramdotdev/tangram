@@ -21,20 +21,19 @@ export type Platform = keyof typeof platforms;
 
 /** Build the image for one platform and load it into Docker under the tag. */
 export const build = async (arg: {
-	fast: boolean;
 	platform?: Platform | undefined;
 	tag: string | undefined;
 }) => {
 	const commit = await source.revision();
 	const tag = arg.tag ?? `${repository}:${commit}`;
-	await load(arg.platform ?? hostPlatform(), tag, arg.fast, commit);
+	await load(arg.platform ?? hostPlatform(), tag, commit);
 };
 
 /** Build the image for one platform and save it under release/image/, with the name and the tag that the release uses. */
 export const package_ = async (platform: Platform, version: string) => {
 	const architecture = platform.split("/")[1]!;
 	const tag = `${repository}:${version.replace(/[^0-9A-Za-z_.-]/g, "-")}-${architecture}`;
-	await load(platform, tag, false, await source.revision());
+	await load(platform, tag, await source.revision());
 	const destination = path.resolve("release/image");
 	await file.withTemporaryDirectory(
 		destination,
@@ -59,7 +58,7 @@ export const publish = async (tag: string | undefined) => {
 	for (const platform of Object.keys(platforms) as Array<Platform>) {
 		const architecture = platform.split("/")[1]!;
 		const platformTag = `${tag}-${architecture}`;
-		await load(platform, platformTag, false, commit);
+		await load(platform, platformTag, commit);
 		await process_.exec(["docker", "push", platformTag]);
 		tags.push(platformTag);
 	}
@@ -79,12 +78,7 @@ export const isPlatform = (value: string): value is Platform =>
 	Object.keys(platforms).includes(value);
 
 /** Build the image for a platform and load it into Docker under a tag. */
-const load = async (
-	platform: Platform,
-	tag: string,
-	fast: boolean,
-	commit: string,
-) => {
+const load = async (platform: Platform, tag: string, commit: string) => {
 	if (bootstrap.enabled) {
 		// Send only the files that Git does not ignore, because the checkout can hold large local files.
 		const build = [
@@ -92,8 +86,6 @@ const load = async (
 			"build",
 			"--build-arg",
 			`TANGRAM_CLI_COMMIT_HASH=${commit}`,
-			"--build-arg",
-			`PROFILE=${fast ? "fast" : "release"}`,
 			"--file",
 			"packages/release/image/Dockerfile",
 			"--load",
@@ -126,7 +118,6 @@ const load = async (
 	const arg = {
 		commit,
 		image: true,
-		...(fast ? { profile: "fast" } : {}),
 		target,
 	};
 	const directory = path.resolve(

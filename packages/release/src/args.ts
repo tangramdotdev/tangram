@@ -17,7 +17,6 @@ export type Command =
 	| { kind: "help"; usage: string }
 	| { arg: ReleaseArg; kind: "release" }
 	| {
-			fast: boolean;
 			kind: "image build";
 			platform: image.Platform | undefined;
 			tag: string | undefined;
@@ -45,7 +44,7 @@ Use --no-sign for local unsigned packages and repository metadata.
 Existing assets can be replaced, including for version 0.0.0.
 
 Other commands, run with \`bun packages/release/src/release.ts <command>\`:
-  image build [--bootstrap] [--fast] [--platform <linux/amd64|linux/arm64>] [--tag <tag>]  Build the container image and load it into Docker.
+  image build [--bootstrap] [--platform <linux/amd64|linux/arm64>] [--tag <tag>]  Build the container image and load it into Docker.
   image publish [--bootstrap] [--tag <tag>]  Build the container image for every platform, push each one, and publish an index of them.
   keys  Download the release's keys from the private key bucket with the authenticated cf CLI, and create or update their local Tangram secrets. Also run as \`tg run ./packages/release#keys\`.
   sparkle bootstrap  Create the production Sparkle key, or recover it from the key bucket, store it in its local Tangram secret, and write packages/macos/SparklePublicKey.txt.`;
@@ -179,17 +178,12 @@ const parseRelease = (args: Array<string>): Command => {
 };
 
 const parseImageBuild = (args: Array<string>): Command => {
-	let fast = false;
 	let platform: image.Platform | undefined;
 	let tag: string | undefined;
 	for (let index = 0; index < args.length; index++) {
 		const flag = args[index]!;
 		const value = args[index + 1];
 		switch (flag) {
-			case "--fast": {
-				fast = true;
-				break;
-			}
 			case "--platform": {
 				if (value === undefined || !image.isPlatform(value)) {
 					throw new Error(
@@ -210,7 +204,7 @@ const parseImageBuild = (args: Array<string>): Command => {
 			}
 		}
 	}
-	return { fast, kind: "image build", platform, tag };
+	return { kind: "image build", platform, tag };
 };
 
 const parseImagePublish = (args: Array<string>): Command => {

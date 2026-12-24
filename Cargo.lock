@@ -11592,7 +11592,6 @@ dependencies = [
  "bytes",
  "futures",
  "num",
- "sync_wrapper",
  "tangram_client",
  "tokio",
 ]

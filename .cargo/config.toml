@@ -6,23 +6,18 @@ MACOSX_DEPLOYMENT_TARGET = "26.0"
 PYO3_CONFIG_FILE = { value = "packages/python/packages/build/pyo3.txt", relative = true }
 SOURCE_DATE_EPOCH = "946684800"
 
-[profile.dev]
+[profile.debug]
 debug = "line-tables-only"
+inherits = "dev"
 split-debuginfo = "unpacked"
+trim-paths = "object"
 
-[profile.dev.package."*"]
+[profile.debug.package."*"]
 debug = false
 debug-assertions = false
 opt-level = 3
 overflow-checks = false
 
-[profile.debug]
-inherits = "dev"
-debug = true
-
 [profile.release]
 strip = true
-
-[profile.fast]
-inherits = "release"
-lto = "off"
+trim-paths = "object"

@@ -3,13 +3,14 @@
 # Build the container image with Docker for `--bootstrap`, instead of with Tangram and `build.tg.ts#image`.
 FROM --platform=$BUILDPLATFORM rust:1.100.1-trixie AS build
 
+# Pin the toolchain for the host and cross-compilation targets.
+ENV RUSTUP_TOOLCHAIN=1.101.0
+RUN rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
 ARG TARGETARCH
 
 # Accept the commit to report in the version.
 ARG TANGRAM_CLI_COMMIT_HASH
-
-# Accept the Cargo profile to build with.
-ARG PROFILE=release
 
 # Install host tools and target libraries using the runtime's libc baseline.
 RUN set -eu; \
@@ -58,8 +59,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     export PKG_CONFIG_ALLOW_CROSS=1; \
     if [ -z "${TANGRAM_CLI_COMMIT_HASH:-}" ]; then unset TANGRAM_CLI_COMMIT_HASH; fi; \
     export PKG_CONFIG_LIBDIR="/usr/lib/$multiarch/pkgconfig:/usr/share/pkgconfig"; \
-    cargo build --locked --all-features --package tangram_cli --profile "$PROFILE" --target "$triple" --jobs 4; \
-    install -Dm755 "target/$triple/$PROFILE/tangram" /output/tangram
+    cargo build --locked --all-features --package tangram_cli --release --target "$triple" --jobs 4; \
+    install -Dm755 "target/$triple/release/tangram" /output/tangram
 
 FROM debian:trixie-slim
 
