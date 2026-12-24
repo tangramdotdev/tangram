@@ -17,7 +17,7 @@ let path = artifact {
 }
 let parent = tg --token $alice.token run --network=true --detach --raw $path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
-let child = tg --token $alice.token log $parent.process | str trim
+let child = tg --token $alice.token log $parent.process
 
 tg --token $alice.token grant $eve.user.id process_node $child
 tg --token $alice.token index --database

@@ -17,7 +17,7 @@ let path = artifact {
 		}
 	',
 }
-let command = tg build $path | str trim
+let command = tg build $path
 
 # Create a sandbox, run a process in it, and stop it.
 let sandbox = tg sandbox create --wait | referent node

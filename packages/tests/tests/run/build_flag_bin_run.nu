@@ -23,12 +23,12 @@ let path = artifact {
 
 let output = tgx $path "two words" | complete
 success $output
-assert equal ($output.stdout | str trim) "1:two words"
+assert equal $output.stdout "1:two words\n"
 
 let output = tg run -b $path "two words" | complete
 success $output
-assert equal ($output.stdout | str trim) "1:two words"
+assert equal $output.stdout "1:two words\n"
 
 let output = tgx -x bin/other $path | complete
 success $output
-assert equal ($output.stdout | str trim) "other"
+assert equal $output.stdout "other\n"

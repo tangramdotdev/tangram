@@ -7,4 +7,4 @@ const script_path = path self 'reconnect.py'
 let local = server spawn
 let output = ^python $script_path | complete
 success $output
-assert equal ($output.stdout | str trim) 'process reconnected without losing or repeating stdio' 'the Python client should reconnect its process transport'
+assert equal $output.stdout "process reconnected without losing or repeating stdio\n" 'the Python client should reconnect its process transport'

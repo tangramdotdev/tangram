@@ -26,7 +26,7 @@ let path = artifact {
 	',
 }
 let id = checkin push $remote $path --token $root_token
-let command = tg --url $url --token $root_token build $'($id)#sleep' | str trim
+let command = tg --url $url --token $root_token build $'($id)#sleep'
 
 # Spawn the process with a new sandbox, and hold the runner before the process connects.
 let connect = checkpoint watch runner.process.control.connect --url $runner.url

@@ -22,8 +22,8 @@ let path = artifact {
 		}
 	',
 }
-let write = tg build $'($path)#write' | str trim
-let read = tg build $'($path)#read' | str trim
+let write = tg build $'($path)#write'
+let read = tg build $'($path)#read'
 
 # Set the ttl, then run in the build's sandbox.
 let process = tg build --detach --ttl 1min $write | referent node

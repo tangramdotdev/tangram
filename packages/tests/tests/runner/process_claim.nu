@@ -70,7 +70,7 @@ connection.request('GET', '/processes/' + process + '/status', headers={'Authori
 print(connection.getresponse().status)
 "
 def claim [socket: string, script: string, token: string, process: string] {
-	python3 -c $script $socket $token $process | str trim | into int
+	python3 -c $script $socket $token $process | into int
 }
 
 # The runner that started the child may claim it.

@@ -43,7 +43,7 @@ let entries = ls ($root | path join 'foo') | get name | path basename | sort
 assert ($entries == ['baz', 'blob', 'process']) 'expected unsupported tag targets to be enumerated'
 let blob_path = $root | path join 'foo/blob'
 let process_path = $root | path join 'foo/process'
-assert equal (^readlink $blob_path | str trim) $"../($blob)"
-assert equal (^readlink $process_path | str trim) $"../($process)"
+assert equal (^readlink $blob_path) $"../($blob)"
+assert equal (^readlink $process_path) $"../($process)"
 assert not ($blob_path | path exists) 'expected a tag targeting a blob to be dangling'
 assert not ($process_path | path exists) 'expected a tag targeting a process to be dangling'

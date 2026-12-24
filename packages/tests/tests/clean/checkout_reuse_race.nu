@@ -10,7 +10,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	vfs: false
 }
 let id = tg put 'tg.directory({ "hello.txt": "hello" })' | referent node
-let path = tg checkout $id | str trim
+let path = tg checkout $id
 tg index
 
 # Touch the object, so that only the checkout expires when the clock passes its ttl.
@@ -25,7 +25,7 @@ advance_time $server 5sec
 checkpoint wait $delete | ignore
 
 # Reuse the checkout while the cleaner is held.
-let reused = tg checkout $id | str trim
+let reused = tg checkout $id
 assert equal $reused $path
 
 # Let the cleaner continue and wait for it to finish removing checkouts.

@@ -38,4 +38,4 @@ tg --url $local_cold.url grant public object_subtree $output
 
 let result = tg --url $local_cold.url build $path | complete
 success $result "a process should be able to use a locally granted object from its cache-hit child."
-assert equal (tg --url $local_cold.url cat ($result.stdout | str trim) | str trim) "hello" "the process should read the pulled file."
+assert equal (tg --url $local_cold.url cat ($result.stdout | str trim)) "hello" "the process should read the pulled file."

@@ -23,7 +23,7 @@ let path = artifact {
 }
 let process = tg --url $local.url --token $local_alice.token run --network=true --detach --raw $path | from json
 timeout 30s tg --url $local.url --token $local_alice.token log --no-timeout --length 1 $process.process | ignore
-let process_token = tg --url $local.url --token $local_alice.token log $process.process | str trim
+let process_token = tg --url $local.url --token $local_alice.token log $process.process
 
 # The process can resolve the remote but must not receive its owner's credential.
 let output = tg --url $local.url --token $process_token remote get default | from json

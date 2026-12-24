@@ -32,10 +32,7 @@ let module = artifact {
 	'
 }
 
-let output = (
-	tg run $"--sandbox=($sandbox)" --arg-string $target --arg-string $foreign $module
-	| str trim
-)
+let output = tg run $"--sandbox=($sandbox)" --arg-string $target --arg-string $foreign $module
 assert ($output | str contains 'allowed') $'expected the tag target to be readable, got: ($output)'
 assert ($output | str contains 'denied') $'expected the unrelated artifact to be denied, got: ($output)'
 assert (not ($output | str contains 'leaked')) 'the unrelated artifact was readable through the vfs'

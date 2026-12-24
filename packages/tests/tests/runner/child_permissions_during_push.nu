@@ -56,4 +56,4 @@ success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s 
 let output = job recv --tag $build --timeout 90sec
 tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store
 success $output 'the child should be authorized by its permissions while the parent command push is in progress'
-assert equal ($output.stdout | str trim) '"hello"'
+assert equal $output.stdout "\"hello\"\n"

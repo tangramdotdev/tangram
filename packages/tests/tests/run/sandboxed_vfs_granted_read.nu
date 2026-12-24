@@ -20,5 +20,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path | str trim
+let output = tg run $path
 assert ($output == 'granted contents') $'expected the granted artifact to be readable, got: ($output)'

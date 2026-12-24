@@ -28,4 +28,4 @@ tg checkpoint unwatch runner.process.finish $watch
 # The output returns the value once the process finishes.
 let output = job recv --tag $output --timeout 60sec
 success $output
-assert (($output.stdout | str trim) == "42") "the output should be the finished process value"
+assert equal $output.stdout "42\n" "the output should be the finished process value"

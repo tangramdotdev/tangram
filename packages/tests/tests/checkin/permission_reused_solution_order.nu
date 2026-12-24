@@ -28,7 +28,7 @@ let untrusted_first = artifact {
 	a.tg.ts: 'import "dependency/^1?location=remote:a";'
 	b.tg.ts: 'import "dependency/^1?location=remote:z";'
 }
-let reference = tg --url $local.url --token $eve.token checkin --no-lock --root $untrusted_first | str trim
+let reference = tg --url $local.url --token $eve.token checkin --no-lock --root $untrusted_first
 tg --url $local.url --token $root_token get --depth=inf $reference | ignore
 success (tg --url $local.url --token $eve.token get --local --depth=inf $reference | complete) "the later trusted referrer should give the caller access to the dependency"
 
@@ -36,6 +36,6 @@ let trusted_first = artifact {
 	a.tg.ts: 'import "dependency/^1?location=remote:z";'
 	b.tg.ts: 'import "dependency/^1?location=remote:a";'
 }
-let reference = tg --url $local.url --token $eve.token checkin --no-lock --root $trusted_first | str trim
+let reference = tg --url $local.url --token $eve.token checkin --no-lock --root $trusted_first
 tg --url $local.url --token $root_token get --depth=inf $reference | ignore
 success (tg --url $local.url --token $eve.token get --local --depth=inf $reference | complete) "the earlier trusted referrer should give the caller access to the dependency"

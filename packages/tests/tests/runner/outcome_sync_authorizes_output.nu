@@ -29,7 +29,7 @@ let output = tg --url $local.url put 'tg.directory({ "hello.txt": tg.file("hello
 
 # Hold the runner's push of the build's outcome.
 let outcome = checkpoint watch --url $runner.url runner.process.outcome.sync.started
-let referent = tg --url $local.url build --remote --cached=false --detach $path | str trim
+let referent = tg --url $local.url build --remote --cached=false --detach $path
 let process = $referent | referent node
 checkpoint wait $outcome --timeout 50sec | ignore
 

@@ -88,5 +88,5 @@ for candidate in [false true] {
 	checkpoint unwatch $start
 	let result = job recv --tag $build --timeout 30sec
 	success $result
-	assert equal ($result.stdout | str trim) '42'
+	assert equal $result.stdout "42\n"
 }

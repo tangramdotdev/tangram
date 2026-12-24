@@ -24,7 +24,7 @@ let path = artifact {
 	',
 }
 let id = checkin push $remote $path --token $root_token
-let command = tg --url $remote.url --token $root_token build $'($id)#hello' | str trim
+let command = tg --url $remote.url --token $root_token build $'($id)#hello'
 let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node
 
 # Spawn into the sandbox, and hold the scheduler after it records the process and before it offers the process to the sandbox's runner.

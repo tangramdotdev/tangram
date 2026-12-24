@@ -36,7 +36,7 @@ for io in $transports {
 	for attempt in 0..<2 {
 		let output = tg run $module | complete
 		success $output 'the VFS must fall back to authorization for the build output'
-		assert equal ($output.stdout | str trim) 'ok'
+		assert equal $output.stdout "ok\n"
 	}
 	server stop $local
 }

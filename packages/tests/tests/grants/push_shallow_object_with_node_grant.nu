@@ -41,4 +41,4 @@ let remote_directory = tg --url $remote.url --token $alice.token object get --by
 success $remote_directory "the destination should receive the directory."
 let remote_child = tg --url $remote.url --token $alice.token object get --bytes --local $child | complete
 success $remote_child "the destination should retain the child."
-assert equal (tg --url $remote.url --token $alice.token cat $child | str trim) "hello"
+assert equal (tg --url $remote.url --token $alice.token cat $child) "hello"

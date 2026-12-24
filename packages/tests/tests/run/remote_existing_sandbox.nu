@@ -24,7 +24,7 @@ let path = artifact {
 ',
 }
 
-let sandbox = tg --url $local.url sandbox create --remote | str trim
+let sandbox = tg --url $local.url sandbox create --remote
 let output = tg --url $local.url run --remote $'--sandbox=($sandbox)' $path | complete
 success $output "the run should succeed"
-assert equal ($output.stdout | str trim) '"hello"'
+assert equal $output.stdout "\"hello\"\n"

@@ -21,7 +21,7 @@ let local = server spawn --name local --config {
 # A build without a location runs on the remote.
 let output = tg --url $local.url build $path | complete
 success $output "the build should run on the remote"
-assert equal ($output.stdout | str trim) '"hello"'
+assert equal $output.stdout "\"hello\"\n"
 
 # A build at this server fails, because its scheduler does not accept the host.
 let path = artifact {

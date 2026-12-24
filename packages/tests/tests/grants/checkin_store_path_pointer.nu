@@ -13,7 +13,7 @@ let graph = 'tg.graph({ "nodes": [
 ] })'
 let id = tg --token $root put $graph | referent node
 let link = tg --token $root put ('tg.symlink({ "graph": ' + $graph + ', "index": 0, "kind": "symlink" })') | referent node
-let path = tg --token $root checkout $link | str trim | path expand
+let path = tg --token $root checkout $link | path expand
 let target = $path | path basename
 tg --token $root index
 

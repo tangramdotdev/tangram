@@ -59,7 +59,7 @@ let run = job spawn {
 # Get the process while it is still running. The attached wait lease also means that the shell has written the run's process ID.
 let hit = tg checkpoint wait --timeout 10s process.wait.attach $attach_watch | from json
 let process = $hit.params.process
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 tg checkpoint continue process.wait.attach $attach_watch 0
 tg checkpoint unwatch process.wait.attach $attach_watch
 

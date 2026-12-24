@@ -38,16 +38,16 @@ for io in $transports {
 		'
 	}
 
-	let first = tg build $module --arg-string a | str trim
-	let second = tg build $module --arg-string b | str trim
-	let sandbox = tg sandbox create --no-network | str trim
+	let first = tg build $module --arg-string a
+	let second = tg build $module --arg-string b
+	let sandbox = tg sandbox create --no-network
 	let output = tg run $'--sandbox=($sandbox)' $first | complete
 	success $output 'the first process must read an entry of the leaf'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 
 	advance_time $local 6sec
 	let output = tg run $'--sandbox=($sandbox)' $second | complete
 	success $output 'the reused leaf must authorize another entry after renewal'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	server stop $local
 }

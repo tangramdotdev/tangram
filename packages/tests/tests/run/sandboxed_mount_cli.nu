@@ -23,4 +23,4 @@ assert equal $output true
 
 let output = tg run --sandbox --mount $"($mount):/target" --executable sh -- -c "test -f /target/file && echo ok" | complete
 success $output
-assert (($output.stdout | str trim) == "ok")
+assert equal $output.stdout "ok\n"

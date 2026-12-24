@@ -27,7 +27,7 @@ tg --token $root_token grant $bob.user.id object_subtree $directory
 tg --token $root_token index
 
 # Canonicalize physical parents before resolving each artifact.
-let root = tg --token $alice.token checkout $directory | str trim
+let root = tg --token $alice.token checkout $directory
 let alias = mktemp --directory
 ln -s $root ($alias | path join root)
 ln -s $root $'($root).tg.ts'

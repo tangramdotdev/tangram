@@ -23,7 +23,7 @@ let process = tg --token $alice.token build --detach $path | referent node
 let aliceresult = tg --token $alice.token wait $process | from json
 assert ($aliceresult.exit == 0) "the build should succeed."
 assert_output $aliceresult.output
-assert equal (tg --token $alice.token cat $aliceresult.output.value | str trim) secret
+assert equal (tg --token $alice.token cat $aliceresult.output.value) secret
 
 # Alice grants Eve only process_node (basic read), not the output permission.
 tg --token $alice.token grant $eve.user.id process_node $process
@@ -38,7 +38,7 @@ failure (tg --token $eve.token cat $everesult.output.value | complete) "a node g
 tg --token $alice.token grant $eve.user.id process_node_output_objects $process
 let everesult2 = tg --token $eve.token wait $process | from json
 assert_output $everesult2.output
-assert equal (tg --token $eve.token cat $everesult2.output.value | str trim) secret
+assert equal (tg --token $eve.token cat $everesult2.output.value) secret
 
 # The stored process and its wait response contain no capabilities.
 tg --token $alice.token index

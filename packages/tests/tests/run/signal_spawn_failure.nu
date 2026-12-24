@@ -17,7 +17,7 @@ let run = job spawn {
 checkpoint wait $enqueued | ignore
 
 # Terminate tg run while the spawn is held, then terminate the server so the spawn fails.
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 kill --signal 15 $pid
 let server_pid = server_pid $server.directory
 kill --signal 15 $server_pid

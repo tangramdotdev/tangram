@@ -25,7 +25,7 @@ let source = '
 	}
 '
 let module = artifact { tangram.ts: $source }
-let command = tg --token $alice.token build $module | str trim | split row '?' | first
+let command = tg --token $alice.token build $module | split row '?' | first
 tg --token $root_token index
 let command_object = tg --token $alice.token object children $command | from json | get 0 | split row '?' | first
 failure (tg --token $bob.token get --bytes $command | complete)

@@ -47,7 +47,7 @@ success $output 'stopping with a stale lock file should succeed'
 '' | save --append $release
 let output = job recv --timeout 10sec
 success $output 'the unrelated process should exit after it is released'
-assert equal ($output.stdout | str trim) 'not signaled' 'the unrelated process must not be signaled'
+assert equal $output.stdout "not signaled\n" 'the unrelated process must not be signaled'
 
 # A new server starts.
 let output = tangram ...$tangram server start | complete

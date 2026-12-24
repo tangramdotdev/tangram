@@ -8,7 +8,7 @@ let local = server spawn
 
 let output = tg download $http.url --checksum sha256:any | complete
 success $output
-assert ($output.stdout | str trim | str starts-with "blb_") "the download should return a blob id"
+assert ($output.stdout | str starts-with "blb_") "the download should return a blob id"
 
 let contents = tg read ($output.stdout | str trim)
 snapshot $contents "hello, world!\n"

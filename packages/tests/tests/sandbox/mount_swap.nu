@@ -29,7 +29,7 @@ checkpoint unwatch $configure
 
 # The sandbox must mount the original pinned directory, not the symlink target.
 tg sandbox status --until started $sandbox
-let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -ec 'read -r line < /mnt/file; printf "%s\n" "$line"' | str trim
+let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -ec 'read -r line < /mnt/file; printf "%s\n" "$line"'
 assert equal $output 'allowed'
 
 # Stop the sandbox, restore the allowed directory, then delete it and replace it with a symlink to secret after restart validation.

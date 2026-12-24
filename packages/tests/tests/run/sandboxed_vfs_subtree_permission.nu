@@ -22,5 +22,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run $path | str trim
+let output = tg run $path
 assert ($output == 'nested contents') $'expected the nested descendant to inherit the subtree permission, got: ($output)'

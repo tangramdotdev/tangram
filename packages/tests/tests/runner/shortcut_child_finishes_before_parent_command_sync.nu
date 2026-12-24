@@ -86,7 +86,7 @@ tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $syn
 
 let output = job recv --tag $build --timeout 60sec
 success $output "the build should succeed"
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 let output = timeout 60s tg --url $remote.url --token $root_token wait $parent | complete
 success $output "the parent should finish on the remote"

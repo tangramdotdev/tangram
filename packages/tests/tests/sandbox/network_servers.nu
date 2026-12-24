@@ -41,7 +41,7 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=5) as con
     connection.sendall(b"ping")
     print(connection.recv(16).decode())' $entry.port | complete
 		success $output $'the published port of server ($entry.name) should be reachable with ($firewall)'
-		assert equal ($output.stdout | str trim) $entry.name
+		assert equal $output.stdout $"($entry.name)\n"
 		let output = tg --url $entry.server.url wait $entry.process | from json
 		assert equal $output.exit 0
 	}

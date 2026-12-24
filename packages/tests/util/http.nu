@@ -18,7 +18,7 @@ export def --env spawn_http_server [routes: record] {
 	}
 	let endpoint = open --raw $port_path | from json
 	let port = $endpoint.port
-	let hostname = if $nu.os-info.name == 'linux' and (id -u | str trim) != '0' {
+	let hostname = if $nu.os-info.name == 'linux' and (id -u) != '0' {
 		# Map a test-only address to host loopback for container and VM downloads.
 		let bin = mktemp -d
 		for executable in [pasta passt] {

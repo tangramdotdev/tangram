@@ -12,7 +12,7 @@ let built = tg build (artifact {
 	tangram.ts: '
 		export default () => tg.directory({ "output.txt": tg.file("build output") })
 	'
-}) | str trim
+})
 
 let path = artifact {
 	tangram.ts: '
@@ -26,5 +26,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run --arg-string $built $path | str trim
+let output = tg run --arg-string $built $path
 assert ($output == 'build output') $'expected the build output to be readable, got: ($output)'

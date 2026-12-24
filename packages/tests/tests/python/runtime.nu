@@ -29,7 +29,7 @@ let output = with-env {TANGRAM_OUTPUT: $output_path} {
     tg builtin python --export run -a one -A true -a two -A 3 ($path | path join main.tg.py) trailing | complete
 }
 success $output
-assert equal ($output.stdout | str trim) 'helloworld'
+assert equal $output.stdout "helloworld\n"
 let outcome = open --raw $output_path | from json
 assert equal $outcome.exit 0
 assert equal $outcome.output.kind 'map'
@@ -68,4 +68,4 @@ let output = with-env {TANGRAM_OUTPUT: $output_path} {
 }
 success $output
 assert equal ((open --raw $output_path | from json).output) null
-assert equal ($output.stdout | str trim) 'background canceled'
+assert equal $output.stdout "background canceled\n"

@@ -27,7 +27,7 @@ let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } explicit)
 }
 let path = $directory | path join input
-let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
+let reference = tg --token $alice.token checkin --no-lock --root $path
 failure (tg --token $eve.token get $reference | complete)
 assert equal (reference-access $reference --token $alice.token) subtree "the reference should grant the solved subtree"
 let object = tg --token $alice.token get --depth=inf --pretty $reference

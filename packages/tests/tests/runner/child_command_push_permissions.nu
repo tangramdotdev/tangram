@@ -58,4 +58,4 @@ export const b = c + 1;
 
 let output = tg --url $local.url build --remote $path | complete
 success $output "the build should succeed"
-assert equal ($output.stdout | str trim) "3"
+assert equal $output.stdout "3\n"

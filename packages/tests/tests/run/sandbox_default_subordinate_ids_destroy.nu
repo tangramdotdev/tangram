@@ -35,7 +35,7 @@ let local = server spawn --busybox --directory $directory
 let sandbox = tg sandbox create | referent node
 let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'the workload should write the files'
-assert equal ($output.stdout | str trim) 'written'
+assert equal $output.stdout "written\n"
 tg sandbox stop --wait $sandbox
 let output = tg sandbox destroy --wait $sandbox | complete
 success $output 'the stopped sandbox should be destroyed'

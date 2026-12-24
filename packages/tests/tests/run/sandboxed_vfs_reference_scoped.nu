@@ -12,7 +12,7 @@ let foreign = tg build (artifact {
 	tangram.ts: '
 		export default () => tg.directory({ "secret.txt": tg.file("foreign contents") })
 	'
-}) | str trim
+})
 
 let path = artifact {
 	tangram.ts: '
@@ -28,7 +28,7 @@ let path = artifact {
 	',
 }
 
-let output = tg run --arg-string $foreign $path | str trim
+let output = tg run --arg-string $foreign $path
 assert ($output | str contains 'ours') $'expected the referenced artifact to be readable, got: ($output)'
 assert ($output | str contains 'denied') $'expected the foreign artifact read to be denied, got: ($output)'
 assert (not ($output | str contains 'leaked')) 'the foreign artifact was readable despite never being referenced'

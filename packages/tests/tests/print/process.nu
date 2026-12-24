@@ -4,7 +4,7 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: 'export default function () { return "hello"; }'
 }
-let process = tg build --detach $path | str trim
+let process = tg build --detach $path
 assert equal $process ($process | referent node)
 tg wait $process | ignore
 
@@ -132,9 +132,9 @@ for response in [
 
 # A detached process prints its ID even when the reference has a path and a location.
 for id in [
-	(tg build -d --local --print=string $path | str trim)
-	(tg run -d --sandbox $path | str trim)
-	(tg process spawn $path | str trim)
+	(tg build -d --local --print=string $path)
+	(tg run -d --sandbox $path)
+	(tg process spawn $path)
 	(tg build -d --json $path | from json)
 	(tg run -d --sandbox --json $path | from json)
 	(tg spawn --json $path | from json)

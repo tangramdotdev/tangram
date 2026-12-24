@@ -53,10 +53,10 @@ rm --recursive $package
 for module in $checked {
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '42'
+    assert equal $output.stdout "42\n"
 }
 for reference in [$checked_package ($checked_package + '?get=namespace/leaf.tg.py')] {
     let output = tg run $reference | complete
     success $output
-    assert equal ($output.stdout | str trim) '42'
+    assert equal $output.stdout "42\n"
 }

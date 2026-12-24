@@ -20,6 +20,6 @@ let directory = artifact {
 }
 let path = $directory | path join input
 failure (tg --token $bob.token checkin --no-lock --root $path | complete) "the checkin should fail when the dependency is inaccessible"
-let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path | str trim
+let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path
 failure (tg --token $eve.token get $reference | complete)
 assert equal (reference-access $reference --token $bob.token) node "the reference should grant only the checked in file"

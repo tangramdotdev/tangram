@@ -17,7 +17,7 @@ def rows [keyspace: string] {
 }
 
 # Put the same object twice.
-let id = '{"entries":{}}' | tg object put --bytes --kind directory | str trim
+let id = '{"entries":{}}' | tg object put --bytes --kind directory
 '{"entries":{}}' | tg object put --bytes --kind directory | ignore
 tg index
 assert equal (rows $keyspace) 2 'each put must store a row'

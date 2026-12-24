@@ -50,7 +50,7 @@ let path = artifact {
 }
 let output = tg builtin python --export default ($path | path join tangram.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'relative modules completed'
+assert equal $output.stdout "relative modules completed\n"
 
 # A non-root entry in an explicit package gets the same package context.
 let entry = artifact {
@@ -61,7 +61,7 @@ let entry = artifact {
 }
 let output = tg builtin python ($entry | path join my-script.v1.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) '99'
+assert equal $output.stdout "99\n"
 
 # A child entry initializes its package and shares the initializer's child import.
 let entry = artifact {
@@ -76,7 +76,7 @@ let entry = artifact {
 }
 let output = tg builtin python --export default ($entry | path join child.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # Explicit namespace directory imports retain directory traversal after checkin.
 let entry = artifact {
@@ -92,4 +92,4 @@ let entry = artifact {
 success (tg builtin python --export default ($entry | path join tangram.py) | complete)
 let checked = tg checkin ($entry | path join tangram.py)
 rm --recursive $entry
-assert equal (tg run $checked | str trim) '42'
+assert equal (tg run $checked) '42'

@@ -50,4 +50,4 @@ assert ($output.status != 200) 'the check should be refused'
 assert ($output.body | to json | str contains 'Permission denied')
 
 # Return the directory to the user, so that the test's directories can be removed.
-sudo -n chown -R $'(^id -u | str trim):(^id -g | str trim)' ($path | path join 'dependency')
+sudo -n chown -R $'(^id -u):(^id -g)' ($path | path join 'dependency')

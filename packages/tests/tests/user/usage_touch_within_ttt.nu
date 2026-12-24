@@ -11,7 +11,7 @@ let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json
 
 # Alice stores a file, so that the object's own touch at the same time is skipped.
-let referent = tg --token $alice.token put 'tg.file("hello")' | str trim
+let referent = tg --token $alice.token put 'tg.file("hello")'
 tg index
 let alice_usage = tg --token $alice.token user usage | from json
 

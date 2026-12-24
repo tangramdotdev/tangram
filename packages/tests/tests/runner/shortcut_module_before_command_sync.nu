@@ -90,4 +90,4 @@ tg --url $runner.url checkpoint unwatch runner.process.state.inserted $inserted_
 tg --url $runner.url checkpoint unwatch runner.process.command.sync.started $sync_watch
 let output = job recv --tag $build --timeout 60sec
 success $output "the build should succeed"
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"

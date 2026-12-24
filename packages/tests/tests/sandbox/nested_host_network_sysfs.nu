@@ -2,8 +2,8 @@ use ../../util/test.nu *
 
 # A host-networked sandbox whose /sys is a tmpfs starts, as does a sandbox nested inside it.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
-let uid = ^id -u | str trim | into int
-let gid = ^id -g | str trim | into int
+let uid = ^id -u | into int
+let gid = ^id -g | into int
 let tangram = which tangram | first | get path
 let program = which 'true' | first | get path
 let inner = $env.PWD | path join 'inner.json'

@@ -24,7 +24,7 @@ let id = tg build (artifact {
 })
 
 let path = vfs root $server_path $id
-let target = (^readlink ($path | path join 'link') | str trim)
+let target = (^readlink ($path | path join 'link'))
 assert ($target | str contains 'dir_') 'expected the target to reference the artifact by id'
 assert ($target | str ends-with 'file.txt') 'unexpected link target'
 assert ((open --raw ($path | path join 'link')) == 'contents') 'unexpected contents through the link'

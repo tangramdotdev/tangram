@@ -20,10 +20,10 @@ let module = artifact {
 		};
 	'
 }
-let directory = tg --token $alice.token build $module | str trim
+let directory = tg --token $alice.token build $module
 let directory_id = $directory | split row "?" | first
 tg --token $alice.token index
-let root = tg --token $alice.token checkout $directory | str trim
+let root = tg --token $alice.token checkout $directory
 let path = $root | path join program
 let output = checkin-output $local $path --token $alice.token
 assert equal $output.source { kind: store, id: $directory_id, path: program }

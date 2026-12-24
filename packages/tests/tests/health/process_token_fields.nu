@@ -16,5 +16,5 @@ let path = artifact {
 		}
 	'
 }
-let health = tg build $path | str trim | tg cat $in | lines | each {|line| $line | from json }
+let health = tg build $path | tg cat $in | lines | each {|line| $line | from json }
 assert equal $health [{} {}] "both requests should return an empty object"

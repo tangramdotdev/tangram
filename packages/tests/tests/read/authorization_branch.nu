@@ -13,7 +13,7 @@ let module = artifact {
 		export default () => tg.Blob.branch(tg.Blob.branch("a", "b"), tg.Blob.branch("c", "d"));
 	'
 }
-let blob = tg --token $root build $module | str trim | split row '?' | first
+let blob = tg --token $root build $module | split row '?' | first
 failure (tg --token $bob.token read $blob | complete)
 tg --token $root grant $bob.user.id object_subtree $blob
 tg --token $root index

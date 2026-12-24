@@ -14,7 +14,7 @@ let path = artifact {
 # Spawn a process that runs until it is canceled.
 let spawned = tg --token $alice.token spawn --raw $path | from json
 let process = $spawned.process
-let log = timeout 30s tg --token $alice.token process log --no-timeout --length 6 $process | str trim
+let log = timeout 30s tg --token $alice.token process log --no-timeout --length 6 $process
 assert equal $log ready
 tg index
 

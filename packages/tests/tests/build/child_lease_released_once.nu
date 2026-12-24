@@ -24,7 +24,7 @@ let path = artifact {
 let id = tg build --detach $path | referent node
 let output = tg output $id | complete
 success $output
-assert equal ($output.stdout | str trim) '"done"'
+assert equal $output.stdout "\"done\"\n"
 
 # The child is finished with an error after the parent releases its remaining lease.
 let child = tg process children $id | from json | get 0.id

@@ -18,5 +18,5 @@ let path = artifact {
 	'
 }
 
-let output = tg build $path | str trim | tg cat $in
+let output = tg build $path | tg cat $in
 assert ($output | str contains "the operation is not available from a sandbox")

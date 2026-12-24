@@ -7,7 +7,7 @@ let local = server spawn
 let first = artifact 'first'
 tg tag dep $first
 
-let path = tg checkout dep | str trim
+let path = tg checkout dep
 assert equal (open $path) 'first' "expected the tag path to contain the first artifact"
 
 let second = artifact 'second'
@@ -15,7 +15,7 @@ tg tag --force dep $second
 # Tag writes return before the indexer invalidates checkout entries.
 tg index --database
 
-let path = tg checkout dep | str trim
+let path = tg checkout dep
 assert equal (open $path) 'second' "expected the tag path to contain the second artifact"
 
 tg tag delete dep | ignore

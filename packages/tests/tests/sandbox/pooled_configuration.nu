@@ -7,10 +7,10 @@ if $nu.os-info.name != 'linux' {
 if not ('/usr/bin/python3' | path exists) {
 	skip_test 'this test requires the host programs in /usr/bin'
 }
-if (^nproc | str trim | into int) < 2 {
+if (^nproc | into int) < 2 {
 	skip_test 'this test requires at least two CPUs'
 }
-let hostname = ^uname -n | str trim
+let hostname = ^uname -n
 let backends = if (which bwrap | is-empty) { [builtin] } else { [builtin bubblewrap] }
 for backend in $backends {
 	for bounds in [
@@ -61,7 +61,7 @@ for backend in $backends {
 			let network = if $connected { 'connected' } else { 'isolated' }
 			assert equal $output.stdout $"configured\n($bounds.cpu)\nhello\n($network)\n"
 			assert equal (open --raw ($source | path join file)) "hello\n"
-			assert equal (^uname -n | str trim) $hostname
+			assert equal (^uname -n) $hostname
 
 			# The requested memory maximum applies to processes in the claimed sandbox.
 			let process = tg spawn $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'export PATH=/usr/bin:/bin; dd if=/dev/zero of=/dev/null bs=402653184 count=1' | referent node

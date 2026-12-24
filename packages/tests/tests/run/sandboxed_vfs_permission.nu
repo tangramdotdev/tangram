@@ -14,7 +14,7 @@ let foreign = tg build (artifact {
 	tangram.ts: '
 		export default () => tg.directory({ "secret.txt": tg.file("secret contents") })
 	'
-}) | str trim
+})
 
 # Use the BusyBox input as a positive control while attempting to read the foreign artifact.
 let path = artifact {
@@ -29,6 +29,6 @@ let path = artifact {
 	',
 }
 
-let output = tg run --arg-string $foreign $path | str trim
+let output = tg run --arg-string $foreign $path
 assert ($output == 'denied') $'expected the foreign artifact read to be denied, got: ($output)'
 assert (not ($output | str contains 'secret')) 'the foreign artifact contents leaked through the vfs'

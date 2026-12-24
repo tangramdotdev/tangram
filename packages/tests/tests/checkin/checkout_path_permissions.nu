@@ -12,7 +12,7 @@ let bob = tg login --raw --name bob | from json
 
 let id = tg --token $alice.token put 'tg.file("contents")' | referent node
 tg index
-let path = tg --token $alice.token checkout $id | str trim
+let path = tg --token $alice.token checkout $id
 
 # Bob cannot read Alice's private file by its ID.
 let output = tg --token $bob.token get --bytes $id | complete

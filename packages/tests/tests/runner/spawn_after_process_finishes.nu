@@ -31,5 +31,5 @@ checkpoint wait $status | ignore
 
 let output = job recv --tag $build --timeout 30sec
 success $output "the build must succeed when its process finishes before the spawn observes it"
-assert equal ($output.stdout | str trim) "42"
+assert equal $output.stdout "42\n"
 checkpoint unwatch $status

@@ -10,7 +10,7 @@ let path = artifact { tangram.ts: 'export default () => "hello";' }
 for location in [--local --remote] {
 	for operation in [spawn build run] {
 		let detach = if $operation == spawn { [] } else { [--detach] }
-		let id = tg $operation $location --sandbox --stdin=null --stdout=log --stderr=log ...$detach $path | str trim
+		let id = tg $operation $location --sandbox --stdin=null --stdout=log --stderr=log ...$detach $path
 		assert equal $id ($id | referent node)
 		tg wait $id | ignore
 	}

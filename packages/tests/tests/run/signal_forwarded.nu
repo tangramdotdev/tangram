@@ -32,15 +32,15 @@ let run = job spawn {
 }
 let output = timeout 30s cat $signals | complete
 success $output 'the process should install its signal handlers'
-assert equal ($output.stdout | str trim) ready
+assert equal $output.stdout "ready\n"
 
 # Send each signal to tg run, and TERM twice, reading the fifo until the process reports that it handled each one.
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 for name in [ALRM HUP INT QUIT TERM USR1 USR2 TERM] {
 	^kill -s $name $pid
 	let output = timeout 30s cat $signals | complete
 	success $output $'the process should receive SIG($name)'
-	assert equal ($output.stdout | str trim) $name $'the process should receive SIG($name)'
+	assert equal $output.stdout $"($name)\n" $'the process should receive SIG($name)'
 }
 
 # Allow the process to finish.

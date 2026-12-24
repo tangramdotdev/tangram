@@ -13,7 +13,7 @@ let dependency_path = artifact {
 		}
 	'
 }
-let dependency = tg build $dependency_path | str trim
+let dependency = tg build $dependency_path
 
 # Exercise both standalone and graph-backed referrer files.
 for cycle in ['', 'import source from "." with { type: "directory" };'] {

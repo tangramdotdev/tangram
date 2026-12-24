@@ -4,7 +4,7 @@ use ../../util/test.nu *
 if $nu.os-info.name != 'linux' or not ('/usr/bin/python3' | path exists) {
 	skip_test 'this test requires Linux and Python'
 }
-if (^nproc | str trim | into int) < 2 {
+if (^nproc | into int) < 2 {
 	skip_test 'this test requires at least two CPUs'
 }
 
@@ -19,7 +19,7 @@ let local = server spawn --config {
 	},
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
-let cpus = {|sandbox| tg run $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c 'import os; print(len(os.sched_getaffinity(0)))' | str trim | into int }
+let cpus = {|sandbox| tg run $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c 'import os; print(len(os.sched_getaffinity(0)))' | into int }
 
 # Leave one CPU, 256 MiB of memory and 64 MiB of storage available.
 let first = tg sandbox create --wait --no-ttl --cpu 1 --memory 134217728 --storage 33554432 | referent node

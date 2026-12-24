@@ -42,4 +42,4 @@ let path = artifact {
 }
 let output = timeout 30s tg --url $local.url build --remote --cached=false $path | complete
 success $output 'the parent should wait for the child'
-assert equal ($output.stdout | str trim) '1'
+assert equal $output.stdout "1\n"

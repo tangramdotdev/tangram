@@ -38,8 +38,8 @@ let module = artifact {
 		};
 	'
 }
-let id = tg build $module | str trim
-let root = tg checkout $id | str trim
+let id = tg build $module
+let root = tg checkout $id
 let elsewhere = mktemp --directory
 cd $elsewhere
 let plan = tg publish --dry-run ($root | path join pkg) | from json
@@ -49,6 +49,6 @@ let main = $plan.2
 assert ($dependency.name.id != $main.name.id)
 assert equal $dependency.name.path pkg
 assert equal $main.name.path pkg
-let dependency_root = tg checkout $dependency.name.id | str trim
+let dependency_root = tg checkout $dependency.name.id
 assert equal $dependency.path ($dependency_root | path join pkg)
 assert equal $main.path ($root | path join pkg)

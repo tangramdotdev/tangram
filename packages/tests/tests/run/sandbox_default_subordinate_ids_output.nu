@@ -31,8 +31,8 @@ let command = artifact {
 }
 let output = tg build $command --arg-string $script | complete
 success $output 'the build should check in the output'
-let path = tg checkout ($output.stdout | str trim) | str trim
+let path = tg checkout ($output.stdout | str trim)
 assert equal (open --raw ($path | path join private nested file)) 'secret'
 assert equal (open --raw ($path | path join private nested link)) 'secret'
-assert equal (^stat -c %a ($path | path join private nested script) | str trim) '555'
+assert equal (^stat -c %a ($path | path join private nested script)) '555'
 assert equal (open --raw ($path | path join nobody file)) 'nobody'

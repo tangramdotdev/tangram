@@ -24,12 +24,12 @@ let mounts = if $nu.os-info.name == 'linux' {
 }
 let id = tg --token $alice.token run --sandbox ...$mounts --mount $'($path):($input),ro' --executable /bin/sh -- -c 'cp -a "$1" "$TANGRAM_OUTPUT"' sh $input | referent node
 
-let checkout = tg --token $alice.token checkout $id | str trim
+let checkout = tg --token $alice.token checkout $id
 for name in ['data', 'bin/run'] {
 	let path = $checkout | path join $name
 	let reference = tg --token $bob.token checkin $path | complete
 	failure $reference
-	let reference = tg --token $alice.token checkin $path | str trim
+	let reference = tg --token $alice.token checkin $path
 	success (tg --token $alice.token get --depth=inf $reference | complete)
 }
 assert equal (['data', 'bin/run'] | each { |name| ls -l ($checkout | path join $name) | get mode | first }) $modes

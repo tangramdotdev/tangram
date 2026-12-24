@@ -36,10 +36,10 @@ for io in $transports {
 	}
 
 	for kind in [file symlink] {
-		let command = tg build $module --arg-string $kind | str trim
+		let command = tg build $module --arg-string $kind
 		let output = tg run --sandbox $command | complete
 		success $output $'the executable must read its ($kind) dependency through the VFS over ($io) with permission searches disabled'
-		assert equal ($output.stdout | str trim) 'dependency'
+		assert equal $output.stdout "dependency\n"
 	}
 	server stop $local
 }

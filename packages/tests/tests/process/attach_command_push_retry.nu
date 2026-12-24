@@ -30,7 +30,7 @@ let local = server spawn --name local --config {
 }
 
 # Store an executable command only on the local server.
-let architecture = (^uname -m | str trim | str replace arm64 aarch64)
+let architecture = (^uname -m | str replace arm64 aarch64)
 let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os-info.name }
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
@@ -42,7 +42,7 @@ let value = (
 	['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})']
 	| str join
 )
-let command = tg --url $local.url put $value | referent node | str trim
+let command = tg --url $local.url put $value | referent node
 
 # Hold the executable blob so that the command push is in progress when the remote restarts.
 let store_watch = (

@@ -16,7 +16,7 @@ let path = artifact {
 		}
 	',
 }
-let output = tg --url $remote.url --token $alice.token build --public $path | str trim
+let output = tg --url $remote.url --token $alice.token build --public $path
 tg --url $remote.url --token $alice.token index
 
 # Store the two directories without their executable before reusing the remote build.
@@ -25,10 +25,10 @@ for directory in [$output $bin] {
 	tg --url $remote.url --token $root_token get --bytes $directory | tg --url $local.url put --bytes --kind dir | ignore
 }
 tg --url $local.url index
-let cached = tg --url $local.url build --cached $path | str trim
+let cached = tg --url $local.url build --cached $path
 assert equal ($cached | referent node) ($output | referent node)
 
 # Running the cached output must fetch the executable without an explicit pull or checkout.
 let result = tg --url $local.url run --executable bin/jq $cached | complete
 success $result
-assert equal ($result.stdout | str trim) 'jq'
+assert equal $result.stdout "jq\n"

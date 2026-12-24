@@ -26,7 +26,7 @@ let path = artifact {
 		export default async () => [await tg.file("first"), await tg.file("second")];
 	',
 }
-let referent = tg --url $local.url build --remote --detach $path | str trim
+let referent = tg --url $local.url build --remote --detach $path
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 
 # The runner's capture completes once with what it found, so indexing with --capture returns instead of waiting for captures that are retried.

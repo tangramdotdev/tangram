@@ -39,4 +39,4 @@ tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $sy
 # The server must recover the outcome IDs from its index without another Finish.
 let output = timeout 60s tg --url $remote.url --token $alice.token read $outcome.output.value | complete
 success $output "the outcome must remain readable after reconnect"
-assert equal ($output.stdout | str trim) 'reconnected outcome'
+assert equal $output.stdout "reconnected outcome"

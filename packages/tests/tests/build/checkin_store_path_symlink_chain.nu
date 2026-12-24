@@ -67,7 +67,7 @@ if $nu.os-info.name == 'macos' {
 }
 
 # Reuse the checkout in a new sandbox as the same principal.
-let command = tg build $'($path)#reuse' | str trim
+let command = tg build $'($path)#reuse'
 for _ in 1..2 {
 	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
@@ -76,7 +76,7 @@ for _ in 1..2 {
 }
 
 # Checkout must report a filesystem symlink loop without hanging.
-let command = tg build $'($path)#cycle' | str trim
+let command = tg build $'($path)#cycle'
 let output = timeout 30s tg run --sandbox $command | complete
 failure $output
 assert ($output.stderr =~ '(?i)too many levels of symbolic links')

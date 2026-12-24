@@ -6,7 +6,7 @@ if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
 }
 
-let current_cgroup = ^awk -F: '$1 == "0" { print $3 }' /proc/self/cgroup | str trim
+let current_cgroup = ^awk -F: '$1 == "0" { print $3 }' /proc/self/cgroup
 let current = $'/sys/fs/cgroup($current_cgroup)'
 for parent in [$current ($current | path dirname)] {
 	let path = $parent | path join cgroup.subtree_control

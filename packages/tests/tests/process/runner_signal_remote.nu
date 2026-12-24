@@ -21,7 +21,7 @@ let path = artifact {
 }
 let spawned = tg --url $local.url spawn --remote --network --raw $path | from json
 let process = $spawned.process
-let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $process | str trim
+let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $process
 assert equal $log ready
 
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand

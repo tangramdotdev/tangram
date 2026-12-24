@@ -21,5 +21,5 @@ let path = artifact {
 	',
 }
 
-let output = tg run --sandbox $path | str trim
+let output = tg run --sandbox $path
 assert ($output == 'widened contents') $'expected the widened artifact to be readable in the current sandbox, got: ($output)'

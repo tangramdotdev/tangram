@@ -19,7 +19,7 @@ let output = tg --token $alice.token wait $build.process | from json
 let file = $output.output.value | split row '?' | first
 tg --token $root_token index
 success (tg --token $eve.token process get $build.process | complete) "Eve should read the public process"
-assert equal (tg --token $eve.token cat $file | str trim) "temporary" "Eve should read the public output"
+assert equal (tg --token $eve.token cat $file) "temporary" "Eve should read the public output"
 
 # Advance the clock past the permission ttl, and Eve can no longer read the process, while the process still exists.
 advance_time $local 2min

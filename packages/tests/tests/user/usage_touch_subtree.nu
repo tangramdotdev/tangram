@@ -11,7 +11,7 @@ let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json
 
 # Alice stores a directory with a file and shares its referent with Eve.
-let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })' | str trim
+let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })'
 tg index
 let alice_usage = tg --token $alice.token user usage | from json
 assert ($alice_usage.object_count > 1) "the directory should have children"

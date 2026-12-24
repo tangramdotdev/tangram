@@ -25,5 +25,5 @@ assert equal (job recv --tag $build --timeout 30sec) ready
 ^kill -INT $local.pid
 let output = ^tangram_tests_supervisor wait --directory $local.supervisor --timeout 10 | complete
 success $output 'the server must shut down with an attached build'
-assert equal ($output.stdout | str trim | into int) 0
+assert equal ($output.stdout | into int) 0
 failure (job recv --tag $build --timeout 30sec)

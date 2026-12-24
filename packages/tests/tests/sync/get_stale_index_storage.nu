@@ -21,7 +21,6 @@ let directory = (
 		"f": tg.file("fff"),
 		"z": tg.directory({ "v": tg.file("vvv") }),
 	})' | referent node
-	| str trim
 )
 
 # Name the file and both branches' blobs. Objects are content addressed, so putting the same

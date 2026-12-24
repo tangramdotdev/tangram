@@ -42,7 +42,7 @@ tg checkpoint unwatch checkout.named.materialize $checkout_watch
 success (job recv --tag $checkout --timeout 10sec)
 success (job recv --tag $replacement --timeout 10sec)
 
-let path = tg checkout dep | str trim
+let path = tg checkout dep
 assert equal (open $path) 'second' "expected checkout to use the replacement target"
 
 # Race a deletion against a checkout holding the checkout lock.

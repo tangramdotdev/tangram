@@ -63,9 +63,9 @@ for network in ['false' 'true'] {
 	let output = tg run --arg-string $script --arg-string $network $command | complete
 	success $output 'the mapped workload should connect to the API and return private outputs'
 	let id = $output.stdout | str trim
-	let path = tg checkout $id | str trim
+	let path = tg checkout $id
 	assert equal (open --raw ($path | path join private)) 'secret'
 	assert equal (open --raw ($path | path join nested file)) 'private'
 	assert equal (open --raw ($path | path join nested link)) 'private'
-	assert equal (^stat -c %a ($path | path join nested file) | str trim) '555'
+	assert equal (^stat -c %a ($path | path join nested file)) '555'
 }

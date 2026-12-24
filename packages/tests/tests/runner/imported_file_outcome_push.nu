@@ -30,7 +30,7 @@ let warm = artifact {
 	hello.txt: 'hello',
 }
 let id = checkin push $remote $warm --token $alice.token
-assert equal (tg --url $remote.url --token $alice.token build $id | str trim) 'true'
+assert equal (tg --url $remote.url --token $alice.token build $id) 'true'
 
 # A second process wraps the imported file in a directory that the runner must transfer.
 let path = artifact {

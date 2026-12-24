@@ -46,7 +46,7 @@ let remote_trusted = server spawn --name remote-trusted --config {
 let eve = tg --url $remote_trusted.url login --raw --name eve | from json
 tg --url $remote_trusted.url --token $root_token remote put --principal $eve.user.id default $remote.url --trusted
 let path = dependency_file $dependency trusted
-let reference = tg --url $remote_trusted.url --token $eve.token checkin --no-lock --root $path | str trim
+let reference = tg --url $remote_trusted.url --token $eve.token checkin --no-lock --root $path
 
 # Store the dependency locally, then read it as the user who checked in the file.
 tg --url $remote_trusted.url --token $root_token get --depth=inf $reference | ignore
@@ -60,7 +60,7 @@ let remote_untrusted = server spawn --name remote-untrusted --config {
 let eve = tg --url $remote_untrusted.url login --raw --name eve | from json
 tg --url $remote_untrusted.url --token $root_token remote put --principal $eve.user.id default $remote.url
 let path = dependency_file $dependency untrusted
-let reference = tg --url $remote_untrusted.url --token $eve.token checkin --no-lock --root $path | str trim
+let reference = tg --url $remote_untrusted.url --token $eve.token checkin --no-lock --root $path
 
 # Store the dependency locally, then read it as the user who checked in the file.
 tg --url $remote_untrusted.url --token $root_token get --depth=inf $reference | ignore

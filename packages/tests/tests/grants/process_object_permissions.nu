@@ -33,7 +33,7 @@ failure (tg --token $eve.token cat $log | complete) "Eve should not read Alice's
 # Eve builds a process whose output names Alice's file by ID, and waits for the index to record everything that the process proved.
 let source = 'export default function () { return tg.File.withId("FILE_ID"); }' | str replace "FILE_ID" $file
 let leak_path = artifact { tangram.ts: $source }
-let leak_process = tg --token $eve.token build --detach $leak_path | str trim | referent node
+let leak_process = tg --token $eve.token build --detach $leak_path | referent node
 tg --token $eve.token wait $leak_process | ignore
 tg --token $eve.token index
 
@@ -41,13 +41,13 @@ let got = tg --token $eve.token process get $leak_process | from json
 failure (read $stranger.token $got.output.value)
 failure (tg --token $eve.token get $got.output.value | complete) "Eve must not read the output through the process get output"
 
-let cached = tg --token $eve.token build $leak_path | str trim
+let cached = tg --token $eve.token build $leak_path
 failure (read $stranger.token $cached)
 failure (tg --token $eve.token get $cached | complete) "Eve must not read the output of a cache hit"
 
 let source = 'export default async function () { return await tg.build(leak); }; export function leak() { return tg.File.withId("FILE_ID"); }' | str replace "FILE_ID" $file
 let parent_path = artifact { tangram.ts: $source }
-let parent = tg --token $eve.token build --detach $parent_path | str trim | referent node
+let parent = tg --token $eve.token build --detach $parent_path | referent node
 tg --token $eve.token wait $parent | ignore
 tg --token $eve.token index
 let parent_data = tg --token $eve.token process get $parent | from json
@@ -89,17 +89,17 @@ for id in [$file $command $error] {
 failure (tg --token $eve.token cat $log | complete) "Eve must not read Alice's log after the exploit."
 
 let own_path = artifact { tangram.ts: 'export default function () { return tg.directory({ "file": tg.file("evefile") }); }' }
-let own_process = tg --token $eve.token build --detach $own_path | str trim | referent node
+let own_process = tg --token $eve.token build --detach $own_path | referent node
 tg --token $eve.token wait $own_process | ignore
 tg --token $eve.token index
 let got = tg --token $eve.token process get $own_process | from json
 success (read $eve.token $got.output.value)
-let cached = tg --token $eve.token build $own_path | str trim
+let cached = tg --token $eve.token build $own_path
 success (read $eve.token $cached)
 
 let input = tg --token $eve.token put 'tg.file("eveinput")' | referent node
 let identity_path = artifact { tangram.ts: 'export default function (file: tg.File) { return file; }' }
-let identity_process = tg --token $eve.token build --detach $identity_path --arg-value $input | str trim | referent node
+let identity_process = tg --token $eve.token build --detach $identity_path --arg-value $input | referent node
 tg --token $eve.token wait $identity_process | ignore
 tg --token $eve.token index
 let got = tg --token $eve.token process get $identity_process | from json

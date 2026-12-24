@@ -22,7 +22,7 @@ tg index
 advance_time $local 2hr
 
 # Spawn the process, and wait for it to start.
-let process = tg spawn --sandbox --mount $'($directory):($directory)' $path | str trim
+let process = tg spawn --sandbox --mount $'($directory):($directory)' $path
 tg process status --until started $process | ignore
 
 # Clean while the process runs. The clean removes the object and reports the time after which it kept every item, which is the process's creation less the time to touch and one second.

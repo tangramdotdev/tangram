@@ -48,6 +48,6 @@ let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } permissions)
 }
 let path = $directory | path join input
-let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
+let reference = tg --token $alice.token checkin --no-lock --root $path
 let object = tg --token $alice.token get --blobs --depth inf $reference
 assert ($object | str contains "replacement") "the descendant dependency should be solved."

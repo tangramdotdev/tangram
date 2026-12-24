@@ -22,6 +22,6 @@ let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } subtree)
 }
 let path = $directory | path join input
-let reference = tg --token $bob.token checkin --no-lock --root $path | str trim
+let reference = tg --token $bob.token checkin --no-lock --root $path
 failure (tg --token $eve.token get $reference | complete)
 assert equal (reference-access $reference --token $bob.token) subtree "the reference should grant the subtree"

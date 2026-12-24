@@ -22,8 +22,8 @@ let path = artifact {
 		}
 	',
 }
-let write = tg build $'($path)#write' | str trim
-let read = tg build $'($path)#read' | str trim
+let write = tg build $'($path)#write'
+let read = tg build $'($path)#read'
 
 let sandbox = tg sandbox create | referent node
 success (tg run $'--sandbox=($sandbox)' $write | complete) "the write should succeed"

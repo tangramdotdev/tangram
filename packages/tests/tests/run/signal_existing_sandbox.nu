@@ -22,12 +22,12 @@ let run = job spawn {
 success (timeout 30s cat $ready | complete) 'the process should install its signal handler'
 
 # Terminate tg run and wait for it to exit.
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 kill --signal 15 $pid
 let output = job recv --tag $run --timeout 30sec
 
 # Check that the process handled the signal and another process can use the sandbox.
 assert equal (open --raw $marker | str trim) TERM 'the process should receive SIGTERM'
 assert equal $output.exit_code 7 'tg run should exit with the code of the process'
-assert equal (tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo usable' | str trim) usable 'the sandbox should remain usable'
+assert equal (tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo usable') usable 'the sandbox should remain usable'
 tg sandbox destroy $sandbox

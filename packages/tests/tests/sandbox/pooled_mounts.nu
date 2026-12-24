@@ -30,7 +30,7 @@ mkdir $etc
 let sandbox = create ($mounts | append [--mount $'($etc):/etc'])
 let output = tg run $'--sandbox=($sandbox)' --executable /bin/cat -- /etc/resolv.conf | complete
 success $output 'the mounted resolver file should be readable'
-assert equal ($output.stdout | str trim) 'nameserver 9.9.9.9'
+assert equal $output.stdout "nameserver 9.9.9.9\n"
 tg sandbox destroy $sandbox
 tg sandbox wait $sandbox | ignore
 
@@ -43,7 +43,7 @@ mkdir $nested
 let sandbox = create ($mounts | append [--mount $'($opt):/opt' --mount $'($nested):/opt/tangram/output/extra'])
 let output = tg run $'--sandbox=($sandbox)' --executable /bin/cat -- /opt/tangram/output/extra/marker | complete
 success $output 'the nested mount should be visible'
-assert equal ($output.stdout | str trim) marker
+assert equal $output.stdout "marker\n"
 tg sandbox destroy $sandbox
 tg sandbox wait $sandbox | ignore
 assert (not ($opt | path join tangram/namespaces.sock | path exists)) 'the namespace socket should not be left in the mount source'

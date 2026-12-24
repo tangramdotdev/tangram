@@ -41,7 +41,7 @@ for backend in $backends {
 			'#
 			let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | complete
 			success $output 'the sandbox should enforce its effective filesystem maximum'
-			assert equal ($output.stdout | str trim) $case.result
+			assert equal $output.stdout $"($case.result)\n"
 			if $case.result == limited {
 				assert ($output.stderr | str contains 'Disk quota exceeded')
 			}

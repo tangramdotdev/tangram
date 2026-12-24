@@ -31,7 +31,7 @@ kill --signal 9 $pid
 wait_for_exit $pid "the server must stop"
 let output = ^tangram_tests_supervisor wait --directory $local.supervisor --timeout 10 | complete
 success $output "the server supervisor must report completion"
-assert equal ($output.stdout | str trim | into int) 137 "the supervisor must report the killed server's status"
+assert equal ($output.stdout | into int) 137 "the supervisor must report the killed server's status"
 print -e 'the server stopped'
 
 # The server must start again and be usable.
@@ -46,5 +46,5 @@ success $output "awaiting indexing must work after restarting without an indexer
 
 # Repeated stops must observe the persisted completion without waiting for another notification.
 server stop $server
-assert equal (open --raw $server.exit | str trim | into int) 0 "the supervisor must report a clean shutdown"
+assert equal (open --raw $server.exit | into int) 0 "the supervisor must report a clean shutdown"
 server stop $server

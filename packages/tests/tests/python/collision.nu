@@ -25,7 +25,7 @@ from helper import value`;
 let module = tg run $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '0'
+assert equal $output.stdout "0\n"
 
 # A recorded dependency can redirect a relative import away from the directory member.
 let path = artifact {
@@ -42,7 +42,7 @@ let path = artifact {
 let module = tg run $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '2'
+assert equal $output.stdout "2\n"
 
 # A module gets its parent initializer from its own recorded dependency.
 let path = artifact {
@@ -65,7 +65,7 @@ let path = artifact {
 let module = tg run $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '2'
+assert equal $output.stdout "2\n"
 
 # An unnamed file has the same package classification through either import route.
 mut packages = []
@@ -107,7 +107,7 @@ let path = artifact {
 let module = tg run $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # An absent dependency also cannot be satisfied by a sibling in the containing directory.
 let path = artifact {
@@ -122,4 +122,4 @@ let path = artifact {
 let module = tg run $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"

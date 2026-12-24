@@ -17,7 +17,7 @@ mkdir $secret_path
 let path = $'../($secret)' | to json --raw
 let value = ['tg.directory({ "link": tg.symlink({ "path": ' $path ' }) })'] | str join
 let source = tg --token $bob.token put $value | referent node
-let root = tg --token $bob.token checkout $source | str trim
+let root = tg --token $bob.token checkout $source
 tg index
 
 # The source root is readable, but its relative symlink does not grant access to the target root.

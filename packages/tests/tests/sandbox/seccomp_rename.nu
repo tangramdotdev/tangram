@@ -27,6 +27,6 @@ for kind in [builtin bubblewrap] {
 	let local = server spawn --busybox --directory (mktemp --directory) --config { runner: { backend: $backend } }
 	let output = tg build $path | complete
 	success $output $"($kind): the build should rename a file"
-	assert equal (tg read ($output.stdout | str trim) | str trim) hello
+	assert equal (tg read ($output.stdout | str trim)) hello
 	server stop $local
 }

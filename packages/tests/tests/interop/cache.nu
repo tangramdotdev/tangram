@@ -44,7 +44,7 @@ let python = artifact {
 }
 let first = tg run $javascript | split row '?' | first
 assert equal (tg run $python | split row '?' | first) $first
-assert equal (tg run $first | str trim) '42'
+assert equal (tg run $first) '42'
 
 # Retagging a package after an unrelated edit preserves its member command.
 'unused = 2' | save --force ($package | path join unused.tg.py)
@@ -64,4 +64,4 @@ tg update $python
 let second = tg run $javascript | split row '?' | first
 assert ($second != $first)
 assert equal (tg run $python | split row '?' | first) $second
-assert equal (tg run $second | str trim) '43'
+assert equal (tg run $second) '43'

@@ -19,9 +19,9 @@ let path = artifact {
 		}
 	'
 }
-let id = tg build $path | str trim
+let id = tg build $path
 let external = mktemp --directory | path join checkout
 tg checkout $id --path $external
 assert equal (open --raw ($external | path join target)) "graph B"
-let internal = tg checkout $id | str trim
+let internal = tg checkout $id
 assert equal (open --raw ($internal | path join target)) "graph B"

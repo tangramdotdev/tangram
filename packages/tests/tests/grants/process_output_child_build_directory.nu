@@ -20,5 +20,5 @@ let process = tg --token $alice.token build --detach $path | referent node
 let result = tg --token $alice.token wait $process | from json
 assert ($result.exit == 0) "the build should succeed."
 let file = tg --token $alice.token get $result.output.value | parse --regex '(fil_[0-9a-z]+)' | get capture0.0
-let contents = tg --token $alice.token cat $file | str trim
+let contents = tg --token $alice.token cat $file
 assert ($contents == "hello") "the builder should read the file produced by the child build and nested in the directory output."

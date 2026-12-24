@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn
 
 let blob = "hello, world! this is not an archive at all, just text." | tg write | referent node
-let compressed = tg compress --format gz $blob | str trim
+let compressed = tg compress --format gz $blob
 
 let output = tg extract $compressed | complete
 failure $output

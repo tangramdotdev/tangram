@@ -19,7 +19,7 @@ let path = artifact { tangram.ts: '
 	}
 ' }
 
-let results = tg build $path | str trim | tg cat $in | str trim | split row ' '
+let results = tg build $path | tg cat $in | split row ' '
 assert equal ($results | get 1) 'ok' "a process must be able to read its whole input"
 assert equal ($results | get 2) 'ok' "a process must be able to read a directory inside its input by id"
 assert equal ($results | first) 'ok' "a process must be able to read a file inside its input by subpath"

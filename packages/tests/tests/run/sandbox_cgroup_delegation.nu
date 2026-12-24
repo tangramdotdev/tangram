@@ -27,7 +27,7 @@ let command = artifact {
 }
 let output = tg run --arg-string $script --arg-string $sandbox $command | complete
 success $output 'a resource-limited nested container should run'
-assert equal ($output.stdout | str trim) 'nested'
+assert equal $output.stdout "nested\n"
 
 # A process that exceeds the outer memory limit after the nested container ran is killed for exceeding the sandbox memory.
 let script = 'value=x; while :; do value="$value$value"; done'

@@ -13,7 +13,7 @@ let started = tg --token $alice.token build --detach --raw $path | from json
 let process = $started.process
 
 # Wait until the process has logged but is still running. The owner reads her own live log.
-let log = timeout 30s tg --token $alice.token log --no-timeout --length 9 $process | str trim
+let log = timeout 30s tg --token $alice.token log --no-timeout --length 9 $process
 assert equal $log loghello "the process should log before finishing"
 
 # Eve with only the process node may see the process but not read its live log.

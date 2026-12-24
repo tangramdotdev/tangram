@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let source = mktemp --directory | str trim
+let source = mktemp --directory
 let path = artifact {
 	tangram.ts: 'export default async function () { await tg.run`true`.sandbox(); }',
 }

@@ -37,7 +37,7 @@ for size in [0 1] {
 	success (timeout 60s tg sandbox start --wait $sandbox | complete) 'the sandbox should start'
 	let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'read -r line < "${TMPDIR:-/tmp}/file"; echo "$line"' | complete
 	success $output 'the read should succeed'
-	assert equal ($output.stdout | str trim) persisted
+	assert equal $output.stdout "persisted\n"
 	tg sandbox destroy --wait $sandbox
 	server stop $server
 }

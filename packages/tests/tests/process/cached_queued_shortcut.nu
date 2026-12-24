@@ -14,7 +14,7 @@ let path = artifact {
 		}
 	',
 }
-let command = tg build $'($path)#hello' | str trim
+let command = tg build $'($path)#hello'
 
 # Hold the first process before this server's runner holds it.
 let insert = checkpoint watch runner.process.state.insert

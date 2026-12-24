@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let local = server spawn
 let id = "sbx_0000000000000000000000000000"
 let reference = $"($id)?path=foo"
-assert equal (tg resolve $reference | str trim) $reference
+assert equal (tg resolve $reference) $reference
 failure (tg resolve $"($id)?get=foo" | complete)
 failure (tg get $id | complete)
 

@@ -9,7 +9,7 @@ let server_path = mktemp --directory
 let local = server spawn --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path
 
-let id = tg put 'tg.directory({"file.txt":tg.file("contents")})' | str trim
+let id = tg put 'tg.directory({"file.txt":tg.file("contents")})'
 
 let path = vfs root $server_path $id
 vfs assert_read_only (^touch ($path | path join 'new.txt') | complete) 'creating a file'

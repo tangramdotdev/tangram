@@ -22,10 +22,10 @@ let process = tg build --detach $path | referent node
 tg wait $process | ignore
 
 let local = server restart $local
-let checkout = tg checkout $id | str trim
+let checkout = tg checkout $id
 assert equal (open --raw ($checkout | path join 'a.txt')) $content
 assert equal (open --raw ($checkout | path join 'nested/b.txt')) 'hello'
-assert equal (tg process log --stream stdout $process | str trim) 'stdout'
+assert equal (tg process log --stream stdout $process) 'stdout'
 let stderr = tg process log --stream stderr $process | complete
 success $stderr
-assert equal ($stderr.stderr | str trim) 'stderr'
+assert equal $stderr.stderr "stderr\n"

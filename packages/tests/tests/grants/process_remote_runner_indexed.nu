@@ -58,4 +58,4 @@ let alice = tg --url $runner.url login --raw --name alice | from json
 tg --url $runner.url --token $runner_root_token grant $alice.user.id process_parent $process | ignore
 let contents = tg --url $runner.url --token $alice.token cat $output | complete
 success $contents "process_parent should confer the process's durable output grant."
-assert equal ($contents.stdout | str trim) hello "the runner should serve the process output locally."
+assert equal $contents.stdout "hello" "the runner should serve the process output locally."

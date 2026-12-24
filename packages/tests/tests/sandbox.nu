@@ -9,7 +9,6 @@ let create = if $nu.os-info.name == 'linux' {
 } else {
 	tg sandbox create --mount /tmp:/sandbox,ro --no-network | referent node
 }
-let create = $create | str trim
 assert ($create | str starts-with "sbx_")
 
 let list = tg sandbox list | from json

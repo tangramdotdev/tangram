@@ -31,4 +31,4 @@ print("string contents ignored")
 }
 let output = tg builtin python ($path | path join main.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'string contents ignored'
+assert equal $output.stdout "string contents ignored\n"

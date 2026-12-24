@@ -36,8 +36,8 @@ let path = artifact {
 	',
 }
 let id = checkin push $remote $path --token $root_token
-let write = tg --url $remote.url --token $root_token build $'($id)#write' | str trim
-let read = tg --url $remote.url --token $root_token build $'($id)#read' | str trim
+let write = tg --url $remote.url --token $root_token build $'($id)#write'
+let read = tg --url $remote.url --token $root_token build $'($id)#read'
 
 # Create a sandbox that stops when its runner is lost and write a file in it, and a sandbox with a zero ttl, which is destroyed when its runner is lost.
 let stopped = tg --url $remote.url --token $root_token sandbox create | referent node

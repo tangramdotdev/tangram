@@ -123,7 +123,7 @@ for location in [local remote] {
 			tg --url $local_owner.url --token $root_token wait $process | ignore
 			tg --url $local_owner.url --token $root_token index
 			tg --url $local_owner.url --token $root_token index
-			let log = tg --url $local_owner.url --token $root_token process log $process | str trim
+			let log = tg --url $local_owner.url --token $root_token process log $process
 			assert equal $log 'runner log' "the finish handler must preserve the process log after early runner indexing"
 		}
 	}

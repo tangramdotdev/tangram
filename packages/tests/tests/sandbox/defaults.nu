@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Omitted resources are unlimited, configured defaults are enforced, and explicit requests take precedence.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux cgroups' }
-let cpus = ^nproc | str trim | into int
+let cpus = ^nproc | into int
 if $cpus < 3 { skip_test 'this test requires at least three CPUs' }
 
 let module = artifact {
@@ -25,7 +25,7 @@ for case in [
 		runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },
 		scheduler: $case.scheduler,
 	}
-	let nproc = tg build $module --arg-string 'nproc' | str trim
+	let nproc = tg build $module --arg-string 'nproc'
 
 	for explicit in [false true] {
 		let args = if $explicit { [--cpu 2 --memory 134217728] } else { [] }
@@ -36,7 +36,7 @@ for case in [
 		let sandbox = tg sandbox create --no-ttl ...$args | referent node
 		let output = tg run $'--sandbox=($sandbox)' $nproc | complete
 		success $output 'the process should report its CPUs'
-		let observed = $output.stdout | str trim | into int
+		let observed = $output.stdout | into int
 		if $cpu == null {
 			# An unlimited sandbox sees at least what this test sees, because the test may itself run under a limit that the sandbox does not inherit.
 			assert ($observed >= $cpus) 'the process should see every CPU'
@@ -48,7 +48,7 @@ for case in [
 
 		# Allocate more memory than the expected limit, or a large amount of memory when the sandbox is unlimited.
 		let size = if $memory == null { 402653184 } else { $memory * 3 // 2 }
-		let allocate = tg build $module --arg-string $'dd if=/dev/zero of=/dev/null bs=($size) count=1' | str trim
+		let allocate = tg build $module --arg-string $'dd if=/dev/zero of=/dev/null bs=($size) count=1'
 		let sandbox = tg sandbox create --no-ttl ...$args | referent node
 		let process = tg spawn $'--sandbox=($sandbox)' $allocate | referent node
 		let output = tg wait $process | complete

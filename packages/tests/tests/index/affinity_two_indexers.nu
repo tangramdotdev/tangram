@@ -27,7 +27,7 @@ let path = artifact {
 	',
 }
 let id = checkin push $a $path --token $root_token
-let command = tg --url $a.url --token $root_token build $id | str trim
+let command = tg --url $a.url --token $root_token build $id
 
 # Create sandboxes, run a process in each, and stop and destroy them.
 for _ in 0..3 {

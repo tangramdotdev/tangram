@@ -33,7 +33,7 @@ let path = artifact {
 		export const child = () => tg.file("resumed after runner restart");
 	',
 }
-let referent = tg --url $local.url build --remote --detach $path | str trim
+let referent = tg --url $local.url build --remote --detach $path
 let outcome = timeout 30s tg --url $local.url wait $referent | complete
 success $outcome 'the build should finish'
 let file = $outcome.stdout | from json | get output.value

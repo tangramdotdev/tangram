@@ -13,7 +13,7 @@ let eve = tg login --raw --name eve | from json
 
 # Alice builds a process and shares its referent with Eve.
 let path = artifact { tangram.ts: 'export default function () { return tg.file("hello"); }' }
-let referent = tg --token $alice.token build --detach $path | str trim
+let referent = tg --token $alice.token build --detach $path
 tg --token $alice.token wait ($referent | referent node) | ignore
 tg index
 let alice_usage = tg --token $alice.token user usage | from json

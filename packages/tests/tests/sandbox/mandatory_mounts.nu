@@ -22,7 +22,7 @@ for backend in $backends {
 			let script = $'cat ($target)/marker && /opt/tangram/bin/tangram --version >/dev/null && test -d /opt/tangram/etc/ssl/certs'
 			let output = tg run --sandbox ...$mounts --mount $'($source):($target),rw' --executable /bin/sh -- -c $script | complete
 			success $output 'the mount and the sandbox programs should be available'
-			assert equal ($output.stdout | str trim) marker
+			assert equal $output.stdout "marker\n"
 		}
 
 		# Read-only mounts over the mandatory mounts are rejected.

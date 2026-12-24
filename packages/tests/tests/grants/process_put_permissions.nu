@@ -64,7 +64,7 @@ for process in [$subtree_process $node_process $wrong_process] {
 }
 tg --token $root index --database
 success (tg --token $reader.token get --bytes $command | complete) "the permissions authorized by the command grant must be preserved"
-assert equal (tg --token $reader.token cat $subtree | str trim) "subtree grant" "the permissions authorized by the subtree grant must be preserved"
+assert equal (tg --token $reader.token cat $subtree) "subtree grant" "the permissions authorized by the subtree grant must be preserved"
 success (tg --token $reader.token get --bytes $node | complete) "the permissions authorized by the node grant must be preserved"
 failure (tg --token $reader.token get --bytes $node_child | complete) "a node grant must not grant access to descendants"
 failure (tg --token $reader.token get --bytes $wrong | complete)

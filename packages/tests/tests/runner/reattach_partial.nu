@@ -22,6 +22,6 @@ sleep 6sec
 let local = server start $local
 timeout 30s tg sandbox status $first --until stopped | ignore
 let output = timeout 30s tg run $'--sandbox=($second)' --executable /bin/sh -- -c 'echo alive'
-assert equal ($output | str trim) alive
+assert equal $output alive
 tg sandbox destroy --wait $first
 tg sandbox destroy --wait $second

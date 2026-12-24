@@ -20,7 +20,7 @@ for kind in [builtin bubblewrap] {
 		let flags = if $network == host { [--network=host] } else { [] }
 		let output = tg run --sandbox ...$flags --executable /bin/sh -- -c 'read -r possible < /sys/devices/system/cpu/possible && echo "$possible"' | complete
 		success $output $"($kind) with network ($network): the process should read the possible CPU set"
-		assert equal ($output.stdout | str trim) $expected
+		assert equal $output.stdout ($expected + "\n")
 	}
 	server stop $local
 }

@@ -30,7 +30,7 @@ let file = $path | path join tangram.py
 success (tg builtin python --export default $file | complete)
 let checked = tg checkin $file
 rm --recursive $path
-assert equal (tg run $checked | str trim) '42'
+assert equal (tg run $checked) '42'
 
 # A namespace reached through a directory import keeps access to that directory's members.
 let package = artifact {
@@ -70,4 +70,4 @@ success (tg builtin python --export default $file | complete)
 let checked = tg checkin $file
 rm --recursive $path $package
 success (tg check $checked | complete)
-assert equal (tg run $checked | str trim) '42'
+assert equal (tg run $checked) '42'

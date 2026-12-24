@@ -26,7 +26,7 @@ let path = artifact {
 }
 let spawned = tg --url $local.url spawn --remote --network --raw $path | from json
 let process = $spawned.process
-let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $process | str trim
+let log = timeout 30s tg --url $local.url process log --no-timeout --length 6 $process
 assert equal $log ready
 
 # Hold the runner after it receives and acknowledges the signal request but before it responds.

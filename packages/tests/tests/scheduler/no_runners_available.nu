@@ -24,7 +24,7 @@ let server = server spawn --name timeout --config {
 	roles: [api indexer scheduler],
 	scheduler: { unplaceable_timeout: 0.25 },
 }
-let sandbox = tg --url $server.url sandbox create | str trim
+let sandbox = tg --url $server.url sandbox create
 let output = tg --url $server.url sandbox wait $sandbox | complete
 success $output "the sandbox should end after the timeout"
 let data = tg --url $server.url sandbox get $sandbox | from json
@@ -43,7 +43,7 @@ let server = server spawn --name indefinite --config {
 	scheduler: { unplaceable_timeout: null },
 }
 let unplaced = checkpoint watch scheduler.sandbox.unplaced --params { placeable: false } --url $server.url
-let sandbox = tg --url $server.url sandbox create | str trim
+let sandbox = tg --url $server.url sandbox create
 checkpoint pass $unplaced | ignore
 checkpoint unwatch $unplaced
 let data = tg --url $server.url sandbox get $sandbox | from json

@@ -21,5 +21,5 @@ failure $before "Eve should not read Alice's private output before --public."
 tg --token $alice.token build --detach --raw --public $path | complete
 
 # Now Eve can read the output.
-let after = tg --token $eve.token cat $file | str trim
+let after = tg --token $eve.token cat $file
 assert ($after == "laterpublic") "Eve should read the output after --public publicizes the cached process."

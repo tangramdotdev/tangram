@@ -11,7 +11,7 @@ let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json
 
 # Alice stores a directory with a file and grants Eve access.
-let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })' | str trim
+let referent = tg --token $alice.token put 'tg.directory({ "file": tg.file("hello") })'
 tg index
 tg --token $alice.token grant $eve.user.id object_subtree $referent | ignore
 tg index

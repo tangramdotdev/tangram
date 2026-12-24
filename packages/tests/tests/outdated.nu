@@ -34,7 +34,6 @@ let output = (
 		cd $path
 		tg outdated --table .
 	}
-	| str trim
 )
 snapshot $output '
 	╭───────────────────┬─────────────┬─────────────┬────────────╮

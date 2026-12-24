@@ -41,6 +41,6 @@ for io in $transports {
 	}
 	let output = tg run $module | complete
 	success $output 'cached artifact permissions must authorize VFS access without a permission search'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	server stop $local
 }

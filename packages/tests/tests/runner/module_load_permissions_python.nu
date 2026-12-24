@@ -36,7 +36,7 @@ let path = artifact {
 }
 let output = timeout 20s tg --url $local.url build --remote $path | complete
 success $output 'the python parent should be able to wait for its child'
-assert equal ($output.stdout | str trim) '1'
+assert equal $output.stdout "1\n"
 
 # Reimporting a graph module must retain the permissions returned by its first load.
 let path = artifact {
@@ -56,4 +56,4 @@ let path = artifact {
 }
 let output = timeout 20s tg --url $local.url build --remote $path | complete
 success $output 'the python graph module should retain its permissions after another import'
-assert equal ($output.stdout | str trim) '1'
+assert equal $output.stdout "1\n"

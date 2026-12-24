@@ -13,7 +13,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 let root = tg --token $token put 'tg.directory({ "dir": tg.directory({ "tangram.ts": tg.file("export default () => 42;") }) })' | referent node
-let reference = tg --token $token resolve $'($root)?get=dir/tangram.ts' | str trim
+let reference = tg --token $token resolve $'($root)?get=dir/tangram.ts'
 let module = $reference | referent node
 tg --token $token grant $alice.user.id object_subtree $root | ignore
 tg --token $token index

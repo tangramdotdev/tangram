@@ -34,13 +34,13 @@ tg wait $third.process
 assert (($third.process | split row '?' | first) != $first_id)
 assert ((tg checkin $task | split row '?' | first) != $first_file)
 'base = 50' | save --force ($package | path join tangram.py)
-assert equal (tg build $task | str trim) '53'
+assert equal (tg build $task) '53'
 
 # Checked-in files run and check after the source directory is removed.
 let checked = tg checkin $task
 rm --recursive $package
 success (tg check $checked | complete)
-assert equal (tg run $checked | str trim) '53'
+assert equal (tg run $checked) '53'
 
 # An absolute import of the same file does not change its package placement.
 let package = artifact {
@@ -62,4 +62,4 @@ def default():
 let checked = tg checkin $task
 rm --recursive $package
 success (tg check $checked | complete)
-assert equal (tg run $checked | str trim) '42'
+assert equal (tg run $checked) '42'

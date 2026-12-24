@@ -27,8 +27,8 @@ for io in $transports {
 	}
 	let id = tg checkin $source | referent node
 	let path = $server_path | path join 'store' $id 'link'
-	let target = ^readlink $path | str trim
-	let size = ^stat --format=%s -- $path | str trim | into int
+	let target = ^readlink $path
+	let size = ^stat --format=%s -- $path | into int
 
 	assert ($target == 'target.txt')
 	assert ($size == ($target | str length))

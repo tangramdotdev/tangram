@@ -22,7 +22,7 @@ let path = artifact { tangram.ts: $module }
 
 # Spawn the process, and wait for it to store the object.
 let contents = random chars
-let process = tg spawn --sandbox --mount $'($directory):($directory)' $path --arg-string $contents | str trim
+let process = tg spawn --sandbox --mount $'($directory):($directory)' $path --arg-string $contents
 success (timeout 60s sh -c 'echo started > "$1"' sh $started | complete) 'the process should store the object'
 
 # Clean while the process runs, and then let it return the object.

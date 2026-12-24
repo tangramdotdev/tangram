@@ -9,12 +9,12 @@ let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 let path = artifact { hello: (file "private contents") }
 
-let checked_in = tg --token $alice.token checkin $path | str trim
-let written = tg --token $alice.token write "private blob" | str trim
-let put = tg --token $alice.token put 'tg.file("private file")' | str trim
+let checked_in = tg --token $alice.token checkin $path
+let written = tg --token $alice.token write "private blob"
+let put = tg --token $alice.token put 'tg.file("private file")'
 let raw = tg --token $alice.token get --bytes $put
-let put_bytes = $raw | tg --token $alice.token put --bytes --kind fil | str trim
-let bundled = tg --token $alice.token bundle $checked_in | str trim
+let put_bytes = $raw | tg --token $alice.token put --bytes --kind fil
+let bundled = tg --token $alice.token bundle $checked_in
 
 for referent in [$checked_in $written $put $put_bytes $bundled] {
 	let id = $referent | referent node
@@ -26,9 +26,9 @@ for referent in [$checked_in $written $put $put_bytes $bundled] {
 
 let module = artifact { tangram.ts: 'export default () => "done";' }
 for referent in [
-	(tg --token $alice.token spawn $module | str trim)
-	(tg --token $alice.token build --detach $module | str trim)
-	(tg --token $alice.token run --sandbox --detach $module | str trim)
+	(tg --token $alice.token spawn $module)
+	(tg --token $alice.token build --detach $module)
+	(tg --token $alice.token run --sandbox --detach $module)
 ] {
 	let id = $referent | referent node
 	failure (tg --token $bob.token process get $id | complete)
@@ -37,7 +37,7 @@ for referent in [
 }
 
 # Pass the sandbox ID and location independently.
-let sandbox = tg --token $alice.token sandbox create --no-network | str trim
+let sandbox = tg --token $alice.token sandbox create --no-network
 failure (tg --token $bob.token sandbox get $sandbox | complete)
 success (tg --token $alice.token sandbox get --location local $sandbox | complete)
 assert equal $sandbox ($sandbox | referent node)

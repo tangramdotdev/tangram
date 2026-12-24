@@ -34,7 +34,7 @@ let second = tg build --detach --raw $path | from json
 assert equal $second.process $process "the builds should share the process"
 
 # Terminate the first build, which exits while the process keeps running for the second.
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 kill --signal 15 $pid
 let output = job recv --tag $first --timeout 10sec
 assert equal $output.exit_code 143 "the build should exit with the code for the signal"

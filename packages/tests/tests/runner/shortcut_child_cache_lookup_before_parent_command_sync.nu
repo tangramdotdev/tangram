@@ -49,7 +49,7 @@ let path = artifact {
 let id = checkin push $remote $path --token $root_token
 let output = timeout 60s tg --url $remote.url --token $root_token build $"($id)#first" | complete
 success $output "the first build should succeed"
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # Wait for the cache entries to be indexed before stopping the runner.
 tg --url $runner.url index

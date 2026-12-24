@@ -29,4 +29,4 @@ let script = r#'
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 let output = tg run --sandbox ...$mounts --executable /bin/sh -- -c $'export PATH=/usr/bin:/bin; ($script)' | complete
 success $output 'a plain sandboxed run should succeed with hardened defaults'
-assert equal ($output.stdout | str trim) 'ok'
+assert equal $output.stdout "ok\n"

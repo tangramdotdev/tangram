@@ -36,8 +36,8 @@ let path = artifact {
 	',
 }
 let id = checkin push $remote $path --token $root_token
-let write = tg --url $remote.url --token $root_token build $'($id)#write' | str trim
-let read = tg --url $remote.url --token $root_token build $'($id)#read' | str trim
+let write = tg --url $remote.url --token $root_token build $'($id)#write'
+let read = tg --url $remote.url --token $root_token build $'($id)#read'
 
 # Create the sandbox, write a file in it, and stop it.
 let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node

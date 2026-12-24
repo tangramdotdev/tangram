@@ -42,7 +42,7 @@ let path = artifact {
 		export const child2 = () => tg.file("two");
 	',
 }
-let referent = tg --url $local.url build --remote --detach $path | str trim
+let referent = tg --url $local.url build --remote --detach $path
 let root = $referent | referent node
 let root_buffered = checkpoint watch runner.process.buffered --params { process: $root } --url $runner.url
 

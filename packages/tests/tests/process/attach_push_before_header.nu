@@ -28,7 +28,7 @@ let local = server spawn --name local --config {
 }
 
 # Store an executable command only on the local server.
-let architecture = (^uname -m | str trim | str replace arm64 aarch64)
+let architecture = (^uname -m | str replace arm64 aarch64)
 let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os-info.name }
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
@@ -37,7 +37,7 @@ let blob = tg --url $local.url put $blob_value | referent node
 let file_value = ['tg.file({"contents":' $blob ',"executable":true})'] | str join
 let file = tg --url $local.url put $file_value | referent node
 let value = ['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})'] | str join
-let command = tg --url $local.url put $value | referent node | str trim
+let command = tg --url $local.url put $value | referent node
 
 # Hold the destination's attach before it creates its command sync.
 let start_watch = tg --url $remote.url --token $root_token checkpoint watch process.attach.start | from json | get watch

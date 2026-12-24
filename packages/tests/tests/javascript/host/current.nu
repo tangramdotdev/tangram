@@ -2,7 +2,7 @@ use ../../../util/test.nu *
 
 # The current host matches the native architecture and operating system.
 
-let architecture = (^uname -m | str trim | str replace arm64 aarch64)
+let architecture = (^uname -m | str replace arm64 aarch64)
 let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os-info.name }
 let host = $"($architecture)-($operating_system)"
 let local = server spawn

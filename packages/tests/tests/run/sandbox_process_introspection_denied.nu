@@ -17,5 +17,5 @@ let path = artifact {
 		}
 	',
 }
-let output = tg run $path | str trim
+let output = tg run $path
 assert equal $output 'denied'

@@ -41,15 +41,15 @@ def test_backend [firewall: string] {
 	checkpoint pass $checkpoint | ignore
 	checkpoint unwatch $checkpoint
 	let client_sandbox = job recv --tag $job | referent node
-	let address_command = tg build $module --arg-string r#'ip -4 -o addr show scope global | awk '{ print $4 }' | cut -d/ -f1'# | str trim
-	let listener_ip = tg run $'--sandbox=($listener_sandbox)' $address_command | str trim
-	let listener_command = tg build $module --arg-string r#'echo ready; while :; do printf 'HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok' | nc -l -p 8080; done'# | str trim
+	let address_command = tg build $module --arg-string r#'ip -4 -o addr show scope global | awk '{ print $4 }' | cut -d/ -f1'#
+	let listener_ip = tg run $'--sandbox=($listener_sandbox)' $address_command
+	let listener_command = tg build $module --arg-string r#'echo ready; while :; do printf 'HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok' | nc -l -p 8080; done'#
 	let listener = tg spawn $'--sandbox=($listener_sandbox)' $listener_command | referent node
 	let output = timeout 30s tg log --no-timeout --length 6 $listener | complete
 	success $output 'the listener should start'
 	assert equal $output.stdout "ready\n"
 
-	let client_command = tg build $module --arg-string $'nc -w 2 ($listener_ip) 8080' | str trim
+	let client_command = tg build $module --arg-string $'nc -w 2 ($listener_ip) 8080'
 	let output = tg run $'--sandbox=($listener_sandbox)' $client_command | complete
 	success $output 'a process should reach a listener in its own sandbox'
 	assert ($output.stdout | str ends-with 'ok')
@@ -57,7 +57,7 @@ def test_backend [firewall: string] {
 	let output = timeout 5s tg run $'--sandbox=($client_sandbox)' $client_command | complete
 	failure $output 'a process should not reach a listener in a peer sandbox'
 	let port = tg sandbox get $listener_sandbox | from json | get network.ports.0 | split row ':' | get 1
-	let published_command = tg build $module --arg-string $'nc -w 2 127.0.0.1 ($port)' | str trim
+	let published_command = tg build $module --arg-string $'nc -w 2 127.0.0.1 ($port)'
 	let output = timeout 5s tg run $published_command | complete
 	success $output 'a published port should remain reachable from the host'
 	assert ($output.stdout | str ends-with 'ok')

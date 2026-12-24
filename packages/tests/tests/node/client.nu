@@ -77,4 +77,4 @@ let output = node --input-type=module -e '
 ' $xattrs | complete
 
 success $output
-assert equal ($output.stdout | str trim) 'hello from the Node.js client' 'the Node.js client should receive the server health'
+assert equal $output.stdout "hello from the Node.js client" 'the Node.js client should receive the server health'

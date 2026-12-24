@@ -14,7 +14,6 @@ while not ($cgroup | path join cpuset.cpus.effective | path exists) {
 }
 def cpu_list [list: string] {
 	$list
-	| str trim
 	| split row ','
 	| each {|range| let bounds = $range | split row '-' | into int; seq ($bounds | first) ($bounds | last) }
 	| flatten
@@ -41,7 +40,7 @@ let path = artifact {
 def nproc [path: string, export: string] {
 	let output = tg build $'($path)#($export)' | complete
 	success $output
-	tg read ($output.stdout | str trim) | str trim | into int
+	tg read ($output.stdout | str trim) | into int
 }
 
 # Without a configured default, an omitted maximum is unlimited.

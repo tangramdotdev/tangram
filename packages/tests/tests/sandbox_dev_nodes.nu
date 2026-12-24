@@ -6,8 +6,8 @@ if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
 }
 
-let uid = ^id -u | str trim
-let gid = ^id -g | str trim
+let uid = ^id -u
+let gid = ^id -g
 mut program = '[ -c /dev/null ] && [ -c /dev/zero ] && [ -c /dev/full ] && [ -c /dev/random ] && [ -c /dev/urandom ] && [ -c /dev/tty ]'
 for device in [/dev/fuse /dev/net/tun] {
 	if not ($device | path exists) {

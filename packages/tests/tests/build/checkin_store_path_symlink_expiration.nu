@@ -38,7 +38,7 @@ for case in [
 			}
 		'
 	}
-	let command = tg --token $root_token build $path | str trim | split row '?' | first
+	let command = tg --token $root_token build $path | split row '?' | first
 	let sandbox = tg --token $root_token sandbox create --no-network | referent node
 
 	# Reuse a previously materialized target.

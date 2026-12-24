@@ -19,12 +19,12 @@ let path = artifact {
 # Cache one build locally and one at the remote.
 let output = tg --url $local.url build $"($path)#local" | complete
 success $output 'the local build should succeed'
-assert equal ($output.stdout | str trim) '"local"'
+assert equal $output.stdout "\"local\"\n"
 tg --url $local.url index
 
 let output = tg --url $remote.url build $"($path)#remote" | complete
 success $output 'the remote build should succeed'
-assert equal ($output.stdout | str trim) '"remote"'
+assert equal $output.stdout "\"remote\"\n"
 tg --url $remote.url index
 
 # Fill the local runner and scheduler queue.
@@ -34,10 +34,10 @@ let queued = tg --url $local.url sandbox create --cpu 1 | referent node
 # Both the local cache hit and the remote cache hit return while the queue remains full.
 let output = timeout 30s tg --url $local.url build $"($path)#local" | complete
 success $output 'a local cache hit should succeed while the queue is full'
-assert equal ($output.stdout | str trim) '"local"'
+assert equal $output.stdout "\"local\"\n"
 
 let output = timeout 30s tg --url $local.url build $"($path)#remote" | complete
 success $output 'a remote cache hit should succeed while the queue is full'
-assert equal ($output.stdout | str trim) '"remote"'
+assert equal $output.stdout "\"remote\"\n"
 
 assert equal (tg --url $local.url sandbox get $queued | from json | get status) starting

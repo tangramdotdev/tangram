@@ -16,5 +16,5 @@ tg --token $alice.token wait $alice_build.process | complete
 # Eve reuses it and reads the output contents.
 let eve_build = tg --token $eve.token build --detach --raw $path | from json
 let eve_output = (tg --token $eve.token wait $eve_build.process | from json).output.value
-let contents = tg --token $eve.token cat $eve_output | str trim
+let contents = tg --token $eve.token cat $eve_output
 assert ($contents == "publicsecret") "Eve should read the public build's output contents."

@@ -27,7 +27,7 @@ wait_for_exit --timeout 30sec $local.pid
 let local = server start $local
 success ("third\n" | timeout 30s tg process stdio write $process --stream stdin | complete)
 let rest = timeout 30s tg process stdio read $process --stream stdout --position 5 --no-timeout
-assert equal ($rest | str trim) secondthird
+assert equal $rest secondthird
 assert equal (timeout 30s tg wait $process | from json | get exit) 0
 let outcome = timeout 30s tg wait $parent | from json
 assert equal $outcome.exit 0

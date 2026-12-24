@@ -34,4 +34,4 @@ let command = artifact {
 let script = 'set -eu; directory=$(mktemp -d); touch "$directory/file"; if chown 1:1 "$directory/file"; then echo changed; else echo unchanged; fi'
 let output = tg run --arg-string $script $command | complete
 success $output 'the workload should run'
-assert equal ($output.stdout | str trim) 'unchanged'
+assert equal $output.stdout "unchanged\n"

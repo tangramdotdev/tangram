@@ -28,7 +28,7 @@ for size in [0 1] {
 	tg sandbox start $sandbox
 	let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'cat ${TMPDIR:-/tmp}/file' | complete
 	success $output 'the file should survive the restart'
-	assert equal ($output.stdout | str trim) persisted
+	assert equal $output.stdout "persisted\n"
 	tg sandbox destroy $sandbox
 	tg sandbox wait $sandbox | ignore
 	server stop $local

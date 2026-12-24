@@ -13,12 +13,12 @@ let directory = artifact {
 	b.tg.ts: 'import "./a.tg.ts";'
 	value: 'first'
 }
-let first = tg --token $alice.token checkin --no-lock --root --no-solve --watch $directory | str trim
+let first = tg --token $alice.token checkin --no-lock --root --no-solve --watch $directory
 failure (tg --token $eve.token get $first | complete)
 assert equal (reference-access $first --token $alice.token) subtree "the initial checkin should grant the subtree"
 
 'second' | save --force ($directory | path join value)
 tg --token $alice.token watch touch $directory ($directory | path join value)
 
-let second = tg --token $alice.token checkin --no-lock --root --no-solve --watch $directory | str trim
+let second = tg --token $alice.token checkin --no-lock --root --no-solve --watch $directory
 assert equal (reference-access $second --token $alice.token) subtree "the update should grant the subtree"

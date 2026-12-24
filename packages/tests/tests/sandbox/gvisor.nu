@@ -25,6 +25,6 @@ for platform in [systrap kvm] {
     let state = $bundle | path join state
     let output = "provided\n" | ^unshare --user --map-root-user --mount --pid --fork --mount-proc $runtime $'--platform=($platform)' --rootless=false --network=none --ignore-cgroups=true --overlay2=none --root $state run --bundle $bundle sandbox | complete
     success $output $"($platform): native runsc arguments should launch the OCI workload"
-    assert equal ($output.stdout | str trim) native
+    assert equal $output.stdout "native\n"
     assert equal (open --raw ($root | path join result) | str trim) written
 }

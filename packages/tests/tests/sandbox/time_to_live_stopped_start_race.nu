@@ -25,8 +25,8 @@ let path = artifact {
 		}
 	',
 }
-let write = tg build $'($path)#write' | str trim
-let read = tg build $'($path)#read' | str trim
+let write = tg build $'($path)#write'
+let read = tg build $'($path)#read'
 
 # Create a sandbox with a ttl and a file, stop it, and hold its expiry and a start just before each changes the sandbox in the index.
 def hold [server: record, write: string] {

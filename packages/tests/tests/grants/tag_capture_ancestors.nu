@@ -12,7 +12,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 let root = tg --token $token put 'tg.directory({ "dir": tg.directory({ "file": tg.file("hinted") }) })' | referent node
-let file = tg --token $token resolve $'($root)?get=dir/file' | str trim
+let file = tg --token $token resolve $'($root)?get=dir/file'
 let id = $file | referent node
 tg --token $token grant $alice.user.id object_subtree $root | ignore
 tg --token $token index

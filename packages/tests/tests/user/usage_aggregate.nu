@@ -21,8 +21,8 @@ let region_a = server spawn --now 2026-08-11T12:00:00Z --instance $instance --re
 let region_b = server spawn --now 2026-08-11T12:00:00Z --instance $instance --region b --name region-b --url (instance region url $instance b)
 let alice = tg --url $region_a.url login --raw --name alice | from json
 let organization = tg --url $region_a.url --token $alice.token organization create acme | from json
-let object_a = tg --url $region_a.url --token $alice.token put 'tg.file("a")' | str trim
-let object_b = tg --url $region_b.url --token $alice.token put 'tg.file("a larger regional object")' | str trim
+let object_a = tg --url $region_a.url --token $alice.token put 'tg.file("a")'
+let object_b = tg --url $region_b.url --token $alice.token put 'tg.file("a larger regional object")'
 tg --url $region_a.url --token $alice.token tag put acme/a $object_a
 tg --url $region_b.url --token $alice.token tag put --location='local(b)' acme/b $object_b
 tg --url $region_a.url --token $root_token index --database --usage

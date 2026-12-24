@@ -33,7 +33,7 @@ let path = artifact {
 	tangram.ts: $program
 }
 
-let command = tg build $path | str trim
+let command = tg build $path
 let output = tg build $command | complete
 success $output "the process should check in its authorized materialized dependency"
 let object = tg get --pretty ($output.stdout | str trim)

@@ -22,7 +22,7 @@ let path = artifact {
 		`.env(tg.build(busybox), { FIFO: fifo });
 	'#
 }
-let command = tg build $path --arg-string $directory | str trim
+let command = tg build $path --arg-string $directory
 
 # Run the process in a sandbox that outlives it, so that its writer, which escapes the process's group, keeps running.
 let sandbox = tg sandbox create --wait --no-time-to-live --no-time-to-stop --mount $'($directory):($directory),rw' | referent node
@@ -35,6 +35,6 @@ let id = $output.stdout | str trim | lines | last
 success (timeout 30s cat $done | complete) 'the writer should finish'
 
 # The artifact's contents are unchanged.
-let checkout = tg checkout $id | str trim
+let checkout = tg checkout $id
 assert equal (open --raw ($checkout | path join file.txt)) "original\n"
 tg sandbox destroy $sandbox

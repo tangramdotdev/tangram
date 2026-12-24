@@ -30,4 +30,4 @@ let output = do --env { cd $dir; tg get ./.team | complete }
 success $output
 let local_file = do --env { cd $dir; tg checkin ./.team | referent node }
 assert equal (tg read $local_file) 'local file'
-assert equal (do --env { cd $dir; tg get ./.team | str trim }) (tg get $local_file | str trim)
+assert equal (do --env { cd $dir; tg get ./.team }) (tg get $local_file)

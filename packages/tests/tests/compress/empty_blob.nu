@@ -6,8 +6,8 @@ let local = server spawn
 
 let blob = "" | tg write | referent node
 
-let compressed = tg compress --format gz $blob | str trim
+let compressed = tg compress --format gz $blob
 assert ($compressed != $blob) "the compressed blob should differ from the empty blob"
 
-let decompressed = tg decompress $compressed | str trim
+let decompressed = tg decompress $compressed
 assert equal $decompressed $blob "the decompressed blob should equal the empty blob"

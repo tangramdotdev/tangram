@@ -24,4 +24,4 @@ except subprocess.TimeoutExpired:
 '
 let output = python3 -c $script $messages | complete
 success $output
-assert equal ($output.stdout | str trim) '0' 'the language server should exit with code 0 without waiting for stdin to close'
+assert equal $output.stdout "0\n" 'the language server should exit with code 0 without waiting for stdin to close'

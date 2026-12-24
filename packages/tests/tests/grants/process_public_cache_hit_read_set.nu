@@ -37,7 +37,7 @@ tg --token $alice.token index
 # An anonymous client can read the process and its output.
 success (do $anonymous { tg get $process }) "an anonymous client should read the process"
 let output = (do $anonymous { tg process output --json $process }).stdout | from json | get value
-assert equal (do $anonymous { tg cat $output } | get stdout | str trim) 'aliceoutput' "an anonymous client should read the output"
+assert equal (do $anonymous { tg cat $output } | get stdout) 'aliceoutput' "an anonymous client should read the output"
 
 # An anonymous client cannot read the children or the log.
 failure (do $anonymous { tg get $child }) "an anonymous client must not read the child"

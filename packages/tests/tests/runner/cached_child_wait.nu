@@ -10,6 +10,6 @@ let path = artifact {
 export default () => tg.build(child).cached(true);',
 }
 cd $path
-assert equal (tg build --remote .#child | str trim) '1'
+assert equal (tg build --remote .#child) '1'
 tg --url $servers.remote.url --token $servers.root_token index
-assert equal (tg build --remote . | str trim) '1'
+assert equal (tg build --remote .) '1'

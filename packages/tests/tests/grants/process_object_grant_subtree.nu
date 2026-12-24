@@ -8,7 +8,7 @@ let local = server spawn --config {
 }
 let bob = tg login --raw --name bob | from json
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let host = $'((^uname -m | str trim | str replace arm64 aarch64))-((^uname -s | str trim | str lowercase))'
+let host = $'((^uname -m | str replace arm64 aarch64))-((^uname -s | str lowercase))'
 
 def command-id [root: string, host: string, executable: string] {
 	let command = { executable: $executable, host: $host } | to json --raw

@@ -157,10 +157,10 @@ let path = artifact {
 }
 let output = tg builtin python --export default ($path | path join main.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'declared imports completed'
+assert equal $output.stdout "declared imports completed\n"
 let checked = tg checkin ($path | path join main.tg.py)
 rm --recursive $path
 rm --recursive $tools
 let output = tg run $checked | complete
 success $output
-assert equal ($output.stdout | str trim) 'declared imports completed'
+assert equal $output.stdout "declared imports completed\n"

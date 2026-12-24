@@ -16,7 +16,6 @@ let directory = (
 		"f": tg.file("available"),
 		"z": tg.directory({ "v": tg.file("later") }),
 	})' | referent node
-	| str trim
 )
 let file = tg --url $remote.url put 'tg.file("available")' | referent node
 let file_blob = tg --url $remote.url put 'tg.blob("available")' | referent node

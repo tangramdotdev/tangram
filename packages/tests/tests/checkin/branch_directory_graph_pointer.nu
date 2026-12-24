@@ -31,7 +31,7 @@ let dependency_path = artifact {
 		}
 	'
 }
-let dependency = tg --token $alice.token build $dependency_path | str trim
+let dependency = tg --token $alice.token build $dependency_path
 let replacement = tg --token $alice.token put 'tg.file("replacement")' | referent node
 tg --token $alice.token tag -p dependency/1.0.0 $replacement
 tg --token $alice.token index
@@ -45,7 +45,7 @@ let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } branch)
 }
 let path = $directory | path join input
-let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
+let reference = tg --token $alice.token checkin --no-lock --root $path
 failure (tg --token $eve.token get $reference | complete)
 let object = tg --token $alice.token get --blobs --depth=inf --pretty $reference
 assert ($object | str contains "replacement") "the internal graph pointer should be solved"

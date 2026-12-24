@@ -35,6 +35,4 @@ tg --url $local_one.url push --group-children test-pkg
 let output_two_id = tg --url $local_two.url build test-pkg/1.0.0
 
 # Verify the objects are the same.
-let output_id = $output_id | str trim
-let output_two_id = $output_two_id | str trim
 assert equal $output_id $output_two_id "objects should be the same"

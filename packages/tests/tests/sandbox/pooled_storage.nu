@@ -28,7 +28,7 @@ let script = r#'
 '#
 let output = tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c $script | complete
 success $output 'the requested storage maximum should be enforced'
-assert equal ($output.stdout | str trim) 'limited'
+assert equal $output.stdout "limited\n"
 tg sandbox destroy $sandbox
 tg sandbox wait $sandbox | ignore
 let usage = tg sandbox get $sandbox | from json | get usage

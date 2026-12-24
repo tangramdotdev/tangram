@@ -37,4 +37,4 @@ let file = $path | path join main.tg.py
 success (tg check $file | complete)
 let output = tg build $file | complete
 success $output
-assert equal ($output.stdout | str trim) '"assert:value"'
+assert equal $output.stdout "\"assert:value\"\n"

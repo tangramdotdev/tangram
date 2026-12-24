@@ -16,7 +16,7 @@ let path = artifact {
 }
 let parent = tg build --detach $path | referent node
 let length = ($parent | str length) + 1
-let id = timeout 30s tg log --no-timeout --length $length $parent | str trim
+let id = timeout 30s tg log --no-timeout --length $length $parent
 let output = node $driver $tangram ($local.directory | path join socket) $id | complete
 success $output
 tg wait $parent | ignore

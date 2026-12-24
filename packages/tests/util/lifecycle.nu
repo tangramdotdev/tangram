@@ -44,8 +44,8 @@ export def --env lifecycle_commands [] {
 			}
 		',
 	}
-	let hello = tg build $'($path)#hello' | str trim
-	let spin = tg build $'($path)#spin' | str trim
+	let hello = tg build $'($path)#hello'
+	let spin = tg build $'($path)#spin'
 
 	{ hello: $hello, spin: $spin }
 }

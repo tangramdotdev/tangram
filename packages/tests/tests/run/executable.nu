@@ -20,26 +20,26 @@ let replacement = tg checkin ($path | path join "goodbye") | referent node
 
 let output = tg run --executable $executable --arg-string run | complete
 success $output
-assert (($output.stdout | str trim) == "hello run")
+assert equal $output.stdout "hello run\n"
 
 let output = tg run --executable /bin/sh -- -c "echo trailing" | complete
 success $output
-assert (($output.stdout | str trim) == "trailing")
+assert equal $output.stdout "trailing\n"
 
 let output = tg exec --executable $executable --arg-string exec | complete
 success $output
-assert (($output.stdout | str trim) == "hello exec")
+assert equal $output.stdout "hello exec\n"
 
 let output = tg process exec --executable $executable --arg-string process-exec | complete
 success $output
-assert (($output.stdout | str trim) == "hello process-exec")
+assert equal $output.stdout "hello process-exec\n"
 
 let output = tg build --executable $executable --arg-string build | complete
 success $output
 
 let output = tg run --executable hello --arg-string joined $directory | complete
 success $output
-assert (($output.stdout | str trim) == "hello joined")
+assert equal $output.stdout "hello joined\n"
 
 let builder = artifact {
 	tangram.ts: '
@@ -52,15 +52,15 @@ let builder = artifact {
 
 let output = tg run --build --executable hello --arg-string joined $builder | complete
 success $output
-assert (($output.stdout | str trim) == "built joined")
+assert equal $output.stdout "built joined\n"
 
 let output = tg run --build --executable $replacement --arg-string replaced-build $builder | complete
 success $output
-assert (($output.stdout | str trim) == "goodbye replaced-build")
+assert equal $output.stdout "goodbye replaced-build\n"
 
 let output = tg run --executable $replacement --arg-string replaced ($path | path join "hello") | complete
 success $output
-assert (($output.stdout | str trim) == "goodbye replaced")
+assert equal $output.stdout "goodbye replaced\n"
 
 let process = tg spawn --executable $executable --arg-string spawn | referent node
 let output = tg wait $process | from json

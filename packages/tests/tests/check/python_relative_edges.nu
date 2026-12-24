@@ -22,5 +22,5 @@ for annotation in [int str] {
     if $annotation == int { success $output } else { failure $output }
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '45'
+    assert equal $output.stdout "45\n"
 }

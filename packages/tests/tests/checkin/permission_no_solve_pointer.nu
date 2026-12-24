@@ -22,7 +22,6 @@ let graph = (
 			]
 		})
 	' | referent node
-	| str trim
 )
 tg --token $alice.token index
 tg --token $alice.token grant $bob.user.id object_subtree $graph | ignore
@@ -33,6 +32,6 @@ let directory = artifact {
 	input: (file --xattrs { "user.tangram.dependencies": $dependencies } pointer)
 }
 let path = $directory | path join input
-let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path | str trim
+let reference = tg --token $bob.token checkin --no-lock --root --no-solve $path
 assert equal (reference-access $reference --token $bob.token) subtree "Bob should be able to read the pointer dependency"
 assert equal (reference-access $reference --token $eve.token) none "Eve should receive no access through the reference"

@@ -42,7 +42,7 @@ rm --recursive $path
 success (tg check $checked | complete)
 let output = tg run $checked | complete
 success $output
-assert equal ($output.stdout | str trim) '"hello"'
+assert equal $output.stdout "\"hello\"\n"
 
 # Every object kind shares the runtime's generated module and the client's types.
 for case in [
@@ -76,5 +76,5 @@ for case in [
     success (tg check $module | complete)
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '42'
+    assert equal $output.stdout "42\n"
 }

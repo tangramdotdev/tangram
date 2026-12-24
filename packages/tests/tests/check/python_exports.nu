@@ -22,7 +22,7 @@ for name in [sys types typing_extensions builtins] {
     success (tg check $module | complete)
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '42'
+    assert equal $output.stdout "42\n"
 }
 
 # Existing library exports take precedence over same-named sibling modules.
@@ -39,7 +39,7 @@ do {
     success (tg check $module | complete)
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '"42"'
+    assert equal $output.stdout "\"42\"\n"
 }
 
 # An existing Tangram export remains usable when there is no sibling dependency.
@@ -53,7 +53,7 @@ def default() -> int:
 success (tg check $path | complete)
 let output = tg run $path | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # A recorded unresolved edge is authoritative even when an initializer exports that name.
 do {

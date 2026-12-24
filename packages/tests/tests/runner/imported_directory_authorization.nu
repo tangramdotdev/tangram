@@ -51,4 +51,4 @@ let path = artifact {
 }
 let output = timeout 45s tg --url $local.url build --remote $path | complete
 success $output "the sandbox should read the assembled directory"
-assert equal ($output.stdout | str trim) "1"
+assert equal $output.stdout "1\n"

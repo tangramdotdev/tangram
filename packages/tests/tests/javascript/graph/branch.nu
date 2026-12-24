@@ -42,7 +42,7 @@ assert equal ($output | get 1) 1_101 'the graph must contain every node'
 assert equal ($output | get 2) 'file 1099' 'the file must have the correct contents'
 
 # Check out the directory.
-let directory = tg build $'($path)#directory' | str trim
+let directory = tg build $'($path)#directory'
 let checkout = mktemp -d | path join checkout
 tg checkout $directory --path $checkout
 assert equal (ls $checkout | length) 1_100 'the checkout must contain every entry'

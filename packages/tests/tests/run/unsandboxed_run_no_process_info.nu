@@ -14,5 +14,5 @@ let path = artifact {
 
 let output = tg run --no-sandbox $path | complete
 success $output
-assert (($output.stdout | str trim) == "hello")
+assert equal $output.stdout "hello\n"
 assert ($output.stderr == "")

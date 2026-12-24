@@ -15,7 +15,7 @@ let indexed = tg get project/team | from json
 assert equal $indexed.id $group.id
 
 # Deleting a named checkout requires only the database and index writes.
-let path = tg checkout project/team | str trim
+let path = tg checkout project/team
 assert ($path | path exists)
 success (timeout 10s tg group delete project/team | complete)
 assert not ($path | path exists)

@@ -117,9 +117,9 @@ let output = with-env {PYTHONHOME: '/missing/python', PYTHONPATH: '/missing/modu
     tg builtin python --export default ($path | path join my-script.v1.tg.py) | complete
 }
 success $output
-assert equal ($output.stdout | str trim) 'embedded Python'
+assert equal $output.stdout "embedded Python\n"
 
 # The same executable supplies the interpreter and libraries inside the sandbox.
 let output = tg run ($path | path join my-script.v1.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'embedded Python'
+assert equal $output.stdout "embedded Python\n"

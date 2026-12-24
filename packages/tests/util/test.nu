@@ -34,7 +34,7 @@ export def manager_not_running [] {
 }
 
 export def container_cgroup_parent [controllers: list<string>] {
-	let current = ^awk -F: '$1 == "0" { print $3 }' /proc/self/cgroup | str trim
+	let current = ^awk -F: '$1 == "0" { print $3 }' /proc/self/cgroup
 	let current = $'/sys/fs/cgroup($current)'
 	for parent in [$current ($current | path dirname)] {
 		let path = $parent | path join cgroup.subtree_control
@@ -60,7 +60,7 @@ export def container_id_maps [
 	if not ('/etc/subuid' | path exists) or not ('/etc/subgid' | path exists) {
 		skip_test 'this test requires subordinate uid and gid ranges'
 	}
-	let user = id -un | str trim
+	let user = id -un
 	let uid_ranges = open --raw /etc/subuid | lines | parse '{name}:{host}:{count}' | where name == $user
 	let gid_ranges = open --raw /etc/subgid | lines | parse '{name}:{host}:{count}' | where name == $user
 	if ($uid_ranges | is-empty) or ($gid_ranges | is-empty) {
@@ -97,7 +97,7 @@ export def default_id_maps [] {
 	if $uid != 0 and ((which newuidmap | is-empty) or (which newgidmap | is-empty)) {
 		skip_test 'this test requires newuidmap and newgidmap'
 	}
-	let owners = if $uid == 0 { ['tangram'] } else { [(id -un | str trim) ($uid | into string)] }
+	let owners = if $uid == 0 { ['tangram'] } else { [(id -un) ($uid | into string)] }
 	let ranges = [/etc/subuid /etc/subgid] | each {|path|
 		if not ($path | path exists) {
 			skip_test 'this test requires subordinate uid and gid ranges'
@@ -456,7 +456,7 @@ def snapshot_path [path: string, --entries: list<string>] {
 	} else if $type == 'symlink' {
 		mut target = do -i { ls -l $path | first | get target }
 		if $target == null {
-			$target = (readlink $path | str trim)
+			$target = (readlink $path)
 		}
 		{ kind: 'symlink', path: $target }
 	}
@@ -519,7 +519,7 @@ export def --env "server spawn" [
 
 	# Get the Tangram executable that a server running as root runs.
 	let root_tangram = if $root {
-		let path = ^tangram_tests_runner quota tangram | str trim
+		let path = ^tangram_tests_runner quota tangram
 		if ($path | is-empty) {
 			skip_test 'this test requires passwordless sudo to run the server as root'
 		}
@@ -799,8 +799,8 @@ def ignore_signals_command [signals: list<string>, command: list<string>] {
 
 # Limit an inotify resource in an outer user namespace, then map the server back to its original user in an inner namespace that inherits the limit.
 def inotify_limit_command [limit: string, command: list<string>] {
-	let uid = ^id -u | str trim
-	let gid = ^id -g | str trim
+	let uid = ^id -u
+	let gid = ^id -g
 	let script = $'echo 0 > /proc/sys/user/max_inotify_($limit) && gid="$1" && shift && exec unshare --user --map-user="$0" --map-group="$gid" -- "$@"'
 
 	[unshare --user --map-root-user -- sh -c $script $uid $gid ...$command]
@@ -975,7 +975,7 @@ export def skip_test [
 
 # Create a directory on the file system with project quotas, which the runner creates when passwordless sudo is available, or skip the test.
 export def project_quota_directory [] {
-	let directory = ^tangram_tests_runner quota directory | str trim
+	let directory = ^tangram_tests_runner quota directory
 	if ($directory | is-empty) {
 		skip_test 'this test requires a file system with project quotas, which the runner creates when passwordless sudo is available'
 	}

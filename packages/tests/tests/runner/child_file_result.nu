@@ -13,5 +13,5 @@ export default async () => (await tg.build(child)).text();',
 	hello.txt: 'hello',
 }
 cd $path
-assert equal (tg build --remote .#warm | str trim) '1'
-assert equal (tg build --remote . | str trim) '"hello"'
+assert equal (tg build --remote .#warm) '1'
+assert equal (tg build --remote .) '"hello"'

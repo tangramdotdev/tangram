@@ -23,7 +23,7 @@ let path = artifact {
 for locations in [[] ["--remote=other,default"]] {
 	let parent = tg --url $remote.url run --network=true --detach --raw $path | from json
 	let length = ($parent.process | referent node | str length) + 1
-	let child = timeout 30s tg --url $remote.url log --no-timeout --length $length $parent.process | str trim
+	let child = timeout 30s tg --url $remote.url log --no-timeout --length $length $parent.process
 
 	# A local-only write must not reach the remote.
 	let local_write = "local\n" | timeout 10s tg --url $local.url process stdio write --local $child --stream stdin | complete

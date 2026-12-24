@@ -27,7 +27,7 @@ let no_network = artifact {
 		}
 	',
 }
-let output = tg --token $root_token build $no_network | str trim | tg cat $in
+let output = tg --token $root_token build $no_network | tg cat $in
 assert ($output | str contains "network access is disabled for the origin sandbox")
 
 let network = artifact {

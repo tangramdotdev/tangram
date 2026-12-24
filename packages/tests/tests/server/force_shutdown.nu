@@ -7,6 +7,6 @@ for signals in [[INT TERM] [TERM INT] [USR1 TERM] [USR1 INT]] {
 	^kill $'-($signals.0)' $local.pid
 	checkpoint wait $watch | ignore
 	^kill $'-($signals.1)' $local.pid
-	let exit = ^tangram_tests_supervisor wait --directory $local.supervisor --timeout 10 | str trim | into int
+	let exit = ^tangram_tests_supervisor wait --directory $local.supervisor --timeout 10 | into int
 	assert equal $exit 130
 }

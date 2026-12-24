@@ -83,7 +83,7 @@ let checksum_path = artifact {
 }
 success (tg build $checksum_path | complete)
 
-let mount = mktemp --directory | str trim
+let mount = mktemp --directory
 let readonly_mount_path = artifact {
 	tangram.ts: '
 		export default async function (source) {

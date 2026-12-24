@@ -25,7 +25,7 @@ export def spawn_nats [--config: record, --listen-port: int] {
 
 # Stop NATS and wait for its process to exit.
 export def stop_nats [nats: record] {
-	let pid = open --raw $nats.pid_path | str trim | into int
+	let pid = open --raw $nats.pid_path | into int
 	try { job kill $nats.job }
 	wait_for_exit $pid 'NATS did not stop'
 }

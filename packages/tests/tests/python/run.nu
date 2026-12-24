@@ -8,7 +8,7 @@ let path = artifact {
 }
 let output = tg run ($path | path join test.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'hello, world!'
+assert equal $output.stdout "hello, world!\n"
 
 let path = artifact {
     'test.tg.py': 'def default():
@@ -63,7 +63,7 @@ let checked = tg checkin ($path | path join main.tg.py)
 rm --recursive $path
 let output = tg run -A true -a hello -A '42' $checked trailing | complete
 success $output
-assert equal ($output.stdout | str trim) "checked-in Python\n17"
+assert equal $output.stdout "checked-in Python\n17\n"
 
 let package = artifact {
     'tangram.py': '
@@ -75,4 +75,4 @@ let package = artifact {
 }
 let output = tg run $package | complete
 success $output
-assert equal ($output.stdout | str trim) 'Python package'
+assert equal $output.stdout "Python package\n"

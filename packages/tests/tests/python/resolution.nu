@@ -31,7 +31,7 @@ let path = artifact {
 }
 let output = tg builtin python ($path | path join main.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'resolution completed'
+assert equal $output.stdout "resolution completed\n"
 
 let missing = artifact {'tangram.py': 'pass', 'main.tg.py': 'from . import missing'}
 let output = tg builtin python ($missing | path join main.tg.py) | complete
@@ -150,5 +150,5 @@ rm --recursive $namespace
 for module in ($checked | append $checked_entry) {
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '42'
+    assert equal $output.stdout "42\n"
 }

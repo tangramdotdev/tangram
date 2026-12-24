@@ -69,13 +69,13 @@ let path = artifact {
 }
 let output = tg builtin python --export default ($path | path join tangram.py) | complete
 success $output
-assert equal ($output.stdout | str trim) 'Python function commands completed'
+assert equal $output.stdout "Python function commands completed\n"
 let checked = tg checkin $path
 rm --recursive $path
 rm --recursive $package
 let output = tg run $checked | complete
 success $output
-assert equal ($output.stdout | str trim) 'Python function commands completed'
+assert equal $output.stdout "Python function commands completed\n"
 
 # Function commands and file entries must share their package initializer with its children.
 let path = artifact {

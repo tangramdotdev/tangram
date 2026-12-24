@@ -24,7 +24,7 @@ let run = {|script: string, ...args: string|
 
 let output = do $run 'type=$(stat -f -c %T /tmp) && test "$type" != tmpfs && echo ok'
 success $output "the sandbox should use a disk-backed writable filesystem"
-assert equal ($output.stdout | str trim) "ok"
+assert equal $output.stdout "ok\n"
 
 let output = do $run 'dd if=/dev/zero of=/tmp/full bs=1M count=32'
 failure $output "a write larger than the configured filesystem limit should fail"
@@ -40,4 +40,4 @@ success $output 'shared memory should remain tmpfs'
 # Network setup must complete before the child sends its filesystem descriptor.
 let output = do $run 'type=$(stat -f -c %T /tmp) && test "$type" != tmpfs && echo ok' '--network=true'
 success $output 'a networked sandbox should start with filesystem limits'
-assert equal ($output.stdout | str trim) 'ok'
+assert equal $output.stdout "ok\n"

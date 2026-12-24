@@ -10,4 +10,4 @@ let path = artifact {
 
 let id = tg checkin ($path | path join tangram.ts) | referent node
 let output = tg build $id
-assert equal ($output | str trim) ('tg.module({"kind":"typescript","referent":{"node":' + $id + '}})')
+assert equal $output ('tg.module({"kind":"typescript","referent":{"node":' + $id + '}})')

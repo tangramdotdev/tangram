@@ -10,10 +10,10 @@ let server = server spawn --root
 
 # Create a directory that only the user can read, in a directory that every user can search, and let every user search the user's directories above it.
 let directory = mktemp --directory
-let user = ^id -u | str trim
+let user = ^id -u
 mut ancestor = $directory | path dirname
 while $ancestor != '/' {
-	if (^stat -c '%u' $ancestor | str trim) == $user {
+	if (^stat -c '%u' $ancestor) == $user {
 		^chmod o+x $ancestor
 	}
 	$ancestor = $ancestor | path dirname

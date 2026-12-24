@@ -25,8 +25,8 @@ let path = artifact {
 		}
 	',
 }
-let write = tg build $'($path)#write' | str trim
-let read = tg build $'($path)#read' | str trim
+let write = tg build $'($path)#write'
+let read = tg build $'($path)#read'
 
 # Create a sandbox with a file, and stop it.
 def stopped_sandbox [write: string] {

@@ -39,7 +39,7 @@ export const child = async () => {
 ' | str replace 'COUNT' ($count | into string)
 let path = artifact { tangram.ts: $module }
 let watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
-let referent = tg --url $local.url build --remote --detach $path | str trim
+let referent = tg --url $local.url build --remote --detach $path
 let process = $referent | referent node
 success (tg --url $local.url wait $referent | complete) 'the build should finish'
 success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outcome.sync.finished $watch | complete) 'the runner should push the outcome'

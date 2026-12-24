@@ -40,7 +40,7 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=5) as con
     connection.sendall(b"ping")
     print(connection.recv(2).decode())' $port | complete
 success $output 'the published port should be reachable'
-assert equal ($output.stdout | str trim) 'ok'
+assert equal $output.stdout "ok\n"
 let output = tg wait $process | from json
 assert equal $output.exit 0
 tg sandbox destroy $sandbox

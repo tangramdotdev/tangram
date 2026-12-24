@@ -26,7 +26,7 @@ let script = '
 	exit 37
 '
 let process = tg spawn $'--sandbox=($sandbox)' --executable /bin/sh -- -ec $script | referent node
-assert equal (timeout 30s cat $ready | str trim) first
+assert equal (timeout 30s cat $ready) first
 rm ($directory | path join input)
 
 # Reattach and run another command in the idle sandbox without a new start.
@@ -34,9 +34,9 @@ rm ($directory | path join input)
 wait_for_exit --timeout 30sec $local.pid
 let local = server start $local
 let output = timeout 30s tg run $'--sandbox=($idle)' --executable /bin/sh -- -c 'echo idle'
-assert equal ($output | str trim) idle
+assert equal $output idle
 timeout 30s sh -c 'echo resumed > "$1"' _ $release
-assert equal (timeout 30s cat $ready | str trim) 'resumed second'
+assert equal (timeout 30s cat $ready) 'resumed second'
 
 # Write to the blocked shell while the runner is down, then collect its output and exit code.
 ^kill -USR1 $local.pid

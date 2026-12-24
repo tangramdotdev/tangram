@@ -10,7 +10,7 @@ let server = server spawn --now 2026-01-01T00:00:00Z --config {
 	vfs: false
 }
 let id = tg put 'tg.directory({ "hello.txt": "hello" })' | referent node
-let path = tg checkout $id | str trim
+let path = tg checkout $id
 
 # Put an untouched object whose removal shows that the cleaner has processed everything that expired with it.
 let sentinel = tg put 'tg.file("sentinel")' | referent node
@@ -21,7 +21,7 @@ let delete = checkpoint watch cleaning.object.delete --params { object: $sentine
 for _ in 1..2 {
 	advance_time $server 4sec
 	tg touch $id
-	let reused = tg checkout $id | str trim
+	let reused = tg checkout $id
 	assert equal $reused $path
 	tg index
 }

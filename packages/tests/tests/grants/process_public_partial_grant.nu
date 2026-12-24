@@ -23,5 +23,5 @@ let b2 = tg --token $alice.token build --detach --raw --public $path | complete
 success $b2 "--public must add missing permissions to a partially-public process without error."
 
 # Now Eve can read the output.
-let allowed = tg --token $eve.token cat $file | str trim
+let allowed = tg --token $eve.token cat $file
 assert ($allowed == "partialsecret") "Eve should read the output after --public completes the public read."

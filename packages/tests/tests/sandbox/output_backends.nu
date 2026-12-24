@@ -47,7 +47,7 @@ for kind in [builtin bubblewrap gvisor-systrap gvisor-kvm] {
 	let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 
 	# The output of a process in a sandbox with a ttl of zero has the files that the process wrote.
-	let command = tg build $'($path)#build' | str trim
+	let command = tg build $'($path)#build'
 	let output = tg run --sandbox ...$mounts $command | complete
 	success $output $"($kind): the process should succeed"
 	let checkout = mktemp --directory | path join checkout
@@ -57,8 +57,8 @@ for kind in [builtin bubblewrap gvisor-systrap gvisor-kvm] {
 	assert equal (ls -l ($checkout | path join link) | get 0.target) 'directory/file' $"($kind): the symlink should have the build's target"
 
 	# Run a process that leaves a writer in a sandbox that outlives it, let the writer write, and wait for it to finish.
-	let command = tg build $'($path)#write' | str trim
-	let release = tg build $'($path)#release' | str trim
+	let command = tg build $'($path)#write'
+	let release = tg build $'($path)#release'
 	let sandbox = tg sandbox create --wait --no-time-to-live --no-time-to-stop ...$mounts | referent node
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
 	success $output $"($kind): the writing process should succeed"
@@ -66,7 +66,7 @@ for kind in [builtin bubblewrap gvisor-systrap gvisor-kvm] {
 	success (tg run $'--sandbox=($sandbox)' $release | complete) $"($kind): the writer should finish"
 
 	# The artifact's contents are unchanged.
-	let checkout = tg checkout $id | str trim
+	let checkout = tg checkout $id
 	assert equal (open --raw ($checkout | path join file.txt)) "original\n" $"($kind): the artifact should be unchanged"
 	tg sandbox destroy $sandbox
 	server stop $local

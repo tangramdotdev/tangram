@@ -13,4 +13,4 @@ let xattrs = artifact (file --xattrs {
 
 let output = ^python $script_path $xattrs | complete
 success $output
-assert equal ($output.stdout | str trim) 'hello from the Python client' 'the Python client should receive the server health'
+assert equal $output.stdout "hello from the Python client\n" 'the Python client should receive the server health'

@@ -13,6 +13,6 @@ let directory = artifact {
 	b.tg.ts: 'import "./a.tg.ts";'
 }
 let path = $directory | path join a.tg.ts
-let reference = tg --token $alice.token checkin --no-lock --root $path | str trim
+let reference = tg --token $alice.token checkin --no-lock --root $path
 failure (tg --token $eve.token get $reference | complete)
 assert equal (reference-access $reference --token $alice.token) subtree "the pointer artifact reference should grant its subtree"

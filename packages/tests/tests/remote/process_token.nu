@@ -23,7 +23,7 @@ let path = artifact {
 }
 let parent = tg build --detach --raw $path | from json
 timeout 30s tg log --no-timeout --length 1 $parent.process | ignore
-let token = tg log $parent.process | str trim
+let token = tg log $parent.process
 
 # Listing remotes with a process token uses the creator's remotes.
 let remotes = tg --token $token remote list --all-columns | from json

@@ -8,7 +8,7 @@ let path = artifact {
 	README.md: 'Hello, World!'
 }
 
-let id = tg checkin $path | str trim
+let id = tg checkin $path
 let output = tg checkin --raw $path | from json
 assert equal $output.artifact $id
 assert equal $output.source { kind: path, path: ($path | path expand) }

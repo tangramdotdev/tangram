@@ -77,7 +77,7 @@ let module = tg checkin ($path | path join main.tg.py)
 rm --recursive $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # A child entry must initialize its package before executing, even through a cycle.
 let path = artifact {
@@ -96,7 +96,7 @@ let module = tg checkin ($path | path join child.tg.py)
 rm --recursive $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # A failed containing package must be retried before a declared child executes.
 let path = artifact {
@@ -132,4 +132,4 @@ let module = tg checkin ($path | path join main.tg.py)
 rm --recursive $path
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"

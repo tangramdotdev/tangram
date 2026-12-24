@@ -12,4 +12,4 @@ export default () => tg.build(child);',
 	hello.txt: 'hello',
 }
 cd $path
-assert equal (tg build --remote . | str trim) '"hello"'
+assert equal (tg build --remote .) '"hello"'

@@ -83,4 +83,4 @@ tg --url $remote.url --token $root_token checkpoint unwatch process.control.star
 let output = job recv --tag $build --timeout 60sec
 assert (not ($output.stderr | str contains "invalid owner")) "the forwarded child must not be owned by the shortcut process"
 success $output "the forwarded child spawn should succeed"
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"

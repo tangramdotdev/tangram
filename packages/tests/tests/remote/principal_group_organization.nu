@@ -44,7 +44,7 @@ let path = artifact {
 }
 let parent = tg --token $alice.token run --network=true --detach --raw --owner team $path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
-let token = tg --token $alice.token log $parent.process | str trim
+let token = tg --token $alice.token log $parent.process
 
 let process_remotes = tg --token $token remote list --all-columns | from json
 assert equal ($process_remotes | get name) [shared]

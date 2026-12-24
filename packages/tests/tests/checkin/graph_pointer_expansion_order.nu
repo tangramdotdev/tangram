@@ -29,7 +29,7 @@ let graph_module = r#'
 let graph_path = artifact {
 	tangram.ts: $graph_module
 }
-let graph = tg build $graph_path | str trim
+let graph = tg build $graph_path
 let pointer_module = r#'
 	export default function () {
 		const graph = tg.Graph.withId("<graph>");
@@ -39,7 +39,7 @@ let pointer_module = r#'
 let pointer_path = artifact {
 	tangram.ts: $pointer_module
 }
-let pointer = tg build $pointer_path | str trim
+let pointer = tg build $pointer_path
 tg tag -p dependency/1.0.0 $dependency
 tg tag -p pointer/1.0.0 $pointer
 tg index --database

@@ -38,9 +38,9 @@ for io in $transports {
 		'
 	}
 
-	let command = tg build $module | str trim
+	let command = tg build $module
 	let output = tg run --sandbox $command | complete
 	success $output 'the artifact executable and blob branches must be readable without a permission search'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	server stop $local
 }

@@ -16,11 +16,11 @@ tg --token $root_token grant $user object_subtree $wrapper | ignore
 tg --token $root_token index --database
 
 # Recover the dependency referent directly from a checkout, as a wrapper consumer would.
-let path = tg --token $root_token checkout $wrapper | str trim
+let path = tg --token $root_token checkout $wrapper
 let reference = xattr_read user.tangram.dependencies $path | from json | first
 assert equal $reference $library
 let local = server restart $local
-let path = tg --token $root_token checkout $wrapper | str trim
+let path = tg --token $root_token checkout $wrapper
 let reference = xattr_read user.tangram.dependencies $path | from json | first
 assert equal $reference $library
 assert equal (tg --token $bob.token cat $reference) 'library'

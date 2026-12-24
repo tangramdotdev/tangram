@@ -73,5 +73,5 @@ for graph in [false true] {
 	# The import succeeds after the command is indexed.
 	let output = job recv --tag $build --timeout 90sec
 	success $output 'a later import should retain command authorization'
-	assert equal ($output.stdout | str trim) '1'
+	assert equal $output.stdout "1\n"
 }

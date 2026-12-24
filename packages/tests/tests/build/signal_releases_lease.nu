@@ -30,7 +30,7 @@ tg checkpoint unwatch process.wait.attach $watch
 let process = $hit.params.process
 
 # Terminate the build, which exits without waiting for the process.
-let pid = open --raw $pid_path | str trim | into int
+let pid = open --raw $pid_path | into int
 kill --signal 15 $pid
 let output = job recv --tag $build --timeout 10sec
 assert equal $output.exit_code 143 "the build should exit with the code for the signal"

@@ -90,6 +90,6 @@ assert equal ($output.stdout | from json | get log | referent node) ($indexed.lo
 # Retained local runner state must consult the owner for the finished log too.
 let output = tg --url $runner.url --token $root_token get --remote $process | from json
 assert equal ($output.log | referent node) ($indexed.log | referent node)
-let log = tg --url $local_owner.url --token $root_token process log $process | str trim
+let log = tg --url $local_owner.url --token $root_token process log $process
 assert equal $log 'finished log'
 tg --url $runner.url --token $root_token checkpoint unwatch runner.process.control.linger.finished $retention_watch

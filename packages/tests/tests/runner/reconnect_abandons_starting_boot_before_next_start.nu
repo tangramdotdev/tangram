@@ -33,7 +33,7 @@ let module = '
 '
 let path = artifact { tangram.ts: $module }
 let id = checkin push $remote $path --token $root_token
-let command = tg --url $remote.url --token $root_token build $'($id)#append' | str trim
+let command = tg --url $remote.url --token $root_token build $'($id)#append'
 
 # Spawn the command in a new sandbox with a nonzero ttl, and hold the boot's task on the runner before it stores the boot's state, once the scheduler has handed the boot off to the runner and the runner has connected the boot's control stream.
 let take = checkpoint watch runner.sandbox.pool.take --url $runner.url

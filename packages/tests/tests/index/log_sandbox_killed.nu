@@ -18,7 +18,7 @@ let output = job recv --tag $spawn --timeout 10sec
 success $output
 let process = $output.stdout | from json | get process
 
-let log = timeout 30s tg log --no-timeout --length 6 $process | str trim
+let log = timeout 30s tg log --no-timeout --length 6 $process
 assert equal $log ready 'the process should produce a log before its sandbox is killed'
 
 kill --signal 9 $pid

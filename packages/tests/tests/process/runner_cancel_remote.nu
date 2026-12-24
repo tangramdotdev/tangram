@@ -22,7 +22,7 @@ let path = artifact {
 let id = checkin push $remote $path --token $root_token
 let spawned = tg --url $remote.url --token $root_token spawn --raw $id | from json
 let process = $spawned.process
-let log = timeout 30s tg --url $remote.url --token $root_token process log --no-timeout --length 6 $process | str trim
+let log = timeout 30s tg --url $remote.url --token $root_token process log --no-timeout --length 6 $process
 assert equal $log ready
 
 # A runner read confirms the state is present without changing its logical location.

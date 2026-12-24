@@ -17,7 +17,7 @@ let path = artifact {
 		}
 	',
 }
-let command = tg build $'($path)#hello' | str trim
+let command = tg build $'($path)#hello'
 
 # Fill the runner, so that the process waits in the queue.
 let filler = tg sandbox create --wait --cpu 1 | referent node

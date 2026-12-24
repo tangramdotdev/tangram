@@ -18,5 +18,5 @@ let path = artifact {
 }
 let output = tg build $path | complete
 success $output
-let nproc = tg read ($output.stdout | str trim) | str trim
+let nproc = tg read ($output.stdout | str trim)
 assert equal $nproc '2' 'nproc should report the requested CPU maximum'

@@ -21,5 +21,5 @@ let id = tg build (artifact {
 })
 
 let path = vfs root $server_path $id
-assert ((^readlink ($path | path join 'link') | str trim) == 'file.txt') 'unexpected link target'
+assert ((^readlink ($path | path join 'link')) == 'file.txt') 'unexpected link target'
 assert ((open --raw ($path | path join 'link')) == 'contents') 'unexpected contents through the link'

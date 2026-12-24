@@ -37,7 +37,7 @@ let started = tg --url $local.url build --remote --detach --raw $path | from jso
 let process = $started.process
 
 # Wait until the runner has written the log to the remote but the process is still running. The owner reads her own live log across servers.
-let log = timeout 30s tg --url $local.url log --no-timeout --length 9 $process | str trim
+let log = timeout 30s tg --url $local.url log --no-timeout --length 9 $process
 assert equal $log loghello "the runner should write the log to the remote before the process finishes"
 assert ((tg --url $remote.url --token $alice.token get $process | from json | get log?) == null) "the log must still be live."
 

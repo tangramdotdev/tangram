@@ -28,7 +28,7 @@ let runner = server spawn --name runner --config {
 
 # Store an executable command on the scheduler as a user.
 let alice = tg --url $remote.url login --raw --name alice | from json
-let architecture = (^uname -m | str trim | str replace arm64 aarch64)
+let architecture = (^uname -m | str replace arm64 aarch64)
 let operating_system = if $nu.os-info.name == 'macos' { 'darwin' } else { $nu.os-info.name }
 let host = $"($architecture)-($operating_system)"
 let contents = "#!/bin/sh\necho hello\n"
@@ -37,7 +37,7 @@ let blob = tg --url $remote.url --token $alice.token put $blob_value | referent 
 let file_value = ['tg.file({"contents":' $blob ',"executable":true})'] | str join
 let file = tg --url $remote.url --token $alice.token put $file_value | referent node
 let value = ['tg.command({"executable":{"artifact":' $file '},"host":' ($host | to json) '})'] | str join
-let command = tg --url $remote.url --token $alice.token put $value | referent node | str trim
+let command = tg --url $remote.url --token $alice.token put $value | referent node
 
 # Hold the process control header, and run the process with its stdout read by the client.
 let header_watch = tg --url $remote.url --token $root_token checkpoint watch process.control.header | from json | get watch

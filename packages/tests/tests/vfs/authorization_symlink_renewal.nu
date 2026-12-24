@@ -45,15 +45,15 @@ for io in $transports {
 		'
 	}
 
-	let first = tg build $module --arg-string nested | str trim
-	let second = tg build $module --arg-string 'nested/.' | str trim
+	let first = tg build $module --arg-string nested
+	let second = tg build $module --arg-string 'nested/.'
 	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $first | complete
 	success $output 'the first symlink must load the shared target'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	advance_time $local 6sec
 	let output = tg run $'--sandbox=($sandbox)' $second | complete
 	success $output 'the fresh symlink must refresh the cached target and graph descendants'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	server stop $local
 }

@@ -21,7 +21,7 @@ let path = artifact {
 	',
 }
 let mount = artifact {}
-let spin = tg build $'($path)#spin' | str trim
+let spin = tg build $'($path)#spin'
 
 # Fill the runner, so that the process waits in the queue, and signal it while it is queued, freeing the runner once the scheduler has replied that the queued process is not ready for the signal.
 let sandbox = tg sandbox create --wait --cpu 1 | referent node

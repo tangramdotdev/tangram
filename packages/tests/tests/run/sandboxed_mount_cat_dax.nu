@@ -18,7 +18,7 @@ for dax in [true false] {
 		runner: { backend: { kind: 'cloud-hypervisor', dax: $dax, kernel_path: $kernel_path } },
 	}
 
-	let mount = mktemp -d | str trim
+	let mount = mktemp -d
 	"hello from the mount\n" | save -f ($mount | path join "file")
 
 	let path = artifact {
@@ -31,6 +31,6 @@ for dax in [true false] {
 		',
 	}
 
-	let output = tg run --arg-string $mount $path | str trim
+	let output = tg run --arg-string $mount $path
 	assert equal $output "hello from the mount"
 }

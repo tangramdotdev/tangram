@@ -7,7 +7,7 @@ if $nu.os-info.name != 'linux' {
 if not ('/usr/bin/python3' | path exists) {
 	skip_test 'this test requires the host programs in /usr/bin'
 }
-if (^nproc | str trim | into int) < 2 {
+if (^nproc | into int) < 2 {
 	skip_test 'this test requires at least two CPUs'
 }
 
@@ -35,7 +35,7 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=5) as con
     connection.sendall(b"ping")
     print(connection.recv(5).decode())' $port | complete
 	success $output 'the sandbox should publish its port after failed warm configuration'
-	assert equal ($output.stdout | str trim) hello
+	assert equal $output.stdout "hello\n"
 	let output = tg wait $process | from json
 	assert equal $output.exit 0
 	tg sandbox destroy $sandbox
@@ -63,7 +63,7 @@ for backend in $backends {
 		let port = python3 -c 'import socket
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
-    print(listener.getsockname()[1])' | str trim
+    print(listener.getsockname()[1])'
 		let args = [--no-ttl --cpu 1 --memory 268435456 --storage-min 134217728 --storage 134217728 --hostname configured --network --port $'127.0.0.1:($port):8080' --mount $'($source):/target,ro'] | append $mounts
 
 		# Make the warm sandbox's resolv.conf a directory before configuration, so writing it fails after binding the published port and cold fallback can succeed.

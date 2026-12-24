@@ -8,7 +8,7 @@ if (^id -u | into int) == 0 {
 	skip_test 'this test requires a non-root caller'
 }
 
-let owner = $'(^id -u | str trim):(^id -g | str trim)'
+let owner = $'(^id -u):(^id -g)'
 let backends = [
 	{ kind: builtin, subordinate_ids: false }
 	({ kind: builtin } | merge (container_id_maps --root))
@@ -24,7 +24,7 @@ for backend in $backends {
 		let script = 'umask 077; printf "mounted\n" > /target/result'
 		let output = tg run --sandbox --mount $'($source):/target,rw' --executable /bin/sh -- -ec $script | complete
 		success $output 'the sandbox process should write to the directory owned by the caller'
-		assert equal (^stat -c '%u:%g' $result | str trim) $owner 'the caller should own the new file'
+		assert equal (^stat -c '%u:%g' $result) $owner 'the caller should own the new file'
 		assert equal (open --raw $result) "mounted\n" 'the caller should be able to read the private file'
 		"edited\n" | save --force $result
 

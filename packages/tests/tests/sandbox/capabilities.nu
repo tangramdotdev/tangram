@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Every Linux backend keeps podman's default capabilities for a root workload and drops them for other users.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
 if (which setfattr | is-empty) { skip_test 'setfattr is not installed' }
-let directory = mktemp -d | str trim
+let directory = mktemp -d
 for backend in [builtin bubblewrap gvisor] {
 	let options = match $backend {
 		builtin => [--as-pid-1],
@@ -30,5 +30,5 @@ for backend in [builtin bubblewrap gvisor] {
 	# A non-root workload has no capabilities.
 	let output = ^tangram sandbox run ...$arguments --uid 1000 --gid 1000 -- /bin/sh -ec 'grep CapEff /proc/self/status' | complete
 	success $output $"($backend): the non-root workload should succeed"
-	assert equal ($output.stdout | str trim) "CapEff:\t0000000000000000" $"($backend): the non-root workload should have no capabilities"
+	assert equal $output.stdout "CapEff:\t0000000000000000\n" $"($backend): the non-root workload should have no capabilities"
 }

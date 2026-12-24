@@ -14,7 +14,7 @@ tg --token $alice.token grant $bob.user.id write team
 let parent_path = artifact { tangram.ts: 'export default async () => { console.log(tg.process.env.TANGRAM_TOKEN); await tg.sleep(30); }' }
 let parent = tg --token $alice.token run --network=true --detach --raw --owner team $parent_path | from json
 timeout 30s tg --token $alice.token log --no-timeout --length 1 $parent.process | ignore
-let token = tg --token $alice.token log $parent.process | str trim
+let token = tg --token $alice.token log $parent.process
 
 let child_path = artifact { tangram.ts: 'export default async () => { await tg.sleep(30); }' }
 let child_object = tg --token $alice.token checkin $child_path | referent node

@@ -13,7 +13,7 @@ let path = artifact {
 }
 tg --url $remote.url build $"($path)#jq" | ignore
 tg --url $remote.url index
-let parent = tg --url $local.url build --detach $path | str trim
+let parent = tg --url $local.url build --detach $path
 let wrapper = tg --url $local.url wait $parent | from json | get output.value
 let child = tg --url $local.url process children $parent | from json | first
 assert $child.cached "jq should be a remote cache hit"

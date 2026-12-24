@@ -28,8 +28,8 @@ for command in [stop destroy] {
 		',
 	}
 	let id = checkin push $remote $path --token $root_token
-	let loop = tg --url $remote.url --token $root_token build $'($id)#loop' | str trim
-	let finish = tg --url $remote.url --token $root_token build $'($id)#exit' | str trim
+	let loop = tg --url $remote.url --token $root_token build $'($id)#loop'
+	let finish = tg --url $remote.url --token $root_token build $'($id)#exit'
 
 	# Create a sandbox, and spawn a process that keeps it started.
 	let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | referent node

@@ -31,8 +31,8 @@ let path = artifact {
 		}
 	',
 }
-let hello = tg build $'($path)#hello' | str trim
-let spin = tg build $'($path)#spin' | str trim
+let hello = tg build $'($path)#hello'
+let spin = tg build $'($path)#spin'
 
 # Fill the runner, so that the process waits in the queue.
 let sandbox = tg sandbox create --wait --cpu 1 | referent node

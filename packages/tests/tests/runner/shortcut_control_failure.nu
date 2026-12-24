@@ -76,14 +76,14 @@ for kind in [sandbox process] {
 	tg --url $runner.url checkpoint unwatch $checkpoint $control_watch
 	let output = job recv --tag $build --timeout 30sec
 	success $output "the parent should catch the rejected shortcut handshake"
-	assert equal ($output.stdout | str trim) '42'
+	assert equal $output.stdout "42\n"
 	tg --url $runner.url checkpoint unwatch runner.process.start $start_watch
 
 	# A scheduled build requires the sole CPU allocation, proving that the failed child released its borrow.
 	let followup = artifact { tangram.ts: 'export default () => 43' }
 	let output = timeout 30s tg --url $local.url build --remote $followup | complete
 	success $output "the runner should have capacity for a subsequent scheduled build"
-	assert equal ($output.stdout | str trim) '43'
+	assert equal $output.stdout "43\n"
 	server stop $local
 	server stop $runner
 	server stop $remote

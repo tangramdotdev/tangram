@@ -15,7 +15,7 @@ let path = artifact {
 		}
 	',
 }
-let command = tg build $'($path)#hello' | str trim
+let command = tg build $'($path)#hello'
 let sandbox = tg sandbox create | referent node
 let output = tg run $'--sandbox=($sandbox)' $command | complete
 success $output

@@ -6,8 +6,8 @@ if $nu.os-info.name != 'linux' {
 	return
 }
 
-let source = mktemp --directory | str trim
-let target = mktemp --directory | str trim
+let source = mktemp --directory
+let target = mktemp --directory
 let script = r#'
 	set -eu
 	mount --make-rprivate /

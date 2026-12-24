@@ -10,5 +10,5 @@ let directory = artifact {
 }
 let path = $directory | path join input
 failure (tg checkin --no-lock --root $path | complete) "the checkin should fail when the dependency is unavailable"
-let reference = tg checkin --no-lock --root --no-solve $path | str trim
+let reference = tg checkin --no-lock --root --no-solve $path
 assert equal (tg read $reference) 'missing' "the checkin should succeed without solving"

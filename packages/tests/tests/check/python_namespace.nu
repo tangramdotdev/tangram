@@ -52,7 +52,7 @@ for module in [$checked_file $checked_package $checked_entry] {
     success (tg check $module | complete)
     let output = tg run $module | complete
     success $output
-    assert equal ($output.stdout | str trim) '43'
+    assert equal $output.stdout "43\n"
 }
 
 # Namespace imports retain concrete types rather than silently becoming unknown.

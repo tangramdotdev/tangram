@@ -75,7 +75,7 @@ let output = job recv --tag $wait_job --timeout 10sec
 let output = $output | lines | window 2 | where {|pair| $pair.0 == 'event: outcome' } | last | get 1 | str substring 6.. | from json
 assert equal $output.exit 0
 assert equal $output.output.value ($output.output.value | referent node) "the output should be a bare file ID"
-let contents = tg --url $runner.url cat $output.output.value | str trim
+let contents = tg --url $runner.url cat $output.output.value
 assert equal $contents 'runner output'
 
 # The normal remote path still serves the process after completion is published.

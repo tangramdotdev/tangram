@@ -24,7 +24,7 @@ let path = artifact {
     }
 }
 success (tg check $path | complete)
-' value: str = "wrong"' | str trim | save --force ($path | path join package child.tg.py)
+'value: str = "wrong"' | save --force ($path | path join package child.tg.py)
 let output = tg check $path | complete
 failure $output
 assert ($output.stderr | str contains 'tangram.py:')

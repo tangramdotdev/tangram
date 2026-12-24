@@ -22,8 +22,7 @@ let output = tg run $path | complete
 success $output
 
 # Check that we can read just one chunk forwards
-let stdout = $output.stdout | str trim --right --char "\n"
-assert ($stdout == ([
+assert equal $output.stdout (([
 	"stdout aaaaaaaaaaaaaaaaaaaa",
 	"stdout bbbbbbbbbbbbbbbbbbbb",
 	"stdout cccccccccccccccccccc",
@@ -50,7 +49,7 @@ assert ($stdout == ([
 	"stdout xxxxxxxxxxxxxxxxxxxx",
 	"stdout yyyyyyyyyyyyyyyyyyyy",
 	"stdout zzzzzzzzzzzzzzzzzzzz",
-] | str join "\n"))
+] | str join "\n") + "\n")
 let stderr = $output.stderr
 snapshot --normalize-ids $stderr '
 	stderr aaaaaaaaaaaaaaaaaaaa

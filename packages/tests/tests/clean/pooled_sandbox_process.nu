@@ -49,4 +49,4 @@ success (timeout 30s sh -c 'echo resumed > "$1"' sh $resume | complete) 'the pro
 # The process finishes successfully with its output.
 let output = job recv --tag $run --timeout 30sec
 success $output 'the process should succeed'
-assert equal ($output.stdout | str trim) 'resumed kept'
+assert equal $output.stdout "resumed kept\n"

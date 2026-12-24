@@ -11,7 +11,7 @@ let path = artifact {
 	tangram.ts: 'export default () => tg.file("Hello, World!");'
 }
 tg --token $alice.token build $path | ignore
-let output = tg --token $alice.token build $path | str trim
+let output = tg --token $alice.token build $path
 assert equal (tg --token $alice.token read $output) 'Hello, World!'
 failure (tg --token $bob.token read $output | complete) 'another user cannot read the printed output'
 

@@ -30,6 +30,6 @@ let paths = [$own $shared] | each {|directory|
 	}
 } | flatten
 
-let user = ^id -u | str trim
+let user = ^id -u
 let owners = ^find ...$paths -exec stat -c '%u' '{}' ';' | lines | uniq
 assert equal $owners [$user] 'the user should own everything that the server checked out'

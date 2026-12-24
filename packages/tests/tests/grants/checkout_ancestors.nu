@@ -22,7 +22,7 @@ for mode in [internal external] {
 	let denied = tg --token $reader.token checkout $file ...$args | complete
 	failure $denied "The checkout should require a path to the file."
 	let reference = $'($file)?ancestors[0]=($dir)'
-	let output = tg --token $reader.token checkout $reference ...$args | str trim
+	let output = tg --token $reader.token checkout $reference ...$args
 	let checked_out = if $mode == external { $path } else { $output }
 	assert equal (open --raw $checked_out) "hinted"
 }

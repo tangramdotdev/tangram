@@ -6,8 +6,8 @@ let local = server spawn --config {
 	roles: [api indexer runner scheduler],
 }
 
-let a = mktemp --directory | str trim
-let b = mktemp --directory | str trim
+let a = mktemp --directory
+let b = mktemp --directory
 
 let path = artifact {
 	tangram.ts: '

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-let host = $'(^uname -m | str trim | str replace arm64 aarch64)-(if $nu.os-info.name == macos { 'darwin' } else { $nu.os-info.name })'
+let host = $'(^uname -m | str replace arm64 aarch64)-(if $nu.os-info.name == macos { 'darwin' } else { $nu.os-info.name })'
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
 	process: { spawn: { host: 'forwarder-default-must-not-be-used' } },

@@ -50,7 +50,7 @@ for firewall in [nft iptables] {
 	let served_b = serve $b b $mounts
 	let output = request $served_a.port
 	success $output 'the published port of the first server should be reachable'
-	assert equal ($output.stdout | str trim) a
+	assert equal $output.stdout "a\n"
 
 	# Kill the first server, then restart it in the same directory and publish a port from a new sandbox.
 	let pid = server_pid $a.directory
@@ -60,7 +60,7 @@ for firewall in [nft iptables] {
 	let restarted = serve $a restarted $mounts
 	let output = request $restarted.port
 	success $output 'the published port of the restarted server should be reachable'
-	assert equal ($output.stdout | str trim) restarted
+	assert equal $output.stdout "restarted\n"
 
 	# Check that the host can serve on the port that the killed server's sandbox published.
 	let output = python3 -c 'import socket, sys
@@ -74,12 +74,12 @@ with socket.socket() as listener:
             accepted.sendall(b"host")
         print(connection.recv(16).decode())' $served_a.port | complete
 	success $output 'the port of the killed server should be free on the host'
-	assert equal ($output.stdout | str trim) host
+	assert equal $output.stdout "host\n"
 
 	# Check that the other server's published port still reaches its sandbox.
 	let output = request $served_b.port
 	success $output 'the published port of the other server should remain reachable'
-	assert equal ($output.stdout | str trim) b
+	assert equal $output.stdout "b\n"
 
 	for entry in [[server sandbox]; [$a $restarted.sandbox] [$b $served_b.sandbox]] {
 		tg --url $entry.server.url sandbox destroy $entry.sandbox

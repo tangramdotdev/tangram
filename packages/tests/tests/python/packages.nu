@@ -19,12 +19,12 @@ let standalone = artifact {
 }
 let output = tg builtin python --export default ($standalone | path join main.tg.py) | complete
 success $output
-assert equal ($output.stdout | str trim) ''
+assert equal $output.stdout ""
 let checked = tg checkin ($standalone | path join main.tg.py)
 rm --recursive $standalone
 let output = tg run $checked | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # Namespace children share the existing parent, and relative imports cannot cross the root.
 let package = artifact {
@@ -58,17 +58,17 @@ let package = artifact {
 }
 let output = tg builtin python --export default ($package | path join tangram.py) | complete
 success $output
-assert equal ($output.stdout | str trim) ''
+assert equal $output.stdout ""
 let checked_file = tg checkin ($package | path join tangram.py)
 let checked = tg checkin $package
 rm --recursive $package
 let output = tg run $checked | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 let output = tg run $checked_file | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"
 
 # Recorded dependencies cannot grant a package parent outside its directory referent.
 let builder = artifact {
@@ -84,4 +84,4 @@ let builder = artifact {
 let module = tg run $builder
 let output = tg run $module | complete
 success $output
-assert equal ($output.stdout | str trim) '42'
+assert equal $output.stdout "42\n"

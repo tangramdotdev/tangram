@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # The Linux launch adapters preserve mounts, environment, stdio, and command status.
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
-let directory = mktemp -d | str trim
+let directory = mktemp -d
 let lower = $directory | path join lower
 mkdir $lower
 let source = $directory | path join input
@@ -20,7 +20,7 @@ for backend in [builtin bubblewrap] {
 	mkdir $upper $work
 	let output = "provided\n" | ^tangram sandbox run --backend $backend ...$runtime --unshare-all --as-pid-1 --uid 0 --gid 0 --overlay-src $lower --overlay $upper $work / ...(program_binds) --ro-bind $source /input --ro-bind $compiler_source /main.c --tmpfs /tmp --dev /dev --proc /proc --clearenv --setenv TEST value --setenv PATH ($env.PATH | str join (char esep)) -- /bin/sh -ec 'read line; test "$line" = provided; test "$TEST" = value; test "$(cat /input)" = input; test -r /proc/self/status; echo null > /dev/null; if (echo invalid > /input) 2>/dev/null; then exit 99; fi; echo output; echo error >&2; echo written > /result; if test -x /usr/bin/cc; then /usr/bin/cc /main.c -o /compiled; /compiled; fi; exit 7' | complete
 	assert ($output.exit_code == 7) $"($backend): ($output.stderr)"
-	assert equal ($output.stdout | str trim) output
-	assert equal ($output.stderr | str trim) error
+	assert equal $output.stdout "output\n"
+	assert equal $output.stderr "error\n"
 	assert equal (open --raw ($upper | path join result) | str trim) written
 }

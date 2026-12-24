@@ -13,7 +13,7 @@ let dependency_path = artifact {
 		}
 	'
 }
-let dependency = tg build $dependency_path | str trim
+let dependency = tg build $dependency_path
 let reference = $'($dependency)?get=module.tg.ts'
 let dependencies = [$reference] | to json
 let path = artifact (file --xattrs { "user.tangram.dependencies": $dependencies } input)

@@ -22,7 +22,7 @@ for operation in [availability metadata touch] {
 }
 
 # Forward the resolved path through both get endpoints and a file read.
-let resolved = tg --token $token resolve $'($root)?get=dir/file' | str trim
+let resolved = tg --token $token resolve $'($root)?get=dir/file'
 for command in [[get] [object get] [read]] {
 	let user = tg login --raw --name ($command | str join '-') | from json
 	tg --token $token grant $user.user.id object_subtree $root | ignore

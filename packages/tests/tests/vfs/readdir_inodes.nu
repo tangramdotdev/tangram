@@ -33,6 +33,6 @@ let path = vfs root $server_path $id
 
 let build_path = mktemp --directory
 "all:\n\t@echo $(words $(wildcard " + $path + "/*))\n" | save ($build_path | path join 'Makefile')
-let visible = ^make --no-print-directory -C $build_path | str trim | into int
+let visible = ^make --no-print-directory -C $build_path | into int
 
 assert ($visible == $count) $'expected make to see all ($count) entries, but it saw ($visible)'

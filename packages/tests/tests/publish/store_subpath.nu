@@ -37,7 +37,7 @@ let source = artifact {
 	}
 }
 let id = tg checkin $source | referent node
-let root = tg checkout $id | str trim
+let root = tg checkout $id
 let main = $root | path join packages main
 let main_id = tg checkin $main | referent node
 let dep_id = tg checkin ($root | path join packages dep) | referent node

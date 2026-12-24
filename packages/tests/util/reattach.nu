@@ -45,24 +45,24 @@ with open("/opt/tangram/store/"+sys.argv[1]+"/input","rb",buffering=0) as file:
     print("done")
 '
 	let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -a -c -a $script -A $input | referent node
-	assert equal (timeout 30s cat $ready | str trim) first
+	assert equal (timeout 30s cat $ready) first
 	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	let local = server start $local
-	assert equal (timeout 30s cat $ready | str trim) second
+	assert equal (timeout 30s cat $ready) second
 	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	# With passthrough the already open file remains readable without a runner.
 	if $root {
-		assert equal (timeout 30s cat $ready | str trim) last
+		assert equal (timeout 30s cat $ready) last
 	}
 	let local = server start $local
 	if not $root {
-		assert equal (timeout 30s cat $ready | str trim) last
+		assert equal (timeout 30s cat $ready) last
 	}
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	assert equal (timeout 30s tg wait $process | from json | get exit) 0
-	assert equal (tg log $process | str trim) done
+	assert equal (tg log $process) done
 	tg sandbox destroy --wait $sandbox
 }
 
@@ -91,7 +91,7 @@ with socket.create_server(("0.0.0.0",8080)) as listener:
                 other.sendall(other.recv(1))
 '
 	let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -- -c $script | referent node
-	assert equal (timeout 30s tg log --no-timeout --length 6 $process | str trim) ready
+	assert equal (timeout 30s tg log --no-timeout --length 6 $process) ready
 	let port = tg sandbox get $sandbox | from json | get network.ports.0 | split row ':' | get 1
 	let job = job spawn {
 		let id = job id
@@ -114,18 +114,18 @@ with socket.create_connection(target, timeout=10) as connection:
 '
 		timeout 90s python3 -c $client $port $ready $release | complete | job send --tag $id 0
 	}
-	assert equal (timeout 30s cat $ready | str trim) '0'
+	assert equal (timeout 30s cat $ready) '0'
 	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
-	assert equal (timeout 30s cat $ready | str trim) '1'
+	assert equal (timeout 30s cat $ready) '1'
 	let local = server start $local
 	let other = tg sandbox create --wait --no-ttl --network --port 127.0.0.1::8080 | referent node
 	timeout 30s sh -c 'echo go > "$1"' _ $release
-	assert equal (timeout 30s cat $ready | str trim) '2'
+	assert equal (timeout 30s cat $ready) '2'
 	restart $local $root
 	let local = server start $local
 	timeout 30s sh -c 'echo go > "$1"' _ $release
-	assert equal (timeout 30s cat $ready | str trim) '3'
+	assert equal (timeout 30s cat $ready) '3'
 	success (job recv --tag $job --timeout 30sec)
 	assert equal (timeout 30s tg wait $process | from json | get exit) 0
 	tg sandbox destroy --wait $sandbox

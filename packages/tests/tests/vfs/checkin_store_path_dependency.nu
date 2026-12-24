@@ -36,7 +36,7 @@ for io in $transports {
 
 	let output = tg build $path | complete
 	success $output $'the process should check in the symlink target it read over ($io) with permission searches disabled'
-	let reference = tg read ($output.stdout | str trim) | str trim
-	assert equal (tg read $reference | str trim) 'hello'
+	let reference = tg read ($output.stdout | str trim)
+	assert equal (tg read $reference) 'hello'
 	server stop $local
 }

@@ -48,14 +48,14 @@ for io in $transports {
 		'
 	}
 
-	let command = tg build $module | str trim
+	let command = tg build $module
 	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
 	success $output 'the process must read the artifacts through the VFS with permission searches disabled'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	advance_time $local 6sec
 	let output = tg run $'--sandbox=($sandbox)' $command | complete
 	success $output 'renewed permissions must authorize cached graph descendants'
-	assert equal ($output.stdout | str trim) 'ok'
+	assert equal $output.stdout "ok\n"
 	server stop $local
 }

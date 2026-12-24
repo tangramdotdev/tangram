@@ -7,7 +7,7 @@ let local = server spawn --name local --config {
 }
 let directory = tg --url $remote.url put 'tg.directory({ "file": tg.file("hello") })' | referent node
 let bytes = tg --url $remote.url get --bytes $directory
-let local_directory = $bytes | tg put --bytes --kind dir | str trim
+let local_directory = $bytes | tg put --bytes --kind dir
 assert equal $local_directory $directory
 
 failure (tg get --local --depth 2 $directory | complete)

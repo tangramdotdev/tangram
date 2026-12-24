@@ -50,5 +50,5 @@ tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.objec
 tg --url $remote.url --token $root_token checkpoint unwatch sync.service.request $graph_watch
 let output = job recv --tag $build --timeout 10sec
 success $output 'the sync should authorize the build without waiting for indexing'
-assert equal ($output.stdout | str trim) '1'
+assert equal $output.stdout "1\n"
 tg --url $remote.url --token $root_token checkpoint unwatch verification.index.wait $watch

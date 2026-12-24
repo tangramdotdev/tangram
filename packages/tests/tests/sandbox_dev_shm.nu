@@ -7,8 +7,8 @@ if $nu.os-info.name != 'linux' {
 }
 
 let directory = mktemp --directory
-let uid = ^id -u | str trim
-let gid = ^id -g | str trim
+let uid = ^id -u
+let gid = ^id -g
 let script = $'tangram --directory "($directory)" --no-remotes server start; tangram --directory "($directory)" server stop'
 let output = tg sandbox run --backend builtin --bind / / --dev /dev --gid $gid --uid $uid --unshare-all -- /bin/sh -ec $script | complete
 

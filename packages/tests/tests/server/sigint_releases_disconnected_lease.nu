@@ -34,4 +34,4 @@ failure (job recv --tag $build --timeout 30sec)
 checkpoint unwatch $shutdown
 let output = ^tangram_tests_supervisor wait --directory $local.supervisor --timeout 10 | complete
 success $output 'the server must shut down after the build disconnects'
-assert equal ($output.stdout | str trim | into int) 0 'the server must exit successfully'
+assert equal ($output.stdout | into int) 0 'the server must exit successfully'

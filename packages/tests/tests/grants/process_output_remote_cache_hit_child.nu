@@ -32,4 +32,4 @@ let children = tg --url $local.url process children $process | from json
 assert equal ($children | length) 1 "the build should have spawned the dependency."
 assert ($children | first | get cached) "the dependency should be a remote cache hit."
 assert equal $result.exit 0 "a process should be able to return a child of its cache-hit child's output."
-assert equal (tg --url $local.url cat $result.output.value | str trim) "hello" "the returned file should hold the child's contents."
+assert equal (tg --url $local.url cat $result.output.value) "hello" "the returned file should hold the child's contents."

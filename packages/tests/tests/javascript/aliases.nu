@@ -13,5 +13,5 @@ let module = tg run $path
 for language in [javascript js] {
     let output = tg builtin $language --export default $module | complete
     success $output
-    assert equal ($output.stdout | str trim) 'javascript alias'
+    assert equal $output.stdout "javascript alias\n"
 }

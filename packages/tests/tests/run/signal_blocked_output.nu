@@ -27,7 +27,7 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 	let process = $hit.params.process
 
 	# Terminate tg run, which forwards the signal, and wait for the process to finish.
-	let pid = open --raw $pid_path | str trim | into int
+	let pid = open --raw $pid_path | into int
 	kill --signal 15 $pid
 	let outcome = tg wait $process | from json
 	assert equal $outcome.exit 143 'the process should be terminated by the forwarded signal'
@@ -43,5 +43,5 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 	}
 	assert ($result != null) 'tg run should exit'
 	assert ($result.exit_code in [-15 143]) 'tg run should be terminated by the signal or exit with the code of the process'
-	kill (open --raw $reader_path | str trim | into int)
+	kill (open --raw $reader_path | into int)
 }

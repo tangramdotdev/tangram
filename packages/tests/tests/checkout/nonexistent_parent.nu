@@ -7,7 +7,7 @@ let local = server spawn
 let artifact = artifact {
 	tangram.ts: 'export default function () { return tg.file("Hello, World!"); }',
 }
-let id = tg build $artifact | str trim
+let id = tg build $artifact
 
 let dir = mktemp --directory
 let path = $dir | path join "nope" "child"

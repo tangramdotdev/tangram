@@ -16,5 +16,5 @@ sleep 2sec
 let local = server start $local
 timeout 30s tg sandbox status $sandbox --until stopped | ignore
 tg sandbox start --wait $sandbox
-assert equal (tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo restarted' | str trim) restarted
+assert equal (tg run $'--sandbox=($sandbox)' --executable /bin/sh -- -c 'echo restarted') restarted
 tg sandbox destroy --wait $sandbox
