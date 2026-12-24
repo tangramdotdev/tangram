@@ -2,6 +2,7 @@ use {
 	crate::{Cli, Config, config::Telemetry as TelemetryConfig},
 	opentelemetry as otel, opentelemetry_otlp as otel_otlp, opentelemetry_sdk as otel_sdk,
 	otel_otlp::{WithExportConfig as _, WithTonicConfig as _},
+	std::time::Duration,
 };
 
 pub struct Telemetry {
@@ -80,15 +81,36 @@ impl Telemetry {
 		}
 	}
 
-	pub fn shutdown(&self) {
+	pub async fn shutdown(self) {
+		// Keep polling exporter I/O on the CLI runtime. A dedicated thread lets us
+		// stop waiting even if the metrics SDK ignores its shutdown timeout.
+		let (sender, receiver) = tokio::sync::oneshot::channel();
+		let result = std::thread::Builder::new().spawn(move || {
+			self.shutdown_blocking();
+			let _ = sender.send(());
+		});
+		if let Err(error) = result {
+			tracing::trace!(?error, "failed to start telemetry shutdown");
+			return;
+		}
+		match tokio::time::timeout(Duration::from_millis(500), receiver).await {
+			Ok(Ok(())) => (),
+			Ok(Err(error)) => {
+				tracing::trace!(?error, "telemetry shutdown thread exited unexpectedly")
+			},
+			Err(_) => tracing::trace!("timed out shutting down telemetry"),
+		}
+	}
+
+	fn shutdown_blocking(self) {
 		if let Err(error) = self.tracer_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown tracer provider");
+			tracing::trace!(?error, "failed to shut down tracer provider");
 		}
 		if let Err(error) = self.meter_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown meter provider");
+			tracing::trace!(?error, "failed to shut down meter provider");
 		}
 		if let Err(error) = self.logger_provider.shutdown() {
-			tracing::trace!(?error, "failed to shutdown logger provider");
+			tracing::trace!(?error, "failed to shut down logger provider");
 		}
 	}
 }
