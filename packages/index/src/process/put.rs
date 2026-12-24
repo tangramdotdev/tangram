@@ -319,11 +319,7 @@ impl Arg {
 			metadata.merge(&existing.metadata);
 		}
 
-		// Take the data without its children.
 		let mut data = arg.data.clone();
-		if let Some(data) = &mut data {
-			data.children = None;
-		}
 
 		// Record the process as failed if the end of its boot applies to the write, with the write's data even if it would not supersede the record's, because the failure ends an unfinished record. The failed record carries the end's number.
 		let mut sequence = sequence;
@@ -516,10 +512,8 @@ impl Arg {
 		}
 
 		if let (Some(data), Some(existing)) = (&self.data, existing_data) {
-			let mut data = data.clone().without_location();
-			data.children = None;
-			let mut existing = existing.clone().without_location();
-			existing.children = None;
+			let data = data.clone().without_location();
+			let existing = existing.clone().without_location();
 			let data = serde_json::to_value(data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
 			let existing = serde_json::to_value(existing)
@@ -683,7 +677,6 @@ fn fail(mut data: tg::process::Data, end: &crate::sandbox::End) -> tg::process::
 	});
 	data.cacheable = false;
 	data.checksum.actual = None;
-	data.children = None;
 	data.exit = Some(1);
 	data.finished_at = Some(end.at);
 	data.log = None;
@@ -703,7 +696,6 @@ fn complete(data: &tg::process::Data, write: &tg::process::Data) -> Option<tg::p
 		return None;
 	}
 	let mut data = data.clone();
-	data.children = None;
 	data.started_at = Some(started_at);
 	Some(data)
 }

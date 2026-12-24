@@ -22,7 +22,6 @@ for kind in [object process] {
 	} else {
 		let process = 'pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 		let data = {
-			children: [],
 			command: 'cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0',
 			created_at: 0,
 			finished_at: 0,
@@ -32,7 +31,7 @@ for kind in [object process] {
 			sandbox: 'sbx_00041061050r3gg28a1c60t3gf20',
 			status: finished,
 		}
-		tg --url $local.url --token $root_token process put ($data | to json)
+		tg --url $local.url --token $root_token process put --children '[]' ($data | to json)
 		$process
 	}
 	let blocker = tg --url $local.url --token $root_token put 'tg.blob("later")' | referent node

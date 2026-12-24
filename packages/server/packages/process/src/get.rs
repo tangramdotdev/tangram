@@ -169,7 +169,7 @@ impl Component {
 		if !authorization.permissions.contains(permission) {
 			return Ok(None);
 		}
-		let Some(data) = runner.processes.get(id).map(|process| process.data()) else {
+		let Some(data) = runner.processes.get(id).map(|process| process.data.clone()) else {
 			return Ok(None);
 		};
 
@@ -337,18 +337,6 @@ impl Component {
 		let Some(mut output) = output else {
 			return Ok(None);
 		};
-		if output.data.status.is_finished()
-			&& output.data.children.is_none()
-			&& session
-				.server
-				.index
-				.try_get_process_children_count(id)
-				.await?
-				.is_some()
-		{
-			self.set_process_children_from_index(session, id, true, &mut output.data)
-				.await?;
-		}
 		let permissions = authorization.permissions;
 		let tg::authorization::permission::Set::Process(set) = permissions else {
 			unreachable!()
@@ -415,38 +403,6 @@ impl Component {
 			.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
 
 		Ok(output)
-	}
-
-	pub async fn set_process_children_from_index(
-		&self,
-		session: &Session,
-		id: &tg::process::Id,
-		children_set: bool,
-		data: &mut tg::process::Data,
-	) -> tg::Result<()> {
-		if !children_set || data.children.is_some() {
-			return Ok(());
-		}
-		let mut children = Vec::new();
-		let mut position = 0;
-		let length = 256;
-		loop {
-			let output = session
-				.server
-				.index
-				.try_get_process_children(id, std::io::SeekFrom::Start(position), length)
-				.await?
-				.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
-			let output_length = u64::try_from(output.len()).unwrap();
-			children.extend(output);
-			if output_length < length {
-				break;
-			}
-			position += output_length;
-		}
-		data.children = Some(children);
-
-		Ok(())
 	}
 
 	pub(crate) async fn try_get_process_local_inner(
@@ -720,12 +676,7 @@ impl Component {
 			return Ok(None);
 		};
 		Self::cache_remote_process_permissions(session, &mut output, true).await;
-		output.location = Some(location.clone());
-		session
-			.server
-			.components
-			.authorization
-			.update_process_children_locations(&mut output.data, &location);
+		output.location = Some(location);
 		Ok(Some(output))
 	}
 
@@ -808,27 +759,23 @@ impl Component {
 	async fn cache_process_remote_task(
 		&self,
 		session: &Session,
-		mut data: tg::process::Data,
+		data: tg::process::Data,
 		location: Option<tg::location::Arg>,
 	) -> tg::Result<()> {
-		let children = if let Some(children) = data.children.take() {
-			children
-		} else {
-			let arg = tg::process::children::get::Arg {
-				location: location.clone(),
-				..Default::default()
-			};
-			session
-				.try_get_process_children(&data.id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("expected the process to exist"))?
-				.map_ok(|chunk| stream::iter(chunk.data).map(Ok::<_, tg::Error>))
-				.try_flatten()
-				.try_collect()
-				.await?
+		let arg = tg::process::children::get::Arg {
+			location: location.clone(),
+			..Default::default()
 		};
-		data.children = Some(children);
+		let children = session
+			.try_get_process_children(&data.id, arg)
+			.await?
+			.ok_or_else(|| tg::error!("expected the process to exist"))?
+			.map_ok(|chunk| stream::iter(chunk.data).map(Ok::<_, tg::Error>))
+			.try_flatten()
+			.try_collect()
+			.await?;
 		let arg = tg::process::put::Arg {
+			children: Some(children),
 			data,
 			location: None,
 			public: false,
@@ -894,12 +841,7 @@ impl Component {
 			name: remote.name.clone(),
 			region,
 		});
-		output.location = Some(location.clone());
-		session
-			.server
-			.components
-			.authorization
-			.update_process_children_locations(&mut output.data, &location);
+		output.location = Some(location);
 		Ok(Some(output))
 	}
 
@@ -919,7 +861,6 @@ impl Component {
 		session
 			.cache_permissions(cache::Arg::new(output.data.id.clone(), permissions))
 			.await;
-		Self::cache_process_children(session, output).await;
 	}
 
 	pub(crate) async fn try_get_process_request(
@@ -947,28 +888,13 @@ impl Component {
 		let arg = arg.unwrap_or_default();
 
 		// Get the process.
-		let location = arg.location.clone();
-		let Some(mut output) = self.try_get_process(session, &id, arg).boxed().await? else {
+		let Some(output) = self.try_get_process(session, &id, arg).boxed().await? else {
 			return Ok(http::Response::builder()
 				.status(http::StatusCode::NOT_FOUND)
 				.empty()
 				.unwrap()
 				.boxed_body());
 		};
-		if output.data.status.is_finished() && output.data.children.is_none() {
-			let arg = tg::process::children::get::Arg {
-				location,
-				..Default::default()
-			};
-			if let Some(stream) = session.try_get_process_children(&id, arg).await? {
-				let children = stream
-					.map_ok(|chunk| stream::iter(chunk.data).map(Ok::<_, tg::Error>))
-					.try_flatten()
-					.try_collect()
-					.await?;
-				output.data.children = Some(children);
-			}
-		}
 
 		// Create the response.
 		let (content_type, body) = match accept

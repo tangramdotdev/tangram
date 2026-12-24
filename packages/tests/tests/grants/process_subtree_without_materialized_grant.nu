@@ -17,19 +17,12 @@ let process_data = {
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-let child_data = $process_data | merge { children: [], id: $child }
-let parent_data = $process_data | merge {
-	id: $parent,
-	children: [
-		{
-			cached: false,
-			process: { node: $child },
-		},
-	],
-}
+let child_data = $process_data | insert id $child
+let parent_data = $process_data | insert id $parent
+let children = [{ process: { node: $child } }]
 
-tg --token $alice.token process put ($child_data | to json)
-tg --token $alice.token process put ($parent_data | to json)
+tg --token $alice.token process put --children '[]' ($child_data | to json)
+tg --token $alice.token process put --children ($children | to json) ($parent_data | to json)
 
 # These explicit grants prove process_subtree access to the parent.
 tg --token $alice.token grant $eve.user.id process_node $parent | ignore
@@ -43,8 +36,8 @@ assert equal $metadata.subtree.count 2 "the initial grants should confer subtree
 tg --token $alice.token clean
 
 # Restore the graph without changing its grants.
-tg --token $alice.token process put ($child_data | to json)
-tg --token $alice.token process put ($parent_data | to json)
+tg --token $alice.token process put --children '[]' ($child_data | to json)
+tg --token $alice.token process put --children ($children | to json) ($parent_data | to json)
 tg --token $alice.token index
 
 let metadata = tg --token $eve.token metadata $parent | from json

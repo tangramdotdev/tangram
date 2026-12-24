@@ -619,6 +619,10 @@ pub struct PutNodeProcessMessage {
 	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
+	pub children: Option<Vec<tg::process::data::Child>>,
+
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
 

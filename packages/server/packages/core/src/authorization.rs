@@ -37,12 +37,6 @@ pub trait Component: crate::Component {
 		child: &'a mut tg::process::data::Child,
 		location: &'a tg::Location,
 	);
-
-	fn update_process_children_locations<'a>(
-		&'a self,
-		data: &'a mut tg::process::Data,
-		location: &'a tg::Location,
-	);
 }
 
 pub trait IntoResource {

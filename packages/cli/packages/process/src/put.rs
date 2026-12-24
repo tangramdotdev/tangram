@@ -6,6 +6,10 @@ use {
 /// Put a process.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
+	/// The process children as a JSON array. Omit to leave them unknown or pass [] for a leaf.
+	#[usage(long)]
+	pub children: Option<String>,
+
 	/// The process data as JSON. Defaults to stdin.
 	pub data: Option<String>,
 
@@ -38,8 +42,15 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	};
 	let data: tg::process::Data = serde_json::from_str(&data)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
+	let children = args
+		.children
+		.as_deref()
+		.map(serde_json::from_str)
+		.transpose()
+		.map_err(|error| tg::error!(!error, "failed to deserialize the process children"))?;
 	let id = data.id.clone();
 	let arg = tg::process::put::Arg {
+		children,
 		data,
 		location: args.location.get(),
 		public: args.public,

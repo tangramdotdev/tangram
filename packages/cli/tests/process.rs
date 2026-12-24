@@ -197,7 +197,6 @@ async fn finished_parent_child() -> tg::Result<()> {
 	assert!(matches!(data.status, tg::process::Status::Finished));
 
 	// Start a shortcut child of the finished parent, which is the child's creator, as the root, which is not asked to prove the parent.
-	data.children = None;
 	data.error = None;
 	data.exit = None;
 	data.finished_at = None;
@@ -267,7 +266,6 @@ async fn shortcut_start_requires_parent_creator() -> tg::Result<()> {
 	let mut data = server
 		.get::<tg::process::Data>(Some(&alice.token), &parent_string)
 		.await?;
-	data.children = None;
 	data.error = None;
 	data.exit = None;
 	data.finished_at = None;

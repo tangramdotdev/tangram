@@ -28,7 +28,7 @@ impl Component {
 			sequence: arg.sequence,
 			store_data: true,
 		};
-		self.put_finished_process_local(session, id, arg.data, options)
+		self.put_finished_process_local(session, id, arg.data, arg.children, options)
 			.await?;
 		self.expire_process_log_cache(session, id, &data).await?;
 

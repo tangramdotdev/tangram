@@ -23,7 +23,7 @@ tg --url $local_source.url wait $process
 tg --url $local_source.url push --process-children $process
 tg --url $remote.url wait $process
 tg --url $remote.url tag -p tree/1.0.0 $process
-let child = tg --url $remote.url get $process | from json | get children | first | get process.node
+let child = tg --url $remote.url process children $process | from json | get 0.id
 
 tg pull --group-children --process-children tree
 

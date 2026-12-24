@@ -701,12 +701,15 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		let log = store("log", id != &other).await?;
 		let output = store("output", id == &parent).await?;
 		let children = if id == &parent {
-			vec![serde_json::json!({"process": {"node": child}})]
+			vec![tg::process::data::Child {
+				cached: false,
+				location: None,
+				process: tg::Named::new(child.clone(), tg::Name::default()),
+			}]
 		} else {
 			Vec::new()
 		};
 		let mut data: tg::process::Data = serde_json::from_value(serde_json::json!({
-			"children": children,
 			"command": tg::command::Id::new(b"unused"),
 			"created_at": 0,
 			"finished_at": 0,
@@ -719,6 +722,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		let output = tg::value::Data::Object(output.into());
 		data.output = Some(output);
 		let arg = tg::process::put::Arg {
+			children: Some(children),
 			data,
 			location: None,
 			public: false,

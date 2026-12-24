@@ -53,6 +53,11 @@ let process = tg --url $local.url build --detach --remote $path | referent node
 # Hold the first child's finish so that the parent keeps running while its indexed children list is incomplete.
 tg --url $runner.url checkpoint wait --timeout 30s runner.process.finish $finish_watch | ignore
 
+# A running process exposes its children only through the children stream.
+let data = tg --url $local.url process get --raw $process | from json | get data
+assert equal $data.status started
+assert not ('children' in $data)
+
 # Start a paginated stream that must receive the later children from the runner.
 let response_watch = (
 	tg --url $remote.url --token $root_token checkpoint watch process.control.response.publish --params '{"kind":"get_children"}'

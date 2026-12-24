@@ -22,7 +22,6 @@ failure $denied "Eve should not read Alice's error object before the exploit."
 # Eve puts a process whose error names Alice's private error object.
 let eve_process = "pcs_00081061050r3gg28a1c60t3gf20"
 let process_data = {
-	children: [],
 	command: "cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0",
 	created_at: 0,
 	error: $alice_error,
@@ -32,7 +31,7 @@ let process_data = {
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-tg --token $eve.token process put ($process_data | to json)
+tg --token $eve.token process put --children '[]' ($process_data | to json)
 tg --token $eve.token index
 
 # Eve must not gain read access to Alice's error object by naming it as her process's error.

@@ -32,18 +32,3 @@ pub struct State {
 	pub process: Option<tangram_sandbox::Process>,
 	pub stopper: tangram_futures::task::Stopper,
 }
-
-impl State {
-	#[must_use]
-	pub fn data(&self) -> tg::process::Data {
-		let mut data = self.data.clone();
-		data.children = Some(
-			self.children
-				.values()
-				.map(|child| child.data.clone())
-				.collect(),
-		);
-
-		data
-	}
-}

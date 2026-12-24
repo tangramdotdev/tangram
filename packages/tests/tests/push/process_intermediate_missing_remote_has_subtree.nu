@@ -59,28 +59,28 @@ def test [...args] {
 	let module_a_id = (command module-input $process_a_data.command)
 	let output_a_id = $process_a_data.output.value
 	let log_a_id = $process_a_data.log
-	let children_a = $process_a_data.children
+	let children_a = tg --url $local_source.url process children $process_a_id | from json
 
 	# Get process B (first child of A).
-	let process_b_id = $children_a | get 0 | get process.node
+	let process_b_id = $children_a | get 0.id
 	tg --url $local_source.url index
 	let process_b_data = tg --url $local_source.url get $process_b_id | from json
 	let module_b_id = (command module-input $process_b_data.command)
 	let output_b_id = $process_b_data.output.value
 	let log_b_id = $process_b_data.log
-	let children_b = $process_b_data.children
+	let children_b = tg --url $local_source.url process children $process_b_id | from json
 
 	# Get process C (first child of B).
-	let process_c_id = $children_b | get 0 | get process.node
+	let process_c_id = $children_b | get 0.id
 	tg --url $local_source.url index
 	let process_c_data = tg --url $local_source.url get $process_c_id | from json
 	let module_c_id = (command module-input $process_c_data.command)
 	let output_c_id = $process_c_data.output.value
 	let log_c_id = $process_c_data.log
-	let children_c = $process_c_data.children
+	let children_c = tg --url $local_source.url process children $process_c_id | from json
 
 	# Get process D (first child of C).
-	let process_d_id = $children_c | get 0 | get process.node
+	let process_d_id = $children_c | get 0.id
 	tg --url $local_source.url index
 	let process_d_data = tg --url $local_source.url get $process_d_id | from json
 	let module_d_id = (command module-input $process_d_data.command)
@@ -93,7 +93,7 @@ def test [...args] {
 	let blob_d_id = $output_d_children | get 0
 
 	# Put process A to the local server (local has A).
-	tg --url $local_source.url get $process_a_id | tg --url $local.url put --kind process
+	copy-process $local_source.url $local.url $process_a_id
 
 	# Push module A and its descendants to the local server.
 	tg --url $local_source.url push $module_a_id --remote=fixture-local
@@ -108,7 +108,7 @@ def test [...args] {
 	# Local does NOT have process B (the intermediate process is missing locally).
 
 	# Put process B, C, and D to the remote server (remote has everything from B downward).
-	tg --url $local_source.url get $process_b_id | tg --url $remote.url put --kind process
+	copy-process $local_source.url $remote.url $process_b_id
 
 	# Push module B and its descendants to the remote server.
 	tg --url $local_source.url push $module_b_id --remote=fixture-remote
@@ -117,8 +117,8 @@ def test [...args] {
 	tg --url $local_source.url get --bytes $output_b_id | tg --url $remote.url put --bytes --kind fil | referent node
 
 	# Put process C and D to the remote server.
-	tg --url $local_source.url get $process_c_id | tg --url $remote.url put --kind process
-	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --kind process
+	copy-process $local_source.url $remote.url $process_c_id
+	tg --url $local_source.url get $process_d_id | tg --url $remote.url put --kind process --children '[]'
 
 	# Push modules C and D and their descendants to the remote server.
 	tg --url $local_source.url push $module_c_id --remote=fixture-remote

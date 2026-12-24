@@ -27,7 +27,7 @@ pub(crate) struct Detached {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(crate) struct Process {
-	pub(crate) children: std::collections::BTreeMap<tg::process::Id, Child>,
+	pub(crate) children: Vec<Child>,
 	pub(crate) data: tg::process::Data,
 	pub(crate) index: u64,
 	pub(crate) leases: std::collections::BTreeSet<tg::process::Lease>,
@@ -40,6 +40,7 @@ pub(crate) struct Process {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(crate) struct Child {
+	pub(crate) data: tg::process::data::Child,
 	pub(crate) lease: Option<tg::process::Lease>,
 	pub(crate) location: Option<tg::location::Arg>,
 }
@@ -215,16 +216,14 @@ impl Component {
 				request.open.clear();
 				let children = process
 					.children
-					.iter()
-					.map(|(id, child)| {
-						let child = Child {
-							lease: child.lease,
-							location: child.location.clone(),
-						};
-						(id.clone(), child)
+					.values()
+					.map(|child| Child {
+						data: child.data.clone(),
+						lease: child.lease,
+						location: child.location.clone(),
 					})
 					.collect();
-				let data = process.data();
+				let data = process.data.clone();
 				let leases = process.leases.clone();
 				processes.push(Process {
 					children,

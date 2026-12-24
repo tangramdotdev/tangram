@@ -34,7 +34,7 @@ let batch_watch = (
 tg checkpoint wait indexer.update.storage_and_metadata.batch $batch_watch | ignore
 
 # Putting the process queues a storage and metadata update for it.
-$data | tg process put
+$data | tg process put --children '[]'
 
 # Watch cleaning only now, so that the hit below is necessarily a deletion that follows the queued update.
 let delete_watch = (

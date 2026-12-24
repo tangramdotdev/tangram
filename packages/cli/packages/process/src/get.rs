@@ -27,7 +27,6 @@ tangram_cli_core::fields!(get tg::process::get::Output;
 	id,
 	cacheable,
 	checksum,
-	children,
 	command,
 	created_at,
 	creator,

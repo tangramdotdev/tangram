@@ -3,7 +3,6 @@ use ../../util/test.nu *
 # Process put retains only permissions the caller has for the command and output.
 def put-process [socket: string, token: string, id: string, command: string, output: string] {
 	let data = {
-		children: [],
 		command: $command,
 		created_at: 0,
 		exit: 0,
@@ -13,7 +12,7 @@ def put-process [socket: string, token: string, id: string, command: string, out
 		output: { kind: "object", value: $output },
 		status: "finished",
 	}
-	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($token)' } --content-type application/json 'http://localhost/processes' { data: $data } | ignore
+	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($token)' } --content-type application/json 'http://localhost/processes' { children: [], data: $data } | ignore
 }
 
 let root = random chars

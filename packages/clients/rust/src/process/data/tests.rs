@@ -66,7 +66,6 @@ fn absent_and_null_outputs_roundtrip() {
 
 #[test]
 fn child_handles_preserve_the_spawn_name_and_cache_hit() {
-	let mut data = process_data();
 	let id = tg::process::Id::new();
 	let name = tg::Name {
 		custom: Some("compile".into()),
@@ -86,18 +85,15 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 	let json = serde_json::to_value(&child).unwrap();
 	assert_eq!(json["process"]["node"], id.to_string());
 	assert_eq!(json["process"]["name"]["custom"], "compile");
-	let child = serde_json::from_value(json).unwrap();
-	data.children = Some(vec![child]);
-	let state = tg::process::State::try_from(data).unwrap();
-	let child = &state.children.as_ref().unwrap()[0];
+	let child: Child = serde_json::from_value(json).unwrap();
+	let child = tg::Process::from(child);
 	assert_eq!(child.cached(), Some(true));
 	assert_eq!(child.name(), &name);
 	assert_eq!(child.id().unwrap_right(), &id);
 	assert_eq!(child.location().unwrap().to_location(), Some(location));
-	let data = state.to_data().without_location();
-	let bytes = tangram_serialize::to_vec(&data).unwrap();
-	let data: Data = tangram_serialize::from_slice(&bytes).unwrap();
-	let child = &data.children.unwrap()[0];
+	let child = Child::from(&child).without_location();
+	let bytes = tangram_serialize::to_vec(&child).unwrap();
+	let child: Child = tangram_serialize::from_slice(&bytes).unwrap();
 	assert_eq!(child.process.name, name);
 	assert_eq!(child.process.node, id);
 	assert!(child.cached);

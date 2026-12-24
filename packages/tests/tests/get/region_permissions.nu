@@ -26,7 +26,7 @@ for id in [$directory $file] {
 	failure (tg --url $b.url --token $eve.token object get --bytes --location='local(b)' $id | complete)
 }
 
-# Reading a process in A also warms its children in B for Alice alone.
+# Read the parent in A and use its permissions to list the children in B for Alice alone.
 let child = "pcs_00081061050r3gg28a1c60t3gf20"
 let parent = "pcs_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0"
 let data = {
@@ -38,13 +38,14 @@ let data = {
 	status: "finished",
 }
 for entry in [{ url: $a.url, token: $alice.token }, { url: $b.url, token: $bob.token }] {
-	tg --url $entry.url --token $entry.token process put ($data | merge { children: [], id: $child } | to json)
+	tg --url $entry.url --token $entry.token process put --children '[]' ($data | insert id $child | to json)
 	let children = [{ cached: false, process: { node: $child } }]
-	tg --url $entry.url --token $entry.token process put ($data | merge { children: $children, id: $parent } | to json)
+	tg --url $entry.url --token $entry.token process put --children ($children | to json) ($data | insert id $parent | to json)
 	tg --url $entry.url --token $entry.token index
 }
 failure (tg --url $b.url --token $alice.token process get --location='local(b)' $child | complete)
 tg --url $b.url --token $alice.token process get --location='local(a)' $parent | ignore
+assert equal (tg --url $b.url --token $alice.token process children --location='local(b)' $parent | from json | get 0.id) $child
 for id in [$parent $child] {
 	success (tg --url $b.url --token $alice.token process get --location='local(b)' $id | complete)
 	failure (tg --url $b.url --token $eve.token process get --location='local(b)' $id | complete)

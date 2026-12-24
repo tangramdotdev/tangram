@@ -22,6 +22,11 @@ let watch = tg checkpoint watch runner.process.control.linger.finished | from js
 let build = tg build --detach --raw $path | from json
 tg wait $build.process
 
+# Process records omit children even after the process has finished.
+assert not ('children' in (tg process get $build.process | from json))
+assert not ('children' in (tg process get --raw $build.process | from json | get data))
+failure (tg process get --fields children $build.process | complete)
+
 let all = tg process children --all-columns $build.process | from json
 assert equal ($all | child_names) [a b c] "the children should be in spawn order"
 

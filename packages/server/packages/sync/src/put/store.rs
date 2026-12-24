@@ -501,29 +501,28 @@ impl Component {
 			let permission = tg::authorization::Permission::Process(
 				tg::authorization::permission::process::Permission::Node,
 			);
-			if node.permissions.contains(permission)
+			let indexed = if node.permissions.contains(permission)
 				&& let Some(process) = session.server.index.try_get_process(&node.id).await?
 			{
 				session
 					.server
 					.components
 					.process
-					.set_process_children_from_index(
-						session,
-						&node.id,
-						process.set.children,
-						&mut output.data,
-					)
-					.await?;
-			}
+					.try_get_process_children_from_index(session, &node.id, process.set.children)
+					.await?
+			} else {
+				None
+			};
 
 			// Load any children that are not stored locally.
-			if output.data.children.is_none() {
+			let all_children = if let Some(children) = indexed {
+				children
+			} else {
 				let arg = tg::process::children::get::Arg {
 					location: output.location.clone().map(Into::into),
 					..Default::default()
 				};
-				let children = session
+				session
 					.try_get_process_children(&node.id, arg)
 					.await?
 					.ok_or_else(
@@ -532,10 +531,9 @@ impl Component {
 					.map_ok(|chunk| futures::stream::iter(chunk.data).map(Ok::<_, tg::Error>))
 					.try_flatten()
 					.try_collect()
-					.await?;
-				output.data.children = Some(children);
-			}
-			tangram_server_process_common::validate_process_data(&output.data)?;
+					.await?
+			};
+			tangram_server_process_common::validate_process_children(&all_children)?;
 
 			// Discover the permitted edges once for both scope checks and eager traversal.
 			let goal = state
@@ -546,7 +544,7 @@ impl Component {
 			let child_goal = Graph::process_availability_for_child(&goal);
 			let mut objects = Vec::new();
 			let children = if Graph::process_any_available(&child_goal) {
-				output.data.children.as_deref().unwrap_or_default()
+				all_children.as_slice()
 			} else {
 				&[]
 			};
@@ -607,6 +605,7 @@ impl Component {
 			}
 			if node.descendants {
 				let update = crate::graph::UpdateProcessLocalArg {
+					children: Some(&all_children),
 					data: Some(&output.data),
 					id: &node.id,
 					marked: None,
@@ -633,14 +632,25 @@ impl Component {
 					);
 			}
 
+			// Keep only the IDs needed to enqueue descendants after sending the process.
+			let child_ids = if node.descendants && node.eager {
+				children
+					.iter()
+					.map(|child| child.process.node.clone())
+					.collect::<Vec<_>>()
+			} else {
+				Vec::new()
+			};
+
 			// Send the process.
 			if send {
 				let bytes = serde_json::to_string(&output.data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Process(
 					tg::sync::PutNodeProcessMessage {
-						id: node.id.clone(),
 						bytes: bytes.into(),
+						children: Some(all_children),
+						id: node.id.clone(),
 						metadata: output.metadata,
 					},
 				));
@@ -659,11 +669,11 @@ impl Component {
 
 			// Enqueue descendants after sending their parent.
 			if node.descendants && node.eager {
-				for child in children {
+				for id in child_ids {
 					let child = crate::queue::ProcessNode {
 						descendants: true,
 						eager: true,
-						id: child.process.node.clone(),
+						id,
 						parent: Some(node.id.clone()),
 					};
 					state.queue.enqueue_process(child)?;

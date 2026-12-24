@@ -6,8 +6,8 @@ def get-process [socket: string, user_token: string, process: string, metadata: 
 	let query = $query | url build-query
 	http get --unix-socket $socket --headers { Authorization: $'Bearer ($user_token)' } $'http://localhost/processes/($process)?($query)'
 }
-def put-process [socket: string, root: string, process: string, data: record] {
-	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { data: ($data | insert id $process) } | ignore
+def put-process [socket: string, root: string, process: string, data: record, children: list = []] {
+	http put --raw --unix-socket $socket --headers { Authorization: $'Bearer ($root)' } --content-type application/json 'http://localhost/processes' { children: $children, data: ($data | insert id $process) } | ignore
 }
 let root = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
@@ -25,9 +25,9 @@ let log = tg --token $root put 'tg.blob("log")' | referent node
 let error = 'err_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0'
 let child = 'pcs_00081061050r3gg28a1c60t3gf20'
 let parent = 'pcs_00081061050r3gg28a1c60t3gf40'
-let data = { children: [], command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { kind: object, value: $output }, status: finished }
+let data = { command: $command, error: $error, created_at: 0, exit: 0, finished_at: 1, host: 'x86_64-linux', log: $log, output: { kind: object, value: $output }, status: finished }
 put-process $socket $root $child $data
-put-process $socket $root $parent ($data | upsert children [{ cached: false, process: { node: $child } }])
+put-process $socket $root $parent $data [{ cached: false, process: { node: $child } }]
 for permission in [process_node process_node_command_objects process_node_output_objects] {
 	tg --token $root grant $reader.user.id $permission $parent | ignore
 }
@@ -70,6 +70,7 @@ for flags in [[false false] [true false] [false true] [true true]] {
 }
 let result = get-process $socket $owner.token $parent
 success (tg --token $owner.token cat $result.data.log | complete) 'the derived log permission must authorize the log'
+assert equal (tg --token $owner.token process children $parent | from json | get 0.id) $child
 let child_result = get-process $socket $owner.token $child
 success (tg --token $owner.token get --bytes $child_result.data.command | complete) 'the derived child permission must authorize the child command'
 success (tg --token $owner.token get --depth inf $child_result.data.output.value | complete) 'the derived child permission must authorize the child output subtree'

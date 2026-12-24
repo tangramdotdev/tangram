@@ -470,13 +470,14 @@ impl Component {
 				None => {
 					// Request each process once per increase in its goal.
 					let id = tg::Id::from(node.id.clone());
-					let (process, data, availability) = {
+					let (process, data, children, availability) = {
 						let mut graph = state.graph.lock().unwrap();
 						if graph.get_process_requested(&node.id).is_some() {
 							continue;
 						}
 						let requested = Requested { eager: node.eager };
 						let arg = UpdateProcessLocalArg {
+							children: None,
 							data: None,
 							id: &node.id,
 							marked: None,
@@ -486,16 +487,11 @@ impl Component {
 							storage: None,
 						};
 						graph.update_process_local(arg);
-						let data = graph
-							.nodes()
-							.get(&id)
-							.unwrap()
-							.unwrap_process_ref()
-							.data()
-							.cloned();
+						let stored = graph.nodes().get(&id).unwrap().unwrap_process_ref();
 						(
 							graph.local_process_goal(&id),
-							data,
+							stored.data().cloned(),
+							stored.child_data().map(<[_]>::to_vec),
 							graph.get_process_local_availability(&node.id),
 						)
 					};
@@ -518,7 +514,12 @@ impl Component {
 					if !node.eager
 						&& let Some(data) = data
 					{
-						Self::sync_get_enqueue_process_children(state, &data, &availability);
+						Self::sync_get_enqueue_process_children(
+							state,
+							&data,
+							children.as_deref(),
+							&availability,
+						);
 					}
 				},
 
@@ -526,8 +527,9 @@ impl Component {
 				Some(process) => {
 					let storage = &process.storage;
 					let metadata = &process.metadata;
+
 					// Get the process.
-					let mut data = session
+					let data = session
 						.server
 						.components
 						.process
@@ -535,24 +537,26 @@ impl Component {
 						.await
 						.map_err(|error| tg::error!(!error, "failed to get the process"))?
 						.data;
-					if state.graph.lock().unwrap().needs_process_children(&node.id) {
+					let children = if state.graph.lock().unwrap().needs_process_children(&node.id) {
 						session
 							.server
 							.components
 							.process
-							.set_process_children_from_index(
+							.try_get_process_children_from_index(
 								session,
 								&node.id,
 								process.set.children,
-								&mut data,
 							)
-							.await?;
-					}
+							.await?
+					} else {
+						None
+					};
 
 					// Update the graph with the storage, metadata, and data.
 					let availability = {
 						let mut graph = state.graph.lock().unwrap();
 						let arg = UpdateProcessLocalArg {
+							children: children.as_deref(),
 							data: Some(&data),
 							id: &node.id,
 							marked: None,
@@ -566,7 +570,12 @@ impl Component {
 					};
 
 					// Enqueue the children as necessary.
-					Self::sync_get_enqueue_process_children(state, &data, &availability);
+					Self::sync_get_enqueue_process_children(
+						state,
+						&data,
+						children.as_deref(),
+						&availability,
+					);
 
 					// Increment the progress.
 					Self::sync_get_increment_skipped_process(
@@ -635,8 +644,8 @@ impl Component {
 
 	pub(super) fn sync_get_enqueue_process_children(
 		state: &State,
-
 		data: &tg::process::Data,
+		children: Option<&[tg::process::data::Child]>,
 		availability: &tg::process::Availability,
 	) {
 		let id = &data.id;
@@ -649,7 +658,7 @@ impl Component {
 			.local_process_goal(&id.clone().into());
 		let child_goal = Graph::process_availability_for_child(&goal);
 		if !Graph::process_available(availability, &child_goal)
-			&& let Some(children) = &data.children
+			&& let Some(children) = children
 		{
 			let mut graph = state.graph.lock().unwrap();
 			for child in children {

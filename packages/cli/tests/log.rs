@@ -60,6 +60,7 @@ async fn control_early_finish() -> tg::Result<()> {
 		finished.id = tg::process::Id::new();
 		let finish = tg::process::control::ClientRequestArg::Finish(
 			tg::process::control::FinishClientRequestArg {
+				children: Vec::new(),
 				data: finished.clone(),
 				sequence: 0,
 			},
@@ -621,7 +622,6 @@ fn finished_data(mut data: tg::process::Data, parent: &tg::process::Id) -> tg::p
 /// Create the data of a started process from a finished process's data.
 fn started_data(finished: &tg::process::Data) -> tg::process::Data {
 	let mut data = finished.clone();
-	data.children = None;
 	data.error = None;
 	data.exit = None;
 	data.finished_at = None;
@@ -632,6 +632,7 @@ fn started_data(finished: &tg::process::Data) -> tg::process::Data {
 
 fn finish(finished: &tg::process::Data) -> tg::process::control::ClientRequestArg {
 	let finish = tg::process::control::FinishClientRequestArg {
+		children: Vec::new(),
 		data: finished.clone(),
 		sequence: 0,
 	};

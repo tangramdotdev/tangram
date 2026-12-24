@@ -45,17 +45,6 @@ impl Component {
 		Ok(())
 	}
 
-	pub(crate) fn update_process_children_locations(
-		data: &mut tg::process::Data,
-		location: &tg::Location,
-	) {
-		if let Some(children) = &mut data.children {
-			for child in children {
-				Self::update_process_child_location(child, location);
-			}
-		}
-	}
-
 	pub(crate) fn update_process_child_location(
 		child: &mut tg::process::data::Child,
 		location: &tg::Location,
@@ -273,14 +262,6 @@ impl tangram_server_core::authorization::Component for Component {
 		location: &'a tg::Location,
 	) {
 		Self::update_process_child_location(child, location);
-	}
-
-	fn update_process_children_locations<'a>(
-		&'a self,
-		data: &'a mut tg::process::Data,
-		location: &'a tg::Location,
-	) {
-		Self::update_process_children_locations(data, location);
 	}
 }
 

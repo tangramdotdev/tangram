@@ -997,7 +997,6 @@ impl Process {
 		tg::process::Data {
 			cacheable: self.cacheable,
 			checksum: self.checksum.clone(),
-			children: None,
 			command: self.command.clone(),
 			created_at: self.created_at,
 			creator: self.creator.clone(),

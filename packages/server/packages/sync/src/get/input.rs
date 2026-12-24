@@ -243,6 +243,15 @@ impl Component {
 					data.validate_id(&message.id)?;
 					let data = data.without_location();
 					tangram_server_process_common::validate_process_data(&data)?;
+					if let Some(children) = &message.children {
+						tangram_server_process_common::validate_process_children(children)?;
+					}
+					let children = message.children.map(|children| {
+						children
+							.into_iter()
+							.map(tg::process::data::Child::without_location)
+							.collect()
+					});
 
 					if eager {
 						// Send to the index task.
@@ -257,6 +266,7 @@ impl Component {
 
 					// Let the store task publish the process to the graph after the index accepts it.
 					let node = super::store::ProcessNode {
+						children,
 						data,
 						eager,
 						metadata: message.metadata,

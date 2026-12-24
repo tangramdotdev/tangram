@@ -21,7 +21,6 @@ let bytes = 0x[00 68 65 6c 6c 6f]
 let blob = $bytes | tg --token $alice.token put --public --bytes --kind blob | referent node
 let process = "pcs_00081061050r3gg28a1c60t3gf20"
 let data = {
-	children: [],
 	command: "cmd_01041061050r3gg28a1c60t3gf208h44rm2mb1e60s38dhr78y3wg0",
 	created_at: 0,
 	exit: 0,
@@ -30,7 +29,7 @@ let data = {
 	sandbox: "sbx_00041061050r3gg28a1c60t3gf20",
 	status: "finished",
 }
-tg --token $alice.token put --public --kind process ($data | to json)
+tg --token $alice.token put --public --kind process --children '[]' ($data | to json)
 tg --token $alice.token tag put shared $directory
 tg --token $alice.token tag put --public shared $directory
 tg --token $alice.token index

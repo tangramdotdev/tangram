@@ -1,6 +1,5 @@
 use {
 	super::{Item, search::Search, tree::Selection},
-	futures::TryStreamExt as _,
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
 	std::{
@@ -117,23 +116,7 @@ impl Data {
 impl Contents {
 	async fn load(client: &tg::Client, selection: Selection, limit: u64) -> tg::Result<Self> {
 		let item = match selection {
-			Selection::Children(process) => {
-				let options = tg::process::children::get::Options {
-					timeout: Some(std::time::Duration::ZERO),
-					..Default::default()
-				};
-				let mut stream = process.children_with_instance(client, options).await?;
-				let mut children = Vec::new();
-				while let Some(child) = stream.try_next().await? {
-					let id = child.id().to_string();
-					let name = child.name().custom.clone().unwrap_or_else(|| id.clone());
-					children.push((name, id));
-				}
-				let raw = serde_json::to_string_pretty(&children).unwrap();
-				let table =
-					Table::record(children.into_iter().map(|(name, id)| (name, Field::id(id))));
-				return Ok(Self::new(raw, table));
-			},
+			Selection::Children(_) => return Ok(Self::default()),
 			Selection::Item(item) => item,
 		};
 		let contents = match item {

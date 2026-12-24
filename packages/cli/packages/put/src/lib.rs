@@ -7,6 +7,10 @@ pub struct Args {
 	#[usage(long)]
 	pub bytes: bool,
 
+	/// The process children as a JSON array. Omit to leave them unknown or pass [] for a leaf.
+	#[usage(long)]
+	pub children: Option<String>,
+
 	/// Set the expected object ID.
 	#[usage(long)]
 	pub id: Option<tg::object::Id>,
@@ -36,6 +40,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			));
 		}
 		let args = tangram_cli_process::put::Args {
+			children: args.children,
 			data: args.input,
 			location: args.location,
 			public: args.public,
@@ -43,6 +48,9 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		};
 		tangram_cli_process::put::run(cli, args).await?;
 	} else {
+		if args.children.is_some() {
+			return Err(tg::error!("--children requires --kind process"));
+		}
 		let kind = args.kind.map(tg::object::Kind::try_from).transpose()?;
 		let args = tangram_cli_object::put::Args {
 			bytes: args.bytes,

@@ -7,44 +7,12 @@ use {
 };
 
 impl Component {
-	pub(crate) async fn cache_process_children(
-		session: &Session,
-		output: &tg::process::get::Output,
-	) {
-		if !session.server.config.verification.permissions.processes
-			&& !session.server.config.verification.permissions.objects
-		{
-			return;
-		}
-		let permissions = output
-			.permissions
-			.iter()
-			.filter(|permission| {
-				*permission != Permission::Parent && *permission == permission.to_subtree()
-			})
-			.map(tg::authorization::Permission::Process)
-			.collect::<Vec<_>>();
-		if permissions.is_empty() {
-			return;
-		}
-		for child in output.data.children.iter().flatten() {
-			session
-				.cache_permissions(cache::Arg::new(
-					child.process.node.clone(),
-					permissions.clone(),
-				))
-				.await;
-		}
-	}
-
 	pub(super) async fn cache_process_get_permissions(
 		session: &Session,
 		id: &tg::process::Id,
 		authorization: tangram_server_core::verify::Output,
 		output: &tg::process::get::Output,
 	) -> tg::Result<()> {
-		Self::cache_process_children(session, output).await;
-
 		let permissions = authorization.permissions;
 		let data = &output.data;
 		let command = permissions.contains(tg::authorization::Permission::Process(

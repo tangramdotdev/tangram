@@ -158,9 +158,6 @@ impl Record for tg::process::Data {
 		};
 		let mut fields = Fields::new();
 		fields.insert("cacheable", Cell::boolean(data.cacheable));
-		if let Some(value) = &data.children {
-			fields.insert("children", Cell::structured(value, pretty)?);
-		}
 		if !data.checksum.is_empty() {
 			fields.insert("checksum", Cell::structured(&data.checksum, pretty)?);
 		}
