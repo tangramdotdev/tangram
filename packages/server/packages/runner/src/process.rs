@@ -966,6 +966,7 @@ impl Component {
 		// Spawn the process control task.
 		let control_task = Task::spawn({
 			let boot = boot.clone();
+			let linger_stopper = linger_stopper.clone();
 			let component = self.clone();
 			let session = session.clone();
 			let exited = exited.clone();
@@ -1064,6 +1065,9 @@ impl Component {
 			proof,
 		};
 		let connect = if shortcut_start {
+			// A shortcut process can exit and release its sandbox before control connects.
+			// Keep the connection alive with the control task to deliver the queued finish.
+			let boot = boot.clone();
 			let component = self.clone();
 			let session = Self::runner_session(&session);
 			let process_stopper = process_stopper.clone();
@@ -1073,7 +1077,7 @@ impl Component {
 				async move {
 					tangram_server_core::checkpoint!(server, "runner.process.control.start.sent", process = %process).await;
 					let result = component
-						.connect_process_control(&session, arg, control_sender, &sandbox_stopper)
+						.connect_process_control(&session, arg, control_sender, &boot, &linger_stopper)
 						.await
 						.and_then(|(header, requests)| {
 							requests_sender.send(requests).map_err(|_| {
@@ -1097,7 +1101,7 @@ impl Component {
 			task.detach();
 			Ok(())
 		} else {
-			self.connect_process_control(&session, arg, control_sender, &sandbox_stopper)
+			self.connect_process_control(&session, arg, control_sender, &boot, &sandbox_stopper)
 				.await
 				.and_then(|(_, requests)| {
 					requests_sender
@@ -1200,9 +1204,9 @@ impl Component {
 		session: &Session,
 		arg: tg::process::control::Arg,
 		sender: tg::process::control::Sender,
+		boot: &Boot,
 		stopper: &Stopper,
 	) -> tg::Result<ControlConnection> {
-		// Let the boot finish the process if the sandbox stops before control connects.
 		let connect = async {
 			tangram_server_core::checkpoint!(
 				session.server,
@@ -1241,7 +1245,8 @@ impl Component {
 		tokio::select! {
 			biased;
 			result = connect => result,
-			() = stopper.wait() => Err(tg::error!(code = tg::error::Code::Cancellation, "the sandbox stopped before process control connected")),
+			_ = boot.wait_abandoned() => Err(tg::error!(code = tg::error::Code::Cancellation, "the runner abandoned the process's boot")),
+			() = stopper.wait() => Err(tg::error!(code = tg::error::Code::Cancellation, "stopped before process control connected")),
 		}
 	}
 

@@ -56,6 +56,7 @@ let process_sent_watch = (
 	| from json
 	| get watch
 )
+let release_watch = tg --url $runner.url checkpoint watch runner.sandbox.capacity.release | from json | get watch
 let finish_watch = (
 	tg --url $runner.url checkpoint watch runner.process.finish
 	| from json
@@ -81,6 +82,7 @@ tg --url $runner.url checkpoint unwatch runner.sandbox.control.connect $sandbox_
 
 let output = tg --url $runner.url checkpoint wait --timeout 30s runner.process.control.start.sent $process_sent_watch | complete
 success $output "the shortcut child should start its process control connection"
+let child = $output.stdout | from json | get params.process
 tg --url $runner.url checkpoint continue runner.process.control.start.sent $process_sent_watch 0
 tg --url $runner.url checkpoint unwatch runner.process.control.start.sent $process_sent_watch
 
@@ -99,6 +101,10 @@ tg --url $runner.url checkpoint unwatch runner.process.finish $finish_watch
 # Release the remote.
 tg --url $remote.url --token $root_token checkpoint continue sandbox.control.shortcut.received $sandbox_start_watch 0
 tg --url $remote.url --token $root_token checkpoint unwatch sandbox.control.shortcut.received $sandbox_start_watch
+
+# Keep the process start paused until the runner has torn down the physical sandbox.
+success (tg --url $runner.url checkpoint wait --timeout 30s runner.sandbox.capacity.release $release_watch | complete) "the child should release its sandbox before the remote starts its process"
+tg --url $runner.url checkpoint unwatch runner.sandbox.capacity.release $release_watch
 tg --url $remote.url --token $root_token checkpoint continue process.control.start.received $process_start_watch 0
 tg --url $remote.url --token $root_token checkpoint unwatch process.control.start.received $process_start_watch
 
@@ -108,3 +114,7 @@ if $output == null {
 }
 success $output "the run should succeed"
 assert ($output.stdout | str contains "42") "the run should return the child output"
+
+# The remote must receive the child's outcome even after the sandbox is gone.
+let outcome = timeout 10s tg --url $remote.url --token $root_token process wait $child | from json
+assert equal $outcome.exit 0
