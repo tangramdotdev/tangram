@@ -416,7 +416,6 @@ export type ReleaseArg = {
 	targetDir: string;
 	commit: string;
 	image?: boolean;
-	profile?: string;
 	target: string;
 };
 
@@ -480,7 +479,7 @@ export const release = async (...args: tg.Args<ReleaseArg>) => {
 		build,
 		env,
 		host,
-		...std.args.optional("profile", arg.profile),
+		profile: "release",
 		...(darwin || static_ !== undefined ? {} : { sdk: localSdk(build) }),
 		unwrapped,
 	});

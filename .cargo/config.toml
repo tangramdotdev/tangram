@@ -18,10 +18,6 @@ debug-assertions = false
 opt-level = 3
 overflow-checks = false
 
-[profile.fast]
-inherits = "release"
-lto = "off"
-
 [profile.release]
 strip = true
 trim-paths = "object"
