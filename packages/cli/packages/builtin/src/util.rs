@@ -1,11 +1,10 @@
 use {
 	std::path::{Path, PathBuf},
 	tangram_client::prelude::*,
-	tokio::io::{AsyncRead, AsyncWrite},
+	tokio::io::AsyncRead,
 };
 
 pub(crate) type Reader = Box<dyn AsyncRead + Send + Unpin>;
-pub(crate) type Writer = Box<dyn AsyncWrite + Send + Sync + Unpin>;
 
 pub(crate) fn resolve_path(named: Option<PathBuf>, positional: Option<PathBuf>) -> Option<PathBuf> {
 	named.or(positional).filter(|path| path != Path::new("-"))
@@ -29,19 +28,6 @@ pub(crate) async fn open_input(path: Option<&Path>) -> tg::Result<Reader> {
 	};
 
 	Ok(reader)
-}
-
-pub(crate) async fn open_output(path: Option<&Path>) -> tg::Result<Writer> {
-	let writer: Writer = if let Some(path) = path {
-		let file = tokio::fs::File::create(path).await.map_err(
-			|error| tg::error!(!error, path = %path.display(), "failed to create the output"),
-		)?;
-		Box::new(file)
-	} else {
-		Box::new(tokio::io::stdout())
-	};
-
-	Ok(writer)
 }
 
 pub(crate) fn detect_archive_format(

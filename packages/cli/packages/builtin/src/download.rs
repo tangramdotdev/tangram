@@ -8,7 +8,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::read::Ext as _,
 	tangram_uri::Uri,
-	tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _},
+	tokio::io::AsyncBufReadExt as _,
 	tokio_util::io::StreamReader,
 	usage_rs as usage,
 };
@@ -117,14 +117,7 @@ pub async fn run(
 	};
 	match mode {
 		Mode::Raw => {
-			let mut writer = super::util::open_output(output.as_deref()).await?;
-			tokio::io::copy(&mut reader, &mut writer)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to write the output"))?;
-			writer
-				.shutdown()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
+			tangram_cli_core::output::copy(output.as_deref(), &mut reader).await?;
 		},
 		Mode::Decompress(format) => {
 			let mut reader = match format {
@@ -141,14 +134,7 @@ pub async fn run(
 					async_compression::tokio::bufread::ZstdDecoder::new(&mut reader).boxed()
 				},
 			};
-			let mut writer = super::util::open_output(output.as_deref()).await?;
-			tokio::io::copy(&mut reader, &mut writer)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to write the output"))?;
-			writer
-				.shutdown()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
+			tangram_cli_core::output::copy(output.as_deref(), &mut reader).await?;
 		},
 		Mode::Extract(format, compression) => {
 			let output = output

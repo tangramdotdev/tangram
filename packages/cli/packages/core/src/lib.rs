@@ -9,6 +9,7 @@ pub mod error;
 pub mod location;
 pub mod log;
 pub mod node;
+pub mod output;
 pub mod print;
 pub mod progress;
 pub mod server;

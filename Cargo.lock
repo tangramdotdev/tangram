@@ -9563,6 +9563,7 @@ dependencies = [
 name = "tangram_cli_id"
 version = "0.0.0"
 dependencies = [
+ "tangram_cli_core",
  "tangram_client",
  "tokio",
  "usage-rs",

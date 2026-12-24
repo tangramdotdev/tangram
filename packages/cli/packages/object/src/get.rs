@@ -1,7 +1,6 @@
 use {
 	tangram_cli_core::{Cli, print},
 	tangram_client::prelude::*,
-	tokio::io::AsyncWriteExt as _,
 	usage_rs as usage,
 };
 
@@ -91,16 +90,7 @@ pub async fn print_output(
 	options: PrintOptions,
 ) -> tg::Result<()> {
 	if options.bytes {
-		let mut stdout = tokio::io::stdout();
-		stdout
-			.write_all(&output.bytes)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
-		stdout
-			.flush()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
-		return Ok(());
+		return tangram_cli_core::output::write(None, &output.bytes).await;
 	}
 	let object = tg::Object::with_referent(object);
 	object.state().load_output(output)?;

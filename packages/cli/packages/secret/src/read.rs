@@ -1,7 +1,4 @@
-use {
-	tangram_cli_core::Cli, tangram_client::prelude::*, tokio::io::AsyncWriteExt as _,
-	usage_rs as usage,
-};
+use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Print a secret's value.
 #[derive(Clone, Debug, usage::Args)]
@@ -27,14 +24,5 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, secret = %args.secret, "failed to read the secret"))?
 		.ok_or_else(|| tg::error!(secret = %args.secret, "failed to find the secret"))?;
-	let mut stdout = tokio::io::stdout();
-	stdout
-		.write_all(output.value.as_bytes())
-		.await
-		.map_err(|error| tg::error!(!error, "failed to write the value"))?;
-	stdout
-		.flush()
-		.await
-		.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
-	Ok(())
+	tangram_cli_core::output::write(None, output.value.as_bytes()).await
 }
