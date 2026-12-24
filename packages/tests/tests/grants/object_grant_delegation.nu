@@ -10,7 +10,7 @@ let carol = tg --url $remote.url login --raw --name carol | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice stores a private file on the remote.

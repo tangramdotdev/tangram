@@ -13,7 +13,7 @@ let child = tg --url $remote.url --token $alice.token object children $directory
 
 for trusted in [false true] {
 	let local = server spawn --name $'local-($trusted)' --config {
-		remotes: { default: { token: $alice.token, trusted: $trusted, url: $remote.url } }
+		remotes: { entries: { default: { token: $alice.token, trusted: $trusted, url: $remote.url } } }
 	}
 	let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 	let query = 'location=remote'

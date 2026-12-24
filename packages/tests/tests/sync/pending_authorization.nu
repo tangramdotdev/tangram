@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let store = { object_concurrency: 8, object_max_batch: 1 }
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: {
 		service: { request_ack_timeout: 0.2, retry: { backoff: 0.05, jitter: 0.05, max_delay: 0.2, max_retries: 2 } },
@@ -14,10 +14,10 @@ let remote = server spawn --cloud --name remote --config {
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let bob_local = server spawn --name bob-local --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $bob.token, url: $remote.url } } },
 
 }
 

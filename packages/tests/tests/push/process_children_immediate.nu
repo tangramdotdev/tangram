@@ -3,10 +3,10 @@ use ../../util/test.nu *
 # A push makes the authoritative process children list visible before its final index batch runs.
 
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let path = artifact {

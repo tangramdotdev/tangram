@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A process that is queued counts as a cache hit, which adds the caller's lease, so that the process outlives the first caller's cancel.
 
 let local = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let path = artifact {
 	tangram.ts: '

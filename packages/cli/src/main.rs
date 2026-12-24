@@ -473,8 +473,8 @@ fn finish_internal_command(cli: &Cli, result: tg::Result<()>) -> std::process::E
 			let internal = Cli::try_read_config(cli.args.config.as_deref())
 				.ok()
 				.flatten()
-				.and_then(|config| config.advanced)
-				.and_then(|advanced| advanced.internal_error_locations)
+				.and_then(|config| config.error)
+				.and_then(|error| error.internal_locations)
 				.unwrap_or(false);
 			Cli::print_error_basic(error, internal);
 			std::process::ExitCode::FAILURE

@@ -8,10 +8,10 @@ let root_token = random chars
 # The remote stores one object per batch so that every object before the held blob is stored.
 let store = { object_max_batch: 1 }
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 	sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },
 }
 
@@ -19,19 +19,19 @@ let remote = server spawn --cloud --name remote --config {
 let runners = 1..3 | each {|index|
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $"runner-($index)" --config {
-		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		checkpoints: true,
+		remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 		roles: [api indexer runner],
 
-		scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
-		runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: "default", token: $created.token.string },
+		scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
+		runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: "default", token: $created.token.string },
 	}
 	{ index: $index, url: $runner.url }
 }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # The parent starts a child that holds its runner's capacity, builds the producer, then passes the

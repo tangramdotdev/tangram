@@ -14,8 +14,10 @@ let month = $user_usage.period.start | str substring 0..6
 # The forwarding server has no local user and has usage tracking disabled.
 let local = server spawn --config {
 	remotes: {
-		default: { url: $remote.url, token: $alice.token },
-		staging: { url: $remote.url, token: $alice.token },
+		entries: {
+			default: { url: $remote.url, token: $alice.token },
+			staging: { url: $remote.url, token: $alice.token },
+		}
 	},
 }
 

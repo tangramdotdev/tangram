@@ -3,18 +3,14 @@ use ../../util/test.nu *
 # A pull stores a named node's ancestor even when the pulled process finishes storing while the ancestor request is outstanding.
 
 let remote = server spawn --cloud --name remote --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let local = server spawn --name local --config {
-	advanced: {
-		checkpoints: true,
-	},
-	remotes: { default: { url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let parent = tg --url $remote.url group create ancestor | from json

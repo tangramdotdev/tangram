@@ -43,7 +43,7 @@ def check_pages [args: list<string>] {
 
 let local = server spawn --config {
 	authentication: { root: { token: "root-token" }, users: { providers: { insecure: true } } },
-	remotes: { configured: { url: "http://localhost:9999" } },
+	remotes: { entries: { configured: { url: "http://localhost:9999" } } },
 }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

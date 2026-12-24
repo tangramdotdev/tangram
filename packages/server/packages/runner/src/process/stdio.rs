@@ -219,8 +219,8 @@ impl Component {
 			})
 			.collect();
 		let pipe = Pipe {
-			buffer_chunks: session.server.config.runner.stdio_buffer_chunks,
-			buffer_size: session.server.config.runner.stdio_buffer_size,
+			buffer_chunks: session.server.config.runner.stdio.buffer_chunks,
+			buffer_size: session.server.config.runner.stdio.buffer_size,
 			buffered,
 			chunks: saved.chunks,
 			combined_position: saved.stderr + saved.stdout,
@@ -236,7 +236,7 @@ impl Component {
 			stdout_position: saved.stdout,
 			streams,
 		};
-		let drained_time_to_live = session.server.config.runner.stdio_drained_time_to_live;
+		let drained_time_to_live = session.server.config.runner.stdio.drained_time_to_live;
 		Self::run_process_stdio_pipe_task(pipe, receiver, drained_time_to_live)
 			.boxed()
 			.await?;

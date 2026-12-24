@@ -18,7 +18,7 @@ assert equal (tg --token $alice.token whoami) 'anonymous' "the revoked token sho
 # A named-remote login persists its token for subsequent commands at that location.
 let remote = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { initial: false, final: false } } }
 let local = server spawn --config {
-	remotes: { staging: { url: $remote.url } }
+	remotes: { entries: { staging: { url: $remote.url } } }
 }
 
 let bob = tg login -r=staging --name bob | from json

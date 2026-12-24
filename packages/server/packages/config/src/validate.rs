@@ -54,7 +54,8 @@ impl Config {
 			));
 		}
 		self.process
-			.stdio_relay
+			.stdio
+			.relay
 			.validate()
 			.map_err(|source| tg::error!(!source, "invalid stdio relay configuration"))?;
 		if (self.sync.permission_time_to_live / 2).is_zero() {
@@ -72,18 +73,18 @@ impl Config {
 				"the process attach max operations and max pending messages must be greater than zero"
 			));
 		}
-		let log_batch = &self.process.stdio_log_batch;
+		let log_batch = &self.process.stdio.log_batch;
 		if log_batch.channel_capacity == 0 || log_batch.max_chunks == 0 || log_batch.max_size == 0 {
 			return Err(tg::error!(
 				"the process stdio log batch channel capacity, max chunks, and max size must be greater than zero"
 			));
 		}
-		if self.process.stdio_open_timeout.is_zero() {
+		if self.process.stdio.open_timeout.is_zero() {
 			return Err(tg::error!(
 				"the process stdio open timeout must be greater than zero"
 			));
 		}
-		if self.runner.stdio_buffer_chunks == 0 || self.runner.stdio_buffer_size == 0 {
+		if self.runner.stdio.buffer_chunks == 0 || self.runner.stdio.buffer_size == 0 {
 			return Err(tg::error!(
 				"the runner stdio buffer chunks and size must be greater than zero"
 			));
@@ -94,10 +95,7 @@ impl Config {
 			));
 		}
 		for (name, duration) in [
-			(
-				"advanced version check interval",
-				self.advanced.version_check_interval,
-			),
+			("version check interval", self.version_check.interval),
 			("control request timeout", self.control.request_timeout),
 			("HTTP request timeout", self.http.request_timeout),
 			(
@@ -111,11 +109,11 @@ impl Config {
 			("progress interval", self.progress.interval),
 			(
 				"runner progress log interval",
-				self.runner.progress_log_interval,
+				self.runner.progress.log_interval,
 			),
 			(
 				"runner progress update interval",
-				self.runner.progress_update_interval,
+				self.runner.progress.update_interval,
 			),
 			(
 				"sync metadata poll interval",
@@ -294,14 +292,14 @@ impl Config {
 				self.process.sync_channel_capacity,
 			),
 			("progress channel capacity", self.progress.channel_capacity),
-			("read index batch size", self.read.index_batch_size),
+			("node index batch size", self.node.index_batch_size),
 			(
 				"runner control channel capacity",
 				self.runner.control_channel_capacity,
 			),
 			(
 				"runner log channel capacity",
-				self.runner.log_channel_capacity,
+				self.runner.log.channel_capacity,
 			),
 			(
 				"runner process control channel capacity",
@@ -309,7 +307,7 @@ impl Config {
 			),
 			(
 				"runner progress channel capacity",
-				self.runner.progress_channel_capacity,
+				self.runner.progress.channel_capacity,
 			),
 			(
 				"runner sandbox channel capacity",
@@ -376,16 +374,16 @@ impl Config {
 			),
 			(
 				"process default children page size",
-				self.process.default_children_page_size,
+				self.process.children.default_page_size,
 			),
 			(
 				"process default log read size",
-				self.process.default_log_read_size,
+				self.process.log.default_read_size,
 			),
 			("read default size", self.read.default_size),
 			(
 				"sandbox default processes page size",
-				self.sandbox.default_processes_page_size,
+				self.sandbox.processes.default_page_size,
 			),
 		];
 		for (name, size) in sizes {
@@ -409,36 +407,36 @@ impl Config {
 			("sandbox build attempts", sandbox.build_attempts),
 			(
 				"vfs fuse io_uring completion batch size",
-				vfs.fuse.io_uring_completion_batch_size,
+				vfs.fuse.io_uring.completion_batch_size,
 			),
 			(
 				"vfs fuse io_uring max retired slots per worker",
-				vfs.fuse.io_uring_max_retired_slots_per_worker,
+				vfs.fuse.io_uring.max_retired_slots_per_worker,
 			),
 			(
 				"vfs fuse io_uring max slots per queue",
-				vfs.fuse.io_uring_max_slots_per_queue,
+				vfs.fuse.io_uring.max_slots_per_queue,
 			),
 			(
 				"vfs fuse io_uring max worker count",
-				vfs.fuse.io_uring_max_worker_count,
+				vfs.fuse.io_uring.max_worker_count,
 			),
 			(
 				"vfs fuse io_uring payload memory budget",
-				vfs.fuse.io_uring_payload_memory_budget,
+				vfs.fuse.io_uring.payload_memory_budget,
 			),
 			("vfs fuse max write", vfs.fuse.max_write),
 			(
 				"vfs fuse read write async concurrency",
-				vfs.fuse.read_write_async_concurrency,
+				vfs.fuse.read_write.async_concurrency,
 			),
 			(
 				"vfs fuse read write async queue depth",
-				vfs.fuse.read_write_async_queue_depth,
+				vfs.fuse.read_write.async_queue_depth,
 			),
 			(
 				"vfs fuse read write max reader count",
-				vfs.fuse.read_write_max_reader_count,
+				vfs.fuse.read_write.max_reader_count,
 			),
 			(
 				"vfs fuse sqpoll entries",
@@ -483,11 +481,11 @@ impl Config {
 		let mut durations = vec![
 			(
 				"sandbox cgroup cleanup interval",
-				sandbox.cgroup_cleanup_interval,
+				sandbox.cgroup.cleanup_interval,
 			),
 			(
 				"sandbox cgroup cleanup timeout",
-				sandbox.cgroup_cleanup_timeout,
+				sandbox.cgroup.cleanup_timeout,
 			),
 			("sandbox connect timeout", sandbox.connect_timeout),
 			(
@@ -498,7 +496,7 @@ impl Config {
 			("sandbox shutdown timeout", sandbox.shutdown_timeout),
 			(
 				"vfs fuse io_uring startup timeout",
-				vfs.fuse.io_uring_startup_timeout,
+				vfs.fuse.io_uring.startup_timeout,
 			),
 			("vfs fuse mount ready timeout", vfs.fuse.mount_ready_timeout),
 			(
@@ -546,7 +544,7 @@ impl Config {
 
 	fn validate_backends(&self) -> tg::Result<()> {
 		// Require shared backends for every role in a multi-server instance.
-		if self.advanced.multi_server {
+		if self.multi_server {
 			if !matches!(self.database, super::Database::Postgres(_)) {
 				return Err(tg::error!("multi-server mode requires a postgres database"));
 			}
@@ -562,12 +560,12 @@ impl Config {
 		}
 
 		// Physical checkouts and the VFS both need synchronous cache reads.
-		if self.checkouts && matches!(self.cache, super::Cache::Scylla(_)) {
+		if self.checkout.enabled && matches!(self.cache, super::Cache::Scylla(_)) {
 			return Err(tg::error!(
 				"checkouts must be disabled with the scylla cache"
 			));
 		}
-		if self.vfs.is_some() && !self.checkouts {
+		if self.vfs.is_some() && !self.checkout.enabled {
 			return Err(tg::error!("the VFS requires checkouts to be enabled"));
 		}
 
@@ -580,7 +578,7 @@ impl Config {
 
 	fn validate_durability(&self) -> tg::Result<()> {
 		// Require durability for each role that shares state across servers.
-		if self.advanced.multi_server {
+		if self.multi_server {
 			if self.roles.contains(&super::Role::Indexer) && !self.indexer.archive_queue.durable {
 				return Err(tg::error!(
 					"the indexer archive queue must be durable in multi-server mode"
@@ -641,14 +639,14 @@ impl Config {
 	}
 
 	fn validate_indexer(&self) -> tg::Result<()> {
-		if self.process.log_cache_partition_total == 0 {
+		if self.process.log.cache_partition_total == 0 {
 			return Err(tg::error!(
 				"the log cache partition total must be greater than zero"
 			));
 		}
 
 		// Require the indexer role on a single server, because a single server's index writes are enqueued with its own indexer.
-		if !self.advanced.multi_server && !self.roles.contains(&super::Role::Indexer) {
+		if !self.multi_server && !self.roles.contains(&super::Role::Indexer) {
 			return Err(tg::error!(
 				"the indexer role is required when multi-server mode is disabled"
 			));
@@ -657,7 +655,7 @@ impl Config {
 		// Validate the indexer configuration.
 		if self.roles.contains(&super::Role::Indexer) {
 			let indexer = &self.indexer;
-			if self.advanced.multi_server && indexer.id.is_none() {
+			if self.multi_server && indexer.id.is_none() {
 				return Err(tg::error!(
 					"the indexer ID is required in multi-server mode"
 				));
@@ -776,7 +774,7 @@ impl Config {
 				(
 					"log cache",
 					&indexer.log_cache.partitions,
-					self.process.log_cache_partition_total,
+					self.process.log.cache_partition_total,
 				),
 				(
 					"object cache",
@@ -868,7 +866,7 @@ impl Config {
 
 		if self.roles.contains(&super::Role::Scheduler) {
 			let scheduler = &self.scheduler;
-			if self.advanced.multi_server && scheduler.id.is_none() {
+			if self.multi_server && scheduler.id.is_none() {
 				return Err(tg::error!(
 					"the scheduler ID is required in multi-server mode"
 				));
@@ -879,7 +877,8 @@ impl Config {
 				));
 			}
 			if scheduler
-				.default_cpu
+				.defaults
+				.cpu
 				.max
 				.is_some_and(|max| max.millis() == 0)
 			{
@@ -887,26 +886,27 @@ impl Config {
 					"the default sandbox CPU must be greater than zero"
 				));
 			}
-			if scheduler.default_memory.max == Some(0) {
+			if scheduler.defaults.memory.max == Some(0) {
 				return Err(tg::error!(
 					"the default sandbox memory must be greater than zero"
 				));
 			}
 			scheduler
-				.default_cpu
+				.defaults
+				.cpu
 				.threads()
 				.map_err(|error| tg::error!(!error, "invalid default sandbox CPU bounds"))?;
-			for resource in [scheduler.default_memory, scheduler.default_storage] {
+			for resource in [scheduler.defaults.memory, scheduler.defaults.storage] {
 				resource.validate().map_err(|error| {
 					tg::error!(!error, "invalid default sandbox resource bounds")
 				})?;
 			}
-			if scheduler.max_offers == 0 {
+			if scheduler.offers.max_pending == 0 {
 				return Err(tg::error!(
 					"the maximum number of scheduler offers must be greater than zero"
 				));
 			}
-			if scheduler.max_offers_per_runner == 0 {
+			if scheduler.offers.max_pending_per_runner == 0 {
 				return Err(tg::error!(
 					"the maximum number of scheduler offers per runner must be greater than zero"
 				));
@@ -931,7 +931,7 @@ impl Config {
 		}
 
 		// Validate the queue configuration.
-		if self.object.queue_checkpoint_interval.is_zero() {
+		if self.indexer.queue_checkpoint_interval.is_zero() {
 			return Err(tg::error!(
 				"the queue checkpoint interval must be greater than zero"
 			));
@@ -1024,7 +1024,7 @@ impl Config {
 
 	fn validate_object_put(&self) -> tg::Result<()> {
 		// Validate the object put configuration.
-		if self.object.put_timeout.is_zero() {
+		if self.object.put.timeout.is_zero() {
 			return Err(tg::error!(
 				"the object put timeout must be greater than zero"
 			));
@@ -1047,9 +1047,9 @@ impl Config {
 	fn validate_wakeup_intervals(&self) -> tg::Result<()> {
 		// Validate the process wakeup intervals.
 		for (name, interval) in [
-			("children", self.process.children_wakeup_interval),
+			("children", self.process.children.wakeup_interval),
 			("status", self.process.status_wakeup_interval),
-			("stdio", self.process.stdio_wakeup_interval),
+			("stdio", self.process.stdio.wakeup_interval),
 		] {
 			if interval.is_zero() {
 				return Err(tg::error!(
@@ -1060,7 +1060,7 @@ impl Config {
 
 		// Validate the sandbox wakeup intervals.
 		for (name, interval) in [
-			("processes", self.sandbox.processes_wakeup_interval),
+			("processes", self.sandbox.processes.wakeup_interval),
 			("status", self.sandbox.status_wakeup_interval),
 		] {
 			if interval.is_zero() {
@@ -1074,18 +1074,22 @@ impl Config {
 	}
 
 	fn validate_runner(&self) -> tg::Result<()> {
-		if self.advanced.multi_server && self.roles.contains(&super::Role::Runner) {
+		if self.multi_server && self.roles.contains(&super::Role::Runner) {
 			return Err(tg::error!("the runner role requires single-server mode"));
 		}
 		if self.roles.contains(&super::Role::Runner)
 			&& let Some(name) = &self.runner.remote
-			&& let Some(remote) = self.remotes.as_ref().and_then(|remotes| remotes.get(name))
+			&& let Some(remote) = self
+				.remotes
+				.entries
+				.as_ref()
+				.and_then(|remotes| remotes.get(name))
 			&& !remote.trusted
 		{
 			return Err(tg::error!(remote = %name, "the runner remote must be trusted"));
 		}
 
-		if self.runner.log_buffer_size < tg::process::stdio::MAX_CHUNK_SIZE {
+		if self.runner.log.buffer_size < tg::process::stdio::MAX_CHUNK_SIZE {
 			return Err(tg::error!(
 				"the runner log buffer size must be at least the maximum stdio chunk size"
 			));
@@ -1123,7 +1127,7 @@ impl Config {
 				"the maximum container sandbox filesystem size must be greater than zero"
 			));
 		}
-		if self.advanced.preserve_temp_directories
+		if self.temp.preserve
 			&& (container.max_filesystem_inodes.is_some()
 				|| container.max_filesystem_size.is_some())
 		{
@@ -1182,11 +1186,12 @@ impl Config {
 		if self.region.as_ref().is_some_and(String::is_empty) {
 			return Err(tg::error!("the region must not be empty"));
 		}
-		if self.primary_region.as_ref().is_some_and(String::is_empty) {
+		if self.regions.primary.as_ref().is_some_and(String::is_empty) {
 			return Err(tg::error!("the primary region must not be empty"));
 		}
 		if self
 			.regions
+			.entries
 			.as_ref()
 			.is_some_and(|regions| regions.iter().any(|region| region.name.is_empty()))
 		{
@@ -1194,17 +1199,18 @@ impl Config {
 		}
 		if self
 			.regions
+			.entries
 			.as_ref()
 			.is_some_and(|regions| !regions.is_empty())
-			&& self.primary_region.is_none()
+			&& self.regions.primary.is_none()
 		{
 			return Err(tg::error!(
 				"the primary region must be configured when regions are configured"
 			));
 		}
-		if let Some(primary_region) = &self.primary_region {
+		if let Some(primary_region) = &self.regions.primary {
 			let primary_region_is_configured = self.region.as_ref() == Some(primary_region)
-				|| self.regions.as_ref().is_some_and(|regions| {
+				|| self.regions.entries.as_ref().is_some_and(|regions| {
 					regions.iter().any(|region| &region.name == primary_region)
 				});
 			if !primary_region_is_configured {
@@ -1247,9 +1253,9 @@ impl Config {
 			"object put concurrent cache",
 		)?;
 		validate_retry(&self.process.push_retry, "process push")?;
-		validate_retry(&self.process.stdio_open_retry, "process stdio open")?;
-		validate_retry(&self.process.stdio_relay_retry, "process stdio relay")?;
-		if let Some(regions) = &self.regions {
+		validate_retry(&self.process.stdio.open_retry, "process stdio open")?;
+		validate_retry(&self.process.stdio.relay_retry, "process stdio relay")?;
+		if let Some(regions) = &self.regions.entries {
 			for region in regions {
 				if let Some(reconnect) = &region.reconnect {
 					validate_reconnect(reconnect, "region")?;
@@ -1259,7 +1265,7 @@ impl Config {
 				}
 			}
 		}
-		validate_retry(&self.scheduler.offer_retry, "scheduler offer")?;
+		validate_retry(&self.scheduler.offers.retry, "scheduler offer")?;
 		validate_retry(&self.scheduler.request.retry, "scheduler request")?;
 		validate_retry(&self.sync.retry, "sync")?;
 
@@ -1478,7 +1484,7 @@ mod tests {
 	fn validate_multi_server_backends() {
 		let config = multi_server_config();
 		let mut checkouts = config.clone();
-		checkouts.checkouts = true;
+		checkouts.checkout.enabled = true;
 		assert_invalid(&checkouts, "checkouts");
 
 		// Every role needs shared storage, including a server that only serves API requests.
@@ -1512,13 +1518,13 @@ mod tests {
 	fn validate_single_server_backends() {
 		// A single server can use shared backends with its own indexer.
 		let mut config = multi_server_config();
-		config.advanced.multi_server = false;
+		config.multi_server = false;
 		assert_invalid(&config, "indexer role");
 		config.roles.insert(crate::Role::Indexer);
 		config.validate().unwrap();
-		config.checkouts = true;
+		config.checkout.enabled = true;
 		assert_invalid(&config, "checkouts");
-		config.checkouts = false;
+		config.checkout.enabled = false;
 		config.vfs = Some(crate::Vfs::default());
 		assert_invalid(&config, "VFS");
 	}
@@ -1554,8 +1560,10 @@ mod tests {
 	#[test]
 	fn validate_requires_both_durable_queues_in_multi_server_mode() {
 		// A server with the indexer role in multi-server mode requires both queues to be durable.
-		let mut config = Config::default();
-		config.advanced.multi_server = true;
+		let mut config = Config {
+			multi_server: true,
+			..Default::default()
+		};
 		config.roles = BTreeSet::from([crate::Role::Indexer]);
 		config.indexer.index_queue.durable = true;
 		let error = config.validate_durability().unwrap_err();
@@ -1574,8 +1582,10 @@ mod tests {
 		config.validate_durability().unwrap();
 
 		// A server with the scheduler role in multi-server mode requires a durable scheduler, and not durable queues.
-		let mut config = Config::default();
-		config.advanced.multi_server = true;
+		let mut config = Config {
+			multi_server: true,
+			..Default::default()
+		};
 		config.roles = BTreeSet::from([crate::Role::Scheduler]);
 		let error = config.validate_durability().unwrap_err();
 		assert_eq!(
@@ -1592,10 +1602,12 @@ mod tests {
 	}
 
 	fn multi_server_config() -> Config {
-		let mut config = Config::default();
-		config.advanced.multi_server = true;
+		let mut config = Config {
+			multi_server: true,
+			..Default::default()
+		};
 		config.cache = crate::Cache::Scylla(crate::ScyllaCache::default());
-		config.checkouts = false;
+		config.checkout.enabled = false;
 		config.database = crate::Database::Postgres(crate::PostgresDatabase::default());
 		config.index = crate::Index::Fdb(crate::FdbIndex::default());
 		config.messenger = crate::Messenger::Nats(crate::NatsMessenger::default());

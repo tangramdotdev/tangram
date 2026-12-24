@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A sandbox create returns once a runner accepts the sandbox, without waiting for the scheduler's index write.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 # Hold the scheduler's index write, and create a sandbox.
 let persist = checkpoint watch scheduler.sandbox.persist

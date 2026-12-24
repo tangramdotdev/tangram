@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let remote = server spawn --name remote
 let other = server spawn --name other
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url }, other: { url: $other.url } },
+	remotes: { entries: { default: { url: $remote.url }, other: { url: $other.url } } },
 }
 let path = artifact {
 	tangram.ts: '

@@ -6,7 +6,7 @@ let remote = server spawn --name remote
 let root = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } },
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 # Run a command as an anonymous client.

@@ -6,8 +6,10 @@ let remote_alpha = server spawn --cloud --name remote-alpha
 let remote_zeta = server spawn --cloud --name remote-zeta
 let local = server spawn --name local --config {
 	remotes: {
-		zeta: { url: $remote_zeta.url }
-		alpha: { url: $remote_alpha.url }
+		entries: {
+			zeta: { url: $remote_zeta.url }
+			alpha: { url: $remote_alpha.url }
+		}
 	}
 }
 

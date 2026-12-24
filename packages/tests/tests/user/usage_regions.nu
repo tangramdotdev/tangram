@@ -19,7 +19,7 @@ assert equal (tg --url $region_a.url --token $alice.token user usage --location=
 assert equal (tg --url $region_a.url --token $alice.token organization usage --location='local(b)' $organization.id | from json) $organization_usage
 
 let local = server spawn --name local --config {
-	remotes: { default: { url: $region_a.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $region_a.url, token: $alice.token } } },
 }
 assert equal (tg usage --location='remote(b)' alice | from json) $user_usage
 assert equal (tg user usage --location='remote(b)' | from json) $user_usage

@@ -6,7 +6,7 @@ let remote_root = server spawn --name remote-root
 let remote_alice = server spawn --name remote-alice
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
-	remotes: { root: { url: $remote_root.url } },
+	remotes: { entries: { root: { url: $remote_root.url } } },
 }
 
 let alice = tg login --raw --name alice | from json

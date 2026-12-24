@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Of a start and a destroy of a stopped sandbox, exactly one changes the stopped sandbox. If the destroy is first, the start fails. If the start is first, the sandbox starts with its files, and the destroy then destroys the started sandbox.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let url = $local.url
 

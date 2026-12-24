@@ -9,8 +9,8 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote
 let local_client = server spawn --name local-client --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 # Put a directory with two branches, a file and a deeper directory. The remote sends a level at

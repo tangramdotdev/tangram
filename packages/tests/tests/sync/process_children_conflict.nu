@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 # A lazy pull must use the first child list stored for a process, even when the list arrives while the pull is in flight.
-let remote = server spawn --name remote --config { advanced: { checkpoints: true } }
+let remote = server spawn --name remote --config { checkpoints: true }
 let parent = "pcs_00081061050r3gg28a1c60t3gf20"
 let child = "pcs_00041061050r3gg28a1c60t3gf20"
 let data = {
@@ -21,7 +21,7 @@ tg --url $remote.url index
 
 for conflict in [true false] {
 	let local = server spawn --name $'local-($conflict)' --config {
-		remotes: { default: { url: $remote.url } },
+		remotes: { entries: { default: { url: $remote.url } } },
 	}
 
 	# Hold the response until the local server stores the parent with or without its own list.

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Restart a sandbox while an unrelated file is waiting for metadata.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 # Index the stop before holding the metadata update.
 let sandbox = tg sandbox create --wait | referent node

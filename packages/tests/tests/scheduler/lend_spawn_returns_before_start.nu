@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 
 let local = server spawn --config {
-	runner: { sandbox_pool_size: 0, sandboxes: 1 },
+	runner: { sandbox_pool_size: 0, capacity: { sandboxes: 1 } },
 }
 
 let path = artifact {

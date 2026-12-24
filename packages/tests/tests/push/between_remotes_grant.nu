@@ -25,8 +25,10 @@ def test [...args] {
 	let bob = tg --url $a.url login --raw --name bob | from json
 	let local = server spawn --name local --config {
 		remotes: {
-			a: { token: $bob.token, url: $a.url },
-			b: { url: $b.url },
+			entries: {
+				a: { token: $bob.token, url: $a.url },
+				b: { url: $b.url },
+			}
 		}
 	}
 

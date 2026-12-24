@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A sandbox that is still queued when a single server crashes is stopped, and it starts on a runner with no directory for it.
 
 let local = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1 } },
 }
 
 # Fill the runner, then create a second sandbox that waits in the queue.

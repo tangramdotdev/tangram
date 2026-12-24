@@ -18,7 +18,7 @@ let tag = $'builds-remote/builds/1.0.0/default/($host)'
 # Create a remote that runs the host, and a server without a runner whose scheduler accepts no host.
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 	roles: [api indexer scheduler],
 	scheduler: { hosts: [], unplaceable_timeout: null },
 }
@@ -40,8 +40,10 @@ let destination = server spawn --name destination --config {
 }
 let local = server spawn --name local2 --config {
 	remotes: {
-		default: { url: $destination.url },
-		runner: { url: $runner.url },
+		entries: {
+			default: { url: $destination.url },
+			runner: { url: $runner.url },
+		}
 	},
 	roles: [api indexer scheduler],
 	scheduler: { hosts: [], unplaceable_timeout: null },

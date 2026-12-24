@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A file changed after the first watched checkin reads it and before the watch registers its paths invalidates the file.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

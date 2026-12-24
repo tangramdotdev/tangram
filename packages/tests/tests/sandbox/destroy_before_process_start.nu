@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Destroying a sandbox while its process is queued cancels the process.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 let sandbox = tg sandbox create | referent node
 
 # Hold the process before it is spawned in the sandbox.

@@ -7,10 +7,10 @@ let remote = server spawn --cloud --name remote --config { authentication: { use
 let alice = tg --url $remote.url login --raw --name alice | from json
 
 let source = server spawn --name source --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let later = server spawn --name later --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice builds a parent process that calls a child, and pushes the whole tree to the remote.

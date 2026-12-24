@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 # Keep checkpoint requests available during shutdown while refusing ordinary requests.
-let local = server spawn --config { advanced: { checkpoints: true }, client: { retry: { max_retries: 0 } } }
+let local = server spawn --config { checkpoints: true, client: { retry: { max_retries: 0 } } }
 let sandbox = tg sandbox create --wait --no-ttl | referent node
 let shutdown = checkpoint watch server.shutdown
 let stopped = checkpoint watch runner.sandbox.stopped

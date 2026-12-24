@@ -9,9 +9,7 @@ if (which python3 | is-empty) {
 }
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact {

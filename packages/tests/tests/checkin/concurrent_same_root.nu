@@ -6,9 +6,7 @@ use ../../util/test.nu *
 # Regression test for 4245d307.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact {

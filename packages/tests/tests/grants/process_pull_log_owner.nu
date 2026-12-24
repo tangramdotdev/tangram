@@ -4,14 +4,14 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
 
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $root_token, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -21,14 +21,14 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 # Alice builds a process on the remote whose stdout holds a secret.
 let path = artifact { tangram.ts: 'export default function () { console.log("alicesecret"); }' }
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let process = tg --url $local_source.url build --remote --detach $path | referent node
 success (timeout 30s tg --url $local_source.url wait $process | complete) "the process should finish"
 
 # Alice has her own server that talks to the remote as herself.
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice pulls her own process with its logs.

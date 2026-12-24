@@ -7,7 +7,7 @@ vfs skip_unless_supported
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 	# Store objects independently so holding padding does not prevent the child from reading data.
@@ -19,7 +19,7 @@ let remote = server spawn --cloud --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	verification: { permissions: { initial: false, final: false } },
@@ -27,7 +27,7 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # The modules form one graph. The runner fetches objects lazily, so the parent never fetches the contents of data.txt, and only the child reads it.

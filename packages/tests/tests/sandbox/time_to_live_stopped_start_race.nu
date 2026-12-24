@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Of a start of a stopped sandbox and the expiry of its ttl, exactly one changes the stopped sandbox. If the start is first, the sandbox starts with its files and is not destroyed. If the expiry is first, the sandbox is destroyed and the start fails.
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { stopped_sandbox_interval: 1 },
 }
 

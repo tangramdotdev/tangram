@@ -301,10 +301,7 @@ pub fn code(status: std::process::ExitStatus) -> i32 {
 fn config(options: &Options) -> Option<serde_json::Value> {
 	let mut config = serde_json::Map::new();
 	if options.preserve_failing_temps || options.preserve_temps {
-		config.insert(
-			"advanced".to_owned(),
-			serde_json::json!({ "preserve_temp_directories": true }),
-		);
+		config.insert("temp".to_owned(), serde_json::json!({ "preserve": true }));
 	}
 	(!config.is_empty()).then_some(serde_json::Value::Object(config))
 }

@@ -7,7 +7,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let watch = tg checkpoint watch process.wait.attach | from json | get watch

@@ -5,9 +5,9 @@ if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux project quotas'
 }
 let local = server spawn --root --config {
-	advanced: { checkpoints: true },
-	runner: { backend: { kind: builtin, storage_limits: true }, sandbox_pool_size: 1, storage: 536870912 },
-	scheduler: { default_storage: 67108864 },
+	checkpoints: true,
+	runner: { backend: { kind: builtin, storage_limits: true }, sandbox_pool_size: 1, capacity: { storage: 536870912 } },
+	scheduler: { defaults: { storage: 67108864 } },
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 let checkpoint = checkpoint watch runner.sandbox.pool.take

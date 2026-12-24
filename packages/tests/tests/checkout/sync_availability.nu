@@ -5,13 +5,13 @@ for internal in [true false] {
 	let root_token = random chars
 	let store = { object_concurrency: 8, object_max_batch: 1 }
 	let destination = server spawn --name $'destination-($internal)' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token } },
 		sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },
 		vfs: false,
 	}
 	let source = server spawn --name $'source-($internal)' --config {
-		remotes: { default: { token: $root_token, url: $destination.url } },
+		remotes: { entries: { default: { token: $root_token, url: $destination.url } } },
 	}
 	let value = $'checkout-($internal)'
 	let directory = tg --url $source.url put ('tg.directory({ "file": tg.file(' + ($value | to json --raw) + ') })') | referent node

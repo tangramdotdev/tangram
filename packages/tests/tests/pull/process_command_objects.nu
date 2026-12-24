@@ -5,7 +5,7 @@ use ../../util/command.nu
 
 let remote = server spawn --cloud --name remote
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let local = server spawn --name local
 tg remote put default $remote.url

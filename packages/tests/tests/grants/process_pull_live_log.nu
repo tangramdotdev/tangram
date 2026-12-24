@@ -9,7 +9,7 @@ let remote = server spawn --cloud --name remote --config {
 
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -20,7 +20,7 @@ let eve = tg --url $remote.url login --raw --name eve | from json
 # Alice runs a long-running process on the remote whose stdout holds a secret. While it runs the log stays live (data.log is null).
 let path = artifact { tangram.ts: 'export default async function () { console.log("alicesecret"); await tg.sleep(60); }' }
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let process = tg --url $alice_local.url run --network=true --detach --remote $path | referent node
 timeout 30s tg --url $remote.url --token $alice.token process log --no-timeout --length 12 $process | ignore
@@ -34,7 +34,7 @@ tg --url $remote.url --token $alice.token grant $eve.user.id process_subtree $pr
 
 # Eve has her own server that talks to the remote as Eve.
 let eve_local = server spawn --name eve-local --config {
-	remotes: { default: { url: $remote.url, token: $eve.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $eve.token } } },
 }
 
 # Eve pulls the process with its logs. The remote must not transfer the log she cannot read.

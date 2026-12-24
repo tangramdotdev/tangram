@@ -39,7 +39,7 @@ tg pull $eager_file --eager
 
 # Pull with checkout pointers disabled, then pull more files after enabling them.
 let local_skipped = server spawn --name local-skipped --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 	sync: { get: { checkout_pointers: false } },
 }
 tg --url $local_skipped.url pull $file
@@ -57,7 +57,7 @@ tg --url $local_skipped.url pull $large_module --eager
 
 # Pull a multi-leaf blob directly.
 let local_branch = server spawn --name local-branch --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let bytes = random binary 300000
 let branch_blob = $bytes | tg --url $remote.url write | referent node

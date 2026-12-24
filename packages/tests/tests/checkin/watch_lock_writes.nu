@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Watched checkins can update their own locks and resume watching after success or failure.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 for kind in [directory attr file] {

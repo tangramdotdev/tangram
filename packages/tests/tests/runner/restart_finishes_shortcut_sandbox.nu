@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A process that a spawn hands to this server's runner with a new sandbox, whose server crashes before the process starts, finishes with the restart's error, and its sandbox is destroyed, both when the runner created the sandbox's directory and when it did not.
 
 for directory in [true false] {
-	let server = server spawn --config { advanced: { checkpoints: true } }
+	let server = server spawn --config { checkpoints: true }
 
 	# Spawn a process with a new sandbox, and hold it once the runner created the sandbox, before the process starts.
 	let inserted = checkpoint watch runner.sandbox.state.inserted

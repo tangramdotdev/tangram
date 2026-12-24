@@ -18,9 +18,9 @@ for backend in $backends {
 		{ warm_cpu: 2, warm_memory: 268435456, cpu: 1, memory: 134217728 },
 	] {
 		let local = server spawn --config {
-			advanced: { checkpoints: true },
+			checkpoints: true,
 			runner: { backend: { kind: $backend }, sandbox_pool_size: 1 },
-			scheduler: { default_cpu: $bounds.warm_cpu, default_memory: $bounds.warm_memory },
+			scheduler: { defaults: { cpu: $bounds.warm_cpu, memory: $bounds.warm_memory } },
 		}
 		let source = $'source-($backend)-($bounds.cpu)' | path expand
 		mkdir $source

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Killing a sandbox while its process is logging must not block indexing.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch
 let spawn = job spawn {
 	let job_id = job id

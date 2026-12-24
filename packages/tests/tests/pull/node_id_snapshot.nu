@@ -5,8 +5,8 @@ use ../../util/test.nu *
 let local_source = server spawn --cloud --name local-source
 let incoming = tg --url $local_source.url group create race | from json
 let remote_destination = server spawn --name remote-destination --config {
-	advanced: { checkpoints: true }
-	remotes: { default: { url: $local_source.url } }
+	checkpoints: true
+	remotes: { entries: { default: { url: $local_source.url } } }
 }
 let watch = tg --url $remote_destination.url checkpoint watch sync.get.database.authorized | from json | get watch
 let pull = job spawn {

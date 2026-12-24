@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A signal after the process finishes terminates tg run while a reader that never reads blocks its output, whether or not the output ends with a newline.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 let tangram = which tg | where type == external | get path | first
 
 for entry in (['echo output' 'printf output'] | enumerate) {

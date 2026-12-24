@@ -27,7 +27,7 @@ tg --url $remote.url wait $tool
 let output = tg --url $remote.url output --json $tool | from json | get value | split row '?' | get 0
 
 let local_cold = server spawn --busybox --name local-cold --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 tg --url $local_cold.url pull $output
 tg --url $local_cold.url index

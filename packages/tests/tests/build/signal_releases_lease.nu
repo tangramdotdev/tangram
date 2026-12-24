@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Terminating the only build that holds a process releases its lease, which cancels the process, and the build exits with the code for the signal.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

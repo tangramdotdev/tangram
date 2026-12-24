@@ -5,7 +5,7 @@ use ../../util/test.nu *
 for location in [local remote] {
 	let root_token = random chars
 	let local_owner = server spawn --name $'local-owner-($location)' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 		indexer: { archive_queue: { durable: ($location != local) }, index_queue: { durable: ($location != local) } },
 		roles: (if $location == local { [api indexer runner scheduler] } else { [api indexer scheduler] }),
@@ -14,9 +14,9 @@ for location in [local remote] {
 	let runner = if $location == remote {
 		let created = tg --url $local_owner.url --token $root_token runner create | from json
 		server spawn --name runner --config {
-			advanced: { checkpoints: true },
+			checkpoints: true,
 			authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-			remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
+			remotes: { entries: { default: { token: $root_token, trusted: true, url: $local_owner.url } } },
 			roles: [api indexer runner],
 			runner: { id: $created.data.id, remote: default, token: $created.token.string },
 		}

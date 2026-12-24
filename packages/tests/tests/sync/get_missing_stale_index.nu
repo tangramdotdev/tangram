@@ -4,10 +4,10 @@ use ../../util/test.nu *
 
 def test [...args] {
 	let remote = server spawn --cloud --name remote --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 	}
 	let local = server spawn --name local --config {
-		remotes: { default: { url: $remote.url } },
+		remotes: { entries: { default: { url: $remote.url } } },
 	}
 
 	# Hold the remote's index writes.

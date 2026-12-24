@@ -3,13 +3,13 @@ use ../../util/test.nu *
 # Bob can read his own object while Alice's upload is paused.
 let root = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # Pause Alice's push before it proves her permission on the blob.

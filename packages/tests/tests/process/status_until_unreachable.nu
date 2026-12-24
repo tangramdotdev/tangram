@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # Waiting with --until for a status that the process can no longer have fails, including waiting for a process that finished without starting to start.
 
 let local = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let path = artifact {
 	tangram.ts: '

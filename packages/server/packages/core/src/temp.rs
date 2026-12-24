@@ -30,7 +30,7 @@ impl Temp {
 		let id = uuid::Uuid::now_v7();
 		let id = ENCODING.encode(&id.into_bytes());
 		let path = server.temp_path().join(id);
-		let preserve = server.config.advanced.preserve_temp_directories;
+		let preserve = server.config.temp.preserve;
 		let server = server.clone();
 		Self {
 			#[cfg(target_os = "linux")]
@@ -44,7 +44,7 @@ impl Temp {
 	/// Create a temp at a specific path, which dropping the temp removes unless it is preserved.
 	#[must_use]
 	pub fn with_path(server: &Server, path: PathBuf) -> Self {
-		let preserve = server.config.advanced.preserve_temp_directories;
+		let preserve = server.config.temp.preserve;
 		let server = server.clone();
 		Self {
 			#[cfg(target_os = "linux")]

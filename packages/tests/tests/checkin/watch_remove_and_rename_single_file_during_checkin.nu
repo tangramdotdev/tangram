@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Extra remove and rename notifications are accepted, but real changes invalidate a snapshotted checkin.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 def checkin_background [path: path] {

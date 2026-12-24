@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A live reader following a running process whose log stays empty receives EOF when the process finishes.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 let finish_watch = tg checkpoint watch runner.process.finish | from json | get watch
 let path = artifact { tangram.ts: 'export default function () {}' }
 let id = tg build --detach $path | referent node

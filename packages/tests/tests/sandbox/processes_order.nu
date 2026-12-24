@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Arrival order, rather than ID order, defines positions and survives final indexing.
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { sandbox_state_ttl: 60 },
 }
 let sandbox = tg sandbox create | referent node

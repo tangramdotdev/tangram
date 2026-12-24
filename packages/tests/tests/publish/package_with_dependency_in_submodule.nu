@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 # Import a dependency in a submodule (helper.tg.ts), not in the root tangram.ts.
 # Also import another internal submodule to verify it is not treated as a separate package.

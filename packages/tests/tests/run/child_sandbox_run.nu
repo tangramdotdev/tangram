@@ -8,7 +8,7 @@ let remote_directory = mktemp -d
 let indexer_directory = mktemp -d
 let regions = [{ name: 'a' }]
 let common = {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 }
 let instance = instance --cloud --primary-region a --regions $regions --config $common
@@ -28,8 +28,8 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Start the runner server.
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -39,7 +39,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Start the local server.
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 let path = artifact {

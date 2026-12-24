@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Index writes beyond the index queue's capacity overflow to the cache's index queue, and a burst of puts larger than the capacity is fully indexed.
 
 let server = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: {
 		index_queue: { capacity: 2, write_concurrency: 1 },
 	},

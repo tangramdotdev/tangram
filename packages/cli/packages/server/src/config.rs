@@ -1,37 +1,38 @@
 use {
+	self::{
+		indexer::resolve_indexer, process::resolve_process, runner::resolve_runner,
+		scheduler::resolve_scheduler, sync::resolve_sync,
+	},
 	tangram_cli_core::{
 		Cli,
 		config::{
-			Advanced, Archive, Authentication, AuthenticationCache, AuthenticationProviders,
+			Archive, Authentication, AuthenticationCache, AuthenticationProviders,
 			AuthenticationSecret, Billing, BoolOr, Cache, CapacityThreshold,
 			CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout, CheckinCopy,
-			CheckinHash, CheckinSolve, Checkout, ClientProcessControl, CloudHypervisorBackend,
-			Config, Control, Database, DatabaseIndexQueue, DatabasePool, Dax, FdbIndex,
-			FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FilesystemProjectIds, FjallCache,
-			Github, Http, HttpListener, HttpTls, IdMap, Index, Indexer, IndexerArchiveQueue,
-			IndexerBillingCleanup, IndexerCache, IndexerCapture, IndexerCleaning,
-			IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexQueue, IndexerLogCache,
-			IndexerObjectCache, IndexerPartitions, IndexerRequest, IndexerUpdate, IndexerUpdates,
-			Insecure, JavaScript, JavaScriptEngine, LmdbCache, LmdbIndex, MemoryMessenger,
-			Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination, PermissionSearch,
-			PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
-			PostgresDatabaseConnection, PreviousAuthenticationSecret, Process, Progress, Read,
-			Reconnect, Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication,
-			Runner, RunnerBackend, RunnerResources, S3Archive, Sandbox, SandboxNetwork,
-			SandboxNetworkFirewall, Scheduler, SchedulerCache, SchedulerRequest, ScyllaCache,
-			ScyllaCacheCapacity, ScyllaCachePercentileSpeculativeExecution,
-			ScyllaCacheSimpleSpeculativeExecution, ScyllaCacheSpeculativeExecution,
-			SecretAlgorithm, SecretKey, Secrets, ServerClient, Service, Spawn, SqliteDatabase,
-			SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-			SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
-			SyncPutStore, TokenStrings, TursoDatabase, Usage, UserAuthentication, Verification,
-			VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs, VfsPassthrough, Watch,
-			WatchBarrier, Write,
+			CheckinHash, CheckinSolve, Checkout, Config, Control, Database, DatabaseIndexQueue,
+			DatabasePool, FdbIndex, FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FjallCache,
+			Github, Http, HttpListener, HttpTls, Index, Insecure, LmdbCache, LmdbIndex,
+			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
+			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			PostgresDatabaseConnection, PreviousAuthenticationSecret, Progress, Read, Reconnect,
+			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, S3Archive,
+			Sandbox, SandboxNetwork, SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
+			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
+			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
+			Service, SqliteDatabase, TokenStrings, TursoDatabase, Usage, UserAuthentication,
+			Verification, VerificationPermissions, Vfs, VfsFuse, VfsIo, VfsKind, VfsNfs,
+			VfsPassthrough, Watch, WatchBarrier, Write,
 		},
 	},
 	tangram_client::prelude::*,
 	tangram_server::config as server,
 };
+
+mod indexer;
+mod process;
+mod runner;
+mod scheduler;
+mod sync;
 
 /// Resolve the server configuration from the CLI configuration.
 pub fn resolve_config(cli: &Cli) -> tg::Result<server::Config> {
@@ -49,9 +50,6 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	let mut target = server::Config::default();
 
 	// Apply the configured server settings.
-	if let Some(source) = source.advanced {
-		target.advanced = resolve_advanced(source)?;
-	}
 	if let Some(source) = source.archive {
 		target.archive = Some(resolve_archive(source)?);
 	}
@@ -70,8 +68,12 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	if let Some(source) = source.checkout {
 		target.checkout = resolve_checkout(source);
 	}
-	if let Some(checkouts) = source.checkouts {
-		target.checkouts = checkouts;
+	if let Some(value) = source.checkpoints {
+		target.checkpoints = value;
+	}
+	if let Some(clock) = source.clock {
+		let start = required(clock.start, "clock.start")?;
+		target.clock = Some(server::Clock { start });
 	}
 	if let Some(source) = &source.control {
 		target.control = resolve_control(source);
@@ -81,6 +83,9 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	}
 	if let Some(directory) = source.directory {
 		target.directory = Some(directory);
+	}
+	if let Some(error) = source.error {
+		target.error.internal_locations = error.internal_locations.unwrap_or_default();
 	}
 	if let Some(source) = source.http {
 		target.http = resolve_http(source)?;
@@ -94,20 +99,25 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	if let Some(instance) = source.instance {
 		target.instance = Some(instance);
 	}
-	if let Some(manager) = source.manager {
+	if let Some(manager) = source.server.and_then(|server| server.manager) {
 		target.manager = Some(manager);
 	}
 	if let Some(source) = source.messenger {
 		target.messenger = resolve_messenger(source)?;
 	}
-	if let Some(retry) = source.node.and_then(|node| node.write_retry) {
-		target.node.write_retry = resolve_retry_with_default(retry, target.node.write_retry);
+	if let Some(value) = source.multi_server {
+		target.multi_server = value;
+	}
+	if let Some(node) = source.node {
+		if let Some(value) = node.index_batch_size {
+			target.node.index_batch_size = value;
+		}
+		if let Some(retry) = node.write_retry {
+			target.node.write_retry = resolve_retry_with_default(retry, target.node.write_retry);
+		}
 	}
 	if let Some(source) = source.object {
 		target.object = resolve_object(&source);
-	}
-	if let Some(primary_region) = source.primary_region {
-		target.primary_region = Some(primary_region);
 	}
 	if let Some(source) = source.pagination {
 		target.pagination = resolve_pagination(source);
@@ -125,30 +135,35 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 		target.region = Some(region);
 	}
 	if let Some(regions) = source.regions {
-		target.regions = Some(
-			regions
-				.into_iter()
-				.map(resolve_region)
-				.collect::<tg::Result<_>>()?,
-		);
-	}
-	if let Some(source) = &source.region_client {
-		target.region_client = resolve_server_client(source);
-	}
-	target.region_secret = source.region_secret;
-	if let Some(source) = source.remote_cache {
-		target.remote_cache = resolve_remote_cache(source);
-	}
-	if let Some(source) = &source.remote_client {
-		target.remote_client = resolve_server_client(source);
+		if let Some(client) = &regions.client {
+			target.regions.client = resolve_server_client(client);
+		}
+		if let Some(entries) = regions.entries {
+			target.regions.entries = Some(
+				entries
+					.into_iter()
+					.map(resolve_region)
+					.collect::<tg::Result<_>>()?,
+			);
+		}
+		target.regions.primary = regions.primary;
+		target.regions.secret = regions.secret;
 	}
 	if let Some(remotes) = source.remotes {
-		target.remotes = Some(
-			remotes
-				.into_iter()
-				.map(|(name, source)| Ok((name, resolve_remote(source)?)))
-				.collect::<tg::Result<_>>()?,
-		);
+		if let Some(cache) = remotes.cache {
+			target.remotes.cache = resolve_remote_cache(cache);
+		}
+		if let Some(client) = &remotes.client {
+			target.remotes.client = resolve_server_client(client);
+		}
+		if let Some(entries) = remotes.entries {
+			target.remotes.entries = Some(
+				entries
+					.into_iter()
+					.map(|(name, source)| Ok((name, resolve_remote(source)?)))
+					.collect::<tg::Result<_>>()?,
+			);
+		}
 	}
 	if let Some(roles) = source.roles {
 		target.roles = roles.into_iter().map(resolve_role).collect();
@@ -171,11 +186,22 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 	if let Some(source) = source.sync {
 		target.sync = resolve_sync(&source);
 	}
+	if let Some(temp) = source.temp {
+		target.temp.preserve = temp.preserve.unwrap_or_default();
+	}
 	if let Some(source) = source.usage {
 		target.usage = resolve_usage(source)?;
 	}
 	if let Some(version) = source.version {
 		target.version = Some(version);
+	}
+	if let Some(check) = source.version_check {
+		if let Some(enabled) = check.enabled {
+			target.version_check.enabled = enabled;
+		}
+		if let Some(interval) = check.interval {
+			target.version_check.interval = interval;
+		}
 	}
 	if let Some(source) = source.vfs {
 		target.vfs = resolve_bool_or(source, |source| Ok(resolve_vfs(source)))?;
@@ -255,33 +281,6 @@ fn resolve_s3_archive(source: S3Archive) -> tg::Result<server::S3Archive> {
 		target.session_refresh_buffer = value;
 	}
 
-	Ok(target)
-}
-
-fn resolve_advanced(source: Advanced) -> tg::Result<server::Advanced> {
-	let mut target = server::Advanced::default();
-	if let Some(value) = source.checkpoints {
-		target.checkpoints = value;
-	}
-	if let Some(clock) = source.clock {
-		let start = required(clock.start, "advanced.clock.start")?;
-		target.clock = Some(server::Clock { start });
-	}
-	if let Some(value) = source.disable_version_check {
-		target.disable_version_check = value;
-	}
-	if let Some(value) = source.internal_error_locations {
-		target.internal_error_locations = value;
-	}
-	if let Some(value) = source.multi_server {
-		target.multi_server = value;
-	}
-	if let Some(value) = source.preserve_temp_directories {
-		target.preserve_temp_directories = value;
-	}
-	if let Some(value) = source.version_check_interval {
-		target.version_check_interval = value;
-	}
 	Ok(target)
 }
 
@@ -672,6 +671,9 @@ fn resolve_checkin_solve(source: CheckinSolve) -> server::CheckinSolve {
 
 fn resolve_checkout(source: Checkout) -> server::Checkout {
 	let mut target = server::Checkout::default();
+	if let Some(value) = source.enabled {
+		target.enabled = value;
+	}
 	if let Some(value) = source.time_to_touch {
 		target.time_to_touch = value;
 	}
@@ -860,29 +862,6 @@ pub(crate) fn resolve_client_pool(source: &Pool) -> tangram_pool::Options {
 	target
 }
 
-fn resolve_client_process_control(source: ClientProcessControl) -> tg::process::control::Config {
-	let mut target = tg::process::control::Config::default();
-	if let Some(value) = source.event_capacity {
-		target.event_capacity = value;
-	}
-	if let Some(value) = source.inbox_time_to_live {
-		target.inbox_time_to_live = value;
-	}
-	if let Some(value) = source.max_deliveries {
-		target.max_deliveries = value;
-	}
-	if let Some(value) = source.max_untracked_messages {
-		target.max_untracked_messages = value;
-	}
-	if let Some(value) = source.message_capacity {
-		target.message_capacity = value;
-	}
-	if let Some(value) = source.resend_interval {
-		target.resend_interval = value;
-	}
-	target
-}
-
 fn resolve_http_listener(source: HttpListener) -> tg::Result<server::HttpListener> {
 	let tls = source.tls.map(resolve_http_tls).transpose()?;
 	let url = required(source.url, "http.listeners[].url")?;
@@ -1023,245 +1002,6 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 	}
 	target
 }
-fn resolve_indexer(source: &Indexer) -> server::Indexer {
-	let mut target = server::Indexer::default();
-	if let Some(source) = source.archive_queue {
-		target.archive_queue = resolve_indexer_archive_queue(source);
-	}
-	if let Some(source) = source.billing_cleanup {
-		target.billing_cleanup = resolve_indexer_billing_cleanup(source);
-	}
-	if let Some(source) = source.cache {
-		target.cache = resolve_indexer_cache(source);
-	}
-	if let Some(source) = source.capture {
-		target.capture = resolve_indexer_capture(source);
-	}
-	if let Some(source) = source.cleaning {
-		target.cleaning = resolve_indexer_cleaning(source);
-	}
-	if let Some(source) = source.database_index_queue {
-		target.database_index_queue = resolve_indexer_database_index_queue(source);
-	}
-	if let Some(source) = source.enqueue {
-		target.enqueue = resolve_indexer_enqueue(source);
-	}
-	if let Some(id) = &source.id {
-		target.id = Some(id.clone());
-	}
-	if let Some(source) = source.index_queue {
-		target.index_queue = resolve_indexer_index_queue(source);
-	}
-	if let Some(source) = source.log_cache {
-		target.log_cache = resolve_indexer_log_cache(source);
-	}
-	if let Some(source) = source.object_cache {
-		target.object_cache = resolve_indexer_object_cache(source);
-	}
-	if let Some(source) = source.request {
-		target.request = resolve_indexer_request(source);
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
-	if let Some(source) = source.updates {
-		target.updates = resolve_indexer_updates(&source);
-	}
-
-	target
-}
-
-fn resolve_indexer_archive_queue(source: IndexerArchiveQueue) -> server::IndexerArchiveQueue {
-	let mut target = server::IndexerArchiveQueue::default();
-	if let Some(value) = source.capacity {
-		target.capacity = value;
-	}
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(value) = source.durable {
-		target.durable = value;
-	}
-	if let Some(value) = source.read_batch_size {
-		target.read_batch_size = value;
-	}
-	if let Some(value) = source.sequence_reservation_size {
-		target.sequence_reservation_size = value;
-	}
-	if let Some(value) = source.write_concurrency {
-		target.write_concurrency = value;
-	}
-	if let Some(source) = source.write_retry {
-		target.write_retry = resolve_retry_with_default(source, target.write_retry);
-	}
-	target
-}
-
-fn resolve_indexer_index_queue(source: IndexerIndexQueue) -> server::IndexerIndexQueue {
-	let mut target = server::IndexerIndexQueue::default();
-	if let Some(value) = source.capacity {
-		target.capacity = value;
-	}
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(value) = source.durable {
-		target.durable = value;
-	}
-	if let Some(value) = source.read_batch_size {
-		target.read_batch_size = value;
-	}
-	if let Some(value) = source.sequence_reservation_size {
-		target.sequence_reservation_size = value;
-	}
-	if let Some(value) = source.write_concurrency {
-		target.write_concurrency = value;
-	}
-	target
-}
-
-fn resolve_indexer_enqueue(source: IndexerEnqueue) -> server::IndexerEnqueue {
-	let mut target = server::IndexerEnqueue::default();
-	if let Some(value) = source.request_size {
-		target.request_size = value;
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
-
-	target
-}
-
-fn resolve_indexer_billing_cleanup(source: IndexerBillingCleanup) -> server::IndexerBillingCleanup {
-	let mut target = server::IndexerBillingCleanup::default();
-	if let Some(value) = source.poll_interval {
-		target.poll_interval = value;
-	}
-	if let Some(value) = source.webhook_time_to_live {
-		target.webhook_time_to_live = value;
-	}
-
-	target
-}
-
-fn resolve_indexer_cache(source: IndexerCache) -> server::IndexerCache {
-	let mut target = server::IndexerCache::default();
-	if let Some(value) = source.poll_interval {
-		target.poll_interval = value;
-	}
-
-	target
-}
-
-fn resolve_indexer_capture(source: BoolOr<IndexerCapture>) -> server::IndexerCapture {
-	let mut target = server::IndexerCapture::default();
-	let (enabled, source) = match source {
-		BoolOr::Bool(enabled) => (enabled, None),
-		BoolOr::Value(source) => (true, Some(source)),
-	};
-	target.enabled = enabled;
-	if let Some(source) = source {
-		if let Some(value) = source.batch_size {
-			target.batch_size = value;
-		}
-		if let Some(value) = source.concurrency {
-			target.concurrency = value;
-		}
-		if let Some(value) = source.delegation_time_to_live {
-			target.delegation_time_to_live = value;
-		}
-		if let Some(value) = source.poll_interval {
-			target.poll_interval = value;
-		}
-		if let Some(value) = source.retry_delay {
-			target.retry_delay = value;
-		}
-	}
-
-	target
-}
-
-fn resolve_indexer_cleaning(source: BoolOr<IndexerCleaning>) -> server::IndexerCleaning {
-	let mut target = server::IndexerCleaning::default();
-	let (enabled, source) = match source {
-		BoolOr::Bool(enabled) => (enabled, None),
-		BoolOr::Value(source) => (true, Some(source)),
-	};
-	target.enabled = enabled;
-	if let Some(source) = source {
-		if let Some(value) = source.batch_size {
-			target.batch_size = value;
-		}
-		if let Some(source) = source.capacity {
-			target.capacity = Some(resolve_capacity_threshold(source));
-		}
-		if let Some(value) = source.concurrency {
-			target.concurrency = value;
-		}
-		if let Some(source) = source.partitions {
-			target.partitions = resolve_indexer_partitions(source);
-		}
-		if let Some(value) = source.poll_interval {
-			target.poll_interval = value;
-		}
-	}
-
-	target
-}
-
-fn resolve_indexer_database_index_queue(
-	source: BoolOr<IndexerDatabaseIndexQueue>,
-) -> server::IndexerDatabaseIndexQueue {
-	let enabled = match source {
-		BoolOr::Bool(enabled) => enabled,
-		BoolOr::Value(IndexerDatabaseIndexQueue {}) => true,
-	};
-	server::IndexerDatabaseIndexQueue { enabled }
-}
-
-fn resolve_indexer_partitions(source: IndexerPartitions) -> server::IndexerPartitions {
-	let mut target = server::IndexerPartitions::default();
-	if let Some(value) = source.end {
-		target.end = value;
-	}
-	if let Some(value) = source.start {
-		target.start = value;
-	}
-	target
-}
-
-fn resolve_indexer_request(source: IndexerRequest) -> server::IndexerRequest {
-	let mut target = server::IndexerRequest::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.wait_concurrency {
-		target.wait_concurrency = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(value) = source.poll_interval {
-		target.poll_interval = value;
-	}
-	if let Some(value) = source.response_time_to_live {
-		target.response_time_to_live = value;
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
-	if let Some(value) = source.timeout {
-		target.timeout = value;
-	}
-	target
-}
-
 fn resolve_capacity_threshold(source: CapacityThreshold) -> server::CapacityThreshold {
 	match source {
 		CapacityThreshold::Bytes(source) => {
@@ -1292,76 +1032,6 @@ fn resolve_capacity_threshold_direction<T>(
 			server::CapacityThresholdDirection::Below(threshold)
 		},
 	}
-}
-
-fn resolve_indexer_log_cache(source: BoolOr<IndexerLogCache>) -> server::IndexerLogCache {
-	let mut target = server::IndexerLogCache::default();
-	let (enabled, source) = match source {
-		BoolOr::Bool(enabled) => (enabled, None),
-		BoolOr::Value(source) => (true, Some(source)),
-	};
-	target.enabled = enabled;
-	if let Some(source) = source {
-		if let Some(value) = source.batch_size {
-			target.batch_size = value;
-		}
-		if let Some(value) = source.concurrency {
-			target.concurrency = value;
-		}
-		if let Some(source) = source.partitions {
-			target.partitions = resolve_indexer_partitions(source);
-		}
-		if let Some(value) = source.poll_interval {
-			target.poll_interval = value;
-		}
-	}
-	target
-}
-
-fn resolve_indexer_object_cache(source: IndexerObjectCache) -> server::IndexerObjectCache {
-	let mut target = server::IndexerObjectCache::default();
-	if let Some(source) = source.partitions {
-		target.partitions = resolve_indexer_partitions(source);
-	}
-
-	target
-}
-
-fn resolve_indexer_updates(source: &IndexerUpdates) -> server::IndexerUpdates {
-	let mut target = server::IndexerUpdates::default();
-	if let Some(source) = source.permissions {
-		target.permissions = resolve_indexer_update(source);
-	}
-	if let Some(value) = source.max_process_depth {
-		target.max_process_depth = value;
-	}
-	if let Some(value) = source.poll_interval {
-		target.poll_interval = value;
-	}
-	if let Some(source) = source.storage_and_metadata {
-		target.storage_and_metadata = resolve_indexer_update(source);
-	}
-	if let Some(source) = source.usage_aggregation {
-		target.usage_aggregation = resolve_indexer_update(source);
-	}
-	if let Some(source) = source.usage_propagation {
-		target.usage_propagation = resolve_indexer_update(source);
-	}
-	target
-}
-
-fn resolve_indexer_update(source: IndexerUpdate) -> server::IndexerUpdate {
-	let mut target = server::IndexerUpdate::default();
-	if let Some(value) = source.batch_size {
-		target.batch_size = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(source) = source.partitions {
-		target.partitions = resolve_indexer_partitions(source);
-	}
-	target
 }
 
 fn resolve_messenger(source: Messenger) -> tg::Result<server::Messenger> {
@@ -1414,12 +1084,6 @@ fn resolve_object(source: &Object) -> server::Object {
 	if let Some(source) = source.put {
 		target.put = resolve_object_put(source);
 	}
-	if let Some(value) = source.put_timeout {
-		target.put_timeout = value;
-	}
-	if let Some(value) = source.queue_checkpoint_interval {
-		target.queue_checkpoint_interval = value;
-	}
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = value;
 	}
@@ -1432,6 +1096,9 @@ fn resolve_object(source: &Object) -> server::Object {
 
 fn resolve_object_put(source: ObjectPut) -> server::ObjectPut {
 	let mut target = server::ObjectPut::default();
+	if let Some(value) = source.timeout {
+		target.timeout = value;
+	}
 	if let Some(value) = source.concurrent {
 		target.concurrent = value;
 	}
@@ -1664,144 +1331,6 @@ fn resolve_scylla_cache_simple_speculative_execution(
 	Ok(target)
 }
 
-fn resolve_process(source: Process) -> server::Process {
-	let mut target = server::Process::default();
-	if let Some(value) = source.children_wakeup_interval {
-		target.children_wakeup_interval = value;
-	}
-	if let Some(value) = source.control_channel_capacity {
-		target.control_channel_capacity = value;
-	}
-	if let Some(source) = source.control_service {
-		resolve_service(source, &mut target.control_service);
-	}
-	if let Some(value) = source.default_children_page_size {
-		target.default_children_page_size = value;
-	}
-	if let Some(value) = source.default_log_read_size {
-		target.default_log_read_size = value;
-	}
-	if let Some(value) = source.id_proof_window {
-		target.id_proof_window = value;
-	}
-	if let Some(value) = source.local_control_channel_capacity {
-		target.local_control_channel_capacity = value;
-	}
-	if let Some(value) = source.sync_channel_capacity {
-		target.sync_channel_capacity = value;
-	}
-	if let Some(source) = source.attach {
-		if let Some(value) = source.high_priority_channel_capacity {
-			target.attach.high_priority_channel_capacity = value;
-		}
-		if let Some(value) = source.low_priority_channel_capacity {
-			target.attach.low_priority_channel_capacity = value;
-		}
-		if let Some(value) = source.max_operations {
-			target.attach.max_operations = value;
-		}
-		if let Some(value) = source.spawn_channel_capacity {
-			target.attach.spawn_channel_capacity = value;
-		}
-		if let Some(value) = source.max_pending_messages {
-			target.attach.max_pending_messages = value;
-		}
-		if let Some(value) = source.max_unacknowledged_responses {
-			target.attach.max_unacknowledged_responses = value;
-		}
-		if let Some(source) = source.service {
-			resolve_service(source, &mut target.attach.service);
-		}
-	}
-	if let Some(source) = source.control {
-		target.control = resolve_client_process_control(source);
-	}
-	if let Some(value) = source.log_cache_partition_total {
-		target.log_cache_partition_total = value;
-	}
-	if let Some(value) = source.log_time_to_live {
-		target.log_time_to_live = value;
-	}
-	if let Some(value) = source.permission_time_to_live {
-		target.permission_time_to_live = value;
-	}
-	if let Some(value) = source.permission_time_to_touch {
-		target.permission_time_to_touch = value;
-	}
-	if let Some(source) = source.push_retry {
-		target.push_retry = resolve_retry_with_default(source, target.push_retry);
-	}
-	if let Some(source) = source.spawn {
-		target.spawn = resolve_spawn(source);
-	}
-	if let Some(value) = source.status_wakeup_interval {
-		target.status_wakeup_interval = value;
-	}
-	if let Some(source) = source.stdio_log_batch {
-		if let Some(value) = source.channel_capacity {
-			target.stdio_log_batch.channel_capacity = value;
-		}
-		if let Some(value) = source.max_chunks {
-			target.stdio_log_batch.max_chunks = value;
-		}
-		if let Some(value) = source.max_size {
-			target.stdio_log_batch.max_size = value;
-		}
-	}
-	if let Some(source) = source.stdio_open_retry {
-		target.stdio_open_retry = resolve_retry_with_default(source, target.stdio_open_retry);
-	}
-	if let Some(value) = source.stdio_open_timeout {
-		target.stdio_open_timeout = value;
-	}
-	if let Some(source) = source.stdio_relay {
-		if let Some(value) = source.ack_delay {
-			target.stdio_relay.ack_delay = value;
-		}
-		if let Some(value) = source.ack_threshold {
-			target.stdio_relay.ack_threshold = value;
-		}
-		if let Some(value) = source.message_overhead {
-			target.stdio_relay.message_overhead = value;
-		}
-		if let Some(value) = source.retry {
-			target.stdio_relay.retry =
-				resolve_retry_with_default(value, target.stdio_relay.retry.clone().into()).into();
-		}
-		if let Some(value) = source.window {
-			target.stdio_relay.window = value;
-		}
-	}
-	if let Some(source) = source.stdio_relay_retry {
-		target.stdio_relay_retry = resolve_retry_with_default(source, target.stdio_relay_retry);
-	}
-	if let Some(value) = source.stdio_retire_timeout {
-		target.stdio_retire_timeout = value;
-	}
-	if let Some(value) = source.stdio_wakeup_interval {
-		target.stdio_wakeup_interval = value;
-	}
-	if let Some(value) = source.time_to_live {
-		target.time_to_live = value;
-	}
-	if let Some(value) = source.time_to_touch {
-		target.time_to_touch = value;
-	}
-	target
-}
-
-fn resolve_spawn(source: Spawn) -> server::Spawn {
-	let mut target = server::Spawn::default();
-	if let Some(value) = source.authorization_batch_size {
-		target.authorization_batch_size = value;
-	}
-	if let Some(value) = source.create_delay {
-		target.create_delay = value;
-	}
-	target.host = source.host;
-	target
-}
-
 fn resolve_pagination(source: Pagination) -> server::Pagination {
 	let mut target = server::Pagination::default();
 	if let Some(value) = source.default_limit {
@@ -1829,17 +1358,14 @@ fn resolve_read(source: Read) -> server::Read {
 	if let Some(value) = source.default_size {
 		target.default_size = value;
 	}
-	if let Some(value) = source.index_batch_size {
-		target.index_batch_size = value;
-	}
 	target
 }
 
 fn resolve_region(source: Region) -> tg::Result<server::Region> {
-	let name = required(source.name, "regions[].name")?;
+	let name = required(source.name, "regions.entries[].name")?;
 	let reconnect = source.reconnect.map(resolve_reconnect).transpose()?;
 	let retry = source.retry.map(resolve_retry).transpose()?;
-	let url = required(source.url, "regions[].url")?;
+	let url = required(source.url, "regions.entries[].url")?;
 	let target = server::Region {
 		name,
 		reconnect,
@@ -1936,7 +1462,7 @@ fn resolve_retry_with_default(source: Retry, mut target: server::Retry) -> serve
 fn resolve_remote(source: Remote) -> tg::Result<server::Remote> {
 	let token = source.token;
 	let trusted = source.trusted.unwrap_or_default();
-	let url = required(source.url, "remotes.*.url")?;
+	let url = required(source.url, "remotes.entries.*.url")?;
 	let target = server::Remote {
 		token,
 		trusted,
@@ -1962,323 +1488,6 @@ fn resolve_remote_cache(source: RemoteCache) -> server::RemoteCache {
 	target
 }
 
-fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
-	// Create the default runner configuration.
-	let mut target = server::Runner::default();
-
-	// Apply the capacity and channel settings.
-	if let Some(value) = source.cpu_affinity {
-		target.cpu_affinity = value;
-	}
-	if let Some(value) = source.control_channel_capacity {
-		target.control_channel_capacity = value;
-	}
-	if let Some(value) = source.storage {
-		target.storage = Some(value);
-	}
-	if let Some(value) = source.overcommit {
-		target.overcommit = value;
-	}
-	if let Some(value) = source.log_buffer_size {
-		target.log_buffer_size = value;
-	}
-	if let Some(value) = source.log_channel_capacity {
-		target.log_channel_capacity = value;
-	}
-	if let Some(value) = source.process_control_channel_capacity {
-		target.process_control_channel_capacity = value;
-	}
-	if let Some(value) = source.progress_channel_capacity {
-		target.progress_channel_capacity = value;
-	}
-	if let Some(value) = source.sandbox_channel_capacity {
-		target.sandbox_channel_capacity = value;
-	}
-	if let Some(value) = source.memory_sampling_interval {
-		target.memory_sampling_interval = value;
-	}
-
-	// Resolve the backend and resource settings.
-	if let Some(source) = source.backend {
-		target.backend = resolve_runner_backend(source)?;
-	}
-	if let Some(source) = source.resources {
-		target.resources = resolve_runner_resources(&source)?;
-	}
-	if let Some(source) = source.javascript {
-		target.javascript = resolve_javascript(source);
-	}
-
-	// Apply the runner lifecycle settings.
-	if let Some(value) = source.heartbeat_interval {
-		target.heartbeat_interval = value;
-	}
-	if let Some(value) = source.process_state_time_to_live {
-		target.process_state_time_to_live = value;
-	}
-	if let Some(value) = source.progress_log_delay {
-		target.progress_log_delay = value;
-	}
-	if let Some(value) = source.progress_log_interval {
-		target.progress_log_interval = value;
-	}
-	if let Some(value) = source.progress_update_interval {
-		target.progress_update_interval = value;
-	}
-	if let Some(value) = source.push_concurrency {
-		target.push_concurrency = Some(value);
-	}
-	if let Some(value) = source.restart_delay {
-		target.restart_delay = value;
-	}
-	if let Some(value) = source.sandbox_pool_size {
-		target.sandbox_pool_size = Some(value);
-	}
-	if let Some(value) = source.sandboxes {
-		target.sandboxes = Some(value);
-	}
-	if let Some(value) = source.sandbox_state_time_to_live {
-		target.sandbox_state_time_to_live = value;
-	}
-	if let Some(value) = source.scheduler_time_to_live {
-		target.scheduler_time_to_live = value;
-	}
-	if let Some(value) = source.stdio_buffer_chunks {
-		target.stdio_buffer_chunks = value;
-	}
-	if let Some(value) = source.stdio_buffer_size {
-		target.stdio_buffer_size = value;
-	}
-	if let Some(value) = source.stdio_drain_timeout {
-		target.stdio_drain_timeout = value;
-	}
-	if let Some(value) = source.stdio_drained_time_to_live {
-		target.stdio_drained_time_to_live = value;
-	}
-	if let Some(value) = source.stopped_sandbox_interval {
-		target.stopped_sandbox_interval = value;
-	}
-	if let Some(value) = source.stopped_sandbox_report_batch_size {
-		target.stopped_sandbox_report_batch_size = value;
-	}
-	if let Some(value) = source.cpus {
-		target.cpus = Some(value);
-	}
-	if let Some(value) = source.id {
-		target.id = Some(value);
-	}
-	if let Some(value) = source.memory {
-		target.memory = Some(value);
-	}
-	if let Some(value) = source.remote {
-		target.remote = Some(value);
-	}
-	if let Some(value) = source.token {
-		target.token = Some(value);
-	}
-
-	Ok(target)
-}
-
-fn resolve_runner_backend(source: RunnerBackend) -> tg::Result<server::RunnerBackend> {
-	let backend = match source {
-		RunnerBackend::Builtin(source) => {
-			let ids = match (source.uid_map, source.gid_map) {
-				(Some(uid), Some(gid)) => server::Ids::Mapped(server::IdMaps {
-					gid: resolve_runner_id_map(gid, "/usr/bin/newgidmap"),
-					uid: resolve_runner_id_map(uid, "/usr/bin/newuidmap"),
-				}),
-				(None, None) if source.subordinate_ids.unwrap_or(true) => server::Ids::Detect,
-				(None, None) => server::Ids::Single,
-				(Some(_), None) | (None, Some(_)) => {
-					return Err(tg::error!(
-						"builtin uid and gid maps must be configured together"
-					));
-				},
-			};
-			let config = server::BuiltinBackend {
-				harden: source.harden.unwrap_or_default(),
-				ids,
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
-				seccomp: source.seccomp,
-				storage_limits: source.storage_limits.unwrap_or_default(),
-			};
-			server::RunnerBackend::Builtin(config)
-		},
-		RunnerBackend::Bubblewrap(source) => {
-			let config = server::BubblewrapBackend {
-				harden: source.harden.unwrap_or_default(),
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
-				path: source.path.unwrap_or_else(|| "bwrap".into()),
-				seccomp: source.seccomp,
-				storage_limits: source.storage_limits.unwrap_or_default(),
-			};
-			server::RunnerBackend::Bubblewrap(config)
-		},
-		RunnerBackend::CloudHypervisor(source) => {
-			server::RunnerBackend::CloudHypervisor(resolve_cloud_hypervisor_backend(source)?)
-		},
-		RunnerBackend::Gvisor(source) => {
-			let config = server::GvisorBackend {
-				harden: source.harden.unwrap_or_default(),
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
-				path: source.path.unwrap_or_else(|| "runsc".into()),
-				platform: source.platform,
-				storage_limits: source.storage_limits.unwrap_or_default(),
-			};
-			server::RunnerBackend::Gvisor(config)
-		},
-		RunnerBackend::Seatbelt {} => server::RunnerBackend::Seatbelt,
-	};
-	Ok(backend)
-}
-
-fn resolve_runner_resources(source: &RunnerResources) -> tg::Result<server::RunnerResources> {
-	let filesystem_project_ids = source
-		.filesystem_project_ids
-		.map(resolve_filesystem_project_ids)
-		.transpose()?
-		.unwrap_or_default();
-	let target = server::RunnerResources {
-		filesystem_project_ids,
-		max_duration: source.max_duration,
-		max_pids: source.max_pids,
-	};
-	Ok(target)
-}
-
-fn resolve_runner_id_map(source: IdMap, helper: &str) -> server::IdMap {
-	server::IdMap {
-		count: source.count.unwrap_or(65_536),
-		helper: source.helper.unwrap_or_else(|| helper.into()),
-		host: source.host,
-	}
-}
-
-fn resolve_filesystem_project_ids(
-	source: FilesystemProjectIds,
-) -> tg::Result<server::FilesystemProjectIds> {
-	let count = required(
-		source.count,
-		"runner.resources.filesystem_project_ids.count",
-	)?;
-	let start = required(
-		source.start,
-		"runner.resources.filesystem_project_ids.start",
-	)?;
-	let target = server::FilesystemProjectIds { count, start };
-	Ok(target)
-}
-
-fn resolve_javascript(source: JavaScript) -> server::JavaScript {
-	let mut target = server::JavaScript::default();
-	if let Some(value) = source.engine {
-		target.engine = resolve_javascript_engine(value);
-	}
-	target
-}
-
-fn resolve_javascript_engine(source: JavaScriptEngine) -> server::JavaScriptEngine {
-	match source {
-		JavaScriptEngine::Auto => server::JavaScriptEngine::Auto,
-		JavaScriptEngine::QuickJs => server::JavaScriptEngine::QuickJs,
-		JavaScriptEngine::V8 => server::JavaScriptEngine::V8,
-	}
-}
-
-fn resolve_scheduler(source: &Scheduler) -> server::Scheduler {
-	let mut target = server::Scheduler::default();
-	target.id.clone_from(&source.id);
-	if let Some(value) = source.durable {
-		target.durable = value;
-	}
-	if let Some(value) = &source.hosts {
-		target.hosts.clone_from(value);
-	}
-	if let Some(source) = source.cache {
-		target.cache = resolve_scheduler_cache(source);
-	}
-	if let Some(source) = source.request {
-		target.request = resolve_scheduler_request(source);
-	}
-	if let Some(value) = source.restart_delay {
-		target.restart_delay = value;
-	}
-	if let Some(value) = source.queue_capacity {
-		target.queue_capacity = value;
-	}
-	if let Some(source) = source.offer_retry {
-		target.offer_retry = resolve_retry_with_default(source, target.offer_retry);
-	}
-	if let Some(value) = source.offer_timeout {
-		target.offer_timeout = value;
-	}
-	if let Some(value) = source.default_cpu {
-		target.default_cpu = value;
-	}
-	if let Some(value) = source.default_memory {
-		target.default_memory = value;
-	}
-	if let Some(value) = source.default_storage {
-		target.default_storage = value;
-	}
-	if let Some(value) = source.unplaceable_timeout {
-		target.unplaceable_timeout = value.into_option().map(|value| value.0);
-	}
-	if let Some(value) = source.max_offer_failures {
-		target.max_offer_failures = value;
-	}
-	if let Some(value) = source.max_offers {
-		target.max_offers = value;
-	}
-	if let Some(value) = source.max_offers_per_runner {
-		target.max_offers_per_runner = value;
-	}
-	if let Some(value) = source.owner_ancestors_time_to_live {
-		target.owner_ancestors_time_to_live = value;
-	}
-	if let Some(value) = source.runner_time_to_live {
-		target.runner_time_to_live = value;
-	}
-	target
-}
-
-fn resolve_scheduler_cache(source: SchedulerCache) -> server::SchedulerCache {
-	let mut target = server::SchedulerCache::default();
-	if let Some(value) = source.poll_interval {
-		target.poll_interval = value;
-	}
-
-	target
-}
-
-fn resolve_scheduler_request(source: SchedulerRequest) -> server::SchedulerRequest {
-	let mut target = server::SchedulerRequest::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.concurrency {
-		target.concurrency = value;
-	}
-	if let Some(value) = source.response_time_to_live {
-		target.response_time_to_live = value;
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
-	if let Some(value) = source.timeout {
-		target.timeout = value;
-	}
-
-	target
-}
-
 fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	// Create the default sandbox configuration.
 	let mut target = server::Sandbox::default();
@@ -2287,11 +1496,13 @@ fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	if let Some(value) = source.build_attempts {
 		target.build_attempts = value;
 	}
-	if let Some(value) = source.cgroup_cleanup_interval {
-		target.cgroup_cleanup_interval = value;
-	}
-	if let Some(value) = source.cgroup_cleanup_timeout {
-		target.cgroup_cleanup_timeout = value;
+	if let Some(source) = source.cgroup {
+		if let Some(value) = source.cleanup_interval {
+			target.cgroup.cleanup_interval = value;
+		}
+		if let Some(value) = source.cleanup_timeout {
+			target.cgroup.cleanup_timeout = value;
+		}
 	}
 	if let Some(value) = source.connect_timeout {
 		target.connect_timeout = value;
@@ -2301,9 +1512,6 @@ fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	}
 	if let Some(source) = source.control_service {
 		resolve_service(source, &mut target.control_service);
-	}
-	if let Some(value) = source.default_processes_page_size {
-		target.default_processes_page_size = value;
 	}
 	if let Some(value) = source.http2 {
 		let value = value.resolve();
@@ -2333,8 +1541,13 @@ fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	if let Some(value) = source.process_permission_time_to_touch {
 		target.process_permission_time_to_touch = value;
 	}
-	if let Some(value) = source.processes_wakeup_interval {
-		target.processes_wakeup_interval = value;
+	if let Some(source) = source.processes {
+		if let Some(value) = source.default_page_size {
+			target.processes.default_page_size = value;
+		}
+		if let Some(value) = source.wakeup_interval {
+			target.processes.wakeup_interval = value;
+		}
 	}
 	if let Some(value) = source.request_timeout {
 		target.request_timeout = value;
@@ -2350,48 +1563,6 @@ fn resolve_sandbox(source: Sandbox) -> tg::Result<server::Sandbox> {
 	}
 
 	Ok(target)
-}
-
-fn resolve_cloud_hypervisor_backend(
-	source: CloudHypervisorBackend,
-) -> tg::Result<server::CloudHypervisorBackend> {
-	let dax = match source.dax {
-		Some(source) => resolve_bool_or(source, |source| Ok(resolve_dax(source)))?,
-		None => Some(server::Dax::default()),
-	};
-	let kernel_path = required(source.kernel_path, "runner.backend.kernel_path")?;
-	let default = server::CloudHypervisorBackend::default();
-	let target = server::CloudHypervisorBackend {
-		cloud_hypervisor_path: source.cloud_hypervisor_path,
-		dax,
-		kernel_path,
-		listener_port: source.listener_port.unwrap_or(default.listener_port),
-		max_cpu: source.max_cpu.unwrap_or(default.max_cpu),
-		max_memory: source.max_memory.unwrap_or(default.max_memory),
-		network_interface_timeout: source
-			.network_interface_timeout
-			.unwrap_or(default.network_interface_timeout),
-		ready_timeout: source.ready_timeout.unwrap_or(default.ready_timeout),
-		serial_connect_interval: source
-			.serial_connect_interval
-			.unwrap_or(default.serial_connect_interval),
-		serial_connect_timeout: source
-			.serial_connect_timeout
-			.unwrap_or(default.serial_connect_timeout),
-		snapshot: source.snapshot,
-		snapshot_cpu: source.snapshot_cpu.unwrap_or(default.snapshot_cpu),
-		snapshot_memory: source.snapshot_memory.unwrap_or(default.snapshot_memory),
-	};
-
-	Ok(target)
-}
-
-fn resolve_dax(source: Dax) -> server::Dax {
-	let mut target = server::Dax::default();
-	if let Some(value) = source.window_size {
-		target.window_size = value;
-	}
-	target
 }
 
 fn resolve_sandbox_network(source: SandboxNetwork) -> server::SandboxNetwork {
@@ -2418,292 +1589,6 @@ fn resolve_sandbox_network_firewall(
 		SandboxNetworkFirewall::Iptables => server::SandboxNetworkFirewall::Iptables,
 		SandboxNetworkFirewall::Nft => server::SandboxNetworkFirewall::Nft,
 	}
-}
-
-fn resolve_sync(source: &SyncOptions) -> server::Sync {
-	let mut target = server::Sync::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.message_channel_capacity {
-		target.message_channel_capacity = value;
-	}
-	if let Some(value) = source.push_channel_capacity {
-		target.push_channel_capacity = value;
-	}
-	if let Some(source) = source.get {
-		target.get = resolve_sync_get(&source);
-	}
-	if let Some(source) = source.put {
-		target.put = resolve_sync_put(&source);
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
-	}
-	if let Some(source) = source.service {
-		resolve_service(source, &mut target.service);
-	}
-	if let Some(value) = source.metadata_poll_interval {
-		target.metadata_poll_interval = value;
-	}
-	if let Some(value) = source.progress_interval {
-		target.progress_interval = value;
-	}
-	if let Some(value) = source.permission_time_to_live {
-		target.permission_time_to_live = value;
-	}
-	if let Some(value) = source.permission_time_to_touch {
-		target.permission_time_to_touch = value;
-	}
-	if let Some(value) = source.max_frame_size {
-		target.max_frame_size = value;
-	}
-	target
-}
-
-fn resolve_sync_get(source: &SyncGet) -> server::SyncGet {
-	let mut target = server::SyncGet::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(source) = source.checkout {
-		target.checkout = resolve_sync_get_checkout(source);
-	}
-	if let Some(value) = source.checkout_pointers {
-		target.checkout_pointers = value;
-	}
-	if let Some(source) = source.database {
-		target.database = resolve_sync_get_database(source);
-	}
-	if let Some(source) = source.index {
-		target.index = resolve_sync_get_index(source);
-	}
-	if let Some(source) = source.queue {
-		target.queue = resolve_sync_get_queue(source);
-	}
-	if let Some(source) = source.store {
-		target.store = resolve_sync_get_store(&source);
-	}
-	target
-}
-
-fn resolve_sync_get_checkout(source: SyncGetCheckout) -> server::SyncGetCheckout {
-	let mut target = server::SyncGetCheckout::default();
-	if let Some(value) = source.batch_size {
-		target.batch_size = value;
-	}
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(value) = source.max_read_handles {
-		target.max_read_handles = value;
-	}
-	if let Some(value) = source.max_write_handles {
-		target.max_write_handles = value;
-	}
-	target
-}
-
-fn resolve_sync_get_database(source: SyncGetDatabase) -> server::SyncGetDatabase {
-	let mut target = server::SyncGetDatabase::default();
-	if let Some(value) = source.batch_size {
-		target.batch_size = value;
-	}
-	target
-}
-
-fn resolve_sync_get_index(source: SyncGetIndex) -> server::SyncGetIndex {
-	let mut target = server::SyncGetIndex::default();
-	if let Some(value) = source.object_batch_size {
-		target.object_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_timeout {
-		target.object_batch_timeout = value;
-	}
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
-}
-
-fn resolve_sync_get_queue(source: SyncGetQueue) -> server::SyncGetQueue {
-	let mut target = server::SyncGetQueue::default();
-	if let Some(value) = source.checkout_batch_size {
-		target.checkout_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_size {
-		target.object_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_timeout {
-		target.object_batch_timeout = value;
-	}
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
-}
-
-fn resolve_sync_get_store(source: &SyncGetStore) -> server::SyncGetStore {
-	let mut target = server::SyncGetStore::default();
-	if let Some(source) = source.fjall {
-		target.fjall = resolve_sync_get_store_object(source, target.fjall);
-	}
-	if let Some(source) = source.lmdb {
-		target.lmdb = resolve_sync_get_store_object(source, target.lmdb);
-	}
-	if let Some(source) = source.memory {
-		target.memory = resolve_sync_get_store_object(source, target.memory);
-	}
-	if let Some(source) = source.rocksdb {
-		target.rocksdb = resolve_sync_get_store_object(source, target.rocksdb);
-	}
-	if let Some(source) = source.scylla {
-		target.scylla = resolve_sync_get_store_object(source, target.scylla);
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
-}
-
-fn resolve_sync_get_store_object(
-	source: SyncGetStoreObject,
-	mut target: server::SyncGetStoreObject,
-) -> server::SyncGetStoreObject {
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.object_max_batch {
-		target.object_max_batch = value;
-	}
-	if let Some(value) = source.object_max_bytes {
-		target.object_max_bytes = value;
-	}
-	target
-}
-
-fn resolve_sync_put(source: &SyncPut) -> server::SyncPut {
-	let mut target = server::SyncPut::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
-	if let Some(source) = source.index {
-		target.index = resolve_sync_put_index(source);
-	}
-	if let Some(source) = source.queue {
-		target.queue = resolve_sync_put_queue(source);
-	}
-	if let Some(source) = source.resolve {
-		target.resolve = resolve_sync_put_resolve(source);
-	}
-	if let Some(source) = source.store {
-		target.store = resolve_sync_put_store(source);
-	}
-	target
-}
-
-fn resolve_sync_put_index(source: SyncPutIndex) -> server::SyncPutIndex {
-	let mut target = server::SyncPutIndex::default();
-	if let Some(value) = source.object_batch_size {
-		target.object_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_timeout {
-		target.object_batch_timeout = value;
-	}
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
-}
-
-fn resolve_sync_put_queue(source: SyncPutQueue) -> server::SyncPutQueue {
-	let mut target = server::SyncPutQueue::default();
-	if let Some(value) = source.object_batch_size {
-		target.object_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_timeout {
-		target.object_batch_timeout = value;
-	}
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
-}
-
-fn resolve_sync_put_resolve(source: SyncPutResolve) -> server::SyncPutResolve {
-	let mut target = server::SyncPutResolve::default();
-	if let Some(value) = source.batch_size {
-		target.batch_size = value;
-	}
-	if let Some(value) = source.batch_timeout {
-		target.batch_timeout = value;
-	}
-	target
-}
-
-fn resolve_sync_put_store(source: SyncPutStore) -> server::SyncPutStore {
-	let mut target = server::SyncPutStore::default();
-	if let Some(value) = source.object_batch_size {
-		target.object_batch_size = value;
-	}
-	if let Some(value) = source.object_batch_timeout {
-		target.object_batch_timeout = value;
-	}
-	if let Some(value) = source.object_concurrency {
-		target.object_concurrency = value;
-	}
-	if let Some(value) = source.process_batch_size {
-		target.process_batch_size = value;
-	}
-	if let Some(value) = source.process_batch_timeout {
-		target.process_batch_timeout = value;
-	}
-	if let Some(value) = source.process_concurrency {
-		target.process_concurrency = value;
-	}
-	target
 }
 
 fn resolve_usage(source: BoolOr<Usage>) -> tg::Result<server::Usage> {
@@ -2769,23 +1654,25 @@ fn resolve_vfs(source: Vfs) -> server::Vfs {
 
 fn resolve_vfs_fuse(source: VfsFuse) -> server::VfsFuse {
 	let mut target = server::VfsFuse::default();
-	if let Some(value) = source.io_uring_completion_batch_size {
-		target.io_uring_completion_batch_size = value;
-	}
-	if let Some(value) = source.io_uring_max_retired_slots_per_worker {
-		target.io_uring_max_retired_slots_per_worker = value;
-	}
-	if let Some(value) = source.io_uring_max_slots_per_queue {
-		target.io_uring_max_slots_per_queue = value;
-	}
-	if let Some(value) = source.io_uring_max_worker_count {
-		target.io_uring_max_worker_count = value;
-	}
-	if let Some(value) = source.io_uring_payload_memory_budget {
-		target.io_uring_payload_memory_budget = value;
-	}
-	if let Some(value) = source.io_uring_startup_timeout {
-		target.io_uring_startup_timeout = value;
+	if let Some(source) = source.io_uring {
+		if let Some(value) = source.completion_batch_size {
+			target.io_uring.completion_batch_size = value;
+		}
+		if let Some(value) = source.max_retired_slots_per_worker {
+			target.io_uring.max_retired_slots_per_worker = value;
+		}
+		if let Some(value) = source.max_slots_per_queue {
+			target.io_uring.max_slots_per_queue = value;
+		}
+		if let Some(value) = source.max_worker_count {
+			target.io_uring.max_worker_count = value;
+		}
+		if let Some(value) = source.payload_memory_budget {
+			target.io_uring.payload_memory_budget = value;
+		}
+		if let Some(value) = source.startup_timeout {
+			target.io_uring.startup_timeout = value;
+		}
 	}
 	if let Some(value) = source.max_write {
 		target.max_write = value;
@@ -2793,14 +1680,16 @@ fn resolve_vfs_fuse(source: VfsFuse) -> server::VfsFuse {
 	if let Some(value) = source.mount_ready_timeout {
 		target.mount_ready_timeout = value;
 	}
-	if let Some(value) = source.read_write_async_concurrency {
-		target.read_write_async_concurrency = value;
-	}
-	if let Some(value) = source.read_write_async_queue_depth {
-		target.read_write_async_queue_depth = value;
-	}
-	if let Some(value) = source.read_write_max_reader_count {
-		target.read_write_max_reader_count = value;
+	if let Some(source) = source.read_write {
+		if let Some(value) = source.async_concurrency {
+			target.read_write.async_concurrency = value;
+		}
+		if let Some(value) = source.async_queue_depth {
+			target.read_write.async_queue_depth = value;
+		}
+		if let Some(value) = source.max_reader_count {
+			target.read_write.max_reader_count = value;
+		}
 	}
 	if let Some(value) = source.sqpoll_entries {
 		target.sqpoll_entries = value;
@@ -2939,8 +1828,12 @@ fn required<T>(value: Option<T>, field: &'static str) -> tg::Result<T> {
 #[cfg(test)]
 mod tests {
 	use {
-		super::*,
+		super::{process::resolve_spawn, *},
 		std::{path::Path, time::Duration},
+		tangram_cli_core::config::{
+			Indexer, IndexerLogCache, IndexerPartitions, IndexerUpdate, IndexerUpdates, Runner,
+			Spawn,
+		},
 	};
 
 	#[test]
@@ -3194,15 +2087,118 @@ mod tests {
 	}
 
 	#[test]
+	fn resolves_server_settings() {
+		let defaults = resolve_server_config(&Config::default()).unwrap();
+		assert!(defaults.version_check.enabled);
+		assert!(defaults.remotes.entries.is_none());
+
+		let source: Config = serde_json::from_value(serde_json::json!({
+			"checkpoints": true,
+			"clock": { "start": "2026-01-01T00:00:00Z" },
+			"error": { "internal_locations": true },
+			"multi_server": true,
+			"node": { "index_batch_size": 17 },
+			"remotes": { "entries": {}, "cache": { "ttl": 42 } },
+			"runner": { "progress": { "log_delay": 3 }, "stdio": { "drained_ttl": 4 } },
+			"scheduler": { "defaults": { "memory": 12345 } },
+			"server": { "manager": "cli" },
+			"temp": { "preserve": true },
+			"version_check": { "enabled": false, "interval": 5 },
+		}))
+		.unwrap();
+		let target = resolve_server_config(&source).unwrap();
+
+		assert!(target.checkpoints);
+		assert!(target.clock.is_some());
+		assert!(target.error.internal_locations);
+		assert!(target.multi_server);
+		assert_eq!(target.node.index_batch_size, 17);
+		assert!(target.remotes.entries.unwrap().is_empty());
+		assert_eq!(target.remotes.cache.time_to_live, Duration::from_secs(42));
+		assert_eq!(target.runner.progress.log_delay, Duration::from_secs(3));
+		assert_eq!(
+			target.runner.stdio.drained_time_to_live,
+			Duration::from_secs(4)
+		);
+		assert_eq!(target.scheduler.defaults.memory.max, Some(12345));
+		assert!(target.manager.is_some());
+		assert!(target.temp.preserve);
+		assert!(!target.version_check.enabled);
+		assert_eq!(target.version_check.interval, Duration::from_secs(5));
+	}
+
+	#[test]
+	fn resolves_nested_limits_and_timeouts() {
+		let source: Config = serde_json::from_value(serde_json::json!({
+			"process": {
+				"children": { "default_page_size": 12 },
+				"log": { "default_read_size": 8192, "ttl": 90 },
+			},
+			"runner": {
+				"capacity": { "cpus": 2, "memory": 1024, "sandboxes": 3, "storage": 4096 },
+				"log": { "buffer_size": 65536, "channel_capacity": 8 },
+			},
+			"sandbox": {
+				"cgroup": { "cleanup_interval": 0.025, "cleanup_timeout": 4 },
+				"processes": { "default_page_size": 13 },
+			},
+			"scheduler": {
+				"offers": {
+					"max_failures": 4,
+					"max_pending": 7,
+					"max_pending_per_runner": 2,
+					"retry": { "backoff": 0.5 },
+					"timeout": 6,
+				},
+			},
+			"vfs": { "fuse": {
+				"io_uring": { "max_worker_count": 5, "startup_timeout": 2 },
+				"read_write": { "async_queue_depth": 32 },
+			} },
+		}))
+		.unwrap();
+		let target = resolve_server_config(&source).unwrap();
+
+		assert_eq!(target.process.children.default_page_size, 12);
+		assert_eq!(target.process.log.default_read_size, 8192);
+		assert_eq!(target.process.log.time_to_live, Duration::from_secs(90));
+		assert_eq!(target.runner.capacity.cpus, Some(2));
+		assert_eq!(target.runner.capacity.memory, Some(1024));
+		assert_eq!(target.runner.capacity.sandboxes, Some(3));
+		assert_eq!(target.runner.capacity.storage, Some(4096));
+		assert_eq!(target.runner.log.buffer_size, 65536);
+		assert_eq!(target.runner.log.channel_capacity, 8);
+		assert_eq!(
+			target.sandbox.cgroup.cleanup_interval,
+			Duration::from_millis(25)
+		);
+		assert_eq!(
+			target.sandbox.cgroup.cleanup_timeout,
+			Duration::from_secs(4)
+		);
+		assert_eq!(target.sandbox.processes.default_page_size, 13);
+		let offers = target.scheduler.offers;
+		assert_eq!(offers.max_failures, 4);
+		assert_eq!(offers.max_pending, 7);
+		assert_eq!(offers.max_pending_per_runner, 2);
+		assert_eq!(offers.retry.backoff, Duration::from_millis(500));
+		assert_eq!(offers.timeout, Duration::from_secs(6));
+		let fuse = target.vfs.unwrap().fuse;
+		assert_eq!(fuse.io_uring.max_worker_count, 5);
+		assert_eq!(fuse.io_uring.startup_timeout, Duration::from_secs(2));
+		assert_eq!(fuse.read_write.async_queue_depth, 32);
+	}
+
+	#[test]
 	fn parses_primary_region() {
 		let source: Config = serde_json::from_value(serde_json::json!({
-			"primary_region": "ash0",
+			"regions": { "primary": "ash0" },
 			"region": "ewr0",
 		}))
 		.unwrap();
 		let target = resolve_server_config(&source).unwrap();
 
-		assert_eq!(target.primary_region.as_deref(), Some("ash0"));
+		assert_eq!(target.regions.primary.as_deref(), Some("ash0"));
 		assert_eq!(target.region.as_deref(), Some("ewr0"));
 	}
 
@@ -3335,18 +2331,18 @@ mod tests {
 	#[test]
 	fn parses_bool_or_configs() {
 		let source: Config = serde_json::from_value(serde_json::json!({
-			"checkouts": false,
+			"checkout": { "enabled": false },
 			"indexer": {
 				"log_cache": false,
 			},
 			"usage": true,
 		}))
 		.unwrap();
-		assert_eq!(source.checkouts, Some(false));
+		assert_eq!(source.checkout.unwrap().enabled, Some(false));
 		assert!(matches!(source.usage, Some(BoolOr::Bool(true))));
 		let target = resolve_server_config(&source).unwrap();
-		assert!(!target.checkouts);
-		assert!(server::Config::default().checkouts);
+		assert!(!target.checkout.enabled);
+		assert!(server::Config::default().checkout.enabled);
 		let indexer = source.indexer.unwrap();
 		assert!(matches!(indexer.log_cache, Some(BoolOr::Bool(false))));
 	}
@@ -3539,6 +2535,7 @@ mod tests {
 				"index_queue": { "wakeup_interval": 0.1 },
 			},
 			"indexer": {
+				"queue_checkpoint_interval": 0.2,
 				"archive_queue": {
 					"capacity": 11,
 					"channel_capacity": 12,
@@ -3563,6 +2560,7 @@ mod tests {
 			},
 			"object": {
 				"put": {
+					"timeout": 0.15,
 					"concurrent": true,
 					"concurrent_cache_retry": {
 						"backoff": 0.04,
@@ -3571,18 +2569,16 @@ mod tests {
 						"max_retries": 7,
 					},
 				},
-				"put_timeout": 0.15,
-				"queue_checkpoint_interval": 0.2,
+
 			},
 			"process": {
-				"children_wakeup_interval": 0.4,
-				"log_cache_partition_total": 16,
-				"log_time_to_live": 1800,
+				"children": { "wakeup_interval": 0.4 },
+				"log": { "cache_partition_total": 16, "time_to_live": 1800 },
 				"status_wakeup_interval": 0.5,
-				"stdio_wakeup_interval": 0.6,
+				"stdio": { "wakeup_interval": 0.6 },
 			},
 			"sandbox": {
-				"processes_wakeup_interval": 0.7,
+				"processes": { "wakeup_interval": 0.7 },
 				"status_wakeup_interval": 0.8,
 			},
 		}))
@@ -3627,28 +2623,28 @@ mod tests {
 			Duration::from_millis(60)
 		);
 		assert_eq!(target.object.put.concurrent_cache_retry.max_retries, 7);
-		assert_eq!(target.object.put_timeout, Duration::from_millis(150));
+		assert_eq!(target.object.put.timeout, Duration::from_millis(150));
 		assert_eq!(
-			target.object.queue_checkpoint_interval,
+			target.indexer.queue_checkpoint_interval,
 			Duration::from_millis(200)
 		);
 		assert_eq!(
-			target.process.children_wakeup_interval,
+			target.process.children.wakeup_interval,
 			Duration::from_millis(400)
 		);
-		assert_eq!(target.process.log_cache_partition_total, 16);
-		assert_eq!(target.process.log_time_to_live, Duration::from_mins(30));
+		assert_eq!(target.process.log.cache_partition_total, 16);
+		assert_eq!(target.process.log.time_to_live, Duration::from_mins(30));
 
 		assert_eq!(
 			target.process.status_wakeup_interval,
 			Duration::from_millis(500)
 		);
 		assert_eq!(
-			target.process.stdio_wakeup_interval,
+			target.process.stdio.wakeup_interval,
 			Duration::from_millis(600)
 		);
 		assert_eq!(
-			target.sandbox.processes_wakeup_interval,
+			target.sandbox.processes.wakeup_interval,
 			Duration::from_millis(700)
 		);
 		assert_eq!(

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Group creation retries when an ancestor is created after authorization.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 }
 let watch = (
 	tg checkpoint watch group.create.authorized --params ({ specifier: 'parent/child' } | to json)

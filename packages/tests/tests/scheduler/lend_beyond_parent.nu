@@ -9,7 +9,7 @@ if (sys cpu | length) < 2 {
 }
 
 let local = server spawn --busybox --config {
-	runner: { cpus: 2, sandbox_pool_size: 0, sandboxes: 1 },
+	runner: { capacity: { cpus: 2, sandboxes: 1 }, sandbox_pool_size: 0 },
 }
 
 let path = artifact {

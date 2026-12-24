@@ -21,7 +21,7 @@ do {
 	tg wait $empty | ignore
 
 	# Forward the resolved window through another server as well.
-	let local_reader = server spawn --name local-reader --config { remotes: { default: { url: $local.url } } }
+	let local_reader = server spawn --name local-reader --config { remotes: { entries: { default: { url: $local.url } } } }
 	let output = timeout 10 tg --url $local_reader.url log --no-timeout --stream stdout --position end.96 --length=-98 $id | complete
 	success $output
 	assert equal $output.stdout "c\n"

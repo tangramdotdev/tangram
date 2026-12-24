@@ -9,7 +9,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 tg --url $alice_local.url pull $alice.user.id
 tg --url $alice_local.url group create --local alice/allowed | ignore
@@ -18,8 +18,10 @@ success (tg --url $remote.url --token $alice.token group get alice/allowed | com
 
 let bob_local = server spawn --name bob-local --config {
 	remotes: {
-		destination: { token: $bob.token, url: $remote.url },
-		source: { token: $alice.token, url: $remote.url },
+		entries: {
+			destination: { token: $bob.token, url: $remote.url },
+			source: { token: $alice.token, url: $remote.url },
+		}
 	},
 }
 tg --url $bob_local.url pull --remote=source $alice.user.id

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A completed process log can be read before its final state reaches the index.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 # Hold the child’s initialization and completion so EOF cannot find it in the index.
 let batch = tg checkpoint watch index.write --params '{"child_process":true,"started_process":true}' | from json | get watch

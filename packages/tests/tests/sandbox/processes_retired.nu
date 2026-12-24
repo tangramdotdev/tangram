@@ -4,19 +4,19 @@ use ../../util/test.nu *
 let local_owner = server spawn --name local-owner --config {
 	control: { read_timeout: 0.25 },
 	roles: [api indexer scheduler],
-	sandbox: { processes_wakeup_interval: 3600 },
+	sandbox: { processes: { wakeup_interval: 3600 } },
 }
 let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	control: { read_timeout: 0.25 },
-	remotes: { default: { trusted: true, url: $local_owner.url } },
+	remotes: { entries: { default: { trusted: true, url: $local_owner.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, process_state_ttl: 0, remote: default, sandbox_state_ttl: 60, token: $created.token.string },
 }
 let remote_slow = server spawn --name remote-slow --config { control: { read_timeout: 60 } }
 let local_client = server spawn --name local-client --config {
-	remotes: { alpha: { url: $remote_slow.url }, zeta: { url: $local_owner.url } },
+	remotes: { entries: { alpha: { url: $remote_slow.url }, zeta: { url: $local_owner.url } } },
 }
 let sandbox = tg --url $local_owner.url sandbox create | referent node
 let runner_socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand

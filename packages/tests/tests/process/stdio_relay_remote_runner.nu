@@ -11,11 +11,11 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 
 let path = artifact {

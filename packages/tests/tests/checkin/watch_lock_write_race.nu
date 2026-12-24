@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A file added under the root between collection and the lock write is seen by the next watched checkin.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let dep1 = artifact { tangram.ts: '// a 1.0.0' }

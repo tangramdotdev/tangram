@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process that is queued in an existing sandbox with a nonzero ttl when its server crashes finishes with the restart's error once the restarted runner stops the sandbox, because it can never start.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 # Create a sandbox, which stops rather than being destroyed when its runner is lost, and spawn a process that keeps it started.
 let sandbox = tg sandbox create --wait | referent node

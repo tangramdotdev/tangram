@@ -5,10 +5,10 @@ use ../../util/test.nu *
 # Create remote and local servers.
 let remote = server spawn --cloud --name remote
 let local_one = server spawn --name local-one --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let local_two = server spawn --name local-two --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Create a package with metadata for publishing.

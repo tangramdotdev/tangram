@@ -18,8 +18,8 @@ let module = artifact {
 
 def test_backend [firewall: string] {
 	let local = server spawn --busybox --config {
-		advanced: { checkpoints: true },
-		runner: { sandbox_pool_size: 1, sandboxes: 4 },
+		checkpoints: true,
+		runner: { sandbox_pool_size: 1, capacity: { sandboxes: 4 } },
 		sandbox: {
 			network: {
 				firewall: $firewall,

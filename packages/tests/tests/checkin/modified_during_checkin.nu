@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A checkin with checkout pointers fails if a file is modified after it is hashed and before it is copied to its checkout.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

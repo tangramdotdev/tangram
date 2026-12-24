@@ -3,13 +3,15 @@ use ../../util/test.nu *
 # Requests that a spawner sends to a process that is still queued wait for it to start, however long it waits in the queue.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	process: {
-		stdio_relay: { ack_delay: 0.01, retry: { backoff: 0.1, jitter: 0, max_delay: 0.1, max_retries: 2 } },
-		stdio_relay_retry: { max_retries: 1 },
+		stdio: {
+			relay: { ack_delay: 0.01, retry: { backoff: 0.1, jitter: 0, max_delay: 0.1, max_retries: 2 } },
+			relay_retry: { max_retries: 1 },
+		},
 	},
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let mount = artifact {}
 let path = artifact {

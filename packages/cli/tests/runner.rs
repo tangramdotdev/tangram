@@ -42,7 +42,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	let created_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
+		"remotes": { "entries": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));
 	let directory = tangram_tests_util::Temp::with_parent(&quota.mount_path())
@@ -116,7 +116,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 	let created_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } },
+		"remotes": { "entries": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));
@@ -623,10 +623,8 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 		.to_owned();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": {
-			"checkpoints": true,
-			"clock": { "start": now },
-		},
+		"checkpoints": true,
+		"clock": { "start": now },
 		"authentication": { "root": { "token": ROOT_TOKEN } },
 		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],

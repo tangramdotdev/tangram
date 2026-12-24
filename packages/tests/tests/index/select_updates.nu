@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 # Hold the storage and metadata queue while writing a directory and a named node.
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 let watch = tg checkpoint watch indexer.update.storage_and_metadata.batch | from json | get watch
 tg checkpoint wait indexer.update.storage_and_metadata.batch $watch | ignore
 let file = tg put 'tg.file("hello")' | referent node

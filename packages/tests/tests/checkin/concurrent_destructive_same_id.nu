@@ -10,9 +10,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 # Give the processes the host's programs on Linux, whose sandboxes do not have them otherwise.

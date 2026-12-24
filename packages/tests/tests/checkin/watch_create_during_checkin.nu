@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A file created in an invalidated directory while a watched checkin reads it again invalidates the directory.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

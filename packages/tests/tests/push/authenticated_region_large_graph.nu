@@ -27,7 +27,7 @@ assert ($instance.directory? == null) 'a cloud instance must not own a directory
 assert ($remote_region_a.directory != $remote_region_b.directory) 'cloud servers must own separate directories'
 let alice = tg --url $remote_region_a.url login --raw --name alice | from json
 let local = server spawn --name local --config ($backpressure | merge {
-	remotes: { default: { token: $alice.token, url: $remote_region_b.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote_region_b.url } } },
 })
 
 # Create enough distinct files to exercise backpressure in both directions.

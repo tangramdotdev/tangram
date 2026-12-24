@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A stdio writer streams its request body without waiting for the response headers.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

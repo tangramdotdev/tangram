@@ -51,12 +51,17 @@ impl Component {
 		invalidation: Invalidation,
 	) {
 		let messenger = server.messenger.clone();
-		let regions = server.config.regions.as_ref().map_or_default(|regions| {
-			regions
-				.iter()
-				.map(|region| region.name.clone())
-				.collect::<BTreeSet<_>>()
-		});
+		let regions = server
+			.config
+			.regions
+			.entries
+			.as_ref()
+			.map_or_default(|regions| {
+				regions
+					.iter()
+					.map(|region| region.name.clone())
+					.collect::<BTreeSet<_>>()
+			});
 		tokio::spawn(Self::publish_authentication_invalidation_task(
 			messenger,
 			regions,

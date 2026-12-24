@@ -13,7 +13,7 @@ tg --url $local_source.url index
 # A shared server whose server-level remote points at the source via Alice's token.
 let remote_shared = server spawn --name remote-shared --config {
 	authentication: { users: { providers: { insecure: true } } },
-	remotes: { default: { url: $local_source.url, token: $alice_s.token } },
+	remotes: { entries: { default: { url: $local_source.url, token: $alice_s.token } } },
 }
 
 # Eve, a user on the shared server, adds her own remote to the source.

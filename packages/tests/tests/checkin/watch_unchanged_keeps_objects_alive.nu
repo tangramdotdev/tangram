@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A watched directory that is checked in regularly with no changes keeps its objects alive past the object ttl.
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	indexer: { cleaning: {} }
 	object: { ttl: 10, ttt: 0 }
 	vfs: false

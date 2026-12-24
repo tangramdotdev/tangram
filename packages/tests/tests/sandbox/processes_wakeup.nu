@@ -2,14 +2,14 @@ use ../../util/test.nu *
 
 # A status notification ends an idle listing without waiting for the polling interval.
 let local_owner = server spawn --name local-owner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	control: { read_timeout: 60 },
 	roles: [api indexer scheduler],
-	sandbox: { processes_wakeup_interval: 3600 },
+	sandbox: { processes: { wakeup_interval: 3600 } },
 }
 let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { trusted: true, url: $local_owner.url } },
+	remotes: { entries: { default: { trusted: true, url: $local_owner.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }

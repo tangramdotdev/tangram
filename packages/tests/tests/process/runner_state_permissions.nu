@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	scheduler: { durable: true },

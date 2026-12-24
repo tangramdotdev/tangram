@@ -4,7 +4,7 @@ let host = $'(^uname -m | str replace arm64 aarch64)-(if $nu.os-info.name == mac
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
 	process: { spawn: { host: 'forwarder-default-must-not-be-used' } },
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let path = artifact {
 	tangram.ts: '

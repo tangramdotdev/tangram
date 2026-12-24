@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # A process spawn without a parent waits for room in a full scheduler queue, then returns before the runner has capacity, and the process runs once the runner is free.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { queue_capacity: 1, default_cpu: 1, default_memory: 1_073_741_824 },
+	checkpoints: true,
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { queue_capacity: 1, defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let started = tg sandbox create --wait --cpu 1 | referent node
 let queued = tg sandbox create --cpu 1 | referent node

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Cancelling a process also cancels its running children.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

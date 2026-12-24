@@ -47,7 +47,7 @@ impl Cache {
 	}
 
 	pub(crate) fn start(&self, server: &Server) -> Option<Task<()>> {
-		if !server.config.advanced.multi_server
+		if !server.config.multi_server
 			|| !matches!(
 				server.config.cache,
 				tangram_server_core::config::Cache::Scylla(_)

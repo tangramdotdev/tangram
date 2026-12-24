@@ -32,7 +32,7 @@ tg --url $local.url --token $alice.token grant $alice.user.id object_subtree $co
 tg --url $local.url --token $alice.token index --database
 let config = (
 	$local.config
-	| upsert advanced.checkpoints true
+	| upsert checkpoints true
 	| upsert indexer.archive_queue.durable false
 	| upsert indexer.index_queue.durable false
 	| upsert scheduler.durable false

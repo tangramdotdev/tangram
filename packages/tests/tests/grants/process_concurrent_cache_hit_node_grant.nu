@@ -6,9 +6,7 @@ use ../../util/test.nu *
 # it can wait on it.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact {

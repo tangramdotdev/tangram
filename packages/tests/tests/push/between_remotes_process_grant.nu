@@ -10,7 +10,7 @@ def test [...args] {
 	# Alice builds a process that calls a child and pushes the whole tree privately to remote A.
 	let alice = tg --url $a.url login --raw --name alice | from json
 	let alice_local = server spawn --name alice-local --config {
-		remotes: { default: { token: $alice.token, url: $a.url } },
+		remotes: { entries: { default: { token: $alice.token, url: $a.url } } },
 	}
 	let path = artifact {
 		tangram.ts: '
@@ -34,8 +34,10 @@ def test [...args] {
 	let bob = tg --url $a.url login --raw --name bob | from json
 	let local = server spawn --name local --config {
 		remotes: {
-			a: { token: $bob.token, url: $a.url },
-			b: { url: $b.url },
+			entries: {
+				a: { token: $bob.token, url: $a.url },
+				b: { url: $b.url },
+			}
 		}
 	}
 

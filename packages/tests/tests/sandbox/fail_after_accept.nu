@@ -6,7 +6,7 @@ if $nu.os-info.name != 'linux' { skip_test 'this test requires linux' }
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -14,8 +14,8 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { backend: { kind: bubblewrap, path: "/nonexistent/bwrap" }, id: $created.data.id, remote: "default", sandbox_pool_size: 0, token: $created.token.string },
 }
 let url = $remote.url

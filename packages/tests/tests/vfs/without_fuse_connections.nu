@@ -31,7 +31,7 @@ for io in [auto read_write] {
 	{
 		vfs: {
 			# Require a usable transport even when the io_uring startup timeout is too short.
-			fuse: { io_uring_startup_timeout: 0.000000001 }
+			fuse: { io_uring: { startup_timeout: 0.000000001 } }
 			io: $io
 			kind: 'fuse'
 			passthrough: 'disabled'

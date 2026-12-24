@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # TTY size writes discover an existing process across multiple candidate locations.
 let remote = server spawn --name remote
-let local_client = server spawn --name local-client --config { remotes: { default: { url: $remote.url } } }
+let local_client = server spawn --name local-client --config { remotes: { entries: { default: { url: $remote.url } } } }
 let path = artifact { tangram.ts: 'export default () => "done";' }
 let process = tg --url $remote.url spawn --tty=24,80 $path | referent node
 tg --url $remote.url wait $process | ignore

@@ -3,9 +3,7 @@ use ../../../util/test.nu *
 # A tag mutation racing a checkout takes effect for later checkouts.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 let first = artifact 'first'
 let second = artifact 'second'

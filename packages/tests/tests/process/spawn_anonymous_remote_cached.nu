@@ -15,7 +15,7 @@ tg --url $remote.url --token $alice.token wait $private.process | ignore
 tg --url $remote.url --token $alice.token index
 
 # A local server whose remote has no token.
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 
 # A cache-only build of the public command gets the remote's public process.
 let output = tg --url $local.url build --cached $public_path | complete

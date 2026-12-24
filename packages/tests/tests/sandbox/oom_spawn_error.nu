@@ -4,7 +4,7 @@ use ../../util/test.nu *
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux cgroups' }
 
 let local = server spawn --busybox --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },
 }
 let module = artifact {

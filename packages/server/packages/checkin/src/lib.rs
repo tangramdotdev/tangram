@@ -98,7 +98,7 @@ impl Component {
 			return Err(tg::error!("only the server may check in destructively"));
 		}
 
-		if session.server.config.advanced.multi_server {
+		if session.server.config.multi_server {
 			return Err(tg::error!("check-in is not supported in multi-server mode"));
 		}
 

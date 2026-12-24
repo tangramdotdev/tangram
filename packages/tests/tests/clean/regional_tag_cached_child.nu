@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 # Create isolated regions with shared tag metadata and separate object stores.
 let common = {
-	advanced: { checkpoints: true, multi_server: false },
+	checkpoints: true, multi_server: false,
 	cache: { kind: lmdb, map_size: 10_485_760 },
-	checkouts: true,
+	checkout: { enabled: true },
 	database: { index_queue: { wakeup_interval: 0.01 } },
 	index: { kind: lmdb, map_size: 10_485_760 },
 	roles: [api indexer scheduler runner],

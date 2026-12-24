@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A spawn for a host that the scheduler does not accept fails with an error that names the host, even while the queue is full.
 
 let local = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { queue_capacity: 1, default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { queue_capacity: 1, defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let started = tg sandbox create --wait --cpu 1 | referent node
 let queued = tg sandbox create --cpu 1 | referent node

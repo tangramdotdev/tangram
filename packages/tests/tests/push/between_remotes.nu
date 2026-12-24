@@ -7,8 +7,10 @@ let a = server spawn --cloud --name a
 let b = server spawn --cloud --name b
 let local = server spawn --name local --config {
 	remotes: {
-		a: { url: $a.url },
-		b: { url: $b.url },
+		entries: {
+			a: { url: $a.url },
+			b: { url: $b.url },
+		}
 	}
 }
 

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Bare process IDs remain usable for local, cached, and remote processes.
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let path = artifact { tangram.ts: 'export default () => "hello";' }
 

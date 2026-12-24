@@ -7,10 +7,10 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --root --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: {
 		backend: { kind: builtin, storage_limits: true },
-		storage: 67108864,
+		capacity: { storage: 67108864 },
 	},
 }
 

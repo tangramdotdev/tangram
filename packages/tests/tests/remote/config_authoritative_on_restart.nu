@@ -1,8 +1,8 @@
 use ../../util/test.nu *
 
-# The remotes key in the config is authoritative at startup: a restart restores a deleted config remote and removes a remote added through the CLI.
+# The `remotes.entries` key in the config is authoritative at startup: a restart restores a deleted config remote and removes a remote added through the CLI.
 
-let config = { remotes: { seeded: { url: "http://localhost:9999" } } }
+let config = { remotes: { entries: { seeded: { url: "http://localhost:9999" } } } }
 let local = server spawn --name local --config $config
 
 tg remote delete seeded

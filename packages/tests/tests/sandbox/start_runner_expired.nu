@@ -4,16 +4,16 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, runner_ttl: 3, durable: true },
+	scheduler: { defaults: { cpu: 1 }, runner_ttl: 3, durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
-	runner: { cpus: 1, id: $created.data.id, overcommit: { cpu: 1 }, remote: "default", token: $created.token.string },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
+	runner: { capacity: { cpus: 1 }, id: $created.data.id, overcommit: { cpu: 1 }, remote: "default", token: $created.token.string },
 }
 
 # Stop one sandbox, then fill the runner with another, so that a start of the first waits in the queue.

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A watched directory with no changes that is checked in again after the cleaner removes its objects returns an artifact that is usable.
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	indexer: { cleaning: {} }
 	object: { ttl: 10, ttt: 0 }
 	vfs: false

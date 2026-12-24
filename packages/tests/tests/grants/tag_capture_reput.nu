@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
@@ -14,7 +14,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } }
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } }
 }
 
 # Tag the directory on the remote before it exists there, so the capture finds no permissions.

@@ -13,14 +13,14 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	vfs: true,
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # A module outside the cycle builds a function from the graph before every descendant is authorized locally.

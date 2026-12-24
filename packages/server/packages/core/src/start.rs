@@ -181,7 +181,7 @@ impl Server {
 			})?;
 			if options.harden {
 				tracing::info!(
-					cpu = ?config.scheduler.default_cpu,
+					cpu = ?config.scheduler.defaults.cpu,
 					filesystem_inodes = ?container.max_filesystem_inodes,
 					filesystem_size = ?container.max_filesystem_size,
 					harden = true,
@@ -189,7 +189,7 @@ impl Server {
 					max_duration = ?container.max_duration,
 					max_open_files = ?container.max_open_files,
 					max_pids = ?container.max_pids,
-					memory = ?config.scheduler.default_memory,
+					memory = ?config.scheduler.defaults.memory,
 					seccomp = ?container.seccomp,
 					"validated the hardened container isolation profile"
 				);
@@ -294,7 +294,6 @@ impl Server {
 
 		// Create the checkpoints.
 		let checkpoints = config
-			.advanced
 			.checkpoints
 			.then(|| Arc::new(crate::checkpoint::State::new()));
 
@@ -317,7 +316,7 @@ impl Server {
 		let diagnostics = Mutex::new(Vec::new());
 
 		// Create the clock.
-		let clock = crate::clock::Clock::new(config.advanced.clock.as_ref(), checkpoints.clone());
+		let clock = crate::clock::Clock::new(config.clock.as_ref(), checkpoints.clone());
 
 		// Create the index.
 		let index = Self::create_index(&config, &original_path)?;

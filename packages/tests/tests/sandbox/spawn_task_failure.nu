@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A sandbox that a local spawn creates, whose runner task fails before its control stream records the end, is still destroyed through the scheduler.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

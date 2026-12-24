@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A write that is in flight while the server cleans completes successfully.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 # Hold a write once it has written its blob, and clean while it is held.
 let written = checkpoint watch write.written

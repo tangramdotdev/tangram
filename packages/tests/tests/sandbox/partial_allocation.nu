@@ -11,11 +11,8 @@ if (^nproc | into int) < 2 {
 let local = server spawn --config {
 	runner: {
 		backend: { kind: builtin },
-		cpus: 2,
-		memory: 402653184,
+		capacity: { cpus: 2, memory: 402653184, sandboxes: 4, storage: 100663296 },
 		overcommit: { cpu: 1 },
-		sandboxes: 4,
-		storage: 100663296,
 	},
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten

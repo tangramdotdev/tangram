@@ -6,7 +6,7 @@ vfs skip_unless_supported
 # A sandbox on a runner with the VFS reads an imported file's contents while its package is still being pushed, and cannot see another file in the package that is not reachable from its input.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 	# Store objects independently so holding both blobs does not hold the file objects.
@@ -14,13 +14,13 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	vfs: true,
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let other = tg --url $local.url checkin (artifact 'other') | referent node
 let path = artifact {

@@ -4,11 +4,11 @@ use ../../util/test.nu *
 
 def test [hold_verification: bool ...args] {
 	let remote = server spawn --name remote --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 	}
 	let root_token = random chars
 	let local = server spawn --name local --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 		verification: { permissions: { initial: false, final: false } },
 	}

@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A tag deleted after it is read is returned from the consistent snapshot rather than causing an internal error.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact 'test'

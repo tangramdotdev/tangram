@@ -2,11 +2,11 @@ use ../../util/test.nu *
 
 # A remote build that finishes before its command transfer reports the process result instead of the transfer's interruption.
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let path = artifact {

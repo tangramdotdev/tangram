@@ -271,13 +271,13 @@ impl Server {
 
 	#[must_use]
 	pub fn checkouts_enabled(&self) -> bool {
-		self.config.checkouts
+		self.config.checkout.enabled
 	}
 
 	/// Whether the server creates checkout pointers, which refer to files on this server's disk that other servers cannot read.
 	#[must_use]
 	pub fn checkout_pointers_enabled(&self) -> bool {
-		self.checkouts_enabled() && !self.config.advanced.multi_server
+		self.checkouts_enabled() && !self.config.multi_server
 	}
 
 	#[must_use]

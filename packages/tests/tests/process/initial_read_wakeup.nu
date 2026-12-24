@@ -2,15 +2,15 @@ use ../../util/test.nu *
 
 # A completion notification restarts the first status/wait observation.
 let local_owner = server spawn --name local-owner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	control: { read_timeout: 60 },
 	process: { status_wakeup_interval: 3600 },
 	roles: [api indexer scheduler],
 }
 let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { trusted: true, url: $local_owner.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { trusted: true, url: $local_owner.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }

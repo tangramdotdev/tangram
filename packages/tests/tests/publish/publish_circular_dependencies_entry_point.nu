@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 # Create a cycle: A -> B -> C -> A
 let root = artifact {

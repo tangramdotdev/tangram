@@ -8,7 +8,7 @@ if $nu.os-info.name != 'linux' {
 
 let cgroup_parent = container_cgroup_parent [cpu memory]
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { backend: { kind: builtin } },
 }
 let memory = 134_217_728

@@ -8,7 +8,7 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 # Create a package "inner" where nodes in a cycle reference nodes outside the cycle.
 # - a.tg.ts and b.tg.ts form a cycle AND both reference helper.tg.ts

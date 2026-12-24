@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A run's stdio requests open concurrently with its attach, locating the process by the attach's nonce before the attach selects it.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

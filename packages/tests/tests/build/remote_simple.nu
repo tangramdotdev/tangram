@@ -16,10 +16,12 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 # Start the runner server.
 let config = {
 	remotes: {
-		default: {
-			token: $created.token.string
-			trusted: true,
-			url: $remote.url
+		entries: {
+			default: {
+				token: $created.token.string
+				trusted: true,
+				url: $remote.url
+			}
 		}
 	},
 	runner: {
@@ -33,9 +35,11 @@ let runner = server spawn --name runner --config $config
 # Start the local server.
 let config = {
 	remotes: {
-		default: {
-			token: $root_token
-			url: $remote.url
+		entries: {
+			default: {
+				token: $root_token
+				url: $remote.url
+			}
 		}
 	}
 }

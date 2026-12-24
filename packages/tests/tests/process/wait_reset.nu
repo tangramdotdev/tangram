@@ -11,7 +11,7 @@ let ready = mktemp -d | path join ready
 let socket = $remote.directory | path join socket
 let proxy = job spawn { node $proxy_path $socket $port $log $ready reset-body-first:wait }
 success (timeout 30s cat $ready | complete) "the proxy should listen"
-let local = server spawn --name local --config { remotes: { default: { url: $'http://127.0.0.1:($port)' } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $'http://127.0.0.1:($port)' } } } }
 
 # Build a process on the remote.
 let path = artifact {

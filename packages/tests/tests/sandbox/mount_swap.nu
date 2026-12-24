@@ -7,7 +7,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let server = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let directory = mktemp --directory

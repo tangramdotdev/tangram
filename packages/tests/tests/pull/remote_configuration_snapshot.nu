@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local_source = server spawn --name local-source
 let local_replacement = server spawn --name local-replacement
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let object = tg --url $local_source.url put 'tg.file("contents")' | referent node

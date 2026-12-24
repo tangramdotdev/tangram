@@ -11,7 +11,7 @@ let remote_parent = tg --url $remote.url --token $alice.token group create priva
 tg --url $remote.url index --database
 
 let local = server spawn --name local --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } }
+	remotes: { entries: { default: { token: $bob.token, url: $remote.url } } }
 }
 let node = tg --url $local.url put 'tg.file("data")' | referent node
 let output = tg --url $local.url tag put -p private/child/tag $node | complete

@@ -7,7 +7,7 @@ let remote = server spawn --name remote --config {
 	verification: { permissions: { initial: false, final: false } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 let path = artifact {
 	tangram.ts: '
 		export default function () {

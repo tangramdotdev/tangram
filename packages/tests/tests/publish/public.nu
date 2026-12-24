@@ -7,7 +7,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let root_token = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token } }
-	remotes: { default: { url: $remote.url, token: $alice.token } }
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } }
 }
 let config = mktemp
 {} | to json | save -f $config

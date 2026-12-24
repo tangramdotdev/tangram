@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An indexer whose index queue is not durable does not apply the writes that a previous run overflowed to the cache, and indexes the writes of its own run.
 
 let config = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: {
 		index_queue: { capacity: 2, write_concurrency: 1 },
 	},

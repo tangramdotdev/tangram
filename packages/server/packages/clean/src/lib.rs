@@ -25,7 +25,7 @@ impl Component {
 		session: &Session,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::clean::Output>>>> {
 		session.verify_request_from_host()?;
-		if session.server.config.advanced.multi_server {
+		if session.server.config.multi_server {
 			return Err(tg::error!("cannot clean in multi-server mode"));
 		}
 

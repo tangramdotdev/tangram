@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # Waiting with --until started for a queued process prints its statuses and returns once the process starts.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	checkpoints: true,
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let path = artifact {
 	tangram.ts: '

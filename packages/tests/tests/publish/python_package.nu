@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let host = current_host
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Create a Python module whose metadata has the given tag and builds the default export on this host.

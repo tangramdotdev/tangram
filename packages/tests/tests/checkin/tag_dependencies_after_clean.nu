@@ -14,7 +14,7 @@ tg --url $remote.url tag foo $referent_path
 
 # Create a local server with the remote configured.
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Check in the referrer on the local server.
@@ -31,7 +31,7 @@ let output1 = tg object get --blobs --depth=inf --pretty $id1
 
 # Stop and recreate the local server (simulates a clean restart). This tests that the lockfile is correctly written and read back.
 let local_two = server spawn --name local-two --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Check in the same artifact again on the new local server.

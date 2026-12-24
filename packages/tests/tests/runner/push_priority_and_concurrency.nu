@@ -11,12 +11,12 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	sync: { push_channel_capacity: 1 },
 	runner: {
-		cpus: 2,
+		capacity: { cpus: 2 },
 		id: $created.data.id,
 		push_concurrency: 1,
 		remote: "default",
@@ -25,7 +25,7 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 let command_started = checkpoint watch runner.process.command.sync.started --url $runner.url

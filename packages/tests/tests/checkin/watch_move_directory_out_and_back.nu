@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A directory that is moved out of a watched tree, changed, and moved back is checked in with its new contents.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

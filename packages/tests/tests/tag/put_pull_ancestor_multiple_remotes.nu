@@ -12,8 +12,10 @@ let remote_parent = tg --url $local_second.url group create foo/bar | from json
 
 let local = server spawn --name local --config {
 	remotes: {
-		first: { url: $local_first.url }
-		second: { url: $local_second.url }
+		entries: {
+			first: { url: $local_first.url }
+			second: { url: $local_second.url }
+		}
 	}
 }
 let node = tg --url $local.url put 'tg.file("data")' | referent node

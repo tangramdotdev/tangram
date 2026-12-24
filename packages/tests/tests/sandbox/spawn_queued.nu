@@ -3,10 +3,10 @@ use ../../util/test.nu *
 # A process spawned into a sandbox that is still queued runs once the sandbox starts, on the sandbox's status change rather than after the sender's backoff.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	control: { request_retry: { backoff: 60, jitter: 0, max_delay: 60 } },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let path = artifact {
 	tangram.ts: '

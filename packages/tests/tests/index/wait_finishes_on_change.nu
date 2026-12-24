@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 # Use a poll interval longer than the test's timeout, so that the wait can only finish when it is notified of the write.
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: { request: { poll_interval: 3600 } },
 }
 

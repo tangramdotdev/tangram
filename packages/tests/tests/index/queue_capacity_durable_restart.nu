@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A durable indexer whose index queue overflowed to the cache processes its backlog after a crash, reading it from the cache.
 
 let config = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: {
 		archive_queue: { durable: true },
 		id: 'idx_0000000000000000000000000000',

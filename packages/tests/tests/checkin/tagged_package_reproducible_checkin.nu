@@ -11,11 +11,11 @@ tg --url $remote.url tag foo ($foo_path | path join 'contents')
 
 # Create two local servers, both configured with the remote.
 let local_one = server spawn --name local-one --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 let local_two = server spawn --name local-two --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Create an artifact that imports the tagged object.

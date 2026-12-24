@@ -17,7 +17,7 @@ tg --url $remote.url wait $remote_dependency | ignore
 
 # Reuse the dependency on a clean client, creating an index-only process record locally.
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let parent = tg --url $local.url build --detach $path | referent node
 tg --url $local.url wait $parent | ignore

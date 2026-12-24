@@ -3,24 +3,22 @@ use ../../util/test.nu *
 # Pull supports never, missing, and always ancestor handling.
 
 let remote = server spawn --cloud --name remote --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let local_empty = server spawn --name local-empty --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let local_coalesced = server spawn --name local-coalesced --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let local_recursive = server spawn --name local-recursive --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let local_scoped = server spawn --name local-scoped --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 let remote_parent = tg --url $remote.url group create parent | from json

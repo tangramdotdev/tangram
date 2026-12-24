@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A watch that is used regularly with no changes remains past its ttl since it was created.
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	watch: { ttl: 7 }
 }
 let path = artifact { file: 'hello' }

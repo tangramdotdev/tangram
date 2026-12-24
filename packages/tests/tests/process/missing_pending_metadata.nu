@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Look up a missing process while an unrelated file is waiting for metadata.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 # Wait for the file's write while its metadata update is paused.
 let batch = checkpoint watch indexer.update.storage_and_metadata.batch

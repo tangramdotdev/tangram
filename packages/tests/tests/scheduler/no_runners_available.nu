@@ -38,7 +38,7 @@ assert ($output.stderr | str contains "no runners available")
 
 # A null timeout keeps the request queued for a runner that may arrive later, once the scheduler finds that no runner can fit it.
 let server = server spawn --name indefinite --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	roles: [api indexer scheduler],
 	scheduler: { unplaceable_timeout: null },
 }

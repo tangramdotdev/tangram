@@ -7,7 +7,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --root --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: {
 		backend: { kind: builtin, max_filesystem_size: 67108864 },
 		stopped_sandbox_interval: 1,

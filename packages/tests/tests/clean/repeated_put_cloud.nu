@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Cleaning an object that was put twice deletes every copy of it from a cloud server's cache.
 
 let local = server spawn --cloud --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	object: { ttl: 60, ttt: 0 },
 	scheduler: { runner_ttl: 300 },
 }

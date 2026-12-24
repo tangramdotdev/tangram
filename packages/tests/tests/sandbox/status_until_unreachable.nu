@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Waiting with --until for a status that the sandbox can no longer have fails, both when the sandbox is already destroyed and when it is destroyed during the wait.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 # Waiting for a stopped sandbox to start fails once the sandbox is destroyed.
 let sandbox = tg sandbox create --wait | referent node

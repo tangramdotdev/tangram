@@ -479,7 +479,7 @@ export def --env "server spawn" [
 ] {
 	let use_fskit = (($env.TANGRAM_TEST_FSKIT? | default "") | str length) > 0
 	let server_config = $config | default {}
-	let topology_keys = [instance primary_region region regions]
+	let topology_keys = [instance region regions]
 	let invalid_topology_keys = $server_config | columns | where { |key| $key in $topology_keys }
 	if not ($invalid_topology_keys | is-empty) {
 		error make {
@@ -582,7 +582,7 @@ export def --env "server spawn" [
 	}
 
 	# Start the server's virtual clock at the requested time.
-	let config = if $now == null { $config } else { $config | upsert advanced (($config.advanced? | default {}) | upsert clock { start: $now }) }
+	let config = if $now == null { $config } else { $config | upsert clock { start: $now } }
 	let config_path = mktemp -d
 	let config_path = $config_path | path join 'config.json'
 	$config | to json | save -f $config_path
@@ -683,7 +683,7 @@ export def --env "server spawn" [
 # Check in a path on a temporary single server and push it to a server in multi-server mode, which does not support check-in.
 export def "checkin push" [server: record, path: string, --token: string] {
 	let remote = if $token == null { { url: $server.url } } else { { token: $token, url: $server.url } }
-	let checkin = server spawn --name checkin --config { remotes: { default: $remote } }
+	let checkin = server spawn --name checkin --config { remotes: { entries: { default: $remote } } }
 	let id = tg --url $checkin.url checkin $path | referent node
 	tg --url $checkin.url push $id | ignore
 	server stop $checkin
@@ -711,7 +711,7 @@ export def --env "server start" [server: record] {
 	# Resume the virtual clock from its latest recorded time.
 	if $server.clock? != null {
 		let now = open --raw $server.clock | str trim
-		$config | upsert advanced.clock.start $now | to json | save -f $server.config_path
+		$config | upsert clock.start $now | to json | save -f $server.config_path
 	}
 
 	# Record VFS intent before launch so cleanup still finds it after a crash.

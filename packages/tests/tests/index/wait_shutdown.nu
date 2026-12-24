@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A stopped indexer is down until it restarts with the same ID, so a wait for indexing finishes only after it restarts and indexes its queued input.
 let instance = instance --cloud --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: { cache: { poll_interval: 0.01 } },
 }
 let local_a = server spawn --instance $instance --name local-a --config { roles: [api indexer] }

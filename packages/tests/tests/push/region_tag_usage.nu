@@ -9,7 +9,7 @@ let regions = [
 ]
 let root_token = random chars
 let common = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
 	usage: true,
@@ -21,8 +21,10 @@ let alice = tg --url $remote_region_a.url login --raw --name alice | from json
 let bob = tg --url $remote_region_a.url login --raw --name bob | from json
 let local = server spawn --name local --config {
 	remotes: {
-		a: { token: $bob.token, url: $remote_region_a.url }
-		b: { token: $alice.token, url: $remote_region_b.url }
+		entries: {
+			a: { token: $bob.token, url: $remote_region_a.url }
+			b: { token: $alice.token, url: $remote_region_b.url }
+		}
 	}
 }
 
@@ -53,8 +55,10 @@ let region_a_usage = tg --url $remote_region_a.url --token $alice.token user usa
 let region_b_usage = tg --url $remote_region_b.url --token $alice.token user usage --location='local(b)' | from json
 let bob_local = server spawn --name bob-local --config {
 	remotes: {
-		a: { token: $bob.token, url: $remote_region_a.url }
-		b: { token: $bob.token, url: $remote_region_b.url }
+		entries: {
+			a: { token: $bob.token, url: $remote_region_a.url }
+			b: { token: $bob.token, url: $remote_region_b.url }
+		}
 	}
 }
 let private_object = tg --url $bob_local.url put 'tg.file("private")' | referent node

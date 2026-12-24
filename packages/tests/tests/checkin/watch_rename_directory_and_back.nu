@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A file created in a subdirectory of a directory that was renamed and renamed back is observed by a watched checkin.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 # Rename a directory, and wait for the watch to apply the rename's destination event.

@@ -28,7 +28,6 @@ macro_rules! merge_field {
 
 merge! {
 	super::Config {
-		advanced: section,
 		archive,
 		authentication: section,
 		billing: section,
@@ -36,33 +35,30 @@ merge! {
 		cache,
 		checkin: section,
 		checkout: section,
-		checkouts,
+		checkpoints,
 		client: section,
+		clock: section,
 		control: section,
 		database,
 		directory,
+		error: section,
 		http: section,
 		index,
 		indexer: section,
 		instance,
 		log,
-		manager,
 		messenger,
+		multi_server,
 		node: section,
 		object: section,
 		pagination: section,
-		primary_region,
 		process: section,
 		progress: section,
 		publish: section,
 		read: section,
 		region,
-		region_client: section,
-		region_secret,
-		regions,
-		remote_cache: section,
-		remote_client: section,
-		remotes,
+		regions: section,
+		remotes: section,
 		repl: section,
 		roles,
 		runner: section,
@@ -73,6 +69,7 @@ merge! {
 		shell: section,
 		sync: section,
 		telemetry: section,
+		temp: section,
 		token,
 		tokio_console,
 		tokio_single_threaded,
@@ -81,26 +78,35 @@ merge! {
 		v8_thread_pool_size,
 		verification: section,
 		version,
-		viewer: section,
+		version_check: section,
 		vfs,
+		viewer: section,
 		watch,
 		write: section,
 	}
-	super::Advanced {
-		checkpoints,
-		clock: section,
-		disable_version_check,
-		internal_error_locations,
-		multi_server,
-		preserve_temp_directories,
-		version_check_interval,
+	super::ErrorOptions { internal_locations }
+	super::ProcessStdio {
+		log_batch: section,
+		open_retry: section,
+		open_timeout,
+		relay: section,
+		relay_retry: section,
+		retire_timeout,
+		wakeup_interval,
 	}
-	super::AdvancedClock { start }
+	super::Regions { client: section, entries, primary, secret }
+	super::Remotes { cache: section, client: section, entries }
+	super::RunnerProgress { channel_capacity, log_delay, log_interval, update_interval }
+	super::RunnerStdio { buffer_chunks, buffer_size, drain_timeout, drained_time_to_live }
+	super::SchedulerDefaults { cpu, memory, storage }
+	super::Temp { preserve }
+	super::VersionCheck { enabled, interval }
+	super::Clock { start }
 	super::Authentication { anonymous_ownership, cache: section, root: section, tokens: section, users }
 	super::AuthenticationCache { capacity, time_to_live }
 	super::RootAuthentication { token }
 	super::TokenStrings { previous_secrets, secret, time_to_live }
-	super::Node { write_retry: section }
+	super::Node { index_batch_size, write_retry: section }
 	super::PermissionCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
 	super::Billing { stripe: section }
 	super::Secrets { keys }
@@ -110,7 +116,7 @@ merge! {
 	super::CheckinBlob { concurrency }
 	super::CheckinCheckout { batch_size, concurrency }
 	super::CheckinSolve { prefetch_concurrency }
-	super::Checkout { time_to_touch }
+	super::Checkout { enabled, time_to_touch }
 	super::Control {
 		get_retry: section,
 		read_timeout,
@@ -147,6 +153,7 @@ merge! {
 		index_queue: section,
 		log_cache,
 		object_cache: section,
+		queue_checkpoint_interval,
 		request: section,
 		retry: section,
 		updates: section,
@@ -198,41 +205,32 @@ merge! {
 		permission_time_to_live,
 		permission_time_to_touch,
 		put: section,
-		put_timeout,
-		queue_checkpoint_interval,
 		time_to_live,
 		time_to_touch,
 	}
 	super::ObjectCache { batch_size, capacity, partition_total, poll_interval }
-	super::ObjectPut { concurrent, concurrent_cache_retry: section }
+	super::ObjectPut { concurrent, concurrent_cache_retry: section, timeout }
 	super::Process {
 		attach: section,
-		children_wakeup_interval,
+		children: section,
 		control: section,
 		control_channel_capacity,
 		control_service: section,
-		default_children_page_size,
-		default_log_read_size,
 		id_proof_window,
 		local_control_channel_capacity,
-		log_cache_partition_total,
-		log_time_to_live,
+		log: section,
 		permission_time_to_live,
 		permission_time_to_touch,
 		push_retry: section,
 		spawn: section,
 		status_wakeup_interval,
-		stdio_log_batch: section,
-		stdio_open_retry: section,
-		stdio_open_timeout,
-		stdio_relay: section,
-		stdio_relay_retry: section,
-		stdio_retire_timeout,
-		stdio_wakeup_interval,
+		stdio: section,
 		sync_channel_capacity,
 		time_to_live,
 		time_to_touch,
 	}
+	super::ProcessChildren { default_page_size, wakeup_interval }
+	super::ProcessLog { cache_partition_total, default_read_size, time_to_live }
 	super::ProcessAttach {
 		high_priority_channel_capacity,
 		low_priority_channel_capacity,
@@ -253,30 +251,25 @@ merge! {
 	}
 	super::Pagination { default_limit, max_limit }
 	super::Progress { channel_capacity, interval }
-	super::Read { default_size, index_batch_size }
+	super::Read { default_size }
 	super::Reconnect { backoff, jitter, max_delay, max_retries }
 	super::Retry { backoff, jitter, max_delay, max_retries }
 	super::ServerClient { pool: section }
 	super::RemoteCache { time_to_live }
 	super::Runner {
 		backend,
+		capacity: section,
 		control_channel_capacity,
 		cpu_affinity,
-		cpus,
 		heartbeat_interval,
 		id,
 		javascript: section,
-		log_buffer_size,
-		log_channel_capacity,
-		memory,
+		log: section,
 		memory_sampling_interval,
 		overcommit,
 		process_control_channel_capacity,
 		process_state_time_to_live,
-		progress_channel_capacity,
-		progress_log_delay,
-		progress_log_interval,
-		progress_update_interval,
+		progress: section,
 		push_concurrency,
 		remote,
 		resources: section,
@@ -284,33 +277,24 @@ merge! {
 		sandbox_channel_capacity,
 		sandbox_pool_size,
 		sandbox_state_time_to_live,
-		sandboxes,
 		scheduler_time_to_live,
-		stdio_buffer_chunks,
-		stdio_buffer_size,
-		stdio_drain_timeout,
-		stdio_drained_time_to_live,
+		stdio: section,
 		stopped_sandbox_interval,
 		stopped_sandbox_report_batch_size,
-		storage,
 		token,
 	}
+	super::RunnerCapacity { cpus, memory, sandboxes, storage }
+	super::RunnerLog { buffer_size, channel_capacity }
 	super::RunnerResources { filesystem_project_ids: section, max_duration, max_pids }
 	super::FilesystemProjectIds { count, start }
 	super::JavaScript { engine }
 	super::Scheduler {
 		cache: section,
-		default_cpu,
-		default_memory,
-		default_storage,
+		defaults: section,
 		durable,
 		hosts,
 		id,
-		max_offer_failures,
-		max_offers,
-		max_offers_per_runner,
-		offer_retry: section,
-		offer_timeout,
+		offers: section,
 		owner_ancestors_time_to_live,
 		queue_capacity,
 		request: section,
@@ -318,6 +302,7 @@ merge! {
 		runner_time_to_live,
 		unplaceable_timeout,
 	}
+	super::SchedulerOffers { max_failures, max_pending, max_pending_per_runner, retry: section, timeout }
 	super::SchedulerCache { poll_interval }
 	super::SchedulerRequest {
 		channel_capacity,
@@ -328,12 +313,10 @@ merge! {
 	}
 	super::Sandbox {
 		build_attempts,
-		cgroup_cleanup_interval,
-		cgroup_cleanup_timeout,
+		cgroup: section,
 		connect_timeout,
 		control_channel_capacity,
 		control_service: section,
-		default_processes_page_size,
 		http2: section,
 		id_proof_window,
 		network: section,
@@ -342,12 +325,14 @@ merge! {
 		permission_time_to_touch,
 		process_permission_time_to_live,
 		process_permission_time_to_touch,
-		processes_wakeup_interval,
+		processes: section,
 		request_timeout,
 		shutdown_timeout,
 		status_wakeup_interval,
 		time_to_live,
 	}
+	super::SandboxCgroup { cleanup_interval, cleanup_timeout }
+	super::SandboxProcesses { default_page_size, wakeup_interval }
 	super::SandboxNetwork { dns, firewall, ip_ranges, startup_timeout }
 	super::SyncOptions {
 		channel_capacity,
@@ -490,7 +475,7 @@ merge! {
 	super::BuiltinOptions { progress_interval }
 	super::PublishOptions { build_concurrency, tag_concurrency }
 	super::ReplOptions { history_size }
-	super::ServerOptions { access, directory, kill_timeout, start_timeout, stop_timeout }
+	super::ServerOptions { access, directory, kill_timeout, manager, start_timeout, stop_timeout }
 	super::ViewerOptions {
 		blob_length_limit,
 		layout,

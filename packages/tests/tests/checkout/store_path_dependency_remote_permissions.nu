@@ -17,7 +17,7 @@ let remote = server spawn --cloud --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -54,7 +54,7 @@ let path = artifact {
 
 # Build the child publicly on the runner as alice.
 let builder = server spawn --name builder --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 tg --url $builder.url build --remote --public --user $alice.user.id $'($path)#child' | ignore
 tg --url $remote.url --token $root_token index
@@ -62,7 +62,7 @@ tg --url $remote.url --token $root_token index
 # Use a fresh server for each case so the first checkout cannot populate the second server's cache.
 for export in [root subpath] {
 	let local = server spawn --name $'local_($export)' --config {
-		remotes: { default: { trusted: true, url: $remote.url } },
+		remotes: { entries: { default: { trusted: true, url: $remote.url } } },
 		vfs: true,
 	}
 	let output = tg --url $local.url build $'($path)#($export)' | complete

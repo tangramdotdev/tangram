@@ -111,6 +111,7 @@ pub async fn enqueue_database_index_queue_with_transaction(
 pub fn database_index_queue_regions(config: &tangram_server_config::Config) -> BTreeSet<String> {
 	let mut regions = config
 		.regions
+		.entries
 		.as_ref()
 		.into_iter()
 		.flatten()

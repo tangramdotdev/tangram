@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # The position and length flags window a process's children list.
 
-let local = server spawn --name local --config { advanced: { checkpoints: true } }
+let local = server spawn --name local --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

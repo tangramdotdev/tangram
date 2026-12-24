@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote_zeta = server spawn --cloud --name remote-zeta
 let remote_alpha = server spawn --cloud --name remote-alpha --config {
-	remotes: { zeta: { url: $remote_zeta.url } }
+	remotes: { entries: { zeta: { url: $remote_zeta.url } } }
 }
 
 tg --url $remote_alpha.url group create foo
@@ -14,8 +14,10 @@ tg --url $remote_zeta.url group create foo/zeta
 
 let local = server spawn --name local --config {
 	remotes: {
-		zeta: { url: $remote_zeta.url }
-		alpha: { url: $remote_alpha.url }
+		entries: {
+			zeta: { url: $remote_zeta.url }
+			alpha: { url: $remote_alpha.url }
+		}
 	}
 }
 

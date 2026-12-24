@@ -6,7 +6,7 @@ let root_token = random chars
 
 # Spawn the remote.
 let remote = server spawn --cloud --name remote --config {
-	advanced: { multi_server: true },
+	multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
@@ -18,14 +18,14 @@ let runner_token = $created.token.string
 
 # Spawn the runner.
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $runner_token, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $runner_token, trusted: true, url: $remote.url } } },
 	runner: { id: $runner_id, remote: "default", token: $runner_token },
 }
 
 # Create user credentials and spawn the local server.
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # Run a build that returns an object.

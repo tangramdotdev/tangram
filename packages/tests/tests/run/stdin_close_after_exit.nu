@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A stdin close that reaches the runner after the process exits, but before the runner observes the exit, succeeds.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 # Hold the runner before it observes the exit.
 let exited_watch = tg checkpoint watch runner.process.exited | from json | get watch

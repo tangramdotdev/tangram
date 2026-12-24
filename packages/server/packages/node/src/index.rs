@@ -122,7 +122,7 @@ impl Component {
 		ids: &[tg::Id],
 		specifiers: &[tg::Specifier],
 	) -> tg::Result<IndexOutput> {
-		let batch_size = session.server.config.read.index_batch_size;
+		let batch_size = session.server.config.node.index_batch_size;
 		let ids_future = async {
 			let mut outputs = Vec::with_capacity(specifiers.len());
 			for specifiers in specifiers.chunks(batch_size) {

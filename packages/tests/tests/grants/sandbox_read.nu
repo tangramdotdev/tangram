@@ -28,7 +28,7 @@ assert ($status | str contains 'started')
 let denied = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } $'http://localhost/sandboxes/($other)/status?timeout=0'
 assert equal $denied.status 404
 # Also read through a remote configured for Bob.
-let local_client = server spawn --name local-client --config { remotes: { default: { url: $local.url, token: $bob.token } } }
+let local_client = server spawn --name local-client --config { remotes: { entries: { default: { url: $local.url, token: $bob.token } } } }
 let local_client_socket = $local_client.url | str replace 'http+unix://' '' | url decode | path expand
 let remote_query = 'location=remote'
 let remote = http get --max-time 10sec --unix-socket $local_client_socket $'http://localhost/sandboxes/($sandbox)?($remote_query)'

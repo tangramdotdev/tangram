@@ -164,14 +164,15 @@ impl Component {
 		{
 			let runner = &config.runner;
 			let cpus = runner
+				.capacity
 				.cpus
 				.unwrap_or_else(|| u64::try_from(parallelism).unwrap());
 			#[cfg(target_os = "linux")]
 			let (physical_memory, physical_storage) = tangram_sandbox::capacity::detect(path)?;
 			#[cfg(not(target_os = "linux"))]
 			let (physical_memory, physical_storage) = (1_073_741_824_u64.saturating_mul(cpus), 0);
-			let memory = runner.memory.unwrap_or(physical_memory * 3 / 4);
-			let storage = runner.storage.unwrap_or(physical_storage * 3 / 4);
+			let memory = runner.capacity.memory.unwrap_or(physical_memory * 3 / 4);
+			let storage = runner.capacity.storage.unwrap_or(physical_storage * 3 / 4);
 			if memory > physical_memory || storage > physical_storage {
 				return Err(tg::error!(
 					"the runner resource capacity exceeds its available backing"
@@ -204,7 +205,7 @@ impl Component {
 				.checked_mul(1000)
 				.ok_or_else(|| tg::error!("the CPU capacity is too large"))?;
 			let min = tg::sandbox::Amount::from_millis(min);
-			let sandboxes = runner.sandboxes.unwrap_or(cpus);
+			let sandboxes = runner.capacity.sandboxes.unwrap_or(cpus);
 			if sandboxes == 0 {
 				return Err(tg::error!(
 					"the runner sandbox capacity must be greater than zero"

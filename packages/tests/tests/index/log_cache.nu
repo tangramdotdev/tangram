@@ -3,10 +3,10 @@ use ../../util/test.nu *
 # Live logs expire after finish, while nonempty blobs and null empty logs remain readable.
 for cache in [lmdb rocksdb fjall] {
 	let local = server spawn --name local --now '2026-01-01T00:00:00Z' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		cache: { kind: $cache },
 		indexer: { log_cache: { batch_size: 1 } },
-		process: { log_ttl: 0 },
+		process: { log: { ttl: 0 } },
 		scheduler: { runner_ttl: 300 },
 	}
 	let watch = tg checkpoint watch indexer.log_cache.delete | from json | get watch

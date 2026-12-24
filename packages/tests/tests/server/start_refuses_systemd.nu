@@ -8,7 +8,7 @@ if not (systemd_running) {
 
 let directory = mktemp -d
 let config_path = $directory | path join 'config.json'
-{ manager: systemd, vfs: false } | to json | save $config_path
+{ server: { manager: systemd }, vfs: false } | to json | save $config_path
 let tangram = [--config $config_path --directory ($directory | path join 'server') --no-remotes]
 
 let output = tangram ...$tangram health | complete

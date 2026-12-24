@@ -3,10 +3,10 @@ use ../../util/test.nu *
 # A signal and a tty resize sent to a process that is still queued reach the process once it starts, on the process's status change rather than after the sender's backoff.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	control: { request_retry: { backoff: 60, jitter: 0, max_delay: 60 } },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let path = artifact {

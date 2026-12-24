@@ -16,7 +16,7 @@ impl Component {
 		if !server.is_primary_region() {
 			return Ok(());
 		}
-		let Some(remotes) = &server.config.remotes else {
+		let Some(remotes) = &server.config.remotes.entries else {
 			return Ok(());
 		};
 		for name in remotes.keys() {

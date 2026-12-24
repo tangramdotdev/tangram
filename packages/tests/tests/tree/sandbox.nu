@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # The tree command renders the processes that ran in a sandbox.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: 'export default function () { return 42; }'

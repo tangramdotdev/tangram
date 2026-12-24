@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Following a process status with --no-timeout streams observed statuses through to completion.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: 'export default async function () { return 42; }',

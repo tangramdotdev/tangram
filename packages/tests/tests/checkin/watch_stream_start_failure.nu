@@ -7,7 +7,7 @@ if $nu.os-info.name != 'macos' {
 }
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	cache: { map_size: 268_435_456 },
 	index: { map_size: 268_435_456 },
 }

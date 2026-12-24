@@ -28,7 +28,7 @@ tg --url $remote_destination.url --token $alice.token grant $bob.user.id admin g
 tg --url $remote_destination.url index --database
 
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { token: $bob.token, url: $remote_destination.url } }
+	remotes: { entries: { default: { token: $bob.token, url: $remote_destination.url } } }
 }
 tg --url $local_source.url group create --local root-only | ignore
 let source_tree = tg --url $local_source.url group create --local tree | from json

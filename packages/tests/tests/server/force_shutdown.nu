@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A stop signal forces exit during either a graceful stop or a restart.
 for signals in [[INT TERM] [TERM INT] [USR1 TERM] [USR1 INT]] {
-	let local = server spawn --config { advanced: { checkpoints: true } }
+	let local = server spawn --config { checkpoints: true }
 	let watch = checkpoint watch server.shutdown
 	^kill $'-($signals.0)' $local.pid
 	checkpoint wait $watch | ignore

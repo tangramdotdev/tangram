@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A client disconnect during graceful shutdown must still release its process lease.
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let path = artifact {
 	tangram.ts: '

@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A stop of a queued sandbox ends the queued boot, because a stop never rides with an offer, so that the sandbox is stopped without starting and keeps no runner's capacity.
 
 let local = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 
 # Fill the runner, so that the next sandbox waits in the queue.

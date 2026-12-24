@@ -202,7 +202,7 @@ impl Data {
 		path: &Path,
 	) -> tg::Result<Self> {
 		// Validate the topology, which servers set with their region rather than with the configuration.
-		for key in ["instance", "primary_region", "region", "regions"] {
+		for key in ["instance", "region", "regions"] {
 			if arg.config.contains_key(key) {
 				return Err(
 					tg::error!(%key, "the instance configuration contains a topology field"),
@@ -230,7 +230,7 @@ impl Data {
 					tg::error!(%primary_region, "the primary region is not in the regions list"),
 				);
 			}
-			config.merge(json!({ "primary_region": primary_region }));
+			config.merge(json!({ "regions": { "primary": primary_region } }));
 		}
 		if !regions.is_empty() {
 			let regions = regions
@@ -238,7 +238,7 @@ impl Data {
 				.map(|(name, url)| json!({ "name": name, "url": url }))
 				.collect::<Vec<_>>();
 			let region_secret = format!("{:032x}", rand::random::<u128>());
-			config.merge(json!({ "region_secret": region_secret, "regions": regions }));
+			config.merge(json!({ "regions": { "entries": regions, "secret": region_secret } }));
 		}
 
 		// Share a token signing secret between the instance's servers, so that each verifies the tokens that the others sign, also after a restart. A server's own configuration can replace it.
@@ -283,7 +283,7 @@ impl Cloud {
 		);
 		let mut config = Config::new();
 		config.merge(json!({
-			"advanced": { "multi_server": true },
+			"multi_server": true,
 			"cache": {
 				"addr": "127.0.0.1:9042",
 				"connections": 1,
@@ -292,7 +292,7 @@ impl Cloud {
 				"kind": "scylla",
 				"partition_offset": partition_offset,
 			},
-			"checkouts": false,
+			"checkout": { "enabled": false },
 			"database": {
 				"kind": "postgres",
 				"read": { "pool": { "max": 1 }, "url": url },
@@ -316,9 +316,7 @@ impl Cloud {
 
 /// Give a multi-server indexer and scheduler IDs and make them durable if the configuration does not set them.
 pub(crate) fn assign_ids(config: &mut Config) {
-	let multi_server = config.value()["advanced"]["multi_server"]
-		.as_bool()
-		.unwrap_or_default();
+	let multi_server = config.value()["multi_server"].as_bool().unwrap_or_default();
 	let has_role = |config: &Config, role: &str| {
 		config.value()["roles"]
 			.as_array()

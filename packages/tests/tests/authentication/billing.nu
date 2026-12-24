@@ -8,7 +8,7 @@ let stripe = spawn_stripe
 let root = random chars
 let secret = 'whsec_mock'
 let common = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { cache: { ttl: 60 }, root: { token: $root }, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: $secret } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
@@ -19,7 +19,7 @@ let a = server spawn --instance $instance --region a --name a --url (instance re
 let b = server spawn --instance $instance --region b --name b --url (instance region url $instance b)
 let created = tg --url $b.url --token $root runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $b.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $b.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }

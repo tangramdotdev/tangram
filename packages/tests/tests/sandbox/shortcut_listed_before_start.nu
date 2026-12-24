@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # The sandbox that a spawn creates on this server's runner is listed as starting before its process starts, and is listed once the spawn returns.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 # Hold the spawn when its sandbox's control connects, before the process starts.
 let connect = checkpoint watch sandbox.control.connect

@@ -23,7 +23,7 @@ for url in [$region_a.url $region_b.url] {
 }
 
 let local = server spawn --name local --config {
-	remotes: { default: { url: $region_a.url } },
+	remotes: { entries: { default: { url: $region_a.url } } },
 }
 let output = tg login --location='remote(b)' --name carol | complete
 failure $output

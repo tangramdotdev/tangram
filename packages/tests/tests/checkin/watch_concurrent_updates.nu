@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Concurrent selective updates compare against the watcher revision they originally observed.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 for name in [a b] {

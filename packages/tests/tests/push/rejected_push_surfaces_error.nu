@@ -7,7 +7,7 @@ let remote = server spawn --cloud --name remote --config { authentication: { use
 # The local server has the user but no token for the remote, so the remote rejects the sync.
 let local = server spawn --name local --config {
 	authentication: { users: { providers: { insecure: true } } },
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 tg --url $local.url login --local --raw --name alice | from json
 

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Background cleaning collects an untouched object after its ttl while a touched object survives.
 
-let local = server spawn --now 2026-01-01T00:00:00Z --config { advanced: { checkpoints: true }, indexer: { cleaning: {} }, object: { ttl: 2, ttt: 0 } }
+let local = server spawn --now 2026-01-01T00:00:00Z --config { checkpoints: true, indexer: { cleaning: {} }, object: { ttl: 2, ttt: 0 } }
 
 let touched = tg put 'tg.file("keep me alive")' | referent node
 let untouched = tg put 'tg.file("let me die")' | referent node

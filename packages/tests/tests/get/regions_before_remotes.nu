@@ -14,7 +14,7 @@ tg --url $remote.url index
 
 # Pull the process and its sandbox into region b.
 let instance = instance --cloud --primary-region a --regions [{ name: a }, { name: b }] --config {
-	checkouts: false,
+	checkout: { enabled: false },
 	roles: [api indexer],
 }
 let region_a = server spawn --instance $instance --region a --name region-a --url (instance region url $instance a)

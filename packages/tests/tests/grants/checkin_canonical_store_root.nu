@@ -5,7 +5,7 @@ use ../../util/checkin.nu checkin-output
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
-	remotes: {}
+	remotes: { entries: {} }
 	vfs: false
 }
 let alice = tg login --raw --name alice | from json

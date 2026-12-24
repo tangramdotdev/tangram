@@ -5,10 +5,8 @@ if $nu.os-info.name != 'linux' { skip_test 'this test requires Linux sandboxes' 
 
 let local = server spawn --config {
 	runner: {
-		memory: 536870912,
+		capacity: { memory: 536870912, sandboxes: 1, storage: 268435456 },
 		sandbox_pool_size: 0,
-		sandboxes: 1,
-		storage: 268435456,
 	},
 }
 

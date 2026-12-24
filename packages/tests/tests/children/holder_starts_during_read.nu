@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	control: { read_timeout: 30 },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
@@ -14,7 +14,7 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let connection = checkpoint watch runner.connection.accept --params { runner: $created.data.id } --token $root_token --url $remote.url
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 

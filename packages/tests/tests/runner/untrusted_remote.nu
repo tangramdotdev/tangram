@@ -6,7 +6,7 @@ let config_path = $directory | path join config.json
 let server_directory = $directory | path join server
 for remote in [{ url: 'http://localhost:1' } { trusted: false, url: 'http://localhost:1' }] {
     let config = {
-        remotes: { scheduler: $remote }
+        remotes: { entries: { scheduler: $remote } }
         roles: [api indexer runner]
         runner: { remote: scheduler }
         vfs: false

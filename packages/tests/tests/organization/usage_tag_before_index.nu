@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote_destination = server spawn --cloud --name remote-destination --config { usage: true }
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote_destination.url } },
+	remotes: { entries: { default: { url: $remote_destination.url } } },
 	usage: true,
 }
 let organization = tg --url $local_source.url organization create --local acme | from json

@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Concurrent checkins with different options create independent watches without evicting each other.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let dependency_path = artifact { tangram.ts: '// a 1.0.0' }

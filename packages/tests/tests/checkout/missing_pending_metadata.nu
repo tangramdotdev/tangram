@@ -5,8 +5,8 @@ let remote = server spawn --name remote
 let id = tg --url $remote.url put 'tg.directory({"file": tg.file("remote")})' | referent node
 tg --url $remote.url index
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true }
-	remotes: { default: { url: $remote.url } }
+	checkpoints: true
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let path = $env.TMPDIR | path join 'checkout_remote'
 

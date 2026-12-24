@@ -14,7 +14,7 @@ export def --env spawn_without_search [] {
 	}
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name runner --config {
-		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 		roles: [api indexer runner],
 		vfs: true,
 		verification: { permissions: { initial: false, final: false } },
@@ -23,7 +23,7 @@ export def --env spawn_without_search [] {
 	let alice = tg --url $remote.url login --raw --name alice | from json
 
 	let local = server spawn --name local --config {
-		remotes: { default: { token: $alice.token, url: $remote.url } },
+		remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 	}
 	{ local: $local, remote: $remote, root_token: $root_token }
 }

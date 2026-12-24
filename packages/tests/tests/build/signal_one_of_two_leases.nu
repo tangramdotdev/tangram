@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Terminating one of two builds that share a process releases its lease without stopping the process, which the other build still holds.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: '

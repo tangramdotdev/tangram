@@ -57,7 +57,7 @@ async fn attach_cached() -> tg::Result<()> {
 	// Spawn the cached process through a local server that uses the remote.
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({ "remotes": { "default": { "url": remote.client()?.url().to_string() } } }),
+		serde_json::json!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
 	);
 	let local = Server::start(tangram, config).await?;
 	let mut spawn = spawn_arg(command);
@@ -111,11 +111,11 @@ async fn attach_remote() -> tg::Result<()> {
 	// Start a remote with checkpoints and a local server that uses it.
 	let tangram = env!("CARGO_BIN_EXE_tangram");
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "advanced": { "checkpoints": true } }));
+	config.merge(serde_json::json!({ "checkpoints": true }));
 	let remote = Server::start(tangram, config).await?;
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({ "remotes": { "default": { "url": remote.client()?.url().to_string() } } }),
+		serde_json::json!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
 	);
 	let local = Server::start(tangram, config).await?;
 	let package = package("export default async () => { await tg.sleep(60); };")?;
@@ -181,7 +181,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let store = serde_json::json!({ "object_max_batch": 1 });
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
 		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
@@ -194,8 +194,8 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
-		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
+		"checkpoints": true,
+		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));
@@ -203,8 +203,8 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	let alice = remote.login("alice").await?;
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
-		"remotes": { "default": { "token": alice.token, "url": remote_url } },
+		"checkpoints": true,
+		"remotes": { "entries": { "default": { "token": alice.token, "url": remote_url } } },
 	}));
 	let local = Server::start(tangram, config).await?;
 
@@ -289,7 +289,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 async fn nonce() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
@@ -334,7 +334,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	let root_token = "root";
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
 		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
 	}));
@@ -398,9 +398,9 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": runner_root }, "users": { "providers": { "insecure": true } } },
-		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
+		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));

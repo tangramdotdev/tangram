@@ -6,8 +6,8 @@ let local_source = server spawn --cloud --name local-source
 let source_target = tg --url $local_source.url put 'tg.file("source")' | referent node
 tg --url $local_source.url tag put race $source_target
 let remote_destination = server spawn --name remote-destination --config {
-	advanced: { checkpoints: true }
-	remotes: { default: { url: $local_source.url } }
+	checkpoints: true
+	remotes: { entries: { default: { url: $local_source.url } } }
 }
 tg --url $remote_destination.url pull race
 

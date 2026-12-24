@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A process that runs in a sandbox claimed from the pool while the server cleans finishes successfully with its output.
 
 let server = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { sandbox_pool_size: 1 },
 }
 

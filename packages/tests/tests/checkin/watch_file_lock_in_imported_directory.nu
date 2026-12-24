@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A watched checkin of a file that imports its own directory, where its lockfile is, succeeds when nothing changed and its tag dependency has a source import.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A spawn whose runner dies after the sandbox connects but before the process connects must observe the destruction, which finishes the queued process, without waiting for the control read timeout.
 let root_token = random chars
 let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	control: { read_timeout: 60 },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
@@ -12,12 +12,12 @@ let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
-	runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: "default", token: $created.token.string },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 
 let connect_watch = tg --url $runner.url checkpoint watch runner.process.control.connect | from json | get watch

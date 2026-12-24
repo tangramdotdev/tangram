@@ -17,7 +17,7 @@ tg --url $remote_destination.url --token $alice.token grant $bob.user.id write p
 tg --url $remote_destination.url index --database
 
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { token: $bob.token, url: $remote_destination.url } }
+	remotes: { entries: { default: { token: $bob.token, url: $remote_destination.url } } }
 }
 tg --url $local_source.url pull parent
 let group = tg --url $local_source.url group create --local parent/child | from json

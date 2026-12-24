@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A trusted referrer gives the caller access to the dependency regardless of traversal order.
 
 let remote = server spawn --name remote --config {
-	remotes: {}
+	remotes: { entries: {} }
 }
 
 # Create a dependency with 1,025 entries, one more than fit in a directory leaf, so that it is a branch directory.
@@ -16,8 +16,10 @@ let root_token = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	remotes: {
-		a: { url: $remote.url }
-		z: { trusted: true, url: $remote.url }
+		entries: {
+			a: { url: $remote.url }
+			z: { trusted: true, url: $remote.url }
+		}
 	}
 }
 let eve = tg --url $local.url login --raw --name eve | from json

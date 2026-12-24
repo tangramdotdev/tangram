@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let contents = 'shared blob across out-of-order pulls'

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process that a spawn hands to this server's runner is queued before the runner holds it, and a second spawn of the same command is a cache hit that gets its lease once the runner holds the process, so that both spawns return the one process.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 let path = artifact {
 	tangram.ts: '
 		export function hello() {

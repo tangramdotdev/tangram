@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Look up a missing process as a user who needs a permission search in FoundationDB.
 let root_token = random chars
 let local = server spawn --cloud --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
 let alice = tg login --raw --name alice | from json

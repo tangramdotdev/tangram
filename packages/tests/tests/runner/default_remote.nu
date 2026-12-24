@@ -4,8 +4,10 @@ use ../../util/test.nu *
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
 	remotes: {
-		default: { url: $remote.url },
-		staging: { url: $remote.url },
+		entries: {
+			default: { url: $remote.url },
+			staging: { url: $remote.url },
+		}
 	},
 }
 let runner = tg runner create | from json
@@ -42,7 +44,7 @@ assert equal (tg runner list --local | from json) []
 
 # A server without a default remote manages runners locally.
 let local = server spawn --name without-default --config {
-	remotes: { staging: { url: $remote.url } },
+	remotes: { entries: { staging: { url: $remote.url } } },
 }
 let runner = tg runner create | from json
 assert equal (tg runner list | from json | get id) [$runner.data.id]

@@ -179,7 +179,7 @@ impl Component {
 			.roles
 			.contains(&tangram_server_core::config::Role::Runner)
 		{
-			session.server.config.runner.stdio_drain_timeout
+			session.server.config.runner.stdio.drain_timeout
 		} else {
 			session.server.config.control.request_timeout
 		};

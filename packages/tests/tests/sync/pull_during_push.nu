@@ -7,17 +7,17 @@ let root_token = random chars
 # The remote stores one object per batch so that every object before the held blob is stored.
 let store = { object_max_batch: 1 }
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let other_local = server spawn --name other-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice creates a directory whose file's blob is the last object the push sends.

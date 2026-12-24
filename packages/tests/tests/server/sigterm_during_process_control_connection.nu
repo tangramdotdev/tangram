@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # SIGTERM terminates a process that starts before its process control stream connects.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let control_watch = (

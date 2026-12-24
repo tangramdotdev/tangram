@@ -10,14 +10,14 @@ let root_token = random chars
 
 # Spawn a remote.
 let remote = server spawn --name remote --cloud --config {
-	advanced: { multi_server: true },
+	multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
 
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner_config = {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
@@ -25,7 +25,7 @@ let runner_config = {
 # Alice is an ordinary authenticated user driving her own server.
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 let path = artifact {

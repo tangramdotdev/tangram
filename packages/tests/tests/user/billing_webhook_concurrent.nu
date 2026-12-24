@@ -5,7 +5,7 @@ let root_token = random chars
 let webhook_secret = 'whsec_mock'
 let stripe = spawn_stripe
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: $webhook_secret } },
 }

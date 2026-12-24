@@ -17,8 +17,8 @@ if ($sidecars | path exists) {
 	cp -r $sidecars $directory
 }
 let local = server spawn --root --config {
-	advanced: { checkpoints: true },
-	runner: { backend: { kind: gvisor, max_filesystem_size: 33554432, path: $runsc, platform: systrap, storage_limits: true }, sandbox_pool_size: 1, storage: 536870912 },
+	checkpoints: true,
+	runner: { backend: { kind: gvisor, max_filesystem_size: 33554432, path: $runsc, platform: systrap, storage_limits: true }, sandbox_pool_size: 1, capacity: { storage: 536870912 } },
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten
 let checkpoint = checkpoint watch runner.sandbox.pool.take

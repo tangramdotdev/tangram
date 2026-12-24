@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 let remote = server spawn --name remote
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 let local_ids = 1..2 | each { tg --url $local.url sandbox create --local | referent node }
 let remote_ids = 1..2 | each { tg --url $remote.url sandbox create --local | referent node }
 tg --url $local.url index

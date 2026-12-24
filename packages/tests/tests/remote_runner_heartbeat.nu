@@ -4,9 +4,7 @@ use ../util/test.nu *
 
 let root_token = random chars
 let config = {
-	advanced: {
-		multi_server: true,
-	},
+	multi_server: true,
 	authentication: { root: { token: $root_token } },
 	roles: [api indexer scheduler],
 	scheduler: {
@@ -17,26 +15,30 @@ let remote = server spawn --name remote --cloud --now '2026-01-01T00:00:00Z' --c
 let created = tg --url $remote.url --token $root_token runner create | from json
 
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	runner: {
 		id: $created.data.id
 		remote: "default"
 		token: $created.token.string
 	}
 	remotes: {
-		default: {
-			token: $created.token.string
-			trusted: true
-			url: $remote.url
+		entries: {
+			default: {
+				token: $created.token.string
+				trusted: true
+				url: $remote.url
+			}
 		}
 	}
 }
 
 let local = server spawn --name local --config {
 	remotes: {
-		default: {
-			token: $root_token
-			url: $remote.url
+		entries: {
+			default: {
+				token: $root_token
+				url: $remote.url
+			}
 		}
 	}
 }

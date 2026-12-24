@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let directory = tg --url $local.url put 'tg.directory({ "a": tg.file("a"), "b": tg.file("b") })' | referent node
 tg --url $local.url index

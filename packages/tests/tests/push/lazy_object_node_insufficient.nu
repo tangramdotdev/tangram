@@ -8,10 +8,10 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let bob_local = server spawn --name bob-local --config {
-	remotes: { default: { url: $remote.url, token: $bob.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $bob.token } } },
 }
 
 # Alice stores a private file and blob on the remote.

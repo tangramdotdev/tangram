@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # FoundationDB must split an update batch that exceeds its transaction size limit.
 let local = server spawn --cloud --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	index: { transaction_size_limit: 262_144, write: { transaction_size: 65_536 } },
 	indexer: { cleaning: false },
 	tracing: { stderr_format: 'json' },

@@ -9,7 +9,7 @@ for location in [remote 'local(east)'] {
 		# Spawn a scheduler with checkpoints enabled and no local runner.
 		let store = { object_max_batch: 1 }
 		let remote = server spawn --instance $instance --region east --url (instance region url $instance east) --name remote --config {
-			advanced: { checkpoints: true },
+			checkpoints: true,
 			authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 			indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 			roles: [api indexer scheduler],
@@ -20,8 +20,8 @@ for location in [remote 'local(east)'] {
 
 		# Spawn a separate runner with checkpoints enabled.
 		let runner = server spawn --name runner --config {
-			advanced: { checkpoints: true },
-			remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+			checkpoints: true,
+			remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 			roles: [api indexer runner],
 			runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 
@@ -30,9 +30,9 @@ for location in [remote 'local(east)'] {
 		# Create a user and a local server that routes runs through the scheduler.
 		let alice = tg --url $remote.url login --raw --name alice | from json
 		let config = {
-			advanced: { checkpoints: true },
+			checkpoints: true,
 			authentication: { root: { token: $root_token } },
-			remotes: { default: { token: $alice.token, url: $remote.url } },
+			remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 		}
 		let local = if $location == 'remote' {
 			server spawn --name local --config $config

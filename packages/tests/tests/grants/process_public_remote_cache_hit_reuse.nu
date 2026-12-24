@@ -20,7 +20,7 @@ tg --url $remote.url --token $alice.token build --public $"($path)#dep" | ignore
 
 # The client accesses the remote as Eve, who can reuse Alice's process only because it is public.
 let local_client = server spawn --name local-client --config {
-	remotes: { default: { token: $eve.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $eve.token, url: $remote.url } } },
 }
 
 # The premise of the test is that the dependency is reused rather than built.

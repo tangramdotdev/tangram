@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	cache: { map_size: 268_435_456 },
 	http: { http2: { connection_window_size: 536_870_912, max_concurrent_streams: 8, stream_window_size: 33_554_432 } },
@@ -14,10 +14,10 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	cache: { map_size: 268_435_456 },
 	index: { map_size: 268_435_456 },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
@@ -25,7 +25,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	cache: { map_size: 268_435_456 },
 	index: { map_size: 268_435_456 },
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # The output is incompressible and larger than the stream window and the remote's read-ahead buffers.

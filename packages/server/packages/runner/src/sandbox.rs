@@ -1783,10 +1783,10 @@ impl Component {
 			backend: isolation,
 
 			#[cfg(target_os = "linux")]
-			cgroup_cleanup_interval: config.cgroup_cleanup_interval,
+			cgroup_cleanup_interval: config.cgroup.cleanup_interval,
 
 			#[cfg(target_os = "linux")]
-			cgroup_cleanup_timeout: config.cgroup_cleanup_timeout,
+			cgroup_cleanup_timeout: config.cgroup.cleanup_timeout,
 
 			connect_timeout: config.connect_timeout,
 
@@ -4171,7 +4171,7 @@ impl Component {
 		error: &tg::Error,
 	) -> tg::Either<tg::error::Data, tg::error::Id> {
 		let mut error = error.to_data_or_id();
-		if !session.server.config.advanced.internal_error_locations
+		if !session.server.config.error.internal_locations
 			&& let tg::Either::Left(error) = &mut error
 		{
 			error.remove_internal_locations();

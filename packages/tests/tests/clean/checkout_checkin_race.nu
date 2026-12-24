@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A file that is checked in again after the cleaner decides to remove its checkout and before the cleaner removes the checkout's files remains readable.
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	checkout: { ttt: 1 }
 	indexer: { cleaning: {} }
 	object: { ttl: 10, ttt: 0 }

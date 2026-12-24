@@ -207,7 +207,7 @@ impl Component {
 	) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
 			let mut position = arg.position.unwrap_or(std::io::SeekFrom::Start(0));
-			let default_size = session.server.config.sandbox.default_processes_page_size;
+			let default_size = session.server.config.sandbox.processes.default_page_size;
 			let mut read = 0;
 			loop {
 				let size = arg
@@ -336,7 +336,7 @@ impl Component {
 				.map(|_| ());
 			let wakeups = stream::select(processes_wakeups, status_wakeups);
 			let interval = IntervalStream::new(tokio::time::interval(
-				session.server.config.sandbox.processes_wakeup_interval,
+				session.server.config.sandbox.processes.wakeup_interval,
 			))
 			.skip(1)
 			.map(|_| ());
@@ -349,7 +349,7 @@ impl Component {
 		};
 
 		let position = arg.position.unwrap_or(std::io::SeekFrom::Start(0));
-		let default_size = session.server.config.sandbox.default_processes_page_size;
+		let default_size = session.server.config.sandbox.processes.default_page_size;
 		let size = arg
 			.size
 			.unwrap_or(default_size)
@@ -499,7 +499,7 @@ impl Component {
 		else {
 			return Err(tg::error!(%id, "invalid position"));
 		};
-		let default_size = session.server.config.sandbox.default_processes_page_size;
+		let default_size = session.server.config.sandbox.processes.default_page_size;
 		let size = arg.size.unwrap_or(default_size);
 		let mut read = 0;
 

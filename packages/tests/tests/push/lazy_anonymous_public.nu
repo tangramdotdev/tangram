@@ -5,10 +5,10 @@ use ../../util/test.nu *
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 let local_directory_source = server spawn --name local-directory-source --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 # An anonymous push stores a public file and blob on the remote.

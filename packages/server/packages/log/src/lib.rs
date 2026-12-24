@@ -201,7 +201,7 @@ impl Component {
 
 		let size = arg
 			.size
-			.unwrap_or(session.server.config.process.default_log_read_size);
+			.unwrap_or(session.server.config.process.log.default_read_size);
 		let state = State {
 			entries: VecDeque::new(),
 			inner,

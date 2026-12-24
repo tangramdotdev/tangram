@@ -8,7 +8,7 @@ let remote = server spawn --name remote --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } }
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } }
 }
 let team = tg --url $remote.url --token $token group create team | from json
 let project = tg --url $remote.url --token $token group create team/project | from json

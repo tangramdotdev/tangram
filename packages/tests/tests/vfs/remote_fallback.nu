@@ -9,7 +9,7 @@ let server_path = mktemp --directory
 let remote = server spawn --name remote
 let local = server spawn --directory $server_path --name local --config {
 	vfs: true
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 vfs assert_mounted $server_path
 

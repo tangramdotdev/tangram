@@ -9,15 +9,15 @@ let remote = server spawn --cloud --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	verification: { permissions: { initial: false, final: false } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let watch = tg --url $runner.url checkpoint watch runner.process.outcome.sync.finished | from json | get watch
 let path = artifact { tangram.ts: 'export default async () => { throw await tg.error({ message: "expected build failure", stack: null }); };' }

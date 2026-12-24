@@ -7,7 +7,7 @@ let tmp = mktemp --directory
 # Spawn a remote and local server.
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Create the artifact.

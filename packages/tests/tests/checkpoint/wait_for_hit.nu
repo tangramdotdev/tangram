@@ -3,11 +3,11 @@ use ../../util/test.nu *
 # Wait returns the oldest paused hit unless asked to wait for a later one.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 let first = tg --url $local.url put 'tg.file("first")' | referent node
 let second = tg --url $local.url put 'tg.file("second")' | referent node

@@ -471,14 +471,20 @@ const linuxConfig = async (manager: string) =>
 
 /** Format the shared Linux config with the service manager, indented with tabs and without a trailing newline. */
 const configText = async (manager: string) => {
-	const shared = JSON.parse(await config.text) as Record<string, unknown>;
-	if ("manager" in shared) {
+	const shared = JSON.parse(await config.text) as {
+		server?: Record<string, unknown>;
+	};
+	if (shared.server && "manager" in shared.server) {
 		throw new Error(
 			"expected the shared Linux config to leave the manager unset",
 		);
 	}
 
-	return JSON.stringify({ ...shared, manager }, null, "\t");
+	return JSON.stringify(
+		{ ...shared, server: { ...shared.server, manager } },
+		null,
+		"\t",
+	);
 };
 
 /** Compute the hexadecimal SHA-256 checksum of a file's contents. */

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn
 server stop $local
-open $local.config_path | upsert manager app | save -f $local.config_path
+open $local.config_path | upsert server.manager app | save -f $local.config_path
 
 # Run the server with the manager from the config.
 let supervisor = mktemp --directory

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A trusted remote lets the caller read the dependency after checkin.
 
 let root_token = random chars
-let remote = server spawn --name remote --config { remotes: {} }
+let remote = server spawn --name remote --config { remotes: { entries: {} } }
 let dependency_path = artifact { value: remote }
 let dependency = tg --url $remote.url checkin --no-lock --root $dependency_path | referent node
 tg --url $remote.url index
@@ -21,7 +21,7 @@ def dependency_file [dependency: string, contents: string] {
 # A trusted remote lets the caller access the dependency.
 let remote_trusted = server spawn --name remote-trusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	remotes: { default: { trusted: true, url: $remote.url } }
+	remotes: { entries: { default: { trusted: true, url: $remote.url } } }
 }
 let eve = tg --url $remote_trusted.url login --raw --name eve | from json
 tg --url $remote_trusted.url --token $root_token remote put --principal $eve.user.id default $remote.url --trusted
@@ -35,7 +35,7 @@ success (tg --url $remote_trusted.url --token $eve.token get --local --depth=inf
 # An untrusted remote can provide the dependency bytes, but the reference does not grant the dependency.
 let remote_untrusted = server spawn --name remote-untrusted --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let eve = tg --url $remote_untrusted.url login --raw --name eve | from json
 tg --url $remote_untrusted.url --token $root_token remote put --principal $eve.user.id default $remote.url

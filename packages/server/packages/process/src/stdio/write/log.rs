@@ -80,7 +80,8 @@ impl Component {
 			.server
 			.config
 			.process
-			.stdio_log_batch
+			.stdio
+			.log_batch
 			.channel_capacity;
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		let task = Task::spawn({
@@ -157,7 +158,7 @@ impl Component {
 						continue;
 					}
 					let length = chunk.bytes.len();
-					let config = &session.server.config.process.stdio_log_batch;
+					let config = &session.server.config.process.stdio.log_batch;
 					if batch.len() >= config.max_chunks
 						|| (!batch.is_empty()
 							&& batch_length.saturating_add(length) > config.max_size)

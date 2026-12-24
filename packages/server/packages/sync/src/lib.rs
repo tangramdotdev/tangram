@@ -692,7 +692,7 @@ impl Component {
 		// Authenticate the forwarding region separately from the caller.
 		let authenticated_region = Self::authenticate_region(
 			request.headers(),
-			session.server.config.region_secret.as_deref(),
+			session.server.config.regions.secret.as_deref(),
 		)?;
 
 		// Select the request encoding.

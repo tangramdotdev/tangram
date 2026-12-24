@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # SIGINT and SIGTERM gracefully exit a running viewer, which cancels the process and waits for it to finish.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact {

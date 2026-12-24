@@ -7,7 +7,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 
 # Create a directory elsewhere, then put only its child on the destination.
 let local_builder = server spawn --name local-builder --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 let directory = tg --url $local_builder.url put 'tg.directory({ "child.txt": tg.file("hello") })' | referent node
 let child = tg --url $local_builder.url object children $directory | from json | get 0

@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let remote = server spawn --name remote
 let file = tg --url $remote.url put 'tg.file("hello")' | referent node
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let response = http post --max-time 15sec --raw --content-type application/json --unix-socket $socket http://localhost/pull { nodes: [$file] } | stream header

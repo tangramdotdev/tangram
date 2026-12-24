@@ -8,10 +8,8 @@ def main [
 	let tangram = $target | path join release tangram
 
 	let config = {
-		advanced: {
-			disable_version_check: true,
-			multi_server: true,
-		},
+		multi_server: true,
+		version_check: { enabled: false },
 		database: {
 			kind: 'postgres',
 			read: {
@@ -21,7 +19,7 @@ def main [
 				url: 'postgres://postgres@127.0.0.1:5432/tangram_cloud?sslmode=disable',
 			},
 		},
-		checkouts: false,
+		checkout: { enabled: false },
 		http: {
 			listeners: [{ url: 'http://127.0.0.1:8476' }],
 		},
@@ -45,7 +43,7 @@ def main [
 			keyspace: 'tangram_cloud',
 			kind: 'scylla',
 		},
-		remotes: {},
+		remotes: { entries: {} },
 		roles: [api indexer scheduler],
 		scheduler: { durable: true, id: 'sch_0000000000000000000000000000' },
 		vfs: false,

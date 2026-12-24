@@ -5,9 +5,9 @@ let directory = mktemp --directory
 let path = $directory | path join 'config.json'
 let server = $directory | path join 'server'
 let config = {
-	advanced: { multi_server: true },
+	multi_server: true,
 	cache: { kind: scylla, addr: '127.0.0.1:9042', keyspace: test },
-	checkouts: false,
+	checkout: { enabled: false },
 	database: { kind: postgres },
 	index: { kind: fdb },
 	messenger: { kind: nats },
@@ -19,7 +19,7 @@ for case in [
 	{ settings: { cache: { kind: lmdb } }, message: 'scylla cache' }
 	{ settings: { messenger: { kind: memory } }, message: 'NATS messenger' }
 	{ settings: { roles: [api runner] }, message: 'runner role' }
-	{ settings: { checkouts: true }, message: 'checkouts must be disabled' }
+	{ settings: { checkout: { enabled: true } }, message: 'checkouts must be disabled' }
 	{ settings: { vfs: true }, message: 'VFS requires checkouts' }
 ] {
 	$config | merge $case.settings | to json | save -f $path

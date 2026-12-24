@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# With an empty remotes key in the config, a remote added through the CLI does not survive a restart.
+# With an empty `remotes.entries` key in the config, a remote added through the CLI does not survive a restart.
 
 let local = server spawn --name local
 

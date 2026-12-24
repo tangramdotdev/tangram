@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A checkin with checkout pointers that hashes each file's copy checks in a file that is modified after it is copied as it was copied.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 	checkin: {
 		hash: 'copy'
 	}

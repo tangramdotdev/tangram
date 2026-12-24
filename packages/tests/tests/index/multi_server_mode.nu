@@ -7,8 +7,8 @@ let local = server spawn --cloud --config {
 		archive_queue: { sequence_reservation_size: 2 },
 		enqueue: { request_size: 64 },
 		index_queue: { sequence_reservation_size: 2 },
+		queue_checkpoint_interval: 0.01,
 	},
-	object: { queue_checkpoint_interval: 0.01 },
 }
 let group = tg --url $local.url group create project | from json
 tg --url $local.url index --database

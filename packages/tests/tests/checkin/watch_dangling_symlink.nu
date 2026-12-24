@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Retargeting a symlink (including a dangling symlink or a root symlink) is observed by the next watched checkin.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

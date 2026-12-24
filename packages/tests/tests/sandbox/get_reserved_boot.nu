@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A get of a stopped sandbox whose next boot is reserved reports the next boot, although this server's runner still has the stopped boot, which a process that ran in it retains.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let path = artifact {

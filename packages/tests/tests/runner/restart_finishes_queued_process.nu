@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process that is queued in an existing sandbox when its server crashes finishes with the restart's error once the restarted runner destroys the sandbox, because it can never start.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 
 # Spawn a process that keeps a new sandbox started.
 let first = tg spawn --raw --sandbox --executable /bin/sh -- -c 'while :; do :; done' | from json

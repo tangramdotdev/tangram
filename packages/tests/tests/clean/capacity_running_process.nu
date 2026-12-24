@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Capacity cleaning while a process runs keeps an object that the process created and has not yet returned, and removes an object that was last touched well before the process was created.
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: {
 		cleaning: {
 			capacity: {

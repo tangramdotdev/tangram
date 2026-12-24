@@ -21,7 +21,7 @@ def chain [k: int, leaf: string] {
 let remote = server spawn --cloud --name remote
 
 # Create a local server.
-let local = server spawn --name local --config { advanced: { checkpoints: true } }
+let local = server spawn --name local --config { checkpoints: true }
 
 # Add the remote.
 success (tg remote put default $remote.url | complete)

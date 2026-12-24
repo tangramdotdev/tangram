@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A checkin reusing a watcher waits for the checkin that updated the watch to finish enqueueing its index writes.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

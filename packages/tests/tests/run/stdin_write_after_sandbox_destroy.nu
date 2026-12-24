@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A stdin write that is in flight when a cancelled process's sandbox is destroyed returns EOF instead of repeatedly retrying at the same position.
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { process_state_ttl: 1 },
 }
 

@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A watched checkin with the sentinel barrier returns a file's new contents once the watch has applied the event for its rewrite.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 	watch: {
 		barrier: {
 			kind: 'sentinel'

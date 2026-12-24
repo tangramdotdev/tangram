@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A watch registered during checkin is automatically removed after the configured watch ttl elapses.
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	watch: {
 		ttl: 1
 	}

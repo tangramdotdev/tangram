@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A checked-in output allows completion and Finish before control returns.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: {},
 }
 

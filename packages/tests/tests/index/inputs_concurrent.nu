@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Start the queue and indexer waits together, without waiting for log cleanup.
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: { request: { poll_interval: 0.01 } },
 }
 let waits = [indexer.request.wait index.wait.database_index_queue]

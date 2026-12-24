@@ -299,7 +299,7 @@ where
 impl<K: Kind> Cache<K> {
 	/// Refresh the cache periodically in multi-server mode, where other servers register and unregister.
 	pub async fn task(&self, server: &Server, poll_interval: Duration, stopper: Stopper) {
-		if !server.config.advanced.multi_server {
+		if !server.config.multi_server {
 			return;
 		}
 		let mut interval = tokio::time::interval(poll_interval);

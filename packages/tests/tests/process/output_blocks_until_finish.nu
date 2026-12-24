@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Requesting the output of a running process blocks until the process finishes and then returns its output.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: 'export default async function () { return 42; }',

@@ -210,7 +210,8 @@ impl Component {
 			let secret = session
 				.server
 				.config
-				.region_secret
+				.regions
+				.secret
 				.as_deref()
 				.filter(|secret| !secret.is_empty())
 				.ok_or_else(|| tg::error!("a region secret is required to forward tags"))?;

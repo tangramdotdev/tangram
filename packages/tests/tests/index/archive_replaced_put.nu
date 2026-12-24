@@ -5,7 +5,7 @@ use ../../util/archive.nu *
 skip_test --cloud
 let archive = spawn_archive
 let local = server spawn --cloud --config {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	archive: $archive.config,
 	indexer: {
 		archive_queue: {

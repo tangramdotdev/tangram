@@ -8,7 +8,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice stores a private file on the remote.
@@ -23,7 +23,7 @@ failure $denied "Eve should not have the subtree for Alice's private file before
 
 # Eve builds a process on her own server whose output names Alice's private file by id.
 let eve_local = server spawn --name eve-local --config {
-	remotes: { default: { url: $remote.url, token: $eve.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $eve.token } } },
 }
 let source = 'export default function () { return tg.File.withId("FILE_ID"); }' | str replace "FILE_ID" $file
 let eve_path = artifact { tangram.ts: $source }

@@ -8,7 +8,7 @@ let remote = server spawn --cloud --name remote --config {
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $bob.token, url: $remote.url } } },
 }
 let process = "pcs_00081061050r3gg28a1c60t3gf20"
 let data = {
@@ -30,7 +30,7 @@ failure (tg --url $remote.url --token $bob.token process get $process | complete
 
 # Pushing matching process data and children grants Bob node permission on the existing process.
 let copy = server spawn --name copy --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $bob.token, url: $remote.url } } },
 }
 tg process put ($data | to json)
 success (tg push --eager $process | complete)

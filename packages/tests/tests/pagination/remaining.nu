@@ -37,7 +37,7 @@ def check_pages [args: list<string>, key: string] {
 }
 
 let remote = server spawn --name remote
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 tg --url $remote.url group create catalog | ignore
 for name in (1..105 | each { into string } | append "01") {
 	tg --url $remote.url group create $'catalog/($name)' | ignore

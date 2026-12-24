@@ -17,9 +17,9 @@ let module = artifact {
 
 for case in [
 	{ scheduler: {}, cpu: null, memory: null },
-	{ scheduler: { default_cpu: 1 }, cpu: 1, memory: null },
-	{ scheduler: { default_memory: 268435456 }, cpu: null, memory: 268435456 },
-	{ scheduler: { default_cpu: 1, default_memory: 268435456 }, cpu: 1, memory: 268435456 },
+	{ scheduler: { defaults: { cpu: 1 } }, cpu: 1, memory: null },
+	{ scheduler: { defaults: { memory: 268435456 } }, cpu: null, memory: 268435456 },
+	{ scheduler: { defaults: { cpu: 1, memory: 268435456 } }, cpu: 1, memory: 268435456 },
 ] {
 	let local = server spawn --busybox --config {
 		runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },

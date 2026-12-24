@@ -8,12 +8,12 @@ let remote = server spawn --cloud --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 let sandbox = tg --url $remote.url sandbox create --wait --no-network | referent node

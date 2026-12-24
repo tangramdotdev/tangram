@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 # Exercise normal listener shutdown with an attached build and checkpoints disabled.
-let local = server spawn --config { advanced: { checkpoints: false } }
+let local = server spawn --config { checkpoints: false }
 let path = artifact {
 	tangram.ts: '
 		export default async function () {

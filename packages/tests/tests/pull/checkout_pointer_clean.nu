@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let contents = 'checkout retained by its blob'

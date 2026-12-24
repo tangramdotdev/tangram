@@ -278,7 +278,8 @@ impl Cli {
 	pub fn declared_server_manager(&self) -> Option<tg::server::Manager> {
 		self.config
 			.as_ref()
-			.and_then(|config| config.manager)
+			.and_then(|config| config.server.as_ref())
+			.and_then(|server| server.manager)
 			.filter(|manager| is_manager_running(*manager))
 	}
 

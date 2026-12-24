@@ -63,7 +63,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	// Delay the index write past completion of the root.
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 	}));
 	if matches!(scenario, Scenario::Search) {
@@ -327,7 +327,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;

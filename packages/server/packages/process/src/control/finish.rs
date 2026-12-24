@@ -71,9 +71,9 @@ impl Component {
 			.finished_at
 			.ok_or_else(|| tg::error!("missing the process finish timestamp"))?;
 		let expires_at = finished_at
-			+ i64::try_from(session.server.config.process.log_time_to_live.as_secs()).unwrap();
+			+ i64::try_from(session.server.config.process.log.time_to_live.as_secs()).unwrap();
 		let partition = tg::id::BuildHasher.hash_one(id)
-			% session.server.config.process.log_cache_partition_total;
+			% session.server.config.process.log.cache_partition_total;
 		let entry = tangram_cache::log::cache::Entry {
 			expires_at,
 			partition,
@@ -99,7 +99,7 @@ impl Component {
 		let tg::Either::Left(mut data) = error else {
 			return error;
 		};
-		if !session.server.config.advanced.internal_error_locations {
+		if !session.server.config.error.internal_locations {
 			data.remove_internal_locations();
 		}
 

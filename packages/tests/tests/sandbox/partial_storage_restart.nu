@@ -8,11 +8,9 @@ if $nu.os-info.name != 'linux' {
 let local = server spawn --root --config {
 	runner: {
 		backend: { kind: builtin, storage_limits: true },
-		cpus: 1,
+		capacity: { cpus: 1, sandboxes: 2, storage: 67108864 },
 		overcommit: { cpu: 1 },
 		sandbox_pool_size: 0,
-		sandboxes: 2,
-		storage: 67108864,
 	},
 }
 

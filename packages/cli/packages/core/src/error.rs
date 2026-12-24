@@ -175,8 +175,8 @@ impl Cli {
 		let internal = self
 			.config
 			.as_ref()
-			.and_then(|config| config.advanced.as_ref())
-			.and_then(|advanced| advanced.internal_error_locations)
+			.and_then(|config| config.error.as_ref())
+			.and_then(|error| error.internal_locations)
 			.unwrap_or(false);
 		let mut stack = vec![tg::Named::with_node(error)];
 		while let Some(named_error) = stack.pop() {

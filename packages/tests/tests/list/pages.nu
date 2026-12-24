@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # tg list pages from the key of the last item, in version order, with each subtree together and each specifier listed once across locations.
 
 let remote = server spawn --name remote
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 
 let local_file = tg --url $local.url put 'tg.file("local")' | referent node
 let remote_file = tg --url $remote.url put 'tg.file("remote")' | referent node

@@ -3,11 +3,11 @@ use ../../util/test.nu *
 # Closing an intermediary's attach stream releases its lease at the remote.
 let token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $token } },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $token, url: $remote.url } },
+	remotes: { entries: { default: { token: $token, url: $remote.url } } },
 }
 let path = artifact {
 	tangram.ts: '

@@ -7,7 +7,7 @@ vfs skip_unless_supported
 let remote = server spawn --name remote --config { roles: [api indexer scheduler] }
 let created = tg --url $remote.url runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	vfs: true,
 }

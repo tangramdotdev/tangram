@@ -5,7 +5,7 @@ use ../../util/nats.nu *
 let nats = spawn_nats
 let root = random chars
 let common = {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root } },
 	messenger: { kind: nats, url: $nats.url },
 	scheduler: { runner_ttl: 300 },
@@ -20,8 +20,8 @@ let scheduler = server spawn --instance $instance --name scheduler --config { ro
 let first = tg --url $gateway.url --token $root runner create | from json
 let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $first.data.id }
 let runner = server spawn --name first --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $first.token.string, trusted: true, url: $gateway.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $first.token.string, trusted: true, url: $gateway.url } } },
 	runner: { id: $first.data.id, remote: default, token: $first.token.string },
 }
 checkpoint pass $added | ignore
@@ -30,7 +30,7 @@ wait_for_log $runner 'the runner is ready to accept work'
 
 # Start a client to check in the artifact and run the process on the remote.
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root, url: $gateway.url } },
+	remotes: { entries: { default: { token: $root, url: $gateway.url } } },
 }
 let path = artifact {
 	tangram.ts: '
@@ -56,7 +56,7 @@ let gateway = server start $gateway
 let second = tg --url $gateway.url --token $root runner create | from json
 let added = checkpoint watch scheduler.runner.added --url $scheduler.url --token $root --params { runner: $second.data.id }
 let other = server spawn --name second --config {
-	remotes: { default: { token: $second.token.string, trusted: true, url: $gateway.url } },
+	remotes: { entries: { default: { token: $second.token.string, trusted: true, url: $gateway.url } } },
 	runner: { id: $second.data.id, remote: default, token: $second.token.string },
 }
 checkpoint pass $added | ignore

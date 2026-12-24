@@ -336,7 +336,7 @@ impl Component {
 		let future = self
 			.put_object_and_index_inner(server, object, index)
 			.boxed();
-		let result = tokio::time::timeout(server.config.object.put_timeout, future)
+		let result = tokio::time::timeout(server.config.object.put.timeout, future)
 			.await
 			.map_err(|error| tg::error!(!error, "timed out putting and indexing the object"))?;
 		result?;
@@ -370,7 +370,7 @@ impl Component {
 		arg: tangram_server_core::cache::object::put::Arg,
 	) -> tg::Result<()> {
 		let future = self.put_object_inner(server, arg).boxed();
-		let result = tokio::time::timeout(server.config.object.put_timeout, future)
+		let result = tokio::time::timeout(server.config.object.put.timeout, future)
 			.await
 			.map_err(|error| tg::error!(!error, "timed out putting the object"))?;
 		result?;
@@ -416,7 +416,7 @@ impl Component {
 		let future = self
 			.put_object_batch_and_index_inner(server, objects, index)
 			.boxed();
-		let result = tokio::time::timeout(server.config.object.put_timeout, future)
+		let result = tokio::time::timeout(server.config.object.put.timeout, future)
 			.await
 			.map_err(|error| {
 				tg::error!(!error, "timed out putting and indexing the object batch")
@@ -453,7 +453,7 @@ impl Component {
 		args: Vec<tangram_server_core::cache::object::put::Arg>,
 	) -> tg::Result<()> {
 		let future = self.put_object_batch_inner(server, args).boxed();
-		let result = tokio::time::timeout(server.config.object.put_timeout, future)
+		let result = tokio::time::timeout(server.config.object.put.timeout, future)
 			.await
 			.map_err(|error| tg::error!(!error, "timed out putting the objects"))?;
 		result?;

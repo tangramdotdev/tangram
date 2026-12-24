@@ -19,10 +19,7 @@ impl Config {
 		let cache = semaphore_prefix(namespace);
 		let index = semaphore_prefix(namespace);
 		let value = json!({
-			"advanced": {
-				"disable_version_check": true,
-				"internal_error_locations": false,
-			},
+			"version_check": { "enabled": false },
 			"cache": {
 				"kind": "lmdb",
 				"map_size": 10_485_760,
@@ -33,7 +30,7 @@ impl Config {
 				"map_size": 10_485_760,
 				"posix_sem_prefix": index,
 			},
-			"remotes": {},
+			"remotes": { "entries": {} },
 			"runner": {
 				"sandbox_pool_size": 1,
 			},

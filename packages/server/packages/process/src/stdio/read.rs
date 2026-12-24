@@ -445,7 +445,7 @@ impl Component {
 				wakeups.push(close_wakeups);
 			}
 			let interval = IntervalStream::new(tokio::time::interval(
-				session.server.config.process.stdio_wakeup_interval,
+				session.server.config.process.stdio.wakeup_interval,
 			))
 			.skip(1)
 			.map(|_| ())
@@ -734,7 +734,7 @@ impl Component {
 			mut start,
 		} = opened;
 		let timeout = stdio_arg.timeout;
-		let options = session.server.config.process.stdio_relay.clone();
+		let options = session.server.config.process.stdio.relay.clone();
 		let streams = stdio_arg.streams.clone();
 		let mut items = receiver;
 
@@ -892,10 +892,11 @@ impl Component {
 				.server
 				.config
 				.process
-				.stdio_open_retry
+				.stdio
+				.open_retry
 				.clone()
 				.into(),
-			timeout: session.server.config.process.stdio_open_timeout,
+			timeout: session.server.config.process.stdio.open_timeout,
 		};
 		let arg = tangram_server_core::control::SendControlRequestArg {
 			ack: |id| {

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An enqueue that an indexer accepted before it crashed is sent again after the response timeout, so that the restarted indexer indexes it.
 
 let instance = instance --cloud --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: { request: { response_ttl: 1 } },
 }
 let indexer = server spawn --instance $instance --name indexer --config { roles: [api indexer] }

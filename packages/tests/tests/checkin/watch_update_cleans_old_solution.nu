@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Updating a watched dependency rebuilds its referrers and removes the previous solution.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let a_1_0_path = artifact {

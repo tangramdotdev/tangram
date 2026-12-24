@@ -6,7 +6,7 @@ let root_token = random chars
 
 # Spawn a scheduler with checkpoints enabled and no local runner.
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -16,8 +16,8 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Spawn a separate runner without warm process control connections, so that only the process's own connection reaches the scheduler.
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: {
 		id: $created.data.id,

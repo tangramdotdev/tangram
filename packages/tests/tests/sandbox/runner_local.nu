@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Sandbox status comes from the runner even while its destroy index update is delayed.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	sandbox: { status_wakeup_interval: 3600.0 },
 }
 let sandbox = tg sandbox create --wait | referent node

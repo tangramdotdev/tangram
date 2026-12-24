@@ -5,7 +5,7 @@ for kind in [object process] {
 	let root_token = random chars
 	let store = { object_concurrency: 8, object_max_batch: 1 }
 	let remote = server spawn --name $'remote-($kind)' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token } },
 		sync: {
 			service: { request_ack_timeout: 120 },
@@ -13,9 +13,9 @@ for kind in [object process] {
 		},
 	}
 	let local = server spawn --name $'local-($kind)' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token } },
-		remotes: { default: { token: $root_token, url: $remote.url } },
+		remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 	}
 	let node = if $kind == object {
 		tg --url $local.url --token $root_token put 'tg.blob("stored")' | referent node

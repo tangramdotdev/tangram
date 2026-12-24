@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A cache lookup uses finished runner state when the index is stale and process control has retired.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { process_state_ttl: 0 },
 }
 let finish_watch = tg checkpoint watch runner.process.finish | from json | get watch

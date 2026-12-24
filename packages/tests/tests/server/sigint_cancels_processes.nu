@@ -4,8 +4,8 @@ use ../../util/test.nu *
 for durable in [false true] {
 	let local = server spawn --config {
 		indexer: { archive_queue: { durable: $durable }, index_queue: { durable: $durable } },
-		scheduler: { durable: $durable, default_cpu: 1 },
-		runner: { cpus: 1, overcommit: { cpu: 1 }, sandbox_pool_size: 0 },
+		scheduler: { durable: $durable, defaults: { cpu: 1 } },
+		runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, sandbox_pool_size: 0 },
 	}
 	let path = artifact {
 		tangram.ts: '

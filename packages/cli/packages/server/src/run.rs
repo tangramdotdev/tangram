@@ -32,7 +32,7 @@ pub struct Args {
 	#[usage(long)]
 	pub log: bool,
 
-	/// Override the `manager` key in the config, which names the manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A server run without a manager can only be stopped by stopping its process.
+	/// Override the `server.manager` key in the config, which names the manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A server run without a manager can only be stopped by stopping its process.
 	#[usage(long)]
 	pub manager: Option<tg::server::Manager>,
 
@@ -101,13 +101,14 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			};
 			output.insert(name.to_owned(), entry);
 		}
-		config.remotes = Some(output);
+		config.remotes.entries = Some(output);
 	}
 
 	// Set the trusted remotes.
 	if let Some(trusted) = cli.args.remotes.trusted() {
 		let remotes = config
 			.remotes
+			.entries
 			.as_mut()
 			.ok_or_else(|| tg::error!("failed to find the trusted remotes"))?;
 		for remote in remotes.values_mut() {

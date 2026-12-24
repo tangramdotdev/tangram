@@ -3,11 +3,11 @@ use ../../util/test.nu *
 # A registered checkpoint watch --panic fails the request that hits the checkpoint.
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 let file = tg --url $local.url put 'tg.file("hello")' | referent node
 

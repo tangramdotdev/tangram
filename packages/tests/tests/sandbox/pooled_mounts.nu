@@ -8,7 +8,7 @@ if not ([/bin/cat /usr/bin/cat] | any { path exists }) {
 	skip_test 'this test requires the host programs in /bin or /usr/bin'
 }
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { backend: { kind: builtin }, sandbox_pool_size: 1 },
 }
 let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--mount $'($path | path expand):($path),ro'] } | flatten

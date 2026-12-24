@@ -15,7 +15,7 @@ let nats = spawn_nats --config {
 }
 let root = random chars
 let common = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { cache: { ttl: 60 }, root: { token: $root }, users: { providers: { insecure: true } } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
 	messenger: { kind: nats, password: test, url: $nats.url, username: test },

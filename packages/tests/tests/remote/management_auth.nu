@@ -7,7 +7,7 @@ let remote_alice = server spawn --name remote-alice
 let remote_bob = server spawn --name remote-bob
 let local_auth_enabled = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
-	remotes: { default: { url: $remote_root.url } },
+	remotes: { entries: { default: { url: $remote_root.url } } },
 } --name local-auth-enabled
 
 let output = tg remote put default $remote_alice.url | complete

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A runner starts a locally available command without waiting for process control to connect.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 
 let control_watch = (

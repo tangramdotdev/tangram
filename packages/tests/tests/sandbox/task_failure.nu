@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A sandbox whose runner task fails before it reports the sandbox's destruction is destroyed with the error that caused the failure.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let sandbox = tg sandbox create | referent node
 

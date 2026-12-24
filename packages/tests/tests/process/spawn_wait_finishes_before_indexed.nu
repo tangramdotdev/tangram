@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # A spawn that waits for its scheduled process to start must succeed when the process finishes successfully before its start reaches the index.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1 },
+	checkpoints: true,
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1 } },
 }
 let first = artifact { tangram.ts: 'export default () => "first";' }
 let second = artifact { tangram.ts: 'export default () => "second";' }

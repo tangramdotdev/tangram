@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Two starts of a stopped sandbox create one boot, because only one of them reserves it.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 

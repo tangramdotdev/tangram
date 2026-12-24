@@ -22,7 +22,7 @@ let dependency = tg --url $remote.url build --detach $"($path)#dependency" | ref
 tg --url $remote.url wait $dependency | ignore
 
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let process = tg --url $local.url build --detach $path | referent node

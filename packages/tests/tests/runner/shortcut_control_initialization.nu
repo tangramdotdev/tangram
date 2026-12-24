@@ -4,20 +4,20 @@ use ../../util/test.nu *
 for order in [process sandbox] {
 	let root_token = random chars
 	let remote = server spawn --name $'remote-($order)' --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 		roles: [api indexer scheduler],
 	}
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $'runner-($order)' --config {
-		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		checkpoints: true,
+		remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 		roles: [api indexer runner],
 		runner: { id: $created.data.id, remote: default, token: $created.token.string },
 	}
 	let alice = tg --url $remote.url login --raw --name alice | from json
 	let local = server spawn --name $'local-($order)' --config {
-		remotes: { default: { token: $alice.token, url: $remote.url } },
+		remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 	}
 	let start_watch = tg --url $runner.url checkpoint watch runner.process.start | from json | get watch
 	let path = artifact {

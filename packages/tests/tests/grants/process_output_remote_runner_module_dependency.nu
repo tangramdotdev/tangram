@@ -6,7 +6,7 @@ let root_token = random chars
 
 # Spawn the remote. It holds no runner role, so the build can only complete by way of the runner.
 let remote = server spawn --cloud --name remote --config {
-	advanced: { multi_server: true },
+	multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
@@ -16,7 +16,7 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Spawn the runner.
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
@@ -24,7 +24,7 @@ let runner = server spawn --name runner --config {
 # Create user credentials and spawn the local server.
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # tangram.ts and dep.tg.ts import each other. foo and bar both build dep, so one of them receives

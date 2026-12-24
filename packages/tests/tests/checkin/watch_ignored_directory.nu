@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Writes inside an ignored directory do not fail or invalidate a watched checkin, and editing an ignore file re-evaluates the affected directory.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let path = artifact {

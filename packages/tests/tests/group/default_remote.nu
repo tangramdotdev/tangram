@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A server with a default remote creates groups on the remote by default and locally when the local location is selected.
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 # Create a group without a location, which creates it on the remote.

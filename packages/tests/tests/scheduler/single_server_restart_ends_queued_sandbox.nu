@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A process with a new sandbox that is still queued when a single server crashes does not run after the restart. Its sandbox, whose ttl is zero, is destroyed, and the process finishes with the restart's error.
 
 let server = server spawn --config {
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1 },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1 } },
 }
 
 # Fill the runner, then spawn a process with a new sandbox that waits in the queue.

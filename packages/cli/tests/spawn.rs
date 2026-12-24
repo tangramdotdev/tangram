@@ -17,7 +17,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let tangram = env!("CARGO_BIN_EXE_tangram");
 	let root_token = "root";
 	let config = serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": {
 			"root": { "token": root_token },
 			"users": { "providers": { "insecure": true } },
@@ -52,7 +52,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let remote_url = remote.client()?.url().to_string();
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"remotes": { "default": { "token": runner_token, "trusted": true, "url": remote_url } },
+		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));

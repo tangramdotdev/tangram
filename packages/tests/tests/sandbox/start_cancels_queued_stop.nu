@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # A start that comes after a stop of a queued sandbox cancels the stop, so that the sandbox stays started.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	checkpoints: true,
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 
 # Fill the runner, so that the next sandbox waits in the queue.

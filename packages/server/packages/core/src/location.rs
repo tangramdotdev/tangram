@@ -89,7 +89,7 @@ impl Server {
 		default: tg::Location,
 	) -> tg::Result<tg::Location> {
 		let current_region = self.config.region.as_deref();
-		let configured_regions = self.config.regions.as_deref();
+		let configured_regions = self.config.regions.entries.as_deref();
 		validate_region_config(current_region, configured_regions)?;
 
 		let Some(arg) = arg else {
@@ -177,7 +177,7 @@ impl Session {
 
 	pub async fn locations(&self, arg: Option<&tg::location::Arg>) -> tg::Result<Output> {
 		let current_region = self.server.config.region.as_deref();
-		let configured_regions = self.server.config.regions.as_deref();
+		let configured_regions = self.server.config.regions.entries.as_deref();
 		validate_region_config(current_region, configured_regions)?;
 
 		let regions = configured_regions.map_or_else(Vec::new, |regions| {

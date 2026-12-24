@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let directory = mktemp -d
 let config_path = $directory | path join 'config.json'
-{ manager: app, vfs: false } | to json | save $config_path
+{ server: { manager: app }, vfs: false } | to json | save $config_path
 let tangram = [--config $config_path --directory ($directory | path join 'server') --no-remotes]
 
 let output = tangram ...$tangram health | complete

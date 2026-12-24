@@ -4,13 +4,13 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { multi_server: true },
+	multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 	tracing: { filter: 'tangram=info', stderr_format: 'json' },
@@ -31,7 +31,7 @@ let runner = server spawn --name runner --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # The parent passes the directory one child builds to a second child defined in its own module, so the runner must push the second child's command with an artifact it received from another process.

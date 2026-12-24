@@ -3,11 +3,11 @@ use ../../util/test.nu *
 # A push succeeds after the remote's idle timeout closes the local server's pooled connection between pushes.
 
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	http: { idle_timeout: 0.5 },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 # Push an object.

@@ -10,7 +10,7 @@ let root_token = random chars
 let config = {
 	authentication: { root: { token: $root_token } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let remote = server spawn --name remote --cloud --config $config
 
@@ -20,22 +20,21 @@ let runners = ["runner1", "runner2", "runner3", "runner4"] | each { |name|
 
 	# Start the runner server.
 	let config = {
-		advanced: {
-			checkpoints: true,
-		},
+		checkpoints: true,
 		remotes: {
-			default: {
-				token: $created.token.string
-				trusted: true,
-				url: $remote.url
+			entries: {
+				default: {
+					token: $created.token.string
+					trusted: true,
+					url: $remote.url
+				}
 			}
 		},
-		scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+		scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 		runner: {
-			cpus: 1,
+			capacity: { cpus: 1, memory: 1_073_741_824 },
 			overcommit: { cpu: 1 },
 			id: $created.data.id
-			memory: 1_073_741_824,
 			remote: "default",
 			token: $created.token.string
 		}
@@ -56,9 +55,11 @@ let finish_watches = $runners | each { |runner| checkpoint watch runner.process.
 # Start the local server.
 let config = {
 	remotes: {
-		default: {
-			token: $root_token
-			url: $remote.url
+		entries: {
+			default: {
+				token: $root_token
+				url: $remote.url
+			}
 		}
 	}
 }

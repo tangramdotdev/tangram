@@ -18,27 +18,30 @@ let remote = server spawn --name remote --config {
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	remotes: {
-		default: {
-			token: $created.token.string,
-			trusted: true,
-			url: $remote.url,
-		},
+		entries: {
+			default: {
+				token: $created.token.string,
+				trusted: true,
+				url: $remote.url,
+			},
+		}
 	},
 	runner: {
-		cpus: 1,
+		capacity: { cpus: 1, memory: 1_073_741_824 },
 		overcommit: { cpu: 1 },
 		id: $created.data.id,
-		memory: 1_073_741_824,
 		remote: "default",
 		token: $created.token.string,
 	},
 }
 let local = server spawn --name local --config {
 	remotes: {
-		default: {
-			token: $root_token,
-			url: $remote.url,
-		},
+		entries: {
+			default: {
+				token: $root_token,
+				url: $remote.url,
+			},
+		}
 	},
 }
 

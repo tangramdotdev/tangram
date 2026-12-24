@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A sandbox create that no runner accepts, because no runner can fit the sandbox, replies once its index write finishes, and does not hang.
 
 let server = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	roles: [api indexer scheduler],
 	scheduler: { unplaceable_timeout: 0.25 },
 }

@@ -8,7 +8,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	remotes: { default: { url: $remote.url, token: $alice.token } }
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } }
 }
 let reader = tg --url $local.url --token $root_token login --local --raw --name reader | from json
 

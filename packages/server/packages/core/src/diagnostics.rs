@@ -2,7 +2,7 @@ use {crate::Server, tangram_client::prelude::*};
 
 impl Server {
 	pub(crate) async fn diagnostics_task(&self) -> tg::Result<()> {
-		if self.config.advanced.disable_version_check {
+		if !self.config.version_check.enabled {
 			return Ok(());
 		}
 		let version = &self.version;
@@ -23,7 +23,7 @@ impl Server {
 				});
 			}
 			*self.diagnostics.lock().unwrap() = diagnostics;
-			tokio::time::sleep(self.config.advanced.version_check_interval).await;
+			tokio::time::sleep(self.config.version_check.interval).await;
 		}
 	}
 

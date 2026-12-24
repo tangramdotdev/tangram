@@ -9,7 +9,7 @@ let remote = server spawn --name remote --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } }
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } }
 	vfs: true
 }
 let path = artifact { tangram.ts: 'export default () => tg.directory({ child: tg.file("hello") });' }

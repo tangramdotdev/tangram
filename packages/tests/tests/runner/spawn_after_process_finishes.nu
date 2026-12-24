@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A spawn must succeed when its process finishes and its sandbox's boot ends before the spawn observes that the process started.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -11,12 +11,12 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 
 # Hold the spawn's watch of the process's status, so that the spawn observes the sandbox ending first.

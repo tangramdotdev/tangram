@@ -4,9 +4,9 @@ use ../../util/test.nu *
 
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
-	scheduler: { queue_capacity: 1, default_cpu: 1, default_memory: 1_073_741_824 },
+	remotes: { entries: { default: { url: $remote.url } } },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
+	scheduler: { queue_capacity: 1, defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 
 let path = artifact {

@@ -6,7 +6,7 @@ let remote = server spawn --cloud --name remote --config {
 	sync: { put: { resolve: { batch_size: 32, batch_timeout: 0 } } }
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 let remote_root = tg --url $remote.url group create parent | from json

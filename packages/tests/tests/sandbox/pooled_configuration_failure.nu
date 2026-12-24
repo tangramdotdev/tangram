@@ -47,10 +47,10 @@ let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--m
 for backend in $backends {
 	for root in [false true] {
 		let config = {
-			advanced: { checkpoints: true },
-			runner: { backend: { kind: $backend, storage_limits: $root }, sandbox_pool_size: 1, storage: 201326592 },
+			checkpoints: true,
+			runner: { backend: { kind: $backend, storage_limits: $root }, sandbox_pool_size: 1, capacity: { storage: 201326592 } },
 			sandbox: { network: { ip_ranges: ['172.18.251.4-172.18.251.7'] } },
-			scheduler: { default_cpu: 2, default_memory: 134217728, default_storage: 67108864 },
+			scheduler: { defaults: { cpu: 2, memory: 134217728, storage: 67108864 } },
 		}
 		let local = if $root { server spawn --root --config $config } else { server spawn --config $config }
 		let source = if $root {

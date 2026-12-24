@@ -5,7 +5,7 @@ use ../../util/test.nu *
 if $nu.os-info.name != 'linux' { skip_test 'this test requires linux sandboxes' }
 
 let local = server spawn --busybox --config {
-	runner: { sandbox_pool_size: 0, sandboxes: 1 },
+	runner: { sandbox_pool_size: 0, capacity: { sandboxes: 1 } },
 }
 
 let path = artifact {

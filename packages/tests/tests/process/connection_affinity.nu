@@ -8,7 +8,7 @@ const proxy_path = path self ../../util/round_robin_proxy.js
 let root_token = random chars
 let instance = instance --cloud
 let config = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
@@ -32,15 +32,13 @@ let watches = [$first $second] | each { |server|
 let client = { pool: { max: 64, shared: 1 } }
 let created = tg --url $first.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remote_client: $client,
-	remotes: { default: { token: $created.token.string, trusted: true, url: $url } },
+	remotes: { client: $client, entries: { default: { token: $created.token.string, trusted: true, url: $url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let alice = tg --url $first.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remote_client: $client,
-	remotes: { default: { token: $alice.token, url: $url } },
+	remotes: { client: $client, entries: { default: { token: $alice.token, url: $url } } },
 }
 
 # Run sandboxed processes with distinct modules through the local server's attach, so that none is a cache hit and each one has attach, control, and sandbox control requests to correlate.

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A local cache hit can refer to an output that is only available on the remote.
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let path = artifact {
 	tangram.ts: '

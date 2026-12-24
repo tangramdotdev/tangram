@@ -5,7 +5,7 @@ use ../../util/nats.nu *
 let nats = spawn_nats
 let root = random chars
 let common = {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root } },
 	messenger: { kind: nats, url: $nats.url },
 	scheduler: { runner_ttl: 300 },
@@ -17,7 +17,7 @@ let gateway = server spawn --instance $instance --name gateway --config { roles:
 let scheduler = server spawn --instance $instance --name scheduler --config { roles: [api indexer scheduler] }
 let created = tg --url $gateway.url --token $root runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $gateway.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $gateway.url } } },
 	runner: { id: $created.data.id, remote: default, scheduler_ttl: 1, token: $created.token.string },
 }
 wait_for_log $runner 'the runner is ready to accept work'

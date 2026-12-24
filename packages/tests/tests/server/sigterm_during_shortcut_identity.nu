@@ -12,14 +12,14 @@ for kind in [sandbox process] {
 	}
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	let runner = server spawn --name $'runner-($kind)' --config {
-		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		checkpoints: true,
+		remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 		roles: [api indexer runner],
-		runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, sandbox_pool_size: 1, token: $created.token.string },
+		runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, sandbox_pool_size: 1, token: $created.token.string },
 	}
 	let alice = tg --url $remote.url login --raw --name alice | from json
 	let local = server spawn --name $'local-($kind)' --config {
-		remotes: { default: { token: $alice.token, url: $remote.url } },
+		remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 	}
 	# A shortcut sandbox's connection is the only one that carries a proof, and a shortcut process connects process control after the parent's connection.
 	let checkpoint = $'runner.($kind).control.connect'

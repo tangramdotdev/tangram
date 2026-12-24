@@ -9,9 +9,7 @@ if $nu.os-info.name != 'linux' {
 # Give the watch a channel that holds every event the kernel queues, so that only the kernel drops events.
 let count = open /proc/sys/fs/inotify/max_queued_events | into int
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 	watch: {
 		channel_capacity: ($count * 2)
 	}

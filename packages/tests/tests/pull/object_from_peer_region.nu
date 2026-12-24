@@ -11,9 +11,11 @@ let remote_region_a = server spawn --instance $instance --region a --name remote
 let remote_region_b = server spawn --instance $instance --region b --name remote-region-b --url (instance region url $instance b)
 let local = server spawn --name local --config {
 	remotes: {
-		default: {
-			url: $remote_region_b.url,
-		},
+		entries: {
+			default: {
+				url: $remote_region_b.url,
+			},
+		}
 	},
 }
 

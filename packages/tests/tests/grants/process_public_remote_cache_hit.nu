@@ -8,7 +8,7 @@ let bob = tg --url $remote.url login --raw --name bob | from json
 
 # Bob builds the command locally, pushes the process to the remote, and grants Alice read on it.
 let bob_local = server spawn --name bob-local --config {
-	remotes: { default: { url: $remote.url, token: $bob.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $bob.token } } },
 }
 let path = artifact { tangram.ts: 'export default function () { return tg.file("bobs"); }' }
 let bob_build = tg --url $bob_local.url build --detach --raw $path | from json
@@ -18,7 +18,7 @@ tg --url $remote.url --token $bob.token grant $alice.user.id process_node $bob_b
 
 # Alice has a local server that uses the remote.
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice builds --public locally; it must succeed without granting on the remote's process.

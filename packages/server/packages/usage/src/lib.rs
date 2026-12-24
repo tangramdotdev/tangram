@@ -29,7 +29,7 @@ impl Component {
 		account: &tg::usage::Account,
 		period: tg::usage::Period,
 	) -> tg::Result<tg::usage::Output> {
-		let Some(regions) = &session.server.config.regions else {
+		let Some(regions) = &session.server.config.regions.entries else {
 			return self.get_usage_local(session, account, period).await;
 		};
 

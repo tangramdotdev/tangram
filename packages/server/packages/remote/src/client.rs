@@ -23,7 +23,7 @@ impl Component {
 			url: Some(url),
 			version: Some(server.version.clone()),
 			token: None,
-			pool: server.config.remote_client.pool,
+			pool: server.config.remotes.client.pool,
 			stream_retry: Server::client_stream_retry(),
 			sync: tg::sync::Config {
 				max_frame_size: server.config.sync.max_frame_size,

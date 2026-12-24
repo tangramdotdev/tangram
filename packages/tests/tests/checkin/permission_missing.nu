@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Solving fails when an explicit dependency is unavailable. Without solving, the checkin succeeds.
 
-let local = server spawn --config { remotes: {} }
+let local = server spawn --config { remotes: { entries: {} } }
 let dependency = "dir_01jtktnnk7yqqp1vvf0dceavydpwazedzb30w8y1wcvx4nh1kcxet0"
 let dependencies = [$dependency] | to json
 let directory = artifact {

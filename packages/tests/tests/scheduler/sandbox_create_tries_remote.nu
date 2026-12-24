@@ -5,7 +5,7 @@ use ../../util/test.nu *
 # Create a remote that runs the host, and a server without a runner whose scheduler accepts no host.
 let remote = server spawn --name remote
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 	roles: [api indexer scheduler],
 	scheduler: { hosts: [], unplaceable_timeout: null },
 }

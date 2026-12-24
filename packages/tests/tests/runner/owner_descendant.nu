@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true, multi_server: true },
+	checkpoints: true, multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
@@ -16,12 +16,12 @@ tg --url $remote.url --token $alice.token group create tangram/engineering
 let created = tg --url $remote.url --token $alice.token runner create --owner tangram | from json
 
 let runner_organization = server spawn --name runner-organization --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let path = artifact { tangram.ts: 'export default () => tg.file("hello")' }
 let output = tg --url $alice_local.url build --remote --owner tangram/engineering $path | complete
@@ -36,7 +36,7 @@ def build_background [url: string, owner: string, path: path] {
 }
 
 let bob_local = server spawn --name bob-local --config {
-	remotes: { default: { token: $bob.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $bob.token, url: $remote.url } } },
 }
 let unrelated_path = artifact { tangram.ts: 'export default () => tg.file("unrelated")' }
 # Wait for the scheduler to accept the unrelated user's sandbox, which waits because the connected runner is not eligible to run it.
@@ -49,7 +49,7 @@ assert equal $premature null "the organization runner should not run an unrelate
 
 let created = tg --url $remote.url --token $bob.token runner create --owner $bob.user.id | from json
 let runner_user = server spawn --name runner-user --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 let output = try { job recv --tag $build --timeout 30sec } catch { null }

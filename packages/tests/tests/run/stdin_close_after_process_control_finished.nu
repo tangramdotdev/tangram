@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A stdin close held until the process control task exits observes the finished process instead of retrying forever against the retired control connection.
 
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { process_state_ttl: 1 },
 }
 

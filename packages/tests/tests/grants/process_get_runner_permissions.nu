@@ -15,7 +15,7 @@ def module-referent [command: record] {
 }
 let root = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 	object: { permission_ttl: 60 }
 	process: { permission_ttl: 60 }

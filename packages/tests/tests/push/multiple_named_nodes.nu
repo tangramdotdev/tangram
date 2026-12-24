@@ -6,7 +6,7 @@ let remote = server spawn --cloud --name remote --config {
 	sync: { get: { database: { batch_size: 2 } } },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let first_file = tg --url $local.url put 'tg.file("first")' | referent node

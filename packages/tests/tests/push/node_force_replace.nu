@@ -10,7 +10,7 @@ tg --url $remote_destination.url tag put tree/old/leaf $old_target
 let old_leaf = tg --url $remote_destination.url tag get tree/old/leaf | from json
 
 let local_source = server spawn --name local-source --config {
-	remotes: { default: { url: $remote_destination.url } }
+	remotes: { entries: { default: { url: $remote_destination.url } } }
 }
 let new_root = tg --url $local_source.url group create --local tree | from json
 let new_child = tg --url $local_source.url group create --local tree/new | from json

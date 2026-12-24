@@ -13,7 +13,7 @@ async fn only_a_region_can_forward_tag_permissions() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
 		"authentication": { "users": { "providers": { "insecure": true } } },
-		"region_secret": "region",
+		"regions": { "secret": "region" },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let alice = server.login("alice").await?;

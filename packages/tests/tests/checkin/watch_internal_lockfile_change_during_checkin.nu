@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A watched checkin ignores the lockfile event caused by its own lock write.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let dependency_path = artifact {

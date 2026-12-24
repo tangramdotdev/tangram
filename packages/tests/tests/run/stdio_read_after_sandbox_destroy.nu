@@ -4,9 +4,7 @@ use ../../util/test.nu *
 # process's buffered output rather than failing to create the stream.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 }
 
 let path = artifact {

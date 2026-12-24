@@ -27,7 +27,7 @@ async fn control_early_finish() -> tg::Result<()> {
 	] {
 		// Start a server with checkpoints, and build a process that finishes.
 		let mut config = Config::new();
-		config.merge(serde_json::json!({ "advanced": { "checkpoints": true } }));
+		config.merge(serde_json::json!({ "checkpoints": true }));
 		let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 		let package = package(source)?;
 		let submitted = server

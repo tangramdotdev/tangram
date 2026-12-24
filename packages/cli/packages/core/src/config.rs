@@ -12,7 +12,36 @@ use {
 	tangram_uri::Uri,
 };
 
+mod indexer;
 mod merge;
+mod process;
+mod runner;
+mod scheduler;
+mod sync;
+
+pub use {
+	indexer::{
+		Indexer, IndexerArchiveQueue, IndexerBillingCleanup, IndexerCache, IndexerCapture,
+		IndexerCleaning, IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexQueue,
+		IndexerLogCache, IndexerObjectCache, IndexerPartitions, IndexerRequest, IndexerUpdate,
+		IndexerUpdates,
+	},
+	process::{
+		Process, ProcessAttach, ProcessChildren, ProcessLog, ProcessStdio, ProcessStdioLogBatch,
+		Spawn, StdioRelay,
+	},
+	runner::{
+		BubblewrapBackend, BuiltinBackend, CloudHypervisorBackend, Dax, FilesystemProjectIds,
+		GvisorBackend, IdMap, JavaScript, JavaScriptEngine, Runner, RunnerBackend, RunnerCapacity,
+		RunnerLog, RunnerProgress, RunnerResources, RunnerStdio,
+	},
+	scheduler::{Scheduler, SchedulerCache, SchedulerDefaults, SchedulerOffers, SchedulerRequest},
+	sync::{
+		SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
+		SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
+		SyncPutStore,
+	},
+};
 
 const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 
@@ -20,9 +49,6 @@ const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 #[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub advanced: Option<Advanced>,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub archive: Option<Archive>,
 
@@ -45,12 +71,17 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkout: Option<Checkout>,
 
+	/// Enable checkpoints for coordinating tests.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub checkouts: Option<bool>,
+	pub checkpoints: Option<bool>,
 
 	/// Configure the client.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub client: Option<Client>,
+
+	/// Use a virtual clock starting at the configured time.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub clock: Option<Clock>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub control: Option<Control>,
@@ -60,6 +91,9 @@ pub struct Config {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directory: Option<PathBuf>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub error: Option<ErrorOptions>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http: Option<Http>,
@@ -77,12 +111,12 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub log: Option<BoolOr<Log>>,
 
-	/// The manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A declared `openrc` or `systemd` applies only where that manager is running.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub manager: Option<tg::server::Manager>,
-
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub messenger: Option<Messenger>,
+
+	/// Share state across servers using PostgreSQL, `FoundationDB`, Scylla and NATS. Disable checkouts and run each runner on a separate single-server instance.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub multi_server: Option<bool>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub node: Option<Node>,
@@ -92,9 +126,6 @@ pub struct Config {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pagination: Option<Pagination>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub primary_region: Option<String>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process: Option<Process>,
@@ -112,27 +143,11 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub region: Option<String>,
 
-	/// Configure the clients that the server creates for its regions.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub region_client: Option<ServerClient>,
-
-	/// Authenticate tag target permissions forwarded between regions.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[debug(skip)]
-	pub region_secret: Option<String>,
+	pub regions: Option<Regions>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub regions: Option<Vec<Region>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub remote_cache: Option<RemoteCache>,
-
-	/// Configure the clients that the server creates for its remotes.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub remote_client: Option<ServerClient>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub remotes: Option<BTreeMap<String, Remote>>,
+	pub remotes: Option<Remotes>,
 
 	/// Configure the REPL.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +184,9 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub telemetry: Option<Telemetry>,
 
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub temp: Option<Temp>,
+
 	/// The token.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
@@ -199,12 +217,16 @@ pub struct Config {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub version: Option<String>,
 
-	/// Configure the viewer.
+	/// Check for newer versions of Tangram. The default is once per hour.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub viewer: Option<ViewerOptions>,
+	pub version_check: Option<VersionCheck>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub vfs: Option<BoolOr<Vfs>>,
+
+	/// Configure the viewer.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub viewer: Option<ViewerOptions>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub watch: Option<BoolOr<Watch>>,
@@ -334,37 +356,71 @@ pub enum Role {
 	Scheduler,
 }
 
+/// Include internal source locations in errors.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ErrorOptions {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub internal_locations: Option<bool>,
+}
+
+#[derive(Clone, derive_more::Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Regions {
+	/// Configure the clients that the server creates for its regions.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub client: Option<ServerClient>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub entries: Option<Vec<Region>>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub primary: Option<String>,
+
+	/// Authenticate tag target permissions forwarded between regions.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[debug(skip)]
+	pub secret: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Remotes {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub cache: Option<RemoteCache>,
+
+	/// Configure the clients that the server creates for its remotes.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub client: Option<ServerClient>,
+
+	/// Set the remotes at startup in the primary region. Omit this field to keep the stored remotes or specify an empty map to clear them.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub entries: Option<BTreeMap<String, Remote>>,
+}
+
+/// Keep temporary directories after use.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Temp {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub preserve: Option<bool>,
+}
+
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Advanced {
+pub struct VersionCheck {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub checkpoints: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub clock: Option<AdvancedClock>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub disable_version_check: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub internal_error_locations: Option<bool>,
-
-	/// Share state across servers using PostgreSQL, `FoundationDB`, Scylla and NATS. Disable checkouts and run each runner on a separate single-server instance.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub multi_server: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub preserve_temp_directories: Option<bool>,
+	pub enabled: Option<bool>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub version_check_interval: Option<Duration>,
+	pub interval: Option<Duration>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct AdvancedClock {
+pub struct Clock {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub start: Option<jiff::Timestamp>,
 }
@@ -482,10 +538,14 @@ pub struct Github {
 	pub token_url: Option<String>,
 }
 
+/// Limit the number of node IDs or specifiers in each index lookup.
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub index_batch_size: Option<usize>,
+
 	/// Retry a write when a name resolves to a different node after authorization.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_retry: Option<Retry>,
@@ -735,6 +795,9 @@ pub struct CheckinSolve {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Checkout {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub enabled: Option<bool>,
+
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttt", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_touch: Option<Duration>,
@@ -1085,316 +1148,6 @@ pub struct LmdbIndex {
 	pub write_channel_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Indexer {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub archive_queue: Option<IndexerArchiveQueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub billing_cleanup: Option<IndexerBillingCleanup>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cache: Option<IndexerCache>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub capture: Option<BoolOr<IndexerCapture>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cleaning: Option<BoolOr<IndexerCleaning>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub database_index_queue: Option<BoolOr<IndexerDatabaseIndexQueue>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub enqueue: Option<IndexerEnqueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<tg::indexer::Id>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index_queue: Option<IndexerIndexQueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub log_cache: Option<BoolOr<IndexerLogCache>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_cache: Option<IndexerObjectCache>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub request: Option<IndexerRequest>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub updates: Option<IndexerUpdates>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerArchiveQueue {
-	/// The maximum number of archive writes to hold in memory for the archive write task. A request's archive writes beyond it are written to the cache's archive queue, from which the write task reads them. The default is 65,536.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub capacity: Option<usize>,
-
-	/// The capacity of the channel of requests to the archive queue task. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	/// The maximum number of concurrent archive queue item writes to the cache. The default is 64.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	/// Whether every archive write is written to the cache's archive queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts. The default is false.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub durable: Option<bool>,
-
-	/// The maximum number of archive queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_batch_size: Option<u64>,
-
-	/// The number of archive queue sequences to reserve in the index at once when the queue is durable. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sequence_reservation_size: Option<u64>,
-
-	/// The maximum number of archive queue sequences whose writes the write task applies concurrently. The default is 64.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_concurrency: Option<usize>,
-
-	/// The retry options of the archive write task's wait for an object put to reach the cache.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_retry: Option<Retry>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerIndexQueue {
-	/// The maximum number of index writes to hold in memory for the index write task. A request's index writes beyond it are written to the cache's index queue, from which the write task reads them. The default is 65,536.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub capacity: Option<usize>,
-
-	/// The capacity of the channel of requests to the index queue task. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	/// The maximum number of concurrent index queue item writes to the cache. The default is 64.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	/// Whether every index write is written to the cache's index queue, with its sequences reserved in the index, so that the indexer recovers the queue when it restarts. The default is false.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub durable: Option<bool>,
-
-	/// The maximum number of index queue items that the write task reads from the cache at once, which is also limited to the number of its free tasks. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_batch_size: Option<u64>,
-
-	/// The number of index queue sequences to reserve in the index at once when the queue is durable. The default is 1,024.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sequence_reservation_size: Option<u64>,
-
-	/// The maximum number of index queue sequences whose writes the write task applies concurrently. The default is 64.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub write_concurrency: Option<usize>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerEnqueue {
-	/// The maximum number of encoded bytes of archive writes and index writes in each indexer request.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub request_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerBillingCleanup {
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "webhook_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub webhook_time_to_live: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerCache {
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerCapture {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "delegation_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub delegation_time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry_delay: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerCleaning {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub capacity: Option<CapacityThreshold>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub partitions: Option<IndexerPartitions>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerDatabaseIndexQueue {}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerPartitions {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub end: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub start: Option<u64>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerRequest {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "response_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub response_time_to_live: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub wait_concurrency: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerLogCache {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub partitions: Option<IndexerPartitions>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerObjectCache {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub partitions: Option<IndexerPartitions>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerUpdates {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_process_depth: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub permissions: Option<IndexerUpdate>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage_and_metadata: Option<IndexerUpdate>,
-
-	/// The usage aggregation, whose partitions are usage partitions.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_aggregation: Option<IndexerUpdate>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub usage_propagation: Option<IndexerUpdate>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IndexerUpdate {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub partitions: Option<IndexerPartitions>,
-}
-
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Log {
@@ -1463,14 +1216,6 @@ pub struct Object {
 	pub put: Option<ObjectPut>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub put_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue_checkpoint_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
@@ -1479,6 +1224,7 @@ pub struct Object {
 	pub time_to_touch: Option<Duration>,
 }
 
+#[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObjectPut {
@@ -1489,6 +1235,10 @@ pub struct ObjectPut {
 	/// The retry for an indexer's wait for the cache put of an object write that does not say that its object is in the cache, before it discards the index write.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrent_cache_retry: Option<Retry>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub timeout: Option<Duration>,
 }
 
 #[serde_as]
@@ -1699,178 +1449,6 @@ pub struct ScyllaCacheSimpleSpeculativeExecution {
 	pub retry_interval: Option<u64>,
 }
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Process {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub attach: Option<ProcessAttach>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub children_wakeup_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub control: Option<ClientProcessControl>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub control_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub control_service: Option<Service>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_children_page_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_log_read_size: Option<u64>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id_proof_window: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub local_control_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub log_cache_partition_total: Option<u64>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "log_ttl", default, skip_serializing_if = "Option::is_none")]
-	pub log_time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "permission_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub permission_time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub permission_time_to_touch: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub push_retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub spawn: Option<Spawn>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub status_wakeup_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_log_batch: Option<ProcessStdioLogBatch>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_open_retry: Option<Retry>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_open_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_relay: Option<StdioRelay>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_relay_retry: Option<Retry>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_retire_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_wakeup_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sync_channel_capacity: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
-	pub time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "ttt", default, skip_serializing_if = "Option::is_none")]
-	pub time_to_touch: Option<Duration>,
-}
-
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProcessAttach {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub high_priority_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub low_priority_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_operations: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_pending_messages: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_unacknowledged_responses: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub service: Option<Service>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub spawn_channel_capacity: Option<usize>,
-}
-
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProcessStdioLogBatch {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_chunks: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_size: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Spawn {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub authorization_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub create_delay: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub host: Option<String>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct StdioRelay {
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub ack_delay: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub ack_threshold: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub message_overhead: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub window: Option<u64>,
-}
-
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pagination {
@@ -1898,9 +1476,6 @@ pub struct Progress {
 pub struct Read {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index_batch_size: Option<usize>,
 }
 
 #[serde_as]
@@ -1993,299 +1568,6 @@ pub struct RemoteCache {
 	pub time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Runner {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub backend: Option<RunnerBackend>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub control_channel_capacity: Option<usize>,
-
-	/// Whether to pin sandboxes with a CPU maximum to that many hardware threads. Enabled by default.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cpu_affinity: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cpus: Option<u64>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub heartbeat_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<tg::runner::Id>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub javascript: Option<JavaScript>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub log_buffer_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub log_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub memory: Option<u64>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub memory_sampling_interval: Option<Duration>,
-
-	/// The shared CPU capacity admitted per hardware thread.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub overcommit: Option<tg::runner::Overcommit>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_control_channel_capacity: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "process_state_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub process_state_time_to_live: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub progress_channel_capacity: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub progress_log_delay: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub progress_log_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub progress_update_interval: Option<Duration>,
-
-	/// The maximum number of object pushes that the runner runs concurrently. Unlimited by default.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub push_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub remote: Option<String>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub resources: Option<RunnerResources>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub restart_delay: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sandbox_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sandbox_pool_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "sandbox_state_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub sandbox_state_time_to_live: Option<Duration>,
-
-	/// The number of sandboxes that the runner runs at once, which defaults to its number of hardware threads.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub sandboxes: Option<u64>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "scheduler_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub scheduler_time_to_live: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_buffer_chunks: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_buffer_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stdio_drain_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "stdio_drained_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub stdio_drained_time_to_live: Option<Duration>,
-
-	/// The interval at which the runner reports its stopped sandboxes and destroys its expired stopped sandboxes.
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stopped_sandbox_interval: Option<Duration>,
-
-	/// The number of stopped sandboxes that each of the runner's reports covers.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub stopped_sandbox_report_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[debug(skip)]
-	pub token: Option<String>,
-}
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "kebab-case", tag = "kind", deny_unknown_fields)]
-pub enum RunnerBackend {
-	Builtin(BuiltinBackend),
-	Bubblewrap(BubblewrapBackend),
-	CloudHypervisor(CloudHypervisorBackend),
-	Gvisor(GvisorBackend),
-	Seatbelt {},
-}
-
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuiltinBackend {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub gid_map: Option<IdMap>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub harden: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_inodes: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_open_files: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub seccomp: Option<tangram_sandbox::SeccompPolicy>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage_limits: Option<bool>,
-
-	/// Whether to map the subordinate ranges of `/etc/subuid` and `/etc/subgid` into sandboxes when `uid_map` and `gid_map` are not set, which defaults to true.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub subordinate_ids: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub uid_map: Option<IdMap>,
-}
-
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BubblewrapBackend {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub harden: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_inodes: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_open_files: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub path: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub seccomp: Option<tangram_sandbox::SeccompPolicy>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage_limits: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct GvisorBackend {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub harden: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_inodes: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_filesystem_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_open_files: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub path: Option<PathBuf>,
-
-	#[serde(default)]
-	pub platform: tangram_sandbox::Platform,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub storage_limits: Option<bool>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RunnerResources {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub filesystem_project_ids: Option<FilesystemProjectIds>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_duration: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_pids: Option<u64>,
-}
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct IdMap {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub count: Option<u32>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub helper: Option<PathBuf>,
-
-	pub host: u32,
-}
-
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct FilesystemProjectIds {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub count: Option<u32>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub start: Option<u32>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct JavaScript {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub engine: Option<JavaScriptEngine>,
-}
-
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum JavaScriptEngine {
-	Auto,
-
-	#[serde(alias = "quick_javascript", rename = "quickjs")]
-	QuickJs,
-
-	V8,
-}
-
 /// A duration in seconds.
 #[serde_as]
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
@@ -2295,130 +1577,12 @@ pub struct Seconds(#[serde_as(as = "DurationSecondsWithFrac")] pub Duration);
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Scheduler {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cache: Option<SchedulerCache>,
-
-	/// The CPU bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_cpu: Option<tg::sandbox::Cpu>,
-
-	/// The memory bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_memory: Option<tg::sandbox::Resource<u64>>,
-
-	/// The storage bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_storage: Option<tg::sandbox::Resource<u64>>,
-
-	/// Whether a restarted scheduler recovers its accepted requests from the index, or ends what its previous run left. The default is false.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub durable: Option<bool>,
-
-	/// The hosts of the sandboxes that the scheduler accepts, which defaults to the server's host.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub hosts: Option<BTreeSet<String>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<tg::scheduler::Id>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_offer_failures: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_offers: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_offers_per_runner: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub offer_retry: Option<Retry>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub offer_timeout: Option<Duration>,
-
-	/// How long a server that enqueues sandboxes remembers a sandbox owner's ancestors, where zero reads them for every sandbox.
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "owner_ancestors_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub owner_ancestors_time_to_live: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub request: Option<SchedulerRequest>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub restart_delay: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(alias = "runner_ttl", default, skip_serializing_if = "Option::is_none")]
-	pub runner_time_to_live: Option<Duration>,
-
-	/// How long a request that no runner could fit stays queued before it fails, where zero rejects the request and null waits indefinitely.
-	#[serde(
-		default,
-		skip_serializing_if = "Option::is_none",
-		with = "serde_with::rust::unwrap_or_skip"
-	)]
-	pub unplaceable_timeout: Option<tg::update::Update<Seconds>>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SchedulerCache {
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub poll_interval: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SchedulerRequest {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub concurrency: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "response_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub response_time_to_live: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub timeout: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Sandbox {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub build_attempts: Option<usize>,
 
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cgroup_cleanup_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cgroup_cleanup_timeout: Option<Duration>,
+	pub cgroup: Option<SandboxCgroup>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2429,9 +1593,6 @@ pub struct Sandbox {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub control_service: Option<Service>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub default_processes_page_size: Option<u64>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http2: Option<Http2>,
@@ -2470,9 +1631,8 @@ pub struct Sandbox {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process_permission_time_to_touch: Option<Duration>,
 
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub processes_wakeup_interval: Option<Duration>,
+	pub processes: Option<SandboxProcesses>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2492,59 +1652,28 @@ pub struct Sandbox {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct CloudHypervisorBackend {
+pub struct SandboxCgroup {
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cloud_hypervisor_path: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub dax: Option<BoolOr<Dax>>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub kernel_path: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub listener_port: Option<u32>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_cpu: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_memory: Option<u64>,
+	pub cleanup_interval: Option<Duration>,
 
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub network_interface_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub ready_timeout: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub serial_connect_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub serial_connect_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub snapshot: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub snapshot_cpu: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub snapshot_memory: Option<u64>,
+	pub cleanup_timeout: Option<Duration>,
 }
 
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Dax {
+pub struct SandboxProcesses {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub window_size: Option<usize>,
+	pub default_page_size: Option<u64>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub wakeup_interval: Option<Duration>,
 }
 
 #[serde_as]
@@ -2575,55 +1704,6 @@ pub enum SandboxNetworkFirewall {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncOptions {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub get: Option<SyncGet>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_frame_size: Option<u64>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub message_channel_capacity: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub metadata_poll_interval: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(
-		alias = "permission_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
-	pub permission_time_to_live: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub permission_time_to_touch: Option<Duration>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub progress_interval: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub push_channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub put: Option<SyncPut>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub retry: Option<Retry>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub service: Option<Service>,
-}
-
-#[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
@@ -2649,260 +1729,6 @@ pub struct Service {
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGet {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub checkout: Option<SyncGetCheckout>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub checkout_pointers: Option<bool>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub database: Option<SyncGetDatabase>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index: Option<SyncGetIndex>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue: Option<SyncGetQueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub store: Option<SyncGetStore>,
-}
-
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetCheckout {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_read_handles: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_write_handles: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetDatabase {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetIndex {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetQueue {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub checkout_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetStore {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub fjall: Option<SyncGetStoreObject>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub lmdb: Option<SyncGetStoreObject>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub memory: Option<SyncGetStoreObject>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub rocksdb: Option<SyncGetStoreObject>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub scylla: Option<SyncGetStoreObject>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncGetStoreObject {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_max_batch: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_max_bytes: Option<u64>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncPut {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub index: Option<SyncPutIndex>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub queue: Option<SyncPutQueue>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub resolve: Option<SyncPutResolve>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub store: Option<SyncPutStore>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncPutIndex {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncPutQueue {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncPutResolve {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub batch_timeout: Option<Duration>,
-}
-
-#[serde_as]
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SyncPutStore {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub object_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_size: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_batch_timeout: Option<Duration>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub process_concurrency: Option<usize>,
 }
 
 #[serde_as]
@@ -2943,23 +1769,7 @@ pub struct Vfs {
 #[serde(deny_unknown_fields)]
 pub struct VfsFuse {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_completion_batch_size: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_max_retired_slots_per_worker: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_max_slots_per_queue: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_max_worker_count: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_payload_memory_budget: Option<usize>,
-
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub io_uring_startup_timeout: Option<Duration>,
+	pub io_uring: Option<VfsFuseIoUring>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_write: Option<usize>,
@@ -2969,13 +1779,7 @@ pub struct VfsFuse {
 	pub mount_ready_timeout: Option<Duration>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_write_async_concurrency: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_write_async_queue_depth: Option<usize>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub read_write_max_reader_count: Option<usize>,
+	pub read_write: Option<VfsFuseReadWrite>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sqpoll_entries: Option<u32>,
@@ -2983,6 +1787,43 @@ pub struct VfsFuse {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sqpoll_idle: Option<Duration>,
+}
+
+#[serde_as]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VfsFuseIoUring {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub completion_batch_size: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_retired_slots_per_worker: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_slots_per_queue: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_worker_count: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub payload_memory_budget: Option<usize>,
+
+	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub startup_timeout: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct VfsFuseReadWrite {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub async_concurrency: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub async_queue_depth: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_reader_count: Option<usize>,
 }
 
 #[serde_as]
@@ -3430,6 +2271,10 @@ pub struct ServerOptions {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub kill_timeout: Option<Duration>,
 
+	/// The manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A declared `openrc` or `systemd` applies only where that manager is running.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub manager: Option<tg::server::Manager>,
+
 	/// The time to wait for a spawned server to signal that it is ready.
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3771,8 +2616,8 @@ impl Config {
 	}
 
 	fn validate_required(&self) -> tg::Result<()> {
-		if let Some(clock) = self.advanced.and_then(|config| config.clock) {
-			required(clock.start, "advanced.clock.start")?;
+		if let Some(clock) = self.clock {
+			required(clock.start, "clock.start")?;
 		}
 		if let Some(project_ids) = self
 			.runner
@@ -4362,6 +3207,36 @@ mod tests {
 	}
 
 	#[test]
+	fn merges_nested_server_settings() {
+		let system: Config = serde_json::from_value(serde_json::json!({
+			"remotes": { "entries": { "origin": { "url": "https://example.com" } } },
+			"runner": { "stdio": { "buffer_size": 4096, "drained_ttl": 2 } },
+			"version_check": { "enabled": false },
+		}))
+		.unwrap();
+		let user: Config = serde_json::from_value(serde_json::json!({
+			"remotes": { "cache": { "ttl": 5 } },
+			"runner": { "stdio": { "drained_ttl": 3 } },
+			"version_check": { "interval": 30 },
+		}))
+		.unwrap();
+		let config = system.merge(user);
+		let remotes = config.remotes.unwrap();
+		let stdio = config.runner.unwrap().stdio.unwrap();
+		let version_check = config.version_check.unwrap();
+
+		assert!(remotes.entries.unwrap().contains_key("origin"));
+		assert_eq!(
+			remotes.cache.unwrap().time_to_live,
+			Some(Duration::from_secs(5))
+		);
+		assert_eq!(stdio.buffer_size, Some(4096));
+		assert_eq!(stdio.drained_time_to_live, Some(Duration::from_secs(3)));
+		assert_eq!(version_check.enabled, Some(false));
+		assert_eq!(version_check.interval, Some(Duration::from_secs(30)));
+	}
+
+	#[test]
 	fn merges_server_access_and_directory() {
 		let temp = Temp::new().unwrap();
 		std::fs::create_dir(temp.path()).unwrap();
@@ -4390,13 +3265,13 @@ mod tests {
 		let explicit = temp.path().join("explicit.toml");
 		let system = temp.path().join("system.json");
 		let user = temp.path().join("user.json");
-		std::fs::write(&explicit, "checkouts = false").unwrap();
+		std::fs::write(&explicit, "checkout.enabled = false").unwrap();
 		std::fs::write(&system, "invalid").unwrap();
 		std::fs::write(&user, "invalid").unwrap();
 		let config = Cli::try_read_config_with_paths(Some(&explicit), &system, Some(&user))
 			.unwrap()
 			.unwrap();
-		assert_eq!(config.checkouts, Some(false));
+		assert_eq!(config.checkout.unwrap().enabled, Some(false));
 	}
 
 	#[test]
@@ -4413,7 +3288,7 @@ mod tests {
 		std::fs::create_dir(temp.path()).unwrap();
 		let system = temp.path().join("system.json");
 		let user = temp.path().join("user.json");
-		let system_contents = r#"{"checkouts":false,"server":{"start_timeout":9}}"#;
+		let system_contents = r#"{"checkout":{"enabled":false},"server":{"start_timeout":9}}"#;
 		std::fs::write(&system, system_contents).unwrap();
 		std::fs::write(&user, r#"{"tracing":{"stderr_format":"json"}}"#).unwrap();
 		let args = Args::parse_from(&[std::ffi::OsStr::new("--config"), user.as_os_str()]).unwrap();
@@ -4423,7 +3298,7 @@ mod tests {
 		cli.write_token("token".to_owned()).unwrap();
 		let config = Config::try_read(&user).unwrap().unwrap();
 		assert_eq!(config.token.as_deref(), Some("token"));
-		assert!(config.checkouts.is_none());
+		assert!(config.checkout.is_none());
 		assert!(config.server.is_none());
 		let Some(BoolOr::Value(tracing)) = config.tracing else {
 			panic!("expected tracing settings");
@@ -4436,7 +3311,7 @@ mod tests {
 		cli.delete_token().unwrap();
 		let config = Config::try_read(&user).unwrap().unwrap();
 		assert!(config.token.is_none());
-		assert!(config.checkouts.is_none());
+		assert!(config.checkout.is_none());
 		assert!(config.server.is_none());
 		assert_eq!(std::fs::read_to_string(&system).unwrap(), system_contents);
 	}
@@ -4538,6 +3413,7 @@ mod tests {
 	#[test]
 	fn rejects_duplicate_time_to_live_aliases() {
 		for value in [
+			serde_json::json!({"runner": {"stdio": {"drained_time_to_live": 1, "drained_ttl": 2}}}),
 			serde_json::json!({"sandbox": {"time_to_live": 1, "ttl": 2}}),
 			serde_json::json!({"scheduler": {"runner_time_to_live": 1, "runner_ttl": 2}}),
 		] {

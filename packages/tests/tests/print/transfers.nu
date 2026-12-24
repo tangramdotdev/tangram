@@ -1,8 +1,8 @@
 use ../../util/test.nu *
 
 let remote = server spawn --name remote
-let source = server spawn --name source --config { remotes: { default: { url: $remote.url } } }
-let destination = server spawn --name destination --config { remotes: { default: { url: $remote.url } } }
+let source = server spawn --name source --config { remotes: { entries: { default: { url: $remote.url } } } }
+let destination = server spawn --name destination --config { remotes: { entries: { default: { url: $remote.url } } } }
 let id = tg --url $source.url put 'tg.file("hello")' | referent node
 tg --url $source.url index
 let push = tg --url $source.url --no-quiet push --eager --raw $id | complete

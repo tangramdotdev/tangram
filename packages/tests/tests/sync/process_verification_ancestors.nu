@@ -8,7 +8,7 @@ let remote = server spawn --name remote --config {
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } }
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } }
 }
 
 # Cache the subtree permission by granting it without reading either process as Alice.

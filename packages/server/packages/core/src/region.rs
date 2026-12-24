@@ -90,6 +90,7 @@ impl Server {
 		let region_config = self
 			.config
 			.regions
+			.entries
 			.as_ref()
 			.and_then(|regions| regions.iter().find(|config| config.name == region));
 		let Some(region_config) = region_config else {
@@ -123,7 +124,7 @@ impl Server {
 			url: Some(region_config.url.clone()),
 			version: Some(self.version.clone()),
 			token: None,
-			pool: self.config.region_client.pool,
+			pool: self.config.regions.client.pool,
 			reconnect,
 			retry,
 			stream_retry: Self::client_stream_retry(),

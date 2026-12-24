@@ -72,8 +72,8 @@ impl Component {
 		stream: impl Stream<Item = tg::Result<tg::progress::Event<T>>> + Send + 'static,
 	) -> tg::Result<T> {
 		// Log nothing until the delay has elapsed so that short operations stay quiet.
-		let start = tokio::time::Instant::now() + session.server.config.runner.progress_log_delay;
-		let log_interval = session.server.config.runner.progress_log_interval;
+		let start = tokio::time::Instant::now() + session.server.config.runner.progress.log_delay;
+		let log_interval = session.server.config.runner.progress.log_interval;
 		let mut interval = tokio::time::interval_at(start, log_interval);
 		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		let mut stream = pin!(stream);
@@ -135,7 +135,7 @@ impl Component {
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stream: impl Stream<Item = tg::Result<tg::progress::Event<T>>> + Send + 'static,
 	) -> tg::Result<T> {
-		let capacity = session.server.config.runner.progress_channel_capacity;
+		let capacity = session.server.config.runner.progress.channel_capacity;
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		let mut state = State {
 			indicators: IndexMap::new(),
@@ -143,7 +143,7 @@ impl Component {
 			rendered: None,
 			sender,
 		};
-		let update_interval = session.server.config.runner.progress_update_interval;
+		let update_interval = session.server.config.runner.progress.update_interval;
 		let progress_task = Task::spawn(move |_| async move {
 			let mut interval = tokio::time::interval(update_interval);
 			let mut stream = pin!(stream);

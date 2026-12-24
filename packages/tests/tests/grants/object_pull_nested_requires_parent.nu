@@ -8,7 +8,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Alice stores a private directory with two files on the remote.
@@ -25,7 +25,7 @@ tg --url $remote.url --token $alice.token grant $eve.user.id object_subtree $gra
 
 # Eve has her own server that talks to the remote as Eve.
 let eve_local = server spawn --name eve-local --config {
-	remotes: { default: { url: $remote.url, token: $eve.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $eve.token } } },
 }
 
 # Eve may pull the file she was granted.

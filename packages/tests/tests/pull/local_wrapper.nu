@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A local directory wraps the output of a remote cache hit. The remote has never seen the wrapper.
 let remote = server spawn --name remote
-let local = server spawn --name local --config { remotes: { default: { url: $remote.url } } }
+let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }
 let path = artifact {
 	tangram.ts: '
 		export function jq() { return tg.directory({ bin: tg.directory({ jq: tg.file("jq") }) }); }

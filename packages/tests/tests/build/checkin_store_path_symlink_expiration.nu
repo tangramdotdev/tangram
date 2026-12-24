@@ -10,7 +10,7 @@ for case in [
 ] {
 	let root_token = random chars
 	let server = server spawn --now '2026-01-01T00:00:00Z' --config {
-		advanced: { checkpoints: true }
+		checkpoints: true
 		authentication: { root: { token: $root_token } }
 		verification: { permissions: { cache: { ttl: 60 } } }
 		object: { permission_ttl: 60 }

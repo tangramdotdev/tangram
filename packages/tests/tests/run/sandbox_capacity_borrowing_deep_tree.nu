@@ -5,11 +5,10 @@ use ../../util/test.nu *
 # to borrow the parent's capacity.
 
 let local = server spawn --config {
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 	runner: {
-		cpus: 1,
+		capacity: { cpus: 1, memory: 1_073_741_824 },
 		overcommit: { cpu: 1 },
-		memory: 1_073_741_824,
 	},
 }
 

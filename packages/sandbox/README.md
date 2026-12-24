@@ -5,11 +5,11 @@ The minimum reserves backed runner capacity. The maximum is the largest allocati
 you want. Once defaults are applied, an omitted maximum means no limit. A scalar specifies a
 maximum with a zero minimum, and an object containing only a minimum has no maximum.
 
-The scheduler fills in the bounds that a sandbox omits from `scheduler.default_cpu`,
-`scheduler.default_memory`, and `scheduler.default_storage`, raising a default maximum to meet a larger minimum. These defaults are unset, so a
+The scheduler fills in the bounds that a sandbox omits from `scheduler.defaults.cpu`,
+`scheduler.defaults.memory`, and `scheduler.defaults.storage`, raising a default maximum to meet a larger minimum. These defaults are unset, so a
 sandbox can use every resource on the runner that other sandboxes have not reserved.
 Each sandbox also reserves one unit of the runner's sandbox capacity,
-`runner.sandboxes`, which defaults to the runner's number of hardware threads. A
+`runner.capacity.sandboxes`, which defaults to the runner's configured CPU count. A
 waiting parent lends its sandbox slot, its allocated CPU, and any memory and
 storage above its minima. An omitted maximum contributes no excess capacity. The runner supplies
 the rest of a bounded child's allocation from its remaining budget. A child

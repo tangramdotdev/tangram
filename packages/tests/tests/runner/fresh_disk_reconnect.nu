@@ -7,17 +7,17 @@ let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 }, durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let config = {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: {
 		id: $created.data.id,
 		remote: default,
 		token: $created.token.string,
 	},
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 }
 let runner = server spawn --name runner --config $config
 tg --url $remote.url --token $root_token sandbox create --wait | referent node | ignore

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Disabling checkouts avoids creating or using the local checkout directory while preserving object I/O.
 
 let local = server spawn --config {
-	checkouts: false,
+	checkout: { enabled: false },
 	roles: [api indexer],
 }
 let store_path = $local.directory | path join store

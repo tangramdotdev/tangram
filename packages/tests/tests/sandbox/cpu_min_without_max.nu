@@ -51,7 +51,7 @@ assert equal (nproc $path minimum) $unlimited 'a CPU minimum without a maximum s
 server stop $local
 
 # With a configured default maximum, an omitted maximum takes the default, raised to the minimum.
-let local = server spawn --busybox --config { scheduler: { default_cpu: 1 } }
+let local = server spawn --busybox --config { scheduler: { defaults: { cpu: 1 } } }
 assert equal (nproc $path unlimited) 1 'a sandbox without a CPU maximum should take the default maximum'
 assert equal (nproc $path minimum) 1 'a CPU minimum within the default maximum should take the default maximum'
 assert equal (nproc $path larger) 2 'the default maximum should rise to meet a larger CPU minimum'

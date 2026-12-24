@@ -8,7 +8,7 @@ let stripe = spawn_stripe
 let root = random chars
 let secret = 'whsec_mock'
 let common = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { cache: { ttl: 60 }, root: { token: $root }, users: { providers: { insecure: true } } },
 	billing: { stripe: { secret_key: 'sk_test_mock', url: $stripe.url, webhook_secret: $secret } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
@@ -16,7 +16,7 @@ let common = {
 let instance = instance --cloud --primary-region a --regions [{ name: a }, { name: b }] --config $common
 let a = server spawn --instance $instance --region a --name a --url (instance region url $instance a)
 let b = server spawn --instance $instance --region b --name b --url (instance region url $instance b)
-let source = server spawn --name source --config { remotes: { default: { token: $root, url: $a.url } } }
+let source = server spawn --name source --config { remotes: { entries: { default: { token: $root, url: $a.url } } } }
 let target = tg --url $a.url --token $root put 'tg.file("replacement")' | referent node
 
 for mode in [single batch sync] {

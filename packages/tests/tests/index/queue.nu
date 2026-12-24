@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let directory = mktemp -d
 let config = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	indexer: {
 		archive_queue: { durable: true },
 		enqueue: { request_size: 64 },

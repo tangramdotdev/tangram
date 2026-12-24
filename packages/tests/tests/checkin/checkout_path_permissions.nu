@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
-	remotes: {}
+	remotes: { entries: {} }
 	vfs: false
 }
 let alice = tg login --raw --name alice | from json

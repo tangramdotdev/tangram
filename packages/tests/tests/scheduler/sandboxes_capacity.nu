@@ -3,8 +3,8 @@ use ../../util/test.nu *
 # A runner has no more sandboxes started at once than its sandbox capacity, and a waiting parent lends its sandbox capacity to its children.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	runner: { sandbox_pool_size: 0, sandboxes: 1 },
+	checkpoints: true,
+	runner: { sandbox_pool_size: 0, capacity: { sandboxes: 1 } },
 }
 
 let path = artifact {

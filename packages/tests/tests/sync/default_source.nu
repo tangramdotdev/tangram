@@ -5,8 +5,10 @@ let source = server spawn --name source
 let destination = server spawn --name destination
 let local = server spawn --name local --config {
 	remotes: {
-		default: { url: $source.url },
-		destination: { url: $destination.url },
+		entries: {
+			default: { url: $source.url },
+			destination: { url: $destination.url },
+		}
 	},
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand

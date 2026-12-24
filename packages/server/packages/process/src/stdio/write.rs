@@ -435,7 +435,7 @@ impl Component {
 			Ok(response) => response,
 			Err(error) => future::err(error).boxed(),
 		};
-		let timeout = session.server.config.process.stdio_retire_timeout;
+		let timeout = session.server.config.process.stdio.retire_timeout;
 		let output = Self::finish_write_process_stdio(response, wait, start, timeout).await?;
 
 		Ok(output)

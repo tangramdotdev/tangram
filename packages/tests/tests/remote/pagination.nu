@@ -5,7 +5,7 @@ let empty = server spawn --name empty
 let target = server spawn --name target
 let remotes = 1..100 | each {|index| { name: $'remote-($index)', value: { url: $empty.url } } } | transpose --header-row --as-record
 let remotes = $remotes | insert zeta { url: $target.url }
-let local = server spawn --name local --config { remotes: $remotes }
+let local = server spawn --name local --config { remotes: { entries: $remotes } }
 let expected = tg --url $target.url group create found | from json
 let first = tg --url $local.url remote list --raw | from json
 assert equal ($first.items | length) 100

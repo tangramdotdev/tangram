@@ -13,7 +13,7 @@ tg --url $local_source.url index
 # A shared server reaches the source via Alice's source token as its server-level remote.
 let remote_shared = server spawn --name remote-shared --config {
 	authentication: { users: { providers: { insecure: true } } },
-	remotes: { default: { url: $local_source.url, token: $alice_s.token } },
+	remotes: { entries: { default: { url: $local_source.url, token: $alice_s.token } } },
 }
 
 let eve_b = tg --url $remote_shared.url login --local --raw --name eve | from json

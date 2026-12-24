@@ -27,7 +27,7 @@ async fn checkout(external: bool) -> tg::Result<()> {
 	// Start the server and store an executable that has not been checked out.
 	let mut config = Config::new();
 	config.merge(serde_json::json!({
-		"advanced": { "checkpoints": true },
+		"checkpoints": true,
 		"authentication": { "root": { "token": "root" } },
 		"runner": { "sandbox_pool_size": 0 },
 		"vfs": false,

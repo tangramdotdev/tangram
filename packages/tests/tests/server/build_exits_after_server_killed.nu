@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A build with an active viewer exits with a wait error after its server is killed.
 
 let server = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 }
 let watch = tg checkpoint watch process.wait.attach | from json | get watch
 

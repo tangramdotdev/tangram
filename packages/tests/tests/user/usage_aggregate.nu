@@ -11,7 +11,7 @@ def sum_usage [left: record, right: record] {
 
 let root_token = random chars
 let common = {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	database: { index_queue: { wakeup_interval: 0.01 } },
 	usage: true,
@@ -33,8 +33,10 @@ assert ($count_a >= 1 and $count_b >= 1) "both regions should record the organiz
 
 let local = server spawn --name local --config {
 	remotes: {
-		default: { url: $region_a.url, token: $alice.token },
-		staging: { url: $region_b.url, token: $alice.token },
+		entries: {
+			default: { url: $region_a.url, token: $alice.token },
+			staging: { url: $region_b.url, token: $alice.token },
+		}
 	},
 }
 

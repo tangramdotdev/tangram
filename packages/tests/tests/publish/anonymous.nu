@@ -6,7 +6,7 @@ let remote = server spawn --name remote --config {
 	authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } }
 }
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 let path = artifact {
 	tangram.ts: '
@@ -28,7 +28,7 @@ let restricted = server spawn --name restricted --config {
 	authentication: { users: { providers: { insecure: true } } }
 }
 let client = server spawn --name client --config {
-	remotes: { default: { url: $restricted.url } }
+	remotes: { entries: { default: { url: $restricted.url } } }
 }
 let output = tg --url $client.url publish --no-builds $path | complete
 failure $output "anonymous publishing should require anonymous ownership"

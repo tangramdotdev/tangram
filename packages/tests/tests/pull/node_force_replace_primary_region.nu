@@ -12,7 +12,7 @@ let regions = [
 	{ name: 'secondary' },
 ]
 let common = {
-	checkouts: false,
+	checkout: { enabled: false },
 }
 let instance = instance --cloud --primary-region primary --regions $regions --config $common
 let remote_primary = server spawn --instance $instance --region primary --name remote-primary --url (instance region url $instance primary)

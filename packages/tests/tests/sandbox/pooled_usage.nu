@@ -5,7 +5,7 @@ if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux cgroup accounting'
 }
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { memory_sampling_interval: 0.01, sandbox_pool_size: 1 },
 }
 let watch = tg checkpoint watch runner.sandbox.pool.take | from json | get watch

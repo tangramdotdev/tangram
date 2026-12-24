@@ -3,17 +3,17 @@ use ../../util/test.nu *
 # A process pull reads the child list using permissions proven by sync control before the incoming sync finishes.
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	sync: { service: { request_ack_timeout: 120 } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let other_local = server spawn --name other-local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # Only the parent node is transferred, including its child IDs and cached flags.

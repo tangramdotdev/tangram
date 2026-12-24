@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A checkout that is reused after the cleaner decides to remove it and before the cleaner removes its files survives the removal.
 
 let server = server spawn --now 2026-01-01T00:00:00Z --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 	checkout: { ttt: 1 }
 	indexer: { cleaning: {} }
 	object: { ttl: 10, ttt: 0 }

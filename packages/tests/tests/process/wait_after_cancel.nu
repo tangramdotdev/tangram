@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Waiting on a cancelled process reports the cancellation as an error outcome.
 
-let local = server spawn --config { advanced: { checkpoints: true } }
+let local = server spawn --config { checkpoints: true }
 
 let path = artifact {
 	tangram.ts: 'export default async function () { while (true) { await tg.sleep(1); } }',

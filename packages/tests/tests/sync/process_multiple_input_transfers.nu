@@ -4,26 +4,26 @@ use ../../util/test.nu *
 let root_token = random chars
 let store = { object_max_batch: 1 }
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 	sync: { get: { store: { lmdb: $store, memory: $store, scylla: $store } } },
 }
 let runners = 1..4 | each {
 	let created = tg --url $remote.url --token $root_token runner create | from json
 	server spawn --config {
-		advanced: { checkpoints: true },
-		remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+		checkpoints: true,
+		remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 		roles: [api indexer runner],
 
-		scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
-		runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: 'default', token: $created.token.string },
+		scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
+		runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: 'default', token: $created.token.string },
 	}
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let path = artifact {
 	tangram.ts: '

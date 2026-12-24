@@ -210,7 +210,7 @@ impl Indexer {
 		>,
 	) -> tg::Result<()> {
 		let mut interval =
-			tokio::time::interval(self.server.config.object.queue_checkpoint_interval);
+			tokio::time::interval(self.server.config.indexer.queue_checkpoint_interval);
 		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		let mut periodic = true;
 		loop {

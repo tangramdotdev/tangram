@@ -8,7 +8,7 @@ let remote = server spawn --name remote --config {
 let alice = tg login --raw --name alice | from json
 let expected_usage = tg usage | from json
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url } },
+	remotes: { entries: { default: { url: $remote.url } } },
 }
 
 let login = tg login --raw --name alice | from json

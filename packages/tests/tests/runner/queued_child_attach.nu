@@ -9,20 +9,20 @@ let root_token = random chars
 
 # Give the runner one CPU so that the first child borrows it and the second waits in the scheduler.
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 }, durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	checkpoints: true,
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
-	runner: { cpus: 1, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, token: $created.token.string },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: default, token: $created.token.string },
 }
 
 for candidate in [false true] {

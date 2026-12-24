@@ -3,9 +3,9 @@ use ../../util/test.nu *
 # A queued sandbox connects after a runner becomes available.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
-	runner: { cpus: 1, overcommit: { cpu: 1 } },
+	checkpoints: true,
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
+	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 } },
 }
 
 let path = artifact {

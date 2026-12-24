@@ -7,25 +7,25 @@ let config = {
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, id: 'idx_0000000000000000000000000000', index_queue: { durable: true } },
 	roles: [api indexer scheduler],
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824, durable: true },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 }, durable: true },
 }
 let remote = server spawn --name remote --config $config
 let created = tg --url $remote.url --token $root_token runner create | from json
 
 let runner = server spawn --name runner --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 	remotes: {
-		default: {
-			token: $created.token.string
-			trusted: true,
-			url: $remote.url,
-		},
+		entries: {
+			default: {
+				token: $created.token.string
+				trusted: true,
+				url: $remote.url,
+			},
+		}
 	},
-	scheduler: { default_cpu: 1, default_memory: 1_073_741_824 },
+	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 } },
 	runner: {
-		cpus: 1,
+		capacity: { cpus: 1 },
 		overcommit: { cpu: 1 },
 		id: $created.data.id
 		remote: "default",
@@ -36,10 +36,12 @@ let runner = server spawn --name runner --config {
 
 let local = server spawn --name local --config {
 	remotes: {
-		default: {
-			token: $root_token
-			url: $remote.url,
-		},
+		entries: {
+			default: {
+				token: $root_token
+				url: $remote.url,
+			},
+		}
 	},
 }
 

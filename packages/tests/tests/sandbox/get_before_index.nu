@@ -2,12 +2,12 @@ use ../../util/test.nu *
 
 # A read of a sandbox whose runner has accepted it but has not connected returns the record that the scheduler wrote, once no holder answers.
 let local_owner = server spawn --name local-owner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	roles: [api indexer scheduler],
 }
 let created = tg --url $local_owner.url runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { trusted: true, url: $local_owner.url } },
+	remotes: { entries: { default: { trusted: true, url: $local_owner.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A tag put retries when a parent is created after authorization.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true }
+	checkpoints: true
 }
 let path = artifact 'data'
 let node = tg checkin $path | referent node

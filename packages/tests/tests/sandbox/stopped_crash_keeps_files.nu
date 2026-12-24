@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 for size in [0 1] {
 	let server = server spawn --config {
-		advanced: { checkpoints: true },
+		checkpoints: true,
 		runner: { sandbox_pool_size: $size },
 	}
 

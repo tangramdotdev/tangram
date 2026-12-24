@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Replacing a watched directory does not hang the next watched checkin when the file events overflow the watch's channel.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 	watch: {
 		channel_capacity: 16
 	}

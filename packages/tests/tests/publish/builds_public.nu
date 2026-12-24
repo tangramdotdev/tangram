@@ -11,7 +11,7 @@ let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 
 # Create a configuration for an anonymous client.

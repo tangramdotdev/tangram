@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # Concurrent requests share the server waiter and keep their own cutoffs.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true,
-	},
+	checkpoints: true,
 	indexer: {
 		request: { poll_interval: 0.01 },
 	},

@@ -38,7 +38,7 @@ impl Component {
 	) -> tg::Result<Option<Response>> {
 		let time_to_live = match time_to_live {
 			tg::remote::cache::TimeToLive::Default => {
-				Some(session.server.config.remote_cache.time_to_live)
+				Some(session.server.config.remotes.cache.time_to_live)
 			},
 			tg::remote::cache::TimeToLive::Duration(duration) => Some(duration),
 			tg::remote::cache::TimeToLive::Infinite => None,

@@ -6,14 +6,14 @@ let root_token = random chars
 
 # The remote authenticates users and schedules work but holds no runner role, so the build can only complete by way of the separate runner. The process stays running so its log remains live.
 let remote = server spawn --name remote --cloud --config {
-	advanced: { multi_server: true },
+	multi_server: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 }
 
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [indexer runner],
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
@@ -21,7 +21,7 @@ let runner = server spawn --name runner --config {
 let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # Alice starts a long-running process on the runner that logs a secret and then sleeps, so its log stays live.

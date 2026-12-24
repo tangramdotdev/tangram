@@ -6,7 +6,7 @@ let local_source = server spawn --cloud --name local-source --config { authentic
 let alice = tg --url $local_source.url login --raw --name alice --email source-user@example.com | from json
 let source_organization = tg --url $local_source.url --token $alice.token organization create source-organization | from json
 let remote_destination = server spawn --name remote-destination --config {
-	remotes: { default: { url: $local_source.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $local_source.url, token: $alice.token } } },
 }
 
 tg --url $remote_destination.url pull $alice.user.id $source_organization.id

@@ -29,7 +29,7 @@ failure (tg --url $remote.url --token $remote_bob.token wait $child | complete) 
 let local_root = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $local_root }, users: { providers: { insecure: true } } },
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let bob = tg --url $local.url login --raw --name bob | from json
 let carol = tg --url $local.url login --raw --name carol | from json

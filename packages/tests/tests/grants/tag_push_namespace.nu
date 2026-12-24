@@ -7,7 +7,7 @@ let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json
 
 let alice_local = server spawn --name alice-local --config {
-	remotes: { default: { url: $remote.url, token: $alice.token } },
+	remotes: { entries: { default: { url: $remote.url, token: $alice.token } } },
 }
 tg --url $alice_local.url pull $alice.user.id
 let alice_file = tg --url $alice_local.url put 'tg.file("alice")' | referent node
@@ -17,8 +17,10 @@ success (tg --url $remote.url --token $alice.token tag get alice/allowed | compl
 
 let bob_local = server spawn --name bob-local --config {
 	remotes: {
-		destination: { url: $remote.url, token: $bob.token },
-		source: { url: $remote.url, token: $alice.token },
+		entries: {
+			destination: { url: $remote.url, token: $bob.token },
+			source: { url: $remote.url, token: $alice.token },
+		}
 	},
 }
 tg --url $bob_local.url pull --remote=source $alice.user.id

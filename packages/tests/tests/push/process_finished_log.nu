@@ -4,7 +4,7 @@ use ../../util/test.nu *
 for mode in [--eager --lazy] {
 	for empty in [false true] {
 		let remote = server spawn --cloud --name remote
-		let local = server spawn --name local --config { advanced: { checkpoints: true } }
+		let local = server spawn --name local --config { checkpoints: true }
 		tg remote put default $remote.url
 		let log_watch = tg checkpoint watch runner.process.log.finish | from json | get watch
 		let output_watch = tg checkpoint watch runner.process.output.stored | from json | get watch

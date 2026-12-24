@@ -3,9 +3,7 @@ use ../../util/test.nu *
 # A watched checkin rejects a lockfile change made after it snapshots the watch.
 
 let local = server spawn --config {
-	advanced: {
-		checkpoints: true
-	}
+	checkpoints: true
 }
 
 let a_1_0_path = artifact {

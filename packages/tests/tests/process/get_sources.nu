@@ -4,7 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let local_owner = server spawn --name local-owner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -12,11 +12,11 @@ let local_owner = server spawn --name local-owner --config {
 }
 let created = tg --url $local_owner.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
-	remotes: { default: { token: $root_token, trusted: true, url: $local_owner.url } },
+	remotes: { entries: { default: { token: $root_token, trusted: true, url: $local_owner.url } } },
 	roles: [api indexer runner],
-	runner: { id: $created.data.id, remote: default, stdio_drained_ttl: 0, token: $created.token.string },
+	runner: { id: $created.data.id, remote: default, stdio: { drained_ttl: 0 }, token: $created.token.string },
 }
 let finish_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.finish | from json | get watch
 let retention_watch = tg --url $runner.url --token $root_token checkpoint watch runner.process.control.linger.finished | from json | get watch

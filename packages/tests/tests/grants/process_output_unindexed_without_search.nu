@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process must be able to pass the output of one child to another without a permission search when it waits for the first child after that child has finished and before the index has recorded what that child wrote.
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { process_state_ttl: 0 },
 	verification: { permissions: { initial: false, final: false } },
 	vfs: false,

@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Cancellation rechecks completion when runner control retires after the initial status check.
 
 let local = server spawn --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	runner: { process_state_ttl: 0 },
 }
 let finish_watch = tg checkpoint watch runner.process.finish | from json | get watch

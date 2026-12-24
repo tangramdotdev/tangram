@@ -5,7 +5,7 @@ skip_test --cloud
 # Pulling through a secondary region writes database nodes in the primary region while keeping
 # objects, processes, and sandboxes in the secondary region.
 
-let local_source = server spawn --name local-source --config { advanced: { checkpoints: true } }
+let local_source = server spawn --name local-source --config { checkpoints: true }
 let path = artifact {
 	tangram.ts: 'export default function () { return tg.file("regional output"); }'
 }
@@ -23,8 +23,8 @@ let regions = [
 	{ name: 'secondary' },
 ]
 let common = {
-	advanced: { checkpoints: true },
-	checkouts: false,
+	checkpoints: true,
+	checkout: { enabled: false },
 }
 let instance = instance --cloud --primary-region primary --regions $regions --config $common
 let remote_primary = server spawn --instance $instance --region primary --name remote-primary --url (instance region url $instance primary)

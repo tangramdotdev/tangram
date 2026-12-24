@@ -748,8 +748,8 @@ impl Component {
 			(None, None)
 		} else {
 			let config = &session.server.config.runner;
-			let buffer = Arc::new(tokio::sync::Semaphore::new(config.log_buffer_size));
-			let (sender, receiver) = tokio::sync::mpsc::channel(config.log_channel_capacity);
+			let buffer = Arc::new(tokio::sync::Semaphore::new(config.log.buffer_size));
+			let (sender, receiver) = tokio::sync::mpsc::channel(config.log.channel_capacity);
 			let sender = LogSender { buffer, sender };
 			(Some(sender), Some(receiver))
 		};
@@ -1787,7 +1787,7 @@ impl Component {
 		let clock = session.server.clock.clone();
 
 		// Stream the log chunks to the process's location once the process writes a chunk.
-		let capacity = session.server.config.runner.log_channel_capacity;
+		let capacity = session.server.config.runner.log.channel_capacity;
 		let (sender, mut chunks) = tokio::sync::mpsc::channel(capacity);
 		let write = async {
 			let first = chunks.recv().await.transpose()?;

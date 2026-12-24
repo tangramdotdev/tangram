@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A signal while tg run spawns a sandboxed process is forwarded once the spawn finishes, and tg run exits with the code of the process.
 
-let server = server spawn --config { advanced: { checkpoints: true } }
+let server = server spawn --config { checkpoints: true }
 let tangram = which tg | where type == external | get path | first
 
 # Hold the spawn while its sandbox is being enqueued.

@@ -17,7 +17,7 @@ success (timeout 30s cat $ready | complete) "the proxy should listen"
 let remote_west = server spawn --instance $instance --region west --name remote-west --directory (mktemp -d) --url (instance region url $instance west)
 let local_missing = server spawn --name local-missing
 let local = server spawn --name local --config {
-	remotes: { default: { url: $remote_west.url }, missing: { url: $local_missing.url } }
+	remotes: { entries: { default: { url: $remote_west.url }, missing: { url: $local_missing.url } } }
 }
 let path = artifact {
 	tangram.ts: '

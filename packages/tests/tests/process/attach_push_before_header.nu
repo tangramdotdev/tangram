@@ -6,7 +6,7 @@ let root_token = random chars
 
 # Spawn a scheduler with checkpoints enabled and no local runner.
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -16,7 +16,7 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Spawn a separate runner.
 let runner = server spawn --name runner --config {
-	remotes: { default: { token: $created.token.string, trusted: true, url: $remote.url } },
+	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: 'default', token: $created.token.string },
 }
@@ -24,7 +24,7 @@ let runner = server spawn --name runner --config {
 # Create a user and a local server that routes runs through the scheduler.
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { default: { token: $alice.token, url: $remote.url } },
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 
 # Store an executable command only on the local server.

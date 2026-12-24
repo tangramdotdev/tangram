@@ -9,8 +9,8 @@ let mounts = [/usr /lib /lib64 /bin] | where { path exists } | each {|path| [--m
 for backend in $backends {
 	for size in [0 1] {
 		let local = server spawn --root --config {
-			advanced: { checkpoints: true },
-			runner: { backend: { kind: $backend, max_filesystem_size: 33554432, storage_limits: true }, sandbox_pool_size: $size, storage: 536870912 },
+			checkpoints: true,
+			runner: { backend: { kind: $backend, max_filesystem_size: 33554432, storage_limits: true }, sandbox_pool_size: $size, capacity: { storage: 536870912 } },
 		}
 		for case in [
 			{ args: [], result: limited },

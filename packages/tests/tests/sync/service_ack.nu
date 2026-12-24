@@ -3,12 +3,12 @@ use ../../util/test.nu *
 # A read that waits on an incoming sync completes once the object arrives, even when its first sync service requests are lost.
 let root_token = random chars
 let remote = server spawn --name remote --config {
-	advanced: { checkpoints: true },
+	checkpoints: true,
 	authentication: { root: { token: $root_token } },
 	sync: { service: { request_ack_timeout: 0.1, retry: { backoff: 0.01, jitter: 0.01, max_delay: 0.1, max_retries: 10 } } },
 }
 let local = server spawn --name local --config {
-	remotes: { default: { token: $root_token, url: $remote.url } },
+	remotes: { entries: { default: { token: $root_token, url: $remote.url } } },
 }
 let blob = tg --url $local.url put 'tg.blob("hello")' | referent node
 let params = { node: $blob } | to json --raw

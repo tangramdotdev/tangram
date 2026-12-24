@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let local = server spawn
 server stop $local
 let manager = manager_not_running
-open $local.config_path | upsert manager $manager | save -f $local.config_path
+open $local.config_path | upsert server.manager $manager | save -f $local.config_path
 
 let supervisor = mktemp --directory
 track_supervisor $supervisor

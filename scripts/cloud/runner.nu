@@ -12,9 +12,11 @@ def main [
 	if not ($config_path | path exists) {
 		let created = ^$tangram --config $config_path --url http://127.0.0.1:8476 runner create | from json
 		{
-			advanced: { disable_version_check: true },
+			version_check: { enabled: false },
 			remotes: {
-				default: { token: $created.token.string, url: 'http://127.0.0.1:8476' },
+				entries: {
+					default: { token: $created.token.string, url: 'http://127.0.0.1:8476' },
+				}
 			},
 			runner: {
 				id: $created.data.id,
