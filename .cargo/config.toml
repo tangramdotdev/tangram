@@ -6,6 +6,7 @@ SOURCE_DATE_EPOCH = "946684800"
 [profile.dev]
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
+trim-paths = "object"
 
 [profile.dev.package."*"]
 debug = false
@@ -19,6 +20,7 @@ debug = true
 
 [profile.release]
 strip = true
+trim-paths = "object"
 
 [profile.fast]
 inherits = "release"
