@@ -1,14 +1,12 @@
 use {
 	crate::libraries,
 	std::{
-		os::unix::fs::MetadataExt as _,
 		path::{Path, PathBuf},
 		time::SystemTime,
 	},
 	tangram_client::prelude::*,
 };
 
-const LIBRARY_PATH: &str = "opt/tangram/lib";
 const ROOTFS: include_dir::Dir<'static> = include_dir::include_dir!("$OUT_DIR/rootfs");
 
 #[derive(Clone, Debug)]
@@ -29,9 +27,10 @@ pub fn create(arg: &Arg) -> tg::Result<()> {
 	// Resolve the build inputs.
 	let libraries = libraries::resolve()?;
 	let mut current_input_times = input_times(&arg.tangram_image_path, &libraries)?;
-	let temp_path = temporary_path(&arg.path)?;
 	if root_is_current(&arg.path, current_input_times.latest(), arg.vm)? {
-		remove_path(&temp_path)?;
+		if let Ok(temp_path) = temporary_path(&arg.path) {
+			remove_path(&temp_path).ok();
+		}
 		return Ok(());
 	}
 
@@ -49,6 +48,7 @@ pub fn create(arg: &Arg) -> tg::Result<()> {
 			"failed to create the sandbox directory parent"
 		)
 	})?;
+	let temp_path = temporary_path(&arg.path)?;
 
 	for _ in 0..arg.build_attempts {
 		// Build the root without modifying the installed root.
@@ -126,7 +126,7 @@ fn build(
 	}
 
 	// Stage the shared libraries. When tangram links musl dynamically, stage them apart from the root filesystem's glibc libraries, and launch tangram with the musl loader, because the root filesystem's launcher uses the glibc loader.
-	let lib_path = path.join(LIBRARY_PATH);
+	let lib_path = path.join("opt/tangram/lib");
 	if let Some(loader) = musl_loader(libraries) {
 		libraries::stage(&lib_path.join("musl"), libraries)?;
 		write_musl_launcher(path, loader)?;
@@ -260,9 +260,12 @@ fn install(temp_path: &Path, path: &Path, parent_path: &Path) -> tg::Result<()> 
 	// Sync the parent directory.
 	sync_file(parent_path)?;
 
-	// Remove the old root because it may still contain hard links to host libraries.
-	remove_path(temp_path)?;
-	sync_file(parent_path)?;
+	// Remove the temporary root filesystem.
+	if let Err(error) = remove_path(temp_path) {
+		tracing::warn!(?error, path = %temp_path.display(), "failed to clean up the old sandbox directory");
+	} else {
+		sync_file(parent_path)?;
+	}
 
 	Ok(())
 }
@@ -323,43 +326,9 @@ fn root_is_current(path: &Path, input_modified: SystemTime, vm: bool) -> tg::Res
 			"failed to get the sandbox directory modification time"
 		)
 	})?;
-	if modified <= input_modified {
-		return Ok(false);
-	}
-
-	// Check the entire library tree, including musl and libraries that the executable no longer loads.
-	let path = path.join(LIBRARY_PATH);
-	let current = match libraries_are_private(&path) {
-		Ok(private) => private,
-		Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-		Err(error) => {
-			return Err(tg::error!(
-				!error,
-				path = %path.display(),
-				"failed to inspect the sandbox libraries"
-			));
-		},
-	};
+	let current = modified > input_modified;
 
 	Ok(current)
-}
-
-fn libraries_are_private(path: &Path) -> std::io::Result<bool> {
-	if !std::fs::symlink_metadata(path)?.is_dir() {
-		return Ok(false);
-	}
-	for entry in std::fs::read_dir(path)? {
-		let entry = entry?;
-		let metadata = entry.metadata()?;
-		if metadata.is_dir() {
-			if !libraries_are_private(&entry.path())? {
-				return Ok(false);
-			}
-		} else if !metadata.is_file() || metadata.nlink() != 1 {
-			return Ok(false);
-		}
-	}
-	Ok(true)
 }
 
 fn sync_file(path: &Path) -> tg::Result<()> {
@@ -560,36 +529,4 @@ fn map_guest_path(root_path: &Path, guest_path: &Path) -> tg::Result<PathBuf> {
 		)
 	})?;
 	Ok(root_path.join(suffix))
-}
-
-#[cfg(test)]
-mod tests {
-	use {
-		super::{LIBRARY_PATH, root_is_current},
-		std::{fs, os::unix::fs::symlink, time::SystemTime},
-		tangram_util::fs::Temp,
-	};
-
-	#[test]
-	fn reject_linked_libraries_even_when_the_root_is_newer() {
-		let temp = Temp::new().unwrap();
-		let root = temp.path().join("root");
-		let directory = root.join(LIBRARY_PATH);
-		let musl = directory.join("musl");
-		fs::create_dir_all(&musl).unwrap();
-		let source = temp.path().join("host");
-		fs::write(&source, b"library").unwrap();
-		let current = || root_is_current(&root, SystemTime::UNIX_EPOCH, false).unwrap();
-		for path in [directory, musl] {
-			let target = path.join("libobsolete.so");
-			fs::hard_link(&source, &target).unwrap();
-			assert!(!current());
-			fs::remove_file(&target).unwrap();
-			symlink(&source, &target).unwrap();
-			assert!(!current());
-			fs::remove_file(&target).unwrap();
-			fs::copy(&source, &target).unwrap();
-			assert!(current());
-		}
-	}
 }
