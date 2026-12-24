@@ -240,9 +240,6 @@ impl<T> State<T> {
 			writeln!(self.tty, "{line}").unwrap();
 		}
 
-		// Flush the tty.
-		self.tty.flush().unwrap();
-
 		// Set the lines.
 		self.lines.replace(self.indicators.len().to_u16().unwrap());
 	}

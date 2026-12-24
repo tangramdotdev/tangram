@@ -1,6 +1,6 @@
 use {
 	crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
-	std::io::{IsTerminal as _, Read as _, Write as _},
+	std::io::{IsTerminal as _, Read as _},
 	tangram_client::prelude::*,
 };
 
@@ -34,9 +34,6 @@ fn read_blocking() -> tg::Result<String> {
 
 	// Prompt for the value in raw mode, which disables echo and delivers an interrupt as a key, so that the terminal is always restored.
 	eprint!("Value: ");
-	std::io::stderr()
-		.flush()
-		.map_err(|error| tg::error!(!error, "failed to flush stderr"))?;
 	let guard = RawModeGuard::new()?;
 	let result = read_line();
 	drop(guard);

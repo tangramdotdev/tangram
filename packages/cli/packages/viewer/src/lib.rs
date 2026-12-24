@@ -253,8 +253,6 @@ impl Viewer {
 				.map_err(|error| tg::error!(!error, "failed to clone the terminal"))?;
 			ct::queue!(tty, ct::cursor::Hide)
 				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-			tty.flush()
-				.map_err(|error| tg::error!(!error, "failed to flush the terminal"))?;
 			Some(guard)
 		} else {
 			None
@@ -319,8 +317,6 @@ impl Viewer {
 				ct::cursor::Show,
 			)
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-			tty.flush()
-				.map_err(|error| tg::error!(!error, "failed to flush the terminal"))?;
 		}
 
 		// Show the cursor before printing the final tree.
@@ -843,7 +839,6 @@ fn yank(contents: &str) {
 	};
 	let encoded = data_encoding::BASE64.encode(contents.as_bytes());
 	write!(tty, "\x1B]52;c;{encoded}\x07").ok();
-	tty.flush().ok();
 }
 
 fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Result<()> {

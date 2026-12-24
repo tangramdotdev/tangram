@@ -23,9 +23,6 @@ pub fn write_message(message: &str) -> tg::Result<()> {
 	let mut stderr = std::io::stderr().lock();
 	writeln!(stderr, "{message}")
 		.map_err(|error| tg::error!(!error, "failed to write a progress message"))?;
-	stderr
-		.flush()
-		.map_err(|error| tg::error!(!error, "failed to flush a progress message"))?;
 
 	Ok(())
 }
@@ -100,9 +97,6 @@ fn clear_indicator() -> tg::Result<()> {
 		ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
 	)
 	.map_err(|error| tg::error!(!error, "failed to clear a progress indicator"))?;
-	stderr
-		.flush()
-		.map_err(|error| tg::error!(!error, "failed to flush a progress indicator"))?;
 
 	Ok(())
 }
@@ -144,9 +138,6 @@ fn write_indicator(
 	}
 	writeln!(stderr, "{line}")
 		.map_err(|error| tg::error!(!error, "failed to write a progress indicator"))?;
-	stderr
-		.flush()
-		.map_err(|error| tg::error!(!error, "failed to flush a progress indicator"))?;
 
 	Ok(())
 }

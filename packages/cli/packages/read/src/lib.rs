@@ -1,7 +1,4 @@
-use {
-	std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*,
-	tokio::io::AsyncWriteExt as _, usage_rs as usage,
-};
+use {std::pin::pin, tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
 /// Read files and blobs.
 #[derive(Clone, Debug, usage::Args)]
@@ -94,12 +91,5 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write the blob to stdout"))?;
 	}
-
-	// Flush.
-	stdout
-		.flush()
-		.await
-		.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
-
 	Ok(())
 }
