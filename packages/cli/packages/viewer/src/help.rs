@@ -44,7 +44,12 @@ impl Help {
 			("Enter", "Push selection as root"),
 			("⌫ / Delete", "Pop root"),
 			("t", "Toggle processes and graph"),
+			("F", "Show or hide successful processes in the process tree"),
 			("f", "Next failure in the expanded tree"),
+			(
+				"u / U",
+				"Next or previous unfinished process in the expanded tree",
+			),
 			("y", "Copy selection"),
 			("", "Data"),
 			("h j k l", "Scroll horizontally or vertically"),

@@ -5,7 +5,7 @@ use {
 		log::Log,
 		panes::{Pane, Panes},
 		search::Search,
-		tree::{Inline, Tree},
+		tree::{Find, Inline, Tree},
 	},
 	anstream::println,
 	crossterm::{
@@ -490,6 +490,10 @@ impl Viewer {
 				if self.tree.process_root() || self.tree.process_selected() {
 					hint("t", "tree");
 				}
+				if self.tree.process_tree() {
+					hint("F", self.tree.successes_hint());
+					hint("u/U", "unfinished");
+				}
 				hint("↵", "push");
 				hint("⌫", "pop");
 			},
@@ -541,7 +545,7 @@ impl Viewer {
 			Pane::Tree => {
 				self.tree.search = search;
 				if self.tree.search.is_some() {
-					self.tree.find(false, false);
+					self.tree.find(Find::Search { backwards: false });
 				}
 			},
 		}
@@ -560,7 +564,7 @@ impl Viewer {
 				}
 			},
 			Pane::Tree => {
-				self.tree.find(backwards, false);
+				self.tree.find(Find::Search { backwards });
 			},
 		}
 	}
@@ -612,10 +616,22 @@ impl Viewer {
 				Key::Char('n' | 'N') if self.search_status().is_some() => {
 					self.find(code == Key::Char('N'));
 				},
+				Key::Char('F') if self.tree.process_tree() => {
+					self.panes.show_tree();
+					self.tree.toggle_successes();
+				},
 				Key::Char('f') => {
 					self.panes.show_tree();
-					if !self.tree.find(false, true) {
+					if !self.tree.find(Find::Failure) {
 						self.message = " No failed process in the expanded tree".into();
+					}
+				},
+				Key::Char('u' | 'U') => {
+					self.panes.show_tree();
+					if !self.tree.find(Find::Unfinished {
+						backwards: code == Key::Char('U'),
+					}) {
+						self.message = " No unfinished process in the expanded tree".into();
 					}
 				},
 				Key::Char('t') => {

@@ -30,6 +30,7 @@ type NodeUpdateReceiver = std::sync::mpsc::Receiver<Box<dyn FnOnce(Rc<RefCell<No
 
 pub struct Tree {
 	client: tg::Client,
+	collapse_process_children: bool,
 	counter: UpdateCounter,
 	num_rendered_columns: usize,
 	pending: Vec<tg::process::Id>,
@@ -40,6 +41,13 @@ pub struct Tree {
 	selected: Rc<RefCell<Node>>,
 	selection_changed: bool,
 	visible: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Find {
+	Failure,
+	Search { backwards: bool },
+	Unfinished { backwards: bool },
 }
 
 pub(super) enum Selection {
@@ -340,19 +348,27 @@ impl Node {
 		self.item.is_none() && self.title.is_empty()
 	}
 
-	fn hidden(&self) -> bool {
+	fn hidden(&self, collapse_process_children: bool) -> bool {
 		if self.empty_group() {
 			return true;
 		}
-		self.options.collapse_process_children
+		let collapse = if self.options.graph {
+			self.options.collapse_process_children
+		} else {
+			collapse_process_children
+		};
+		collapse
 			&& matches!(self.indicator, Some(Indicator::Succeeded))
 			&& self.children.iter().all(|child| {
 				let child = child.borrow();
 				if child.is_process() {
-					child.hidden()
+					child.hidden(collapse_process_children)
 				} else {
 					child.item.is_some()
-						|| child.children.iter().all(|child| child.borrow().hidden())
+						|| child
+							.children
+							.iter()
+							.all(|child| child.borrow().hidden(collapse_process_children))
 				}
 			})
 	}
@@ -2422,7 +2438,7 @@ impl Tree {
 		}
 	}
 
-	fn is_last_child(node: &Rc<RefCell<Node>>) -> bool {
+	fn is_last_child(&self, node: &Rc<RefCell<Node>>) -> bool {
 		let Some(parent) = node
 			.borrow()
 			.parent
@@ -2436,7 +2452,7 @@ impl Tree {
 			.children
 			.iter()
 			.rev()
-			.find(|child| !child.borrow().hidden())
+			.find(|child| !child.borrow().hidden(self.collapse_process_children))
 			.is_none_or(|child| Rc::ptr_eq(child, node))
 	}
 
@@ -2513,6 +2529,7 @@ impl Tree {
 	pub fn new(client: &tg::Client, item: tg::Named<Item>, options: Options) -> Self {
 		let mut options = options;
 		options.graph |= !matches!(item.node, Item::Process(_));
+		let collapse_process_children = options.collapse_process_children;
 		let root = Self::root(item, options);
 		let counter = root.borrow().counter.clone();
 		let roots = vec![Root {
@@ -2522,6 +2539,7 @@ impl Tree {
 		}];
 		Self {
 			client: client.clone(),
+			collapse_process_children,
 			counter,
 			num_rendered_columns: 0,
 			pending: Vec::new(),
@@ -2643,7 +2661,7 @@ impl Tree {
 						.children
 						.iter()
 						.rev()
-						.filter(|child| !child.borrow().hidden())
+						.filter(|child| !child.borrow().hidden(self.collapse_process_children))
 						.cloned(),
 				);
 			}
@@ -2685,6 +2703,8 @@ impl Tree {
 		let root = self.roots.last().unwrap();
 		let title = if root.node.borrow().options.graph {
 			"Tree (graph)"
+		} else if self.collapse_process_children {
+			"Tree (successes hidden)"
 		} else {
 			"Tree (processes)"
 		};
@@ -2703,6 +2723,30 @@ impl Tree {
 			.collect::<Vec<_>>();
 		let path = breadcrumb(&names, width - title.width() - 1);
 		format!("{title} {path}")
+	}
+
+	pub(super) fn process_tree(&self) -> bool {
+		!self.roots.last().unwrap().node.borrow().options.graph
+	}
+
+	pub(super) fn successes_hint(&self) -> &'static str {
+		if self.collapse_process_children {
+			"show succeeded"
+		} else {
+			"hide succeeded"
+		}
+	}
+
+	pub(super) fn toggle_successes(&mut self) {
+		self.collapse_process_children = !self.collapse_process_children;
+		self.reconcile_selection();
+		if let Some(index) = self
+			.nodes()
+			.iter()
+			.position(|node| Rc::ptr_eq(node, &self.selected))
+		{
+			self.clamp_scroll(index);
+		}
 	}
 
 	pub fn toggle(&mut self) {
@@ -2761,6 +2805,10 @@ impl Tree {
 				.find(|child| child.borrow().process_id().as_ref() == Some(&id))
 				.cloned();
 			let Some(child) = child else { return };
+			if child.borrow().hidden(self.collapse_process_children) {
+				self.pending.clear();
+				return;
+			}
 			self.pending.pop();
 			self.select(child);
 			if self.pending.is_empty()
@@ -2774,7 +2822,7 @@ impl Tree {
 		}
 	}
 
-	pub fn find(&mut self, backwards: bool, failure: bool) -> bool {
+	pub(super) fn find(&mut self, find: Find) -> bool {
 		self.pending.clear();
 		let nodes = self.nodes();
 		let start = nodes
@@ -2786,22 +2834,30 @@ impl Tree {
 			.enumerate()
 			.filter_map(|(index, node)| {
 				let node = node.borrow();
-				let matches = if failure {
-					matches!(node.indicator, Some(Indicator::Failed))
-				} else {
-					node.matches(self.search.as_ref()?)
+				let matches = match find {
+					Find::Failure => matches!(node.indicator, Some(Indicator::Failed)),
+					Find::Search { .. } => node.matches(self.search.as_ref()?),
+					Find::Unfinished { .. } => matches!(
+						node.status,
+						Some(tg::process::Status::Queued | tg::process::Status::Started)
+					),
 				};
 				matches.then_some(index)
 			})
 			.collect::<Vec<_>>();
 		let current = if hits.is_empty() {
 			0
-		} else if backwards {
+		} else if matches!(
+			find,
+			Find::Search { backwards: true } | Find::Unfinished { backwards: true }
+		) {
 			(hits.partition_point(|index| *index < start) + hits.len() - 1) % hits.len()
 		} else {
 			hits.partition_point(|index| *index <= start) % hits.len()
 		};
-		if !failure && let Some(search) = &mut self.search {
+		if matches!(find, Find::Search { .. })
+			&& let Some(search) = &mut self.search
+		{
 			search.current = current;
 			search.total = hits.len();
 		}
@@ -2923,12 +2979,12 @@ impl Tree {
 				.skip_while(|ancestor| !Rc::ptr_eq(ancestor, &self.roots.last().unwrap().node))
 				.skip(1)
 			{
-				let is_last_child = Self::is_last_child(ancestor);
+				let is_last_child = self.is_last_child(ancestor);
 				let string = if is_last_child { "  " } else { "│ " };
 				prefix.push_str(string);
 			}
 			if !Rc::ptr_eq(&node, &self.roots.last().unwrap().node) {
-				let is_last_child = Self::is_last_child(&node);
+				let is_last_child = self.is_last_child(&node);
 				let string = if is_last_child { "└─" } else { "├─" };
 				prefix.push_str(string);
 			}
@@ -3112,7 +3168,7 @@ impl Tree {
 			let Some(parent) = node.borrow().parent.as_ref().and_then(Weak::upgrade) else {
 				return false;
 			};
-			if node.borrow().hidden()
+			if node.borrow().hidden(self.collapse_process_children)
 				|| matches!(parent.borrow().expanded, Some(false))
 				|| !parent
 					.borrow()
@@ -3579,7 +3635,7 @@ fn subtree_to_value(subtree: &tg::object::metadata::Subtree) -> tg::Value {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Display, Indicator, Inline, Tree, extend_process_log_line},
+		super::{Display, Find, Indicator, Inline, Tree, extend_process_log_line},
 		ratatui::prelude::*,
 		tangram_client::prelude::*,
 	};
@@ -3833,6 +3889,99 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn unfinished_processes_wrap_and_skip_finished_and_unknown_rows() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = || {
+			let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+			tg::Named::with_node(super::Item::Process(process))
+		};
+		let mut tree = Tree::new(&client, process(), super::Options::default());
+		tree.set_visibility(true, false);
+		let root = tree.selected.clone();
+		for status in [
+			Some(tg::process::Status::Queued),
+			Some(tg::process::Status::Finished),
+			None,
+			Some(tg::process::Status::Started),
+			Some(tg::process::Status::Queued),
+		] {
+			let child = Tree::create_node(&client, &root, None, Some(process()));
+			child.borrow_mut().status = status;
+			root.borrow_mut().children.push(child);
+		}
+
+		// Cycle through the unfinished processes in both directions.
+		for (backwards, index) in [
+			(false, 0),
+			(false, 3),
+			(false, 4),
+			(false, 0),
+			(true, 4),
+			(true, 3),
+			(true, 0),
+		] {
+			assert!(tree.find(Find::Unfinished { backwards }));
+			assert!(std::rc::Rc::ptr_eq(
+				&tree.selected,
+				&root.borrow().children[index]
+			));
+		}
+
+		// Keep the selection when no unfinished process remains.
+		for child in &root.borrow().children {
+			child.borrow_mut().set_status(tg::process::Status::Finished);
+		}
+		assert!(!tree.find(Find::Unfinished { backwards: true }));
+		assert!(std::rc::Rc::ptr_eq(
+			&tree.selected,
+			&root.borrow().children[0]
+		));
+	}
+
+	#[tokio::test]
+	async fn toggling_successes_preserves_active_and_failed_paths() {
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = || {
+			let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+			tg::Named::with_node(super::Item::Process(process))
+		};
+		let mut tree = Tree::new(&client, process(), super::Options::default());
+		tree.set_visibility(true, false);
+		let root = tree.selected.clone();
+		let parent = Tree::create_node(&client, &root, None, Some(process()));
+		root.borrow_mut().children.push(parent.clone());
+		parent.borrow_mut().expand(&client);
+		let child = Tree::create_node(&client, &parent, None, Some(process()));
+		parent.borrow_mut().children.push(child.clone());
+		parent.borrow_mut().indicator = Some(Indicator::Succeeded);
+		child.borrow_mut().indicator = Some(Indicator::Started);
+		tree.select(child.clone());
+
+		// Keep the path to the active child.
+		tree.toggle_successes();
+		assert_eq!(tree.nodes().len(), 3);
+		assert!(std::rc::Rc::ptr_eq(&tree.selected, &child));
+
+		// Move the selection to the root when the branch succeeds.
+		child.borrow_mut().indicator = Some(Indicator::Succeeded);
+		tree.reconcile_selection();
+		assert_eq!(tree.nodes().len(), 1);
+		assert!(std::rc::Rc::ptr_eq(&tree.selected, &root));
+		tree.toggle_successes();
+		assert_eq!(tree.nodes().len(), 3);
+
+		// Keep failures reachable with the filter enabled.
+		child.borrow_mut().indicator = Some(Indicator::Failed);
+		tree.toggle_successes();
+		assert!(tree.find(Find::Failure));
+		assert!(std::rc::Rc::ptr_eq(&tree.selected, &child));
+	}
+
+	#[tokio::test]
 	async fn modes_preserve_selection_and_independent_expansion() {
 		let local = tokio::task::LocalSet::new();
 		let _guard = local.enter();
@@ -3864,7 +4013,7 @@ mod tests {
 		let child = Tree::create_node(&client, &root, None, Some(item.clone()));
 		root.borrow_mut().children.push(child);
 		tree.search = super::Search::new("compile".into());
-		assert!(tree.find(false, false));
+		assert!(tree.find(Find::Search { backwards: false }));
 		tree.expand();
 		let selected = tree.selected.clone();
 		tree.toggle();
