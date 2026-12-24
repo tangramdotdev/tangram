@@ -1808,7 +1808,7 @@ impl Default for ScyllaCache {
 			addr: String::new(),
 			capacity: None,
 			connections: None,
-			get_by_positions_batch_size: 128,
+			get_by_positions_batch_size: 100,
 			keepalive: true,
 			keyspace: String::new(),
 			object_concurrency: 64,
