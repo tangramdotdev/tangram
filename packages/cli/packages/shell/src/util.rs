@@ -1,8 +1,11 @@
 use {
+	crate::stack::{Change, Environment, KEY, State},
 	futures::FutureExt as _,
 	std::{
-		collections::{BTreeMap, BTreeSet},
+		collections::BTreeMap,
 		fmt::Write as _,
+		io::Write as _,
+		os::unix::fs::OpenOptionsExt as _,
 		path::{Path, PathBuf},
 		process::Stdio,
 	},
@@ -10,57 +13,7 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct State {
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub current: BTreeMap<String, Option<String>>,
-
-	#[serde(default)]
-	pub directory: bool,
-
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub previous: BTreeMap<String, Option<String>>,
-
-	pub reference: tg::Reference,
-}
-
-#[derive(Clone, Debug)]
-pub enum Mutation {
-	Set { key: String, value: String },
-	Unset { key: String },
-}
-
-#[derive(Clone, Debug)]
-pub struct DeactivateShellOutput {
-	pub mutations: Vec<Mutation>,
-	pub preserved: Vec<String>,
-	pub reference: tg::Reference,
-}
-
-pub(super) fn get_shell_directory(
-	cli: &Cli,
-	path: &Path,
-) -> Option<(PathBuf, tangram_cli_core::config::ShellDirectory)> {
-	let directories = cli
-		.config
-		.as_ref()
-		.and_then(|config| config.shell.as_ref())
-		.and_then(|shell| shell.directories.as_ref())?;
-	let mut directories = directories
-		.iter()
-		.map(|(directory, value)| (PathBuf::from(directory), value))
-		.collect::<Vec<_>>();
-	directories.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-	let (directory, value) = directories
-		.into_iter()
-		.rev()
-		.find(|(directory, _)| path.starts_with(directory))?;
-	let directory = (directory, value.clone());
-
-	Some(directory)
-}
-
-pub(super) fn shell_state_path() -> tg::Result<PathBuf> {
+pub(super) fn state_path() -> tg::Result<PathBuf> {
 	let path = std::env::var_os("XDG_STATE_HOME")
 		.map(PathBuf::from)
 		.or_else(|| {
@@ -68,7 +21,7 @@ pub(super) fn shell_state_path() -> tg::Result<PathBuf> {
 			Some(path)
 		})
 		.ok_or_else(|| tg::error!("failed to get the home directory, set XDG_STATE_HOME"))?
-		.join("tangram/shell/state");
+		.join("tangram/environment/state");
 	std::fs::create_dir_all(&path)
 		.map_err(|error| tg::error!(!error, "failed to create the state directory"))?;
 	let bytes = rand::random::<[u8; 10]>();
@@ -78,7 +31,7 @@ pub(super) fn shell_state_path() -> tg::Result<PathBuf> {
 	Ok(path)
 }
 
-pub(super) fn load_shell_state(path: impl AsRef<Path>) -> tg::Result<Option<State>> {
+pub(super) fn load_state(path: impl AsRef<Path>) -> tg::Result<Option<State>> {
 	let path = path.as_ref();
 	let state = match std::fs::read_to_string(path) {
 		Ok(state) => state,
@@ -89,193 +42,76 @@ pub(super) fn load_shell_state(path: impl AsRef<Path>) -> tg::Result<Option<Stat
 			return Err(tg::error!(
 				!error,
 				path = %path.display(),
-				"failed to read the shell state file"
+				"failed to read the environment state file"
 			));
 		},
 	};
 	let state = serde_json::from_str(&state).map_err(
-		|error| tg::error!(!error, path = %path.display(), "failed to deserialize the shell state"),
+		|error| tg::error!(!error, path = %path.display(), "failed to deserialize the environment state"),
 	)?;
 	Ok(Some(state))
 }
 
-pub(super) fn write_shell_state(path: &Path, state: &State) -> tg::Result<()> {
+pub(super) fn write_state(path: &Path, state: &State) -> tg::Result<()> {
 	let json = serde_json::to_vec_pretty(state)
-		.map_err(|error| tg::error!(!error, "failed to serialize the shell state"))?;
+		.map_err(|error| tg::error!(!error, "failed to serialize the environment state"))?;
 	let temporary = path.with_extension("json.tmp");
-	std::fs::write(&temporary, json)
-		.map_err(|error| tg::error!(!error, "failed to write the shell state file"))?;
+	std::fs::OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.mode(0o600)
+		.open(&temporary)
+		.and_then(|mut file| file.write_all(&json))
+		.map_err(|error| tg::error!(!error, "failed to write the environment state file"))?;
 	std::fs::rename(&temporary, path)
-		.map_err(|error| tg::error!(!error, "failed to commit the shell state file"))?;
+		.map_err(|error| tg::error!(!error, "failed to commit the environment state file"))?;
 	Ok(())
 }
 
-pub(super) fn deactivate_shell() -> tg::Result<Option<DeactivateShellOutput>> {
-	let shell_state_path = std::env::var("TANGRAM_SHELL_STATE").ok();
-	let Some(path) = shell_state_path.as_deref() else {
-		return Ok(None);
-	};
-	let Some(state) = load_shell_state(path)? else {
-		return Ok(None);
-	};
-	let current = std::env::vars().collect::<BTreeMap<_, _>>();
-	let mut mutations = Vec::new();
-	let mut preserved = Vec::new();
-	for (key, state_current) in &state.current {
-		let current = current.get(key.as_str()).cloned();
-		if current != *state_current {
-			preserved.push(key.clone());
-			continue;
-		}
-		let previous = state.previous.get(key.as_str()).cloned().flatten();
-		if current == previous {
-			continue;
-		}
-		match previous {
-			Some(value) => {
-				mutations.push(Mutation::Set {
-					key: key.clone(),
-					value,
-				});
-			},
-			None => {
-				mutations.push(Mutation::Unset { key: key.clone() });
-			},
-		}
-	}
-	let deactivate = DeactivateShellOutput {
-		mutations,
-		preserved,
-		reference: state.reference,
-	};
-	Ok(Some(deactivate))
-}
-
-pub(super) fn print_shell_preserved_variable_messages(keys: &[String]) {
-	if keys.is_empty() {
-		return;
-	}
-	Cli::print_warning_message(&format!(
-		"preserved environment variables: {}.",
-		keys.join(", ")
-	));
-}
-
-pub(super) fn create_shell_mutations(
-	current: &BTreeMap<String, String>,
-	target: &BTreeMap<String, String>,
-) -> (
-	Vec<Mutation>,
-	BTreeMap<String, Option<String>>,
-	BTreeMap<String, Option<String>>,
-) {
-	let keys = current
+pub(super) fn changes(current: &Environment, target: &Environment) -> BTreeMap<String, Change> {
+	let mut changes = BTreeMap::new();
+	for key in current
 		.keys()
-		.chain(target.keys())
-		.cloned()
-		.collect::<BTreeSet<_>>();
-	let mut mutations = Vec::new();
-	let mut previous = BTreeMap::new();
-	let mut next = BTreeMap::new();
-	for key in keys {
-		if ignored(&key) {
+		.chain(target.keys().filter(|key| !current.contains_key(*key)))
+	{
+		let previous = current.get(key);
+		let next = target.get(key);
+		if previous == next || ignored(key) {
 			continue;
 		}
-		let key_previous = current.get(&key).cloned();
-		let key_current = target.get(&key).cloned();
-		if key_previous == key_current {
-			continue;
-		}
-		match key_current.clone() {
-			Some(value) => {
-				mutations.push(Mutation::Set {
-					key: key.clone(),
-					value,
-				});
-			},
-			None => {
-				mutations.push(Mutation::Unset { key: key.clone() });
-			},
-		}
-		previous.insert(key.clone(), key_previous);
-		next.insert(key, key_current);
+		let change = Change {
+			current: next.cloned(),
+			previous: previous.cloned(),
+		};
+		changes.insert(key.clone(), change);
 	}
-	(mutations, previous, next)
+	changes
 }
 
-pub(super) fn create_shell_code(shell: super::Kind, mutations: &[Mutation]) -> String {
+pub(super) fn create_shell_code(shell: super::Kind, changes: &BTreeMap<String, Change>) -> String {
 	let mut output = String::new();
-	for mutation in mutations {
-		match mutation {
-			Mutation::Set { key, value } => {
-				let value = quote(shell, value);
-				match shell {
-					super::Kind::Bash | super::Kind::Zsh => {
-						writeln!(output, "export {key}={value}").unwrap();
-					},
-					super::Kind::Fish => {
-						writeln!(output, "set -gx {key} {value}").unwrap();
-					},
-					super::Kind::Nu => {
-						writeln!(output, "load-env {{ {key}: {value} }}").unwrap();
-					},
-				}
-			},
-			Mutation::Unset { key } => match shell {
+	for (key, change) in changes {
+		if let Some(value) = &change.current {
+			let value = quote(shell, value);
+			match shell {
 				super::Kind::Bash | super::Kind::Zsh => {
-					writeln!(output, "unset {key}").unwrap();
+					writeln!(output, "export {key}={value}").unwrap();
 				},
-				super::Kind::Fish => {
-					writeln!(output, "set -e {key}").unwrap();
-				},
-				super::Kind::Nu => {
-					writeln!(output, "hide-env {key}").unwrap();
-				},
-			},
+				super::Kind::Fish => writeln!(output, "set -gx {key} {value}").unwrap(),
+				super::Kind::Nu => writeln!(output, "load-env {{ {key}: {value} }}").unwrap(),
+			}
+		} else {
+			match shell {
+				super::Kind::Bash | super::Kind::Zsh => writeln!(output, "unset {key}").unwrap(),
+				super::Kind::Fish => writeln!(output, "set -e {key}").unwrap(),
+				super::Kind::Nu => writeln!(output, "hide-env {key}").unwrap(),
+			}
 		}
 	}
 	output
 }
 
-pub(super) fn create_shell_state_code(shell: super::Kind, path: Option<&Path>) -> String {
-	match path {
-		Some(path) => {
-			let path = path.to_str().unwrap();
-			let path = quote(shell, path);
-			match shell {
-				super::Kind::Bash | super::Kind::Zsh => {
-					format!("export TANGRAM_SHELL_STATE={path}\n")
-				},
-				super::Kind::Fish => {
-					format!("set -gx TANGRAM_SHELL_STATE {path}\n")
-				},
-				super::Kind::Nu => {
-					format!("load-env {{ TANGRAM_SHELL_STATE: {path} }}\n")
-				},
-			}
-		},
-		None => match shell {
-			super::Kind::Bash | super::Kind::Zsh => "unset TANGRAM_SHELL_STATE\n".to_owned(),
-			super::Kind::Fish => "set -e TANGRAM_SHELL_STATE\n".to_owned(),
-			super::Kind::Nu => "hide-env TANGRAM_SHELL_STATE\n".to_owned(),
-		},
-	}
-}
-
-pub(super) fn apply_shell_mutations(env: &mut BTreeMap<String, String>, mutations: &[Mutation]) {
-	for mutation in mutations {
-		match mutation {
-			Mutation::Set { key, value } => {
-				env.insert(key.clone(), value.clone());
-			},
-			Mutation::Unset { key } => {
-				env.remove(key);
-			},
-		}
-	}
-}
-
-pub(super) async fn build_shell_executable(
+pub(super) async fn build_environment_executable(
 	cli: &mut Cli,
 	reference: &tg::Reference,
 ) -> tg::Result<PathBuf> {
@@ -289,20 +125,23 @@ pub(super) async fn build_shell_executable(
 		trailing: Vec::new(),
 	};
 	let output = tangram_cli_process::build::build(cli, args).boxed().await?;
-	let path = output.into_value()?.unwrap_string();
+	let tg::Value::String(path) = output.into_value()? else {
+		return Err(tg::error!(%reference, "expected the environment to build an executable"));
+	};
 	let path = PathBuf::from(path);
 	Ok(path)
 }
 
-pub(super) async fn run_shell_executable(
+pub(super) async fn run_environment_executable(
 	path: &Path,
-	current: &BTreeMap<String, String>,
-) -> tg::Result<BTreeMap<String, String>> {
+	current: &Environment,
+) -> tg::Result<Environment> {
+	// Run the environment executable with the requested input.
 	let output = tokio::process::Command::new(path)
 		.arg("-0")
 		.env_clear()
 		.envs(current)
-		.env_remove("TANGRAM_SHELL_STATE")
+		.env_remove(KEY)
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::inherit())
@@ -323,10 +162,16 @@ pub(super) async fn run_shell_executable(
 		return Err(tg::error!(
 			%code,
 			path = %path.display(),
-			"the shell environment process exited unsuccessfully"
+			"the environment process exited unsuccessfully"
 		));
 	}
-	let mut env = BTreeMap::new();
+
+	// Parse the output and preserve the variables managed by the shell and Tangram.
+	let mut env = current
+		.iter()
+		.filter(|(key, _)| ignored(key))
+		.map(|(key, value)| (key.clone(), value.clone()))
+		.collect::<Environment>();
 	for record in output.stdout.split(|byte| *byte == 0) {
 		if record.is_empty() {
 			continue;
@@ -343,6 +188,7 @@ pub(super) async fn run_shell_executable(
 		}
 		env.insert(key.to_owned(), value.to_owned());
 	}
+
 	Ok(env)
 }
 
@@ -353,7 +199,7 @@ fn ignored(key: &str) -> bool {
 			| "PPID"
 			| "PWD"
 			| "SHLVL"
-			| "TANGRAM_SHELL_STATE"
+			| KEY
 			| "TANGRAM_CONFIG"
 			| "TANGRAM_DIRECTORY"
 			| "TANGRAM_OUTPUT"
@@ -370,9 +216,6 @@ fn quote(shell: super::Kind, value: &str) -> String {
 			let value = value.replace('\'', "'\"'\"'");
 			format!("'{value}'")
 		},
-		super::Kind::Nu => {
-			let value = value.replace('\'', "''");
-			format!("'{value}'")
-		},
+		super::Kind::Nu => serde_json::to_string(value).unwrap(),
 	}
 }

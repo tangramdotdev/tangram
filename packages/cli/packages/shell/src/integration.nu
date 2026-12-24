@@ -24,7 +24,7 @@ def --env __tg_shell_eval [...argv] {
 		print --no-newline --raw --stderr $result.stderr
 	}
 	if $result.exit_code != 0 {
-		return
+		error make { msg: "failed to update the environment" }
 	}
 	let output = $result.stdout
 	if ($output | str length) == 0 {
@@ -50,40 +50,40 @@ def __tg_shell_expand_reference [reference] {
 	$"($path)#($export)"
 }
 
-def --env "tg shell activate" [reference, --base] {
-	let reference = (__tg_shell_expand_reference $reference)
-	if $base {
-		__tg_shell_eval shell activate nu '--base' $reference
-		return
-	}
-	__tg_shell_eval shell activate nu $reference
+def --env "tg environment activate" [reference?: string, --no-inherit, --protect] {
+	mut args = []
+	if $no_inherit { $args = ($args | append '--no-inherit') }
+	if $protect { $args = ($args | append '--protect') }
+	if $reference != null { $args = ($args | append (__tg_shell_expand_reference $reference)) }
+	__tg_shell_eval environment activate '--shell' nu ...$args
 }
 
-def --env "tangram shell activate" [reference, --base] {
-	let reference = (__tg_shell_expand_reference $reference)
-	if $base {
-		__tg_shell_eval shell activate nu '--base' $reference
-		return
-	}
-	__tg_shell_eval shell activate nu $reference
+def --env "tg environment deactivate" [reference?: string, --force] {
+	mut args = []
+	if $force { $args = ($args | append '--force') }
+	if $reference != null { $args = ($args | append (__tg_shell_expand_reference $reference)) }
+	__tg_shell_eval environment deactivate '--shell' nu ...$args
 }
 
-def --env "tg shell deactivate" [] {
-	__tg_shell_eval shell deactivate nu
+def --env "tg environment reload" [] {
+	__tg_shell_eval environment reload '--shell' nu
 }
 
-def --env "tangram shell deactivate" [] {
-	__tg_shell_eval shell deactivate nu
-}
+alias "tg env activate" = tg environment activate
+alias "tg env deactivate" = tg environment deactivate
+alias "tg env reload" = tg environment reload
+alias "tangram env activate" = tg environment activate
+alias "tangram env deactivate" = tg environment deactivate
+alias "tangram env reload" = tg environment reload
+alias "tangram environment activate" = tg environment activate
+alias "tangram environment deactivate" = tg environment deactivate
+alias "tangram environment reload" = tg environment reload
 
 def --env __tg_shell_update [] {
-	__tg_shell_eval shell directory update nu
+	__tg_shell_eval environment directory update nu
 }
 
 def --env __tg_shell_install_pwd_hook [] {
-	if ($env | get -o TANGRAM_SHELL_NU_HOOK_INSTALLED | default false) {
-		return
-	}
 	let existing = ($env.config | get -o hooks env_change PWD | default [])
 	let existing = if (($existing | describe) | str starts-with "record") {
 		[$existing]
@@ -107,14 +107,15 @@ def --env __tg_shell_install_pwd_hook [] {
 		}
 		| where {|hook| $hook != null }
 	)
+	if ($existing | any {|hook| ($hook | get -o name) == "tangram" }) {
+		return
+	}
 	let hooks = $existing
-	let hook = { code: {|before, after| __tg_shell_update } }
+	let hook = { name: tangram, code: {|before, after| __tg_shell_update } }
 	$env.config = (
 		$env.config
 		| upsert hooks.env_change.PWD ($hooks | append $hook)
 	)
-	load-env { TANGRAM_SHELL_NU_HOOK_INSTALLED: true }
 }
 
 __tg_shell_install_pwd_hook
-__tg_shell_update

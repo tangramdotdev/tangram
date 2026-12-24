@@ -78,6 +78,9 @@ enum Command {
 
 	Download(tangram_cli_download::Args),
 
+	#[usage(visible_alias = "env")]
+	Environment(tangram_cli_shell::environment::Args),
+
 	Exec(tangram_cli_process::exec::Args),
 
 	Extract(tangram_cli_extract::Args),
@@ -527,6 +530,12 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 
 		Command::Download(args) => tangram_cli_download::run(cli, args).boxed_local().await,
 
+		Command::Environment(args) => {
+			tangram_cli_shell::environment::run(cli, args)
+				.boxed_local()
+				.await
+		},
+
 		Command::Exec(args) => {
 			tangram_cli_process::exec::run(cli, args)
 				.boxed_local()
@@ -627,7 +636,7 @@ async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 		Command::Self_(args) => tangram_cli_tangram::run(args).boxed_local().await,
 
 		Command::Shell(args) => {
-			tangram_cli_shell::run(cli, args, |shell| {
+			tangram_cli_shell::run(args, |shell| {
 				let mut script = Args::completion_script(shell);
 				script.push_str(&Args::completion_script_for_alias("tg", shell));
 				script

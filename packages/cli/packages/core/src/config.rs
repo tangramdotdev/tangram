@@ -2190,7 +2190,7 @@ pub struct Pool {
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Shell {
-	/// Configure automatic shell directories.
+	/// Configure automatic directory environments.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directories: Option<BTreeMap<String, ShellDirectory>>,
 }
@@ -2201,6 +2201,10 @@ pub struct ShellDirectory {
 	/// The export to run.
 	#[serde(default = "default_export", skip_serializing_if = "is_default_export")]
 	pub export: String,
+
+	/// Start from the host environment.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub no_inherit: bool,
 }
 
 #[serde_as]
