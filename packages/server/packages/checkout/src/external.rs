@@ -295,7 +295,7 @@ impl Component {
 					Self::checkout_write_lock(&filesystem, &state)
 						.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
 
-					Ok::<_, tg::Error>(state.visited)
+					Ok::<_, tg::Error>(state.visited.into_iter().collect::<Vec<_>>())
 				};
 
 				// Remove the output if checkout failed.
@@ -322,10 +322,11 @@ impl Component {
 					|| session.context.principal.clone(),
 					|sandbox| tg::Principal::Sandbox(sandbox.id.clone()),
 				);
-			session
-				.server
-				.cache_dependency_permissions(&principal, dependencies, authorization.expires_at)
-				.await;
+			session.server.cache_dependency_permissions(
+				&principal,
+				&dependencies,
+				authorization.expires_at,
+			);
 		}
 
 		let output = tg::checkout::Output { paths: vec![path] };

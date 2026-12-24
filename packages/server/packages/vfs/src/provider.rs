@@ -1474,16 +1474,7 @@ impl Provider {
 		};
 
 		// Register the file's dependencies so that a process can open them by store path.
-		let dependencies = self.register_file_dependencies(
-			id,
-			&artifact,
-			&file.dependencies,
-			graph.as_ref(),
-			None,
-		)?;
-		if !dependencies.is_empty() {
-			self.cache_file_dependencies(&artifact, dependencies).await;
-		}
+		self.register_file_dependencies(id, &artifact, &file.dependencies, graph.as_ref(), None)?;
 
 		// Create the file handle.
 		let file_handle = FileHandle {
@@ -1528,18 +1519,13 @@ impl Provider {
 		};
 
 		// Register the file's dependencies so that a process can open them by store path.
-		let dependencies = self.register_file_dependencies(
+		self.register_file_dependencies(
 			id,
 			&artifact,
 			&file.dependencies,
 			graph.as_ref(),
 			transaction,
 		)?;
-
-		if !dependencies.is_empty() {
-			self.runtime
-				.block_on(self.cache_file_dependencies(&artifact, dependencies));
-		}
 
 		// Attempt to open a backing file for passthrough.
 		let backing_fd = self.try_open_backing_fd_sync_inner(&blob, transaction)?;
@@ -2553,7 +2539,7 @@ impl Provider {
 		dependencies: &BTreeMap<tg::Reference, Option<tg::graph::data::Dependency>>,
 		graph: Option<&tg::graph::Id>,
 		transaction: Option<&Transaction<'_>>,
-	) -> std::io::Result<Vec<tg::artifact::Id>> {
+	) -> std::io::Result<()> {
 		let mut ids = Vec::new();
 		for dependency in dependencies.values() {
 			let Some(dependency) = self.file_dependency_artifact(
@@ -2568,15 +2554,15 @@ impl Provider {
 			self.register_dependency(source, &dependency);
 			ids.push(dependency.id);
 		}
-		Ok(ids)
+		self.cache_file_dependencies(artifact, &ids);
+		Ok(())
 	}
 
 	// Keep permissions for the file's dependencies after the kernel forgets the file's inode.
-	async fn cache_file_dependencies(
-		&self,
-		artifact: &ArtifactState,
-		dependencies: Vec<tg::artifact::Id>,
-	) {
+	fn cache_file_dependencies(&self, artifact: &ArtifactState, dependencies: &[tg::artifact::Id]) {
+		if dependencies.is_empty() {
+			return;
+		}
 		let Some(principal) = self.principal.lock().unwrap().clone() else {
 			return;
 		};
@@ -2586,8 +2572,7 @@ impl Provider {
 			return;
 		};
 		self.server
-			.cache_dependency_permissions(&principal, dependencies, Some(expires_at))
-			.await;
+			.cache_dependency_permissions(&principal, dependencies, Some(expires_at));
 	}
 
 	fn register_dependency(&self, source: u64, dependency: &ArtifactState) {
