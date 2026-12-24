@@ -174,8 +174,8 @@ where
 }
 
 async fn zip(input: &Path, output: Option<&Path>, position: &Arc<AtomicU64>) -> tg::Result<()> {
-	let output = super::util::open_output(output).await?;
-	let mut builder = async_zip::base::write::ZipFileWriter::new(output.compat_write());
+	let mut output = super::util::open_output(output).await?;
+	let mut builder = async_zip::base::write::ZipFileWriter::new((&mut output).compat_write());
 	for (name, path) in read_directory(input).await? {
 		zip_inner(&mut builder, &path, Path::new(&name), position).await?;
 	}
@@ -183,6 +183,9 @@ async fn zip(input: &Path, output: Option<&Path>, position: &Arc<AtomicU64>) -> 
 		.close()
 		.await
 		.map_err(|error| tg::error!(!error, "failed to finish the archive"))?;
+	tokio::io::AsyncWriteExt::flush(&mut output)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to flush the output"))?;
 
 	Ok(())
 }

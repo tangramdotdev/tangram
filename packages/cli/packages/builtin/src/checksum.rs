@@ -54,9 +54,9 @@ pub async fn run(args: Args, progress_interval: std::time::Duration) -> tg::Resu
 		.await
 		.map_err(|error| tg::error!(!error, "failed to write the output"))?;
 	output
-		.shutdown()
+		.flush()
 		.await
-		.map_err(|error| tg::error!(!error, "failed to finish the output"))?;
+		.map_err(|error| tg::error!(!error, "failed to flush the output"))?;
 	progress.finish("finished computing checksum")?;
 
 	Ok(())

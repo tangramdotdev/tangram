@@ -91,10 +91,15 @@ pub async fn print_output(
 	options: PrintOptions,
 ) -> tg::Result<()> {
 	if options.bytes {
-		tokio::io::stdout()
+		let mut stdout = tokio::io::stdout();
+		stdout
 			.write_all(&output.bytes)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write to stdout"))?;
+		stdout
+			.flush()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to flush stdout"))?;
 		return Ok(());
 	}
 	let object = tg::Object::with_referent(object);

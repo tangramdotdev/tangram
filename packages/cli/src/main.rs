@@ -254,7 +254,10 @@ fn main() -> std::process::ExitCode {
 				.enable_all()
 				.build()
 				.unwrap();
-			return runtime.block_on(main_inner(args.global, command));
+			let exit = runtime.block_on(main_inner(args.global, command));
+			// A blocked task (for example, a stdin read) must not prevent exit.
+			runtime.shutdown_timeout(std::time::Duration::from_millis(100));
+			return exit;
 		},
 	};
 
