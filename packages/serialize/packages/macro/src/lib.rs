@@ -36,6 +36,7 @@ enum Item<'a> {
 }
 
 struct Struct<'a> {
+	deny_unknown_fields: bool,
 	display: bool,
 	fields: Vec<Field<'a>>,
 	from_str: bool,

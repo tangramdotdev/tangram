@@ -86,6 +86,8 @@ impl Struct<'_> {
 			// Get the fields.
 			let fields = self.fields.iter().filter(|field| !field.skip).collect_vec();
 
+			let deny_unknown_fields = self.deny_unknown_fields;
+
 			// Get the field ids.
 			let field_ids = fields.iter().map(|field| field.id).collect_vec();
 
@@ -184,9 +186,14 @@ impl Struct<'_> {
 					match field_id {
 						#(#field_ids => { #field_idents = ::std::option::Option::Some(#field_reads); })*
 
-						// Skip over fields with unknown ids.
 						_ => {
-							tangram_serialize::Value::deserialize(deserializer)?;
+							if #deny_unknown_fields || deserializer.context().deny_unknown_fields {
+								return ::std::result::Result::Err(::std::io::Error::new(
+									::std::io::ErrorKind::InvalidData,
+									::std::format!("unknown field ID {} in {}", field_id, ::std::stringify!(#ident)),
+								));
+							}
+							deserializer.deserialize::<tangram_serialize::Value>()?;
 						},
 					}
 				}

@@ -21,6 +21,7 @@ impl<'a> Struct<'a> {
 		data: &'a syn::DataStruct,
 	) -> syn::Result<Struct<'a>> {
 		// Initialize the attrs.
+		let mut deny_unknown_fields = false;
 		let mut display = false;
 		let mut from_str = false;
 		let mut into = None;
@@ -35,7 +36,10 @@ impl<'a> Struct<'a> {
 
 		if let Some(attr) = attr {
 			attr.parse_nested_meta(|meta| {
-				if meta.path.is_ident("display") {
+				if meta.path.is_ident("deny_unknown_fields") {
+					deny_unknown_fields = true;
+					Ok(())
+				} else if meta.path.is_ident("display") {
 					display = true;
 					Ok(())
 				} else if meta.path.is_ident("from_str") {
@@ -61,6 +65,12 @@ impl<'a> Struct<'a> {
 		}
 
 		// Validate attributes.
+		if deny_unknown_fields && (transparent || from_str || try_from.is_some()) {
+			return Err(syn::Error::new_spanned(
+				input,
+				"deny_unknown_fields requires a struct that deserializes its own fields",
+			));
+		}
 		if transparent && into.is_some() {
 			return Err(syn::Error::new_spanned(
 				input,
@@ -115,6 +125,7 @@ impl<'a> Struct<'a> {
 
 		// Create the struct.
 		let struct_ = Struct {
+			deny_unknown_fields,
 			display,
 			fields,
 			from_str,
