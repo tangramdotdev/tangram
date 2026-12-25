@@ -156,8 +156,8 @@ impl Index {
 			subspace: subspace.clone(),
 			verification_concurrency: options.verification.concurrency,
 		});
-		for _ in 0..options.read_concurrency {
-			tokio::spawn(Self::read_task(arg.clone()));
+		for worker in 0..options.read_concurrency {
+			tokio::spawn(Self::read_task(arg.clone(), worker));
 		}
 
 		// Spawn the write tasks.

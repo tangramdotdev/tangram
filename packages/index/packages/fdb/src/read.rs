@@ -2,7 +2,7 @@ use {
 	super::Index,
 	foundationdb as fdb, foundationdb_tuple as fdbt,
 	futures::{StreamExt as _, stream::FuturesUnordered},
-	std::{ops::ControlFlow, sync::Arc},
+	std::{ops::ControlFlow, sync::Arc, time::Duration},
 	tangram_client::prelude::*,
 };
 
@@ -34,11 +34,36 @@ pub(super) struct Arg {
 	pub verification_concurrency: usize,
 }
 
+/// Report a slow operation once, without cancelling or restarting it.
+async fn observe<T>(future: impl Future<Output = T>, slow: impl FnOnce()) -> T {
+	tokio::pin!(future);
+	if let Ok(output) = tokio::time::timeout(Duration::from_secs(5), &mut future).await {
+		return output;
+	}
+	slow();
+	future.await
+}
+
+fn operation(request: &tangram_index::read::Request) -> &'static str {
+	use tangram_index::read::Request;
+	match request {
+		Request::GetIndexers => "get_indexers",
+		Request::GetTransactionId => "get_transaction_id",
+		Request::TryGetOldestUpdateTransactionId { .. } => "get_oldest_update_transaction_id",
+		Request::TryGetObjects { .. } => "get_objects",
+		Request::TryGetProcesses { .. } => "get_processes",
+		Request::TryGetProcessesWithData { .. } => "get_processes_with_data",
+		Request::VerificationFacts(_) => "verification_facts",
+		_ => "other",
+	}
+}
+
 impl Index {
 	/// Take the requests that wait and read them in one transaction, until the requests end.
-	pub(super) async fn read_task(arg: Arc<Arg>) {
+	pub(super) async fn read_task(arg: Arc<Arg>, worker: usize) {
 		while let Some(requests) = Self::take_read_requests(&arg.receiver, arg.batch_size).await {
 			Self::execute_read_batch(
+				worker,
 				arg.verification_concurrency,
 				&arg.database,
 				arg.partition_totals,
@@ -70,11 +95,22 @@ impl Index {
 		request: tangram_index::read::Request,
 	) -> tg::Result<tangram_index::read::Response> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
-		self.read_sender
-			.send((request, sender))
-			.await
-			.map_err(|error| tg::error!(!error, "failed to send the read request"))?;
-		let response = receiver
+		let operation = operation(&request);
+		let slow = |stage: &'static str| {
+			tracing::warn!(
+				target: "tangram_index_fdb::reader",
+				operation, stage,
+				queued = self.read_sender.len(),
+				capacity = self.read_sender.capacity(),
+				"waiting for an index read"
+			);
+		};
+		observe(self.read_sender.send((request, sender)), || {
+			slow("admission");
+		})
+		.await
+		.map_err(|error| tg::error!(!error, "failed to send the read request"))?;
+		let response = observe(receiver, || slow("response"))
 			.await
 			.map_err(|error| tg::error!(!error, "failed to receive the read response"))??;
 
@@ -82,6 +118,7 @@ impl Index {
 	}
 
 	async fn execute_read_batch(
+		worker: usize,
 		verification_concurrency: usize,
 		database: &fdb::Database,
 		partition_totals: crate::PartitionTotals,
@@ -120,13 +157,20 @@ impl Index {
 				let mut futures = requests
 					.into_iter()
 					.map(|(request, sender)| async move {
-						let result = Self::execute_read_request(
+						let read = Self::execute_read_request(
 							verification_concurrency,
 							partition_totals,
 							transaction,
 							subspace,
 							&request,
-						)
+						);
+						let result = observe(read, || {
+							tracing::warn!(
+								target: "tangram_index_fdb::reader",
+								worker, request_count, operation = operation(&request),
+								"waiting for a FoundationDB read"
+							);
+						})
 						.await;
 
 						(result, request, sender)
@@ -173,6 +217,8 @@ impl Index {
 			}
 
 			tracing::warn!(
+				target: "tangram_index_fdb::reader",
+				worker,
 				code = error.code(),
 				request_count,
 				retry_requests = retry_requests.len(),
@@ -181,7 +227,10 @@ impl Index {
 			);
 
 			// Reset the transaction for the retryable requests.
-			transaction = match transaction.on_error(error).await {
+			let reset = observe(transaction.on_error(error), || {
+				tracing::warn!(target: "tangram_index_fdb::reader", worker, "waiting for a FoundationDB read retry");
+			}).await;
+			transaction = match reset {
 				Err(error) => {
 					let error = tg::error!(!error, "failed to retry a read transaction");
 					for (_, sender) in retry_requests {

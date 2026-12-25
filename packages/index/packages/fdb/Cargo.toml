@@ -41,3 +41,4 @@ tracing = { workspace = true }
 [dev-dependencies]
 tangram_server_verification = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["database"] }
+tokio = { workspace = true, features = ["test-util"] }
