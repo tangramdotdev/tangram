@@ -4,15 +4,67 @@ use {
 	std::io::{Error, Result},
 };
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Context {
+	deny_unknown_fields: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct ContextBuilder {
+	context: Context,
+}
+
 pub struct Deserializer<'de> {
+	context: Context,
 	data: &'de [u8],
 	position: usize,
+}
+
+impl Context {
+	#[must_use]
+	pub fn builder() -> ContextBuilder {
+		ContextBuilder::default()
+	}
+
+	#[must_use]
+	pub fn deny_unknown_fields(&self) -> bool {
+		self.deny_unknown_fields
+	}
+}
+
+impl ContextBuilder {
+	/// Reject unknown field IDs in all derived structs, including nested ones.
+	/// A struct marked with `#[tangram_serialize(deny_unknown_fields)]` always rejects its own unknown fields.
+	#[must_use]
+	pub fn deny_unknown_fields(mut self, deny_unknown_fields: bool) -> Self {
+		self.context.deny_unknown_fields = deny_unknown_fields;
+		self
+	}
+
+	#[must_use]
+	pub fn build(self) -> Context {
+		self.context
+	}
 }
 
 impl<'de> Deserializer<'de> {
 	#[must_use]
 	pub fn new(data: &'de [u8]) -> Deserializer<'de> {
-		Deserializer { data, position: 0 }
+		Self::with_context(data, Context::default())
+	}
+
+	#[must_use]
+	pub fn with_context(data: &'de [u8], context: Context) -> Self {
+		Self {
+			context,
+			data,
+			position: 0,
+		}
+	}
+
+	#[must_use]
+	pub fn context(&self) -> &Context {
+		&self.context
 	}
 
 	#[must_use]

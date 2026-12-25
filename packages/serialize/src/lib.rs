@@ -2,8 +2,12 @@ use std::io::Result;
 
 pub use {
 	self::{
-		deserialize::Deserialize, deserializer::Deserializer, kind::Kind, serialize::Serialize,
-		serializer::Serializer, value::Value,
+		deserialize::Deserialize,
+		deserializer::{Context, ContextBuilder, Deserializer},
+		kind::Kind,
+		serialize::Serialize,
+		serializer::Serializer,
+		value::Value,
 	},
 	tangram_serialize_macro::{Deserialize, Serialize},
 };
@@ -38,7 +42,15 @@ pub fn from_slice<'de, T>(slice: &'de [u8]) -> Result<T>
 where
 	T: Deserialize<'de>,
 {
-	let mut deserializer = Deserializer::new(slice);
+	from_slice_with_context(slice, Context::default())
+}
+
+/// Deserialize a value with the same context throughout its nested fields.
+pub fn from_slice_with_context<'de, T>(slice: &'de [u8], context: Context) -> Result<T>
+where
+	T: Deserialize<'de>,
+{
+	let mut deserializer = Deserializer::with_context(slice, context);
 	deserializer.deserialize()
 }
 
