@@ -25,7 +25,7 @@ pub struct Args {
 	pub watch: u64,
 }
 
-tangram_cli_core::fields!(count, hit, params);
+tangram_cli_core::fields!(count, hit, kind, params);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;

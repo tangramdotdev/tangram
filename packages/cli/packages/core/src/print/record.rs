@@ -35,9 +35,14 @@ impl Record for tg::checkpoint::watch::Output {
 impl Record for tg::checkpoint::wait::Output {
 	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
 		match self {
-			Self::Count(output) => output.fields(pretty),
+			Self::Count(output) => {
+				let mut fields = output.fields(pretty)?;
+				fields.insert("kind", Cell::text("count"));
+				Ok(fields)
+			},
 			Self::Hit(hit) => Ok(Fields::from([
 				("hit", Cell::number(hit.hit)),
+				("kind", Cell::text("hit")),
 				("params", Cell::structured(&hit.params, pretty)?),
 			])),
 		}

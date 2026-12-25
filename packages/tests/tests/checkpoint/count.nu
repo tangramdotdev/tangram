@@ -17,12 +17,12 @@ assert equal (checkpoint count $watch) 0
 
 # Each push completes while the watch counts its hits.
 success (tg --url $local.url push $first | complete)
-assert equal (checkpoint wait $watch) { count: (checkpoint count $watch) }
+assert equal (checkpoint wait $watch) { kind: count, count: (checkpoint count $watch) }
 success (tg --url $local.url push $second | complete)
 let output = checkpoint wait $watch --count 2
 let table = tg --url $remote.url --token $root_token checkpoint wait --table sync.request.response ($watch.watch | into string)
 let fields = $table | lines | where {str starts-with "│"} | each {split row "│" | get 1 | str trim} | compact --empty
-assert equal $fields [Count]
+assert equal $fields [Count Kind]
 assert ($output.count >= 2)
 assert equal (checkpoint count $watch) $output.count
 assert equal (checkpoint count $unmatched) 0

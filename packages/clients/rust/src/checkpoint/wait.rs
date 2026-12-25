@@ -16,14 +16,13 @@ pub struct Arg {
 
 /// The output of a wait, which is the paused hit for a pausing watch and the count reached for a counting watch.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(untagged)]
+#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Output {
 	Count(tg::checkpoint::count::Output),
 	Hit(Hit),
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Hit {
 	pub hit: u64,
 	pub params: tg::checkpoint::Params,

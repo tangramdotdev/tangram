@@ -4,7 +4,6 @@ use {
 };
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Output {
 	/// The number of matching hits that the watch has seen.
 	pub count: u64,
