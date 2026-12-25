@@ -1,5 +1,6 @@
 use {
 	crate::{Server, Session},
+	std::collections::BTreeSet,
 	tangram_cache::permission::{Entry, Key},
 	tangram_client::prelude::*,
 };
@@ -162,6 +163,32 @@ impl Session {
 		self.server
 			.cache_permissions(&self.context.principal, arg)
 			.await;
+	}
+
+	/// Cache an object's syncs for its children, so that the syncs can prove the children's permissions and supply their bytes.
+	pub async fn cache_object_child_syncs(
+		&self,
+		id: &tg::object::Id,
+		children: &BTreeSet<tg::object::Id>,
+		syncs: &[crate::verify::Sync],
+	) {
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		for sync in syncs
+			.iter()
+			.filter(|sync| sync.permissions.contains(subtree))
+		{
+			let mut entry = sync.to_cache();
+			entry.root.get_or_insert_with(|| id.clone());
+			for child in children {
+				let arg = Arg::new(child.clone(), [subtree])
+					.parent(id)
+					.sync(entry.clone())
+					.expires_at(sync.expires_at);
+				self.cache_permissions(arg).await;
+			}
+		}
 	}
 
 	/// Keep the cached permissions available until the index can answer reads of the finished process or destroyed sandbox.

@@ -4,9 +4,7 @@ use {
 	std::{collections::BTreeSet, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
-	tangram_server_core::{
-		Session, authorization::cache, location::await_first_found_of_local_regions_remotes_futures,
-	},
+	tangram_server_core::{Session, location::await_first_found_of_local_regions_remotes_futures},
 	tg::process::data::CommandExt as _,
 };
 
@@ -184,19 +182,9 @@ impl Component {
 			{
 				let mut children = BTreeSet::new();
 				data.children(&mut children);
-				for sync in verification.syncs {
-					let mut entry = sync.to_cache();
-					entry.root.get_or_insert_with(|| node.id.clone());
-					for child in &children {
-						session
-							.cache_permissions(
-								cache::Arg::new(child.clone(), [subtree])
-									.sync(entry.clone())
-									.expires_at(sync.expires_at),
-							)
-							.await;
-					}
-				}
+				session
+					.cache_object_child_syncs(&node.id, &children, &verification.syncs)
+					.await;
 			}
 			if let Some(subject) = &node.subject {
 				state
@@ -380,6 +368,14 @@ impl Component {
 					let regions_and_remotes_future = async {
 						let (regions, remotes) =
 							Self::sync_put_store_sources(session, state).await?;
+
+						// Use the permissions only if they belong to the caller.
+						let permissions = if node.subject.is_none() {
+							*permissions
+						} else {
+							permissions.empty_like()
+						};
+
 						if let Some(output) = session
 							.server
 							.components
@@ -388,6 +384,7 @@ impl Component {
 								session,
 								object,
 								regions,
+								permissions,
 								metadata,
 								false,
 							)
@@ -402,7 +399,14 @@ impl Component {
 							.server
 							.components
 							.object
-							.try_get_object_remotes(session, object, remotes, metadata, false)
+							.try_get_object_remotes(
+								session,
+								object,
+								remotes,
+								permissions,
+								metadata,
+								false,
+							)
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %object.node, "failed to get the object from a remote"),

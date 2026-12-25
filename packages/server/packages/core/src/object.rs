@@ -81,6 +81,7 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		object: &'a tg::node::Arg<tg::object::Id>,
 		regions: &'a [String],
+		permissions: tg::authorization::permission::Set,
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>>;
@@ -90,6 +91,7 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		object: &'a tg::node::Arg<tg::object::Id>,
 		remotes: &'a [crate::location::Remote],
+		permissions: tg::authorization::permission::Set,
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>>;

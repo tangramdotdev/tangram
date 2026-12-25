@@ -9,6 +9,7 @@ use {
 	std::{
 		collections::BTreeSet,
 		io::{Read as _, Seek as _},
+		sync::Mutex,
 	},
 	tangram_archive::Archive as _,
 	tangram_client::prelude::*,
@@ -18,10 +19,17 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Server, Session, authorization::cache,
-		location::await_first_found_of_local_regions_remotes_futures,
+		location::await_first_found_of_local_regions_remotes_futures, verify,
 	},
 	tokio::io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
+
+const NODE: tg::authorization::Permission =
+	tg::authorization::Permission::Object(tg::authorization::permission::object::Permission::Node);
+
+const SUBTREE: tg::authorization::Permission = tg::authorization::Permission::Object(
+	tg::authorization::permission::object::Permission::Subtree,
+);
 
 #[derive(serde::Serialize)]
 struct JsonOutput {
@@ -58,42 +66,59 @@ impl Component {
 
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		// Read the object and authorize it without a search.
-		let node = if current {
-			self.try_get_object_local_with_server(&session.server, id, false)
-				.await?
-		} else {
-			None
-		};
-		if current
-			&& let Some(output) = self
-				.try_get_object_local(session, id, &arg, node.clone(), false)
-				.await?
-		{
-			return Ok(Some(output));
+		// Read the object and verify its permissions without a search.
+		let mut verification = verify::Output::with_permissions(empty_permissions());
+		let mut node = None;
+		if current {
+			node = self
+				.try_get_object_local_with_server(&session.server, id, false)
+				.await?;
+			verification = Self::verify_object_get(session, id, &arg, false).await?;
+			if verification.permissions.contains(NODE)
+				&& let Some(output) = node.take()
+			{
+				let output = self
+					.create_object_get_output(session, id, &arg, verification, output)
+					.await?;
+				return Ok(Some(output));
+			}
 		}
 
-		// Search locally while trying the regions and then the remotes.
+		// Search locally for the missing permission or bytes while trying the regions and then the remotes, sharing the permissions proven so far.
+		let verification = Mutex::new(verification);
 		let local_future = async {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_object_local(session, id, &arg, node, true)
+			self.try_get_object_local_with_verification(session, id, &arg, node, &verification)
 				.await
 		};
 		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(output) = self
+			let mut output = None;
+			if let Some(local) = &locations.local {
+				output = self
 					.try_get_object_regions(session, id, &local.regions, &arg)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to get the object from another region"),
-					)? {
-				return Ok(Some(output));
+					)?;
 			}
-			self.try_get_object_remotes(session, id, &locations.remotes, &arg)
-				.await
-				.map_err(|error| tg::error!(!error, %id, "failed to get the object from a remote"))
+			if output.is_none() {
+				output = self
+					.try_get_object_remotes(session, id, &locations.remotes, &arg)
+					.await
+					.map_err(
+						|error| tg::error!(!error, %id, "failed to get the object from a remote"),
+					)?;
+			}
+			let Some(output) = output else {
+				return Ok(None);
+			};
+			let verification = verification.lock().unwrap().clone();
+			let output = self
+				.create_remote_object_get_output(session, id, verification, output)
+				.await?;
+			Ok(Some(output))
 		};
 		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
@@ -110,26 +135,32 @@ impl Component {
 		session: &Session,
 		id: &tg::object::Id,
 		arg: &tg::object::get::Arg,
-		node: Option<tg::object::get::Output>,
-		exhaustive: bool,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		// Authorize the object.
-		let resource = id.clone();
-		let permission = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Node,
-		);
-		let authorization = session
-			.verify(
-				tangram_server_core::verify::Arg::object_read(resource.clone())
-					.ancestors(arg.ancestors.clone())
-					.search(exhaustive)
-					.syncs(exhaustive),
-			)
-			.boxed()
-			.await?
-			.check_exhaustion()?;
-		if !authorization.permissions.contains(permission) {
-			return Ok(None);
+		let verification = verify::Output::with_permissions(empty_permissions());
+		let verification = Mutex::new(verification);
+		self.try_get_object_local_with_verification(session, id, arg, None, &verification)
+			.await
+	}
+
+	/// Get the object locally, searching only for a permission or bytes that the caller does not already have.
+	async fn try_get_object_local_with_verification(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		arg: &tg::object::get::Arg,
+		node: Option<tg::object::get::Output>,
+		verification: &Mutex<verify::Output>,
+	) -> tg::Result<Option<tg::object::get::Output>> {
+		// Search for the permission if it is not proven.
+		let proven = verification.lock().unwrap().permissions.contains(NODE);
+		if !proven {
+			let mut output = Self::verify_object_get(session, id, arg, true).await?;
+			let mut verification = verification.lock().unwrap();
+			output.syncs.append(&mut verification.syncs);
+			*verification = output;
+			if !verification.permissions.contains(NODE) {
+				return Ok(None);
+			}
 		}
 
 		// Read the object if it was not provided.
@@ -143,25 +174,18 @@ impl Component {
 
 		// Wait for the bytes to arrive through a sync, then read the object again.
 		if output.is_none() {
-			let permissions = tg::authorization::permission::Set::Object(
-				tg::authorization::permission::object::Set::empty(),
-			);
 			let storage = tg::storage::Set::Object(tg::object::storage::Set::NODE);
-			if session
-				.verify(
-					tangram_server_core::verify::Arg::new(resource)
-						.required(permissions)
-						.storage(storage)
-						.ancestors(arg.ancestors.clone())
-						.search(exhaustive)
-						.syncs(exhaustive),
-				)
+			let arg = verify::Arg::new(id.clone())
+				.required(empty_permissions())
+				.storage(storage)
+				.ancestors(arg.ancestors.clone());
+			let outcome = session
+				.verify(arg)
 				.boxed()
 				.await?
 				.check_exhaustion()?
-				.outcome
-				!= tangram_server_core::authorization::Outcome::Satisfied
-			{
+				.outcome;
+			if outcome != tangram_server_core::authorization::Outcome::Satisfied {
 				return Ok(None);
 			}
 			output = self
@@ -173,35 +197,41 @@ impl Component {
 		let Some(output) = output else {
 			return Ok(None);
 		};
+		let verification = verification.lock().unwrap().clone();
 		let output = self
-			.create_object_get_output(
-				session,
-				id,
-				arg.metadata,
-				arg.availability,
-				authorization,
-				output,
-			)
+			.create_object_get_output(session, id, arg, verification, output)
 			.await?;
 
 		Ok(Some(output))
+	}
+
+	async fn verify_object_get(
+		session: &Session,
+		id: &tg::object::Id,
+		arg: &tg::object::get::Arg,
+		exhaustive: bool,
+	) -> tg::Result<verify::Output> {
+		let arg = verify::Arg::object_read(id.clone())
+			.ancestors(arg.ancestors.clone())
+			.search(exhaustive)
+			.syncs(exhaustive);
+		session.verify(arg).boxed().await?.check_exhaustion()
 	}
 
 	async fn create_object_get_output(
 		&self,
 		session: &Session,
 		id: &tg::object::Id,
-		metadata: bool,
-		availability: bool,
-		authorization: tangram_server_core::verify::Output,
+		arg: &tg::object::get::Arg,
+		verification: verify::Output,
 		mut output: tg::object::get::Output,
 	) -> tg::Result<tg::object::get::Output> {
-		let permissions = authorization.permissions;
+		let permissions = verification.permissions;
 		let tg::authorization::permission::Set::Object(set) = permissions else {
 			unreachable!()
 		};
 		output.permissions = set;
-		if metadata {
+		if arg.metadata {
 			output.metadata = session
 				.server
 				.index
@@ -211,14 +241,14 @@ impl Component {
 				.flatten()
 				.map(|object| object.metadata);
 		}
-		Self::cache_object_child_permissions(session, id, &authorization, &output).await?;
+		Self::cache_object_child_permissions(session, id, &verification, &output.bytes).await?;
 		if let Some(metadata) = output.metadata {
 			output.metadata = tangram_server_object_common::mask_object_metadata_with_permissions(
 				metadata,
 				permissions,
 			);
 		}
-		if availability
+		if arg.availability
 			&& let Some(storage) = self
 				.try_get_object_storage_local(&session.server, id)
 				.await?
@@ -229,52 +259,71 @@ impl Component {
 		Ok(output)
 	}
 
+	/// Combine the permissions proven locally with the permissions from a region or remote, then cache and store the object.
+	pub(crate) async fn create_remote_object_get_output(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		mut verification: verify::Output,
+		mut output: tg::object::get::Output,
+	) -> tg::Result<tg::object::get::Output> {
+		// Cache the permissions from the region or remote.
+		if session.server.config.verification.permissions.objects {
+			let permissions = output
+				.permissions
+				.iter()
+				.map(tg::authorization::Permission::Object);
+			session
+				.cache_permissions(cache::Arg::new(id.clone(), permissions))
+				.await;
+		}
+
+		// Combine the permissions.
+		verification
+			.permissions
+			.insert(tg::authorization::permission::Set::Object(
+				output.permissions,
+			));
+		let tg::authorization::permission::Set::Object(set) = verification.permissions else {
+			unreachable!()
+		};
+		output.permissions = set;
+
+		// Cache the children's permissions before storing the object, whose own permission depends on them.
+		Self::cache_object_child_permissions(session, id, &verification, &output.bytes).await?;
+		self.spawn_remote_object_put_task(session, id, &output);
+
+		Ok(output)
+	}
+
 	async fn cache_object_child_permissions(
 		session: &Session,
 		id: &tg::object::Id,
-		authorization: &tangram_server_core::verify::Output,
-		output: &tg::object::get::Output,
+		verification: &verify::Output,
+		bytes: &Bytes,
 	) -> tg::Result<()> {
 		if !session.server.config.verification.permissions.objects {
 			return Ok(());
 		}
-		let permissions = authorization.permissions;
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let direct = permissions.contains(subtree);
-		if !direct && authorization.syncs.is_empty() {
+		let subtree = verification.permissions.contains(SUBTREE);
+		if !subtree && verification.syncs.is_empty() {
 			return Ok(());
 		}
 
 		// Read the child relationships from the object bytes without consulting the index.
-		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
+		let data = tg::object::Data::deserialize(id.kind(), bytes.clone())
 			.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
-		for child in children {
-			if direct {
-				session
-					.cache_permissions(cache::Arg::new(child.clone(), [subtree]).parent(id))
-					.await;
-			} else {
-				for permission in &authorization.syncs {
-					if !permission.permissions.contains(subtree) {
-						continue;
-					}
-					let mut sync = permission.to_cache();
-					sync.root.get_or_insert_with(|| id.clone());
-					session
-						.cache_permissions(
-							cache::Arg::new(child.clone(), [subtree])
-								.parent(id)
-								.sync(sync)
-								.expires_at(permission.expires_at),
-						)
-						.await;
-				}
+		if subtree {
+			for child in &children {
+				let arg = cache::Arg::new(child.clone(), [SUBTREE]).parent(id);
+				session.cache_permissions(arg).await;
 			}
 		}
+		session
+			.cache_object_child_syncs(id, &children, &verification.syncs)
+			.await;
 
 		Ok(())
 	}
@@ -354,13 +403,8 @@ impl Component {
 				},
 			}
 		}
-		let Some(output) = result? else {
-			return Ok(None);
-		};
 
-		self.spawn_remote_object_put_task(session, id, &output);
-
-		Ok(Some(output))
+		result
 	}
 
 	async fn try_get_object_region(
@@ -409,13 +453,8 @@ impl Component {
 				},
 			}
 		}
-		let Some(output) = result? else {
-			return Ok(None);
-		};
 
-		self.spawn_remote_object_put_task(session, id, &output);
-
-		Ok(Some(output))
+		result
 	}
 
 	async fn try_get_object_remote(
@@ -570,53 +609,14 @@ impl Component {
 				));
 			}
 		}
-		if let Some(output) = &mut output {
-			if source.is_local() || trusted {
-				Self::cache_remote_object_permissions(session, &id, output).await?;
-			} else {
-				output.permissions = tg::authorization::permission::object::Set::empty();
-			}
+		// Ignore the permissions from an untrusted remote.
+		if !source.is_local()
+			&& !trusted
+			&& let Some(output) = &mut output
+		{
+			output.permissions = tg::authorization::permission::object::Set::empty();
 		}
 		Ok(output)
-	}
-
-	async fn cache_remote_object_permissions(
-		session: &Session,
-		id: &tg::object::Id,
-		output: &tg::object::get::Output,
-	) -> tg::Result<()> {
-		if !session.server.config.verification.permissions.objects {
-			return Ok(());
-		}
-		let permissions = output
-			.permissions
-			.iter()
-			.map(tg::authorization::Permission::Object);
-		session
-			.cache_permissions(cache::Arg::new(id.clone(), permissions))
-			.await;
-		if !output
-			.permissions
-			.contains(tg::authorization::permission::object::Set::SUBTREE)
-		{
-			return Ok(());
-		}
-
-		// Derive the immediate children from the bytes of the authorized object.
-		let data = tg::object::Data::deserialize(id.kind(), output.bytes.clone())
-			.map_err(|error| tg::error!(!error, "failed to deserialize the remote object"))?;
-		let mut children = BTreeSet::new();
-		data.children(&mut children);
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		for child in children {
-			session
-				.cache_permissions(cache::Arg::new(child, [subtree]).parent(id))
-				.await;
-		}
-
-		Ok(())
 	}
 
 	fn spawn_remote_object_put_task(
@@ -1069,4 +1069,8 @@ impl Component {
 
 		Ok(Some(buffer.into()))
 	}
+}
+
+fn empty_permissions() -> tg::authorization::permission::Set {
+	tg::authorization::permission::Set::Object(tg::authorization::permission::object::Set::empty())
 }
