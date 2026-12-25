@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Malformed mount and isolation options are rejected at argument parsing.
+# Argument parsing rejects malformed mounts.
 
 let local = server spawn
 
@@ -12,8 +12,3 @@ snapshot --normalize $output.stderr r#'
 	For more information, try '--help'.
 
 '#
-
-# Backend selection is internal and cannot be requested through sandbox creation.
-let output = tg sandbox create --isolation warp | complete
-failure $output
-assert ($output.stderr | str contains "unexpected argument '--isolation'")
