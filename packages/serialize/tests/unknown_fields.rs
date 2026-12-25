@@ -45,6 +45,12 @@ fn annotation_is_local() {
 }
 
 #[test]
+fn context_builder_defaults_to_permissive() {
+	let context = Context::builder().build();
+	assert!(!context.deny_unknown_fields());
+}
+
+#[test]
 fn context_applies_to_nested_structs() {
 	let extended = Extended {
 		extra: vec![String::from("extra")],
@@ -57,9 +63,7 @@ fn context_applies_to_nested_structs() {
 	let value = from_slice::<Record<Vec<Record<bool>>>>(&bytes).unwrap();
 	assert!(value.value[0].value);
 
-	let context = Context {
-		deny_unknown_fields: true,
-	};
+	let context = Context::builder().deny_unknown_fields(true).build();
 	let error = from_slice_with_context::<Record<Vec<Record<bool>>>>(&bytes, context).unwrap_err();
 	assert_eq!(error.kind(), ErrorKind::InvalidData);
 	assert_eq!(error.to_string(), "unknown field ID 0 in Record");

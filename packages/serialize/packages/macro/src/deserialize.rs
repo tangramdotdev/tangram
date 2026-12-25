@@ -187,7 +187,7 @@ impl Struct<'_> {
 						#(#field_ids => { #field_idents = ::std::option::Option::Some(#field_reads); })*
 
 						_ => {
-							if #deny_unknown_fields || deserializer.context().deny_unknown_fields {
+							if #deny_unknown_fields || deserializer.context().deny_unknown_fields() {
 								return ::std::result::Result::Err(::std::io::Error::new(
 									::std::io::ErrorKind::InvalidData,
 									::std::format!("unknown field ID {} in {}", field_id, ::std::stringify!(#ident)),

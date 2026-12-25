@@ -3,7 +3,7 @@ use std::io::Result;
 pub use {
 	self::{
 		deserialize::Deserialize,
-		deserializer::{Context, Deserializer},
+		deserializer::{Context, ContextBuilder, Deserializer},
 		kind::Kind,
 		serialize::Serialize,
 		serializer::Serializer,
