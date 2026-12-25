@@ -45,7 +45,7 @@ pub struct Index {
 	object_permission_time_to_touch: std::time::Duration,
 	partition_totals: PartitionTotals,
 	process_permission_time_to_touch: std::time::Duration,
-	read_sender: tangram_index::read::Sender,
+	read_sender: read::Sender,
 	storage_relation_batch_size: usize,
 	subspace: fdbt::Subspace,
 	write_queue: write::queue::Handle,
@@ -147,12 +147,12 @@ impl Index {
 		let metrics = Metrics::new();
 
 		// Spawn the read tasks.
-		let (read_sender, read_receiver) = tokio::sync::mpsc::channel(options.read_queue_size);
+		let (read_sender, read_receiver) = read::channel(options.read_queue_size);
 		let arg = Arc::new(read::Arg {
 			batch_size: options.read_batch_size,
 			database: database.clone(),
 			partition_totals,
-			receiver: tokio::sync::Mutex::new(read_receiver),
+			receiver: read_receiver,
 			subspace: subspace.clone(),
 			verification_concurrency: options.verification.concurrency,
 		});

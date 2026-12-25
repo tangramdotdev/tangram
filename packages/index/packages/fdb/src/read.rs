@@ -9,17 +9,27 @@ use {
 #[cfg(test)]
 mod tests;
 
-type Batch = Vec<(
+type Message = (
 	tangram_index::read::Request,
 	tangram_index::read::ResponseSender,
-)>;
+);
+type Batch = Vec<Message>;
+pub(super) type Sender = async_channel::Sender<Message>;
+type Receiver = tokio::sync::Mutex<async_channel::Receiver<Message>>;
+
+// A caller may stop polling a pending send while it awaits another read.
+// Keep free slots available to other callers until a message is actually sent.
+pub(super) fn channel(capacity: usize) -> (Sender, Receiver) {
+	let (sender, receiver) = async_channel::bounded(capacity);
+	(sender, tokio::sync::Mutex::new(receiver))
+}
 
 pub(super) struct Arg {
 	/// The maximum number of requests that a read task reads in one transaction.
 	pub batch_size: usize,
 	pub database: Arc<fdb::Database>,
 	pub partition_totals: crate::PartitionTotals,
-	pub receiver: tokio::sync::Mutex<tangram_index::read::Receiver>,
+	pub receiver: Receiver,
 	pub subspace: fdbt::Subspace,
 	pub verification_concurrency: usize,
 }
@@ -40,12 +50,9 @@ impl Index {
 	}
 
 	/// Wait for a request, and then take the requests that wait, up to the batch size, so that the batch is fixed before its transaction opens.
-	async fn take_read_requests(
-		receiver: &tokio::sync::Mutex<tangram_index::read::Receiver>,
-		batch_size: usize,
-	) -> Option<Batch> {
-		let mut receiver = receiver.lock().await;
-		let request = receiver.recv().await?;
+	async fn take_read_requests(receiver: &Receiver, batch_size: usize) -> Option<Batch> {
+		let receiver = receiver.lock().await;
+		let request = receiver.recv().await.ok()?;
 		let mut requests = Vec::with_capacity(batch_size);
 		requests.push(request);
 		while requests.len() < batch_size {
@@ -79,10 +86,7 @@ impl Index {
 		database: &fdb::Database,
 		partition_totals: crate::PartitionTotals,
 		subspace: &fdbt::Subspace,
-		requests: Vec<(
-			tangram_index::read::Request,
-			tangram_index::read::ResponseSender,
-		)>,
+		requests: Batch,
 	) {
 		// Remove the closed requests.
 		let mut requests = requests
