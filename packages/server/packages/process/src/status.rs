@@ -5,7 +5,7 @@ use {
 		future::{self, BoxFuture},
 		stream::{self, BoxStream, FuturesUnordered},
 	},
-	std::time::Duration,
+	std::{sync::Mutex, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::Ext as _,
@@ -298,12 +298,21 @@ impl Component {
 		wakeups: Option<&mut BoxStream<'static, ()>>,
 	) -> tg::Result<Option<Observation>> {
 		let requested = tg::authorization::permission::process::Set::NODE;
+		let permissions = Mutex::new(tg::authorization::permission::process::Set::empty());
 		self.try_get_process_observation_local_with_permissions(
-			session, id, deadline, requested, exhaustive, wakeups,
+			session,
+			id,
+			deadline,
+			requested,
+			exhaustive,
+			wakeups,
+			&permissions,
 		)
 		.await
 	}
 
+	/// Observe the process locally, verifying the permissions only if the caller has not already proven that it can read the process.
+	#[expect(clippy::too_many_arguments)]
 	pub(super) async fn try_get_process_observation_local_with_permissions(
 		&self,
 		session: &Session,
@@ -312,27 +321,37 @@ impl Component {
 		requested: tg::authorization::permission::process::Set,
 		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
+		permissions: &Mutex<tg::authorization::permission::process::Set>,
 	) -> tg::Result<Option<Observation>> {
 		let resource = id.clone();
 		let required = tg::authorization::permission::Set::Process(
 			tg::authorization::permission::process::Set::NODE,
 		);
 		let requested = tg::authorization::permission::Set::Process(requested);
-		let authorize_future = session.verify(
-			tangram_server_core::verify::Arg::new(resource)
-				.required(required)
-				.optional(requested)
-				.search(exhaustive)
-				.syncs(exhaustive),
-		);
-		let get_future = self.try_get_process_data_local(session, id, deadline, wakeups);
-		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
-		let authorization = permissions.check_exhaustion()?;
-		let tg::authorization::permission::Set::Process(permissions) = authorization.permissions
-		else {
-			return Ok(None);
+		let node = tg::authorization::permission::process::Set::NODE;
+		let verify_future = async {
+			if permissions.lock().unwrap().contains(node) {
+				return Ok(());
+			}
+			let output = session
+				.verify(
+					tangram_server_core::verify::Arg::new(resource)
+						.required(required)
+						.optional(requested)
+						.search(exhaustive)
+						.syncs(exhaustive),
+				)
+				.await?
+				.check_exhaustion()?;
+			if let tg::authorization::permission::Set::Process(set) = output.permissions {
+				*permissions.lock().unwrap() = set;
+			}
+			Ok(())
 		};
-		if !permissions.contains(tg::authorization::permission::process::Set::NODE) {
+		let get_future = self.try_get_process_data_local(session, id, deadline, wakeups);
+		let ((), output) = future::try_join(verify_future, get_future).await?;
+		let permissions = *permissions.lock().unwrap();
+		if !permissions.contains(node) {
 			return Ok(None);
 		}
 

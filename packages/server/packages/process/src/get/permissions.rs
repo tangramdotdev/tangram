@@ -10,10 +10,9 @@ impl Component {
 	pub(super) async fn cache_process_get_permissions(
 		session: &Session,
 		id: &tg::process::Id,
-		authorization: tangram_server_core::verify::Output,
+		permissions: tg::authorization::permission::Set,
 		output: &tg::process::get::Output,
 	) -> tg::Result<()> {
-		let permissions = authorization.permissions;
 		let data = &output.data;
 		let command = permissions.contains(tg::authorization::Permission::Process(
 			Permission::NodeCommandObjects,

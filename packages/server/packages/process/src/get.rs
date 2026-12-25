@@ -4,6 +4,7 @@ use {
 		FutureExt as _, StreamExt as _, TryStreamExt as _, future,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
+	std::sync::Mutex,
 	tangram_client::prelude::*,
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
@@ -14,10 +15,21 @@ use {
 		authorization::cache,
 		location::await_local_future_over_regions_remotes_futures,
 		process::{TryGetProcessRegionsArg, TryGetProcessRemotesArg},
+		verify,
 	},
 };
 
 mod permissions;
+
+const NODE: tg::authorization::Permission = tg::authorization::Permission::Process(
+	tg::authorization::permission::process::Permission::Node,
+);
+
+/// A process from a region or remote.
+pub(crate) struct RemoteProcess {
+	output: tg::process::get::Output,
+	trusted: bool,
+}
 
 struct TryGetProcessRegionArg<'a> {
 	availability: bool,
@@ -61,53 +73,63 @@ impl Component {
 
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		// Read the process and authorize it without a search, and then with a search, with one request ID, so that the process's holder answers both reads once.
+		// Read the process and verify its permissions without a search, and then with a search, with one request ID, so that the process's holder answers both reads once.
 		let request_id = tangram_server_core::control::id();
-		let node = if current {
-			self.try_get_process_local_inner(session, id, request_id.clone(), arg.metadata, false)
+		let mut verification = verify::Output::with_permissions(empty_permissions());
+		let mut node = None;
+		if current {
+			node = self
+				.try_get_process_local_inner(session, id, request_id.clone(), arg.metadata, false)
 				.boxed()
-				.await?
-		} else {
-			None
-		};
-		if current
-			&& let Some(output) = self
-				.try_get_process_local(
-					session,
-					id,
-					request_id.clone(),
-					arg.metadata,
-					arg.availability,
-					node.clone(),
-					false,
-				)
-				.await?
-		{
-			let output = if output.data.status.is_finished() {
-				output
-			} else {
-				runner.unwrap_or(output)
-			};
-			return Ok(Some(output));
+				.await?;
+			verification = self
+				.authorize_process_get(session, id, true, false)
+				.boxed()
+				.await?;
+			if verification.permissions.contains(NODE)
+				&& let Some(output) = node.take()
+			{
+				let output = self
+					.create_local_process_get_output(
+						session,
+						id,
+						arg.metadata,
+						arg.availability,
+						verification,
+						output,
+					)
+					.await?;
+				let output = if output.data.status.is_finished() {
+					output
+				} else {
+					runner.unwrap_or(output)
+				};
+				return Ok(Some(output));
+			}
 		}
 
-		// Search locally while trying the regions and then the remotes.
+		// Search locally for the missing permission or data while trying the regions and then the remotes, sharing the permissions proven so far.
+		let verification = Mutex::new(verification);
 		let local_future = async {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_process_local(
-				session,
-				id,
-				request_id,
-				arg.metadata,
-				arg.availability,
-				node,
-				true,
-			)
-			.await
+			let output = self
+				.try_get_process_local_with_verification(
+					session,
+					id,
+					request_id,
+					arg.metadata,
+					arg.availability,
+					node,
+					true,
+					&verification,
+				)
+				.await?;
+			Ok(output.map(tg::Either::Left))
 		};
 		let regions_and_remotes_future = async {
+			let mut process = None;
 			if let Some(local) = &locations.local {
 				let regions_arg = TryGetProcessRegionsArg {
 					availability: arg.availability,
@@ -115,24 +137,28 @@ impl Component {
 					metadata: arg.metadata,
 					regions: &local.regions,
 				};
-				if let Some(output) = self
+				process = self
 					.try_get_process_regions(session, regions_arg)
 					.await
 					.map_err(
 						|error| tg::error!(!error, %id, "failed to get the process from another region"),
-					)? {
-					return Ok(Some(output));
-				}
+					)?;
 			}
-			let remotes_arg = TryGetProcessRemotesArg {
-				availability: arg.availability,
-				id,
-				metadata: arg.metadata,
-				remotes: &locations.remotes,
-			};
-			self.try_get_process_remotes(session, remotes_arg)
-				.await
-				.map_err(|error| tg::error!(!error, %id, "failed to get the process from a remote"))
+			if process.is_none() {
+				let remotes_arg = TryGetProcessRemotesArg {
+					availability: arg.availability,
+					id,
+					metadata: arg.metadata,
+					remotes: &locations.remotes,
+				};
+				process = self
+					.try_get_process_remotes(session, remotes_arg)
+					.await
+					.map_err(
+						|error| tg::error!(!error, %id, "failed to get the process from a remote"),
+					)?;
+			}
+			Ok(process.map(tg::Either::Right))
 		};
 		let output = await_local_future_over_regions_remotes_futures(
 			local_future,
@@ -140,8 +166,14 @@ impl Component {
 		)
 		.boxed()
 		.await?;
-		let Some(output) = output else {
-			return Ok(runner);
+		let output = match output {
+			Some(tg::Either::Left(output)) => output,
+			Some(tg::Either::Right(process)) => {
+				let verification = verification.into_inner().unwrap();
+				self.create_remote_process_get_output(session, verification, process)
+					.await?
+			},
+			None => return Ok(runner),
 		};
 		let output = if output.data.status.is_finished() {
 			output
@@ -181,7 +213,7 @@ impl Component {
 			unreachable!()
 		};
 		output.permissions = set;
-		Self::cache_process_get_permissions(session, id, authorization, &output).await?;
+		Self::cache_process_get_permissions(session, id, permissions, &output).await?;
 
 		// Read index-only fields at the process's original location.
 		if arg.metadata || arg.availability {
@@ -275,18 +307,46 @@ impl Component {
 		node: Option<tg::process::get::Output>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::get::Output>> {
-		let resource = id.clone();
-		let permission = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Node,
-		);
+		let verification = verify::Output::with_permissions(empty_permissions());
+		let verification = Mutex::new(verification);
+		self.try_get_process_local_with_verification(
+			session,
+			id,
+			request_id,
+			metadata,
+			availability,
+			node,
+			exhaustive,
+			&verification,
+		)
+		.await
+	}
 
-		// Authorize the process.
-		let authorization = self
-			.authorize_process_get(session, id, true, exhaustive)
-			.boxed()
-			.await?;
-		if !authorization.permissions.contains(permission) {
-			return Ok(None);
+	/// Get the process locally, verifying only a permission that the caller has not already proven.
+	#[expect(clippy::too_many_arguments)]
+	async fn try_get_process_local_with_verification(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		request_id: String,
+		metadata: bool,
+		availability: bool,
+		node: Option<tg::process::get::Output>,
+		exhaustive: bool,
+		verification: &Mutex<verify::Output>,
+	) -> tg::Result<Option<tg::process::get::Output>> {
+		// Verify the permission if it is not proven.
+		let proven = verification.lock().unwrap().permissions.contains(NODE);
+		if !proven {
+			let output = self
+				.authorize_process_get(session, id, true, exhaustive)
+				.boxed()
+				.await?;
+			let proven = output.permissions.contains(NODE);
+			*verification.lock().unwrap() = output;
+			if !proven {
+				return Ok(None);
+			}
 		}
 
 		// Read the process if it was not provided.
@@ -301,14 +361,11 @@ impl Component {
 
 		// Wait for the data to arrive through a sync, then read the process again.
 		if output.is_none() {
-			let permissions = tg::authorization::permission::Set::Process(
-				tg::authorization::permission::process::Set::empty(),
-			);
 			let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
 			if session
 				.verify(
-					tangram_server_core::verify::Arg::new(resource)
-						.required(permissions)
+					verify::Arg::new(id.clone())
+						.required(empty_permissions())
 						.storage(storage)
 						.search(exhaustive)
 						.syncs(exhaustive),
@@ -334,15 +391,39 @@ impl Component {
 		}
 
 		// Create the output.
-		let Some(mut output) = output else {
+		let Some(output) = output else {
 			return Ok(None);
 		};
-		let permissions = authorization.permissions;
+		let verification = verification.lock().unwrap().clone();
+		let output = self
+			.create_local_process_get_output(
+				session,
+				id,
+				metadata,
+				availability,
+				verification,
+				output,
+			)
+			.await?;
+
+		Ok(Some(output))
+	}
+
+	async fn create_local_process_get_output(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		metadata: bool,
+		availability: bool,
+		verification: verify::Output,
+		mut output: tg::process::get::Output,
+	) -> tg::Result<tg::process::get::Output> {
+		let permissions = verification.permissions;
 		let tg::authorization::permission::Set::Process(set) = permissions else {
 			unreachable!()
 		};
 		output.permissions = set;
-		Self::cache_process_get_permissions(session, id, authorization, &output).await?;
+		Self::cache_process_get_permissions(session, id, permissions, &output).await?;
 		if metadata {
 			output.metadata = self
 				.try_get_process_metadata_local_with_permissions(session, id, permissions)
@@ -354,7 +435,50 @@ impl Component {
 				.await?;
 		}
 
-		Ok(Some(output))
+		Ok(output)
+	}
+
+	/// Combine the permissions proven locally with the permissions from a region or remote, then cache the permissions of its objects and store it.
+	pub(crate) async fn create_remote_process_get_output(
+		&self,
+		session: &Session,
+		mut verification: verify::Output,
+		process: RemoteProcess,
+	) -> tg::Result<tg::process::get::Output> {
+		let RemoteProcess {
+			mut output,
+			trusted,
+		} = process;
+		let id = output.data.id.clone();
+
+		// Combine the permissions.
+		verification
+			.permissions
+			.insert(tg::authorization::permission::Set::Process(
+				output.permissions,
+			));
+		let tg::authorization::permission::Set::Process(set) = verification.permissions else {
+			unreachable!()
+		};
+		output.permissions = set;
+
+		// Cache the permissions of the process's objects only if the source of its data is trusted, because the data is not verified by its ID.
+		if trusted {
+			Self::cache_process_get_permissions(session, &id, verification.permissions, &output)
+				.await?;
+		}
+
+		// Spawn a task to put the process if it is finished and from a remote.
+		if output.data.status.is_finished()
+			&& output
+				.location
+				.as_ref()
+				.is_some_and(tg::Location::is_remote)
+		{
+			self.spawn_remote_process_put_task(session, &output.data, output.location.as_ref());
+		}
+
+		Ok(output)
 	}
 
 	pub(crate) async fn authorize_process_get(
@@ -602,11 +726,11 @@ impl Component {
 		}
 	}
 
-	pub async fn try_get_process_regions(
+	pub(crate) async fn try_get_process_regions(
 		&self,
 		session: &Session,
 		arg: TryGetProcessRegionsArg<'_>,
-	) -> tg::Result<Option<tg::process::get::Output>> {
+	) -> tg::Result<Option<RemoteProcess>> {
 		let TryGetProcessRegionsArg {
 			availability,
 			id,
@@ -638,17 +762,15 @@ impl Component {
 				},
 			}
 		}
-		let Some(output) = result? else {
-			return Ok(None);
-		};
-		Ok(Some(output))
+
+		result
 	}
 
 	async fn try_get_process_region(
 		&self,
 		session: &Session,
 		arg: TryGetProcessRegionArg<'_>,
-	) -> tg::Result<Option<tg::process::get::Output>> {
+	) -> tg::Result<Option<RemoteProcess>> {
 		let TryGetProcessRegionArg {
 			availability,
 			id,
@@ -675,16 +797,20 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		Self::cache_remote_process_permissions(session, &mut output, true).await;
 		output.location = Some(location);
-		Ok(Some(output))
+		Self::cache_remote_process_permissions(session, &output).await;
+		let process = RemoteProcess {
+			output,
+			trusted: true,
+		};
+		Ok(Some(process))
 	}
 
-	pub async fn try_get_process_remotes(
+	pub(crate) async fn try_get_process_remotes(
 		&self,
 		session: &Session,
 		arg: TryGetProcessRemotesArg<'_>,
-	) -> tg::Result<Option<tg::process::get::Output>> {
+	) -> tg::Result<Option<RemoteProcess>> {
 		let TryGetProcessRemotesArg {
 			availability,
 			id,
@@ -716,16 +842,8 @@ impl Component {
 				},
 			}
 		}
-		let Some(output) = result? else {
-			return Ok(None);
-		};
 
-		// Spawn a task to put the process if it is finished.
-		if output.data.status.is_finished() {
-			self.spawn_remote_process_put_task(session, &output.data, output.location.as_ref());
-		}
-
-		Ok(Some(output))
+		result
 	}
 
 	fn spawn_remote_process_put_task(
@@ -798,7 +916,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: TryGetProcessRemoteArg<'_>,
-	) -> tg::Result<Option<tg::process::get::Output>> {
+	) -> tg::Result<Option<RemoteProcess>> {
 		let TryGetProcessRemoteArg {
 			availability,
 			id,
@@ -831,7 +949,12 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		Self::cache_remote_process_permissions(session, &mut output, trusted).await;
+
+		// Ignore the permissions from an untrusted remote.
+		if !trusted {
+			output.permissions = tg::authorization::permission::process::Set::empty();
+		}
+
 		let region = match output.location.take() {
 			Some(tg::Location::Local(local)) => local.region,
 			Some(tg::Location::Remote(remote)) => remote.region,
@@ -842,18 +965,16 @@ impl Component {
 			region,
 		});
 		output.location = Some(location);
-		Ok(Some(output))
+		Self::cache_remote_process_permissions(session, &output).await;
+		let process = RemoteProcess { output, trusted };
+		Ok(Some(process))
 	}
 
-	pub(crate) async fn cache_remote_process_permissions(
+	/// Cache the permissions from a region or remote, even if the process is then found locally.
+	async fn cache_remote_process_permissions(
 		session: &Session,
-		output: &mut tg::process::get::Output,
-		trusted: bool,
+		output: &tg::process::get::Output,
 	) {
-		if !trusted {
-			output.permissions = tg::authorization::permission::process::Set::empty();
-			return;
-		}
 		let permissions = output
 			.permissions
 			.iter()
@@ -931,4 +1052,8 @@ impl Component {
 
 		Ok(response)
 	}
+}
+
+fn empty_permissions() -> tg::authorization::permission::Set {
+	tg::authorization::permission::Set::Process(tg::authorization::permission::process::Set::empty())
 }

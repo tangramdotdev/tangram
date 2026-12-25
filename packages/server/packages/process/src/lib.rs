@@ -588,16 +588,38 @@ impl tangram_server_core::process::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tangram_server_core::process::TryGetProcessRegionsArg<'a>,
+		permissions: tg::authorization::permission::Set,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>> {
-		self.try_get_process_regions(session, arg).boxed()
+		async move {
+			let Some(process) = self.try_get_process_regions(session, arg).await? else {
+				return Ok(None);
+			};
+			let verification = tangram_server_core::verify::Output::with_permissions(permissions);
+			let output = self
+				.create_remote_process_get_output(session, verification, process)
+				.await?;
+			Ok(Some(output))
+		}
+		.boxed()
 	}
 
 	fn try_get_process_remotes<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tangram_server_core::process::TryGetProcessRemotesArg<'a>,
+		permissions: tg::authorization::permission::Set,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>> {
-		self.try_get_process_remotes(session, arg).boxed()
+		async move {
+			let Some(process) = self.try_get_process_remotes(session, arg).await? else {
+				return Ok(None);
+			};
+			let verification = tangram_server_core::verify::Output::with_permissions(permissions);
+			let output = self
+				.create_remote_process_get_output(session, verification, process)
+				.await?;
+			Ok(Some(output))
+		}
+		.boxed()
 	}
 
 	fn try_get_process_with_data_from_index<'a>(
