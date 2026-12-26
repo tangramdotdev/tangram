@@ -366,8 +366,7 @@ impl Component {
 							.search(exhaustive)
 							.syncs(exhaustive),
 					)
-					.await?
-					.check_exhaustion()?;
+					.await?;
 				Ok(authorized.permissions.contains(permission))
 			},
 			(true, true) => Err(tg::error!(

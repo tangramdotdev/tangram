@@ -68,8 +68,7 @@ impl Component {
 				tangram_server_core::verify::Arg::new(tg::user::Selector::Id(id.clone()))
 					.required(permission),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(permission) {
 			return Ok(None);
 		}

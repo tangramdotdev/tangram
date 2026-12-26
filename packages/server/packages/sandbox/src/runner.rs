@@ -16,8 +16,7 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(permission);
 		let permissions = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		Ok(permissions.permissions.contains(permission))
 	}
 

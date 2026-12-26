@@ -208,11 +208,12 @@ impl Component {
 							.required(permissions),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(permissions)
 				{
-					return Err(tg::error!("failed to find the resource"));
+					return Err(tg::error!(
+						"failed to find the resource, or to prove permission to it"
+					));
 				}
 			},
 			_ => {
@@ -225,11 +226,12 @@ impl Component {
 							.required(permission),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(permission)
 				{
-					return Err(tg::error!("failed to find the resource"));
+					return Err(tg::error!(
+						"failed to find the resource, or to prove permission to it"
+					));
 				}
 
 				// Creating a grant requires admin permission on the resource.
@@ -241,7 +243,6 @@ impl Component {
 							.required(permission),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(permission)
 				{
@@ -445,7 +446,9 @@ impl Component {
 				ControlFlow::Break(resource) => resource,
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			}
-			.ok_or_else(|| tg::error!("failed to find the resource"))?;
+			.ok_or_else(|| {
+				tg::error!("failed to find the resource, or to prove permission to it")
+			})?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions)?;
 		tangram_index::verify::validate(&resource, permissions)?;
 		let subject =
@@ -805,7 +808,6 @@ impl Component {
 						.required(permission),
 				)
 				.await?
-				.check_exhaustion()?
 				.permissions
 				.contains(permission);
 			if authorized {
@@ -832,7 +834,6 @@ impl Component {
 					.required(permission),
 			)
 			.await?
-			.check_exhaustion()?
 			.permissions
 			.contains(permission);
 
@@ -1100,7 +1101,9 @@ impl Component {
 		};
 		let id = Self::try_resolve_resource_with_options(session, resource, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to find the resource"))?;
+			.ok_or_else(|| {
+				tg::error!("failed to find the resource, or to prove permission to it")
+			})?;
 
 		Ok(id)
 	}
@@ -1394,7 +1397,6 @@ impl Component {
 		if !session
 			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(read))
 			.await?
-			.check_exhaustion()?
 			.permissions
 			.contains(read)
 		{
@@ -1404,7 +1406,6 @@ impl Component {
 		if !session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(admin))
 			.await?
-			.check_exhaustion()?
 			.permissions
 			.contains(admin)
 		{
@@ -1500,7 +1501,6 @@ impl Component {
 							.required(read),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(read)
 				{
@@ -1512,7 +1512,6 @@ impl Component {
 						tangram_server_core::verify::Arg::new(tg::Selector::Id(id)).required(admin),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(admin)
 				{

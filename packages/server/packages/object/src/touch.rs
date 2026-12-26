@@ -84,8 +84,7 @@ impl Component {
 					.required(permission)
 					.optional(requested),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !output.permissions.contains(permission) {
 			return Ok(None);
 		}

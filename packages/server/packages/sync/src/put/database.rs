@@ -57,8 +57,7 @@ impl Component {
 					.required(permissions)
 					.current_sync(Some(&state.current_sync)),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		let authorized = authorization.permissions.contains(permission);
 		let visible = node.id.kind() == tg::id::Kind::Tag
 			&& session

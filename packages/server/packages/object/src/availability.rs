@@ -138,8 +138,7 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		let permissions = authorization.permissions;
 		let output = Self::compute_object_availability_with_permissions(storage, permissions);
 

@@ -76,7 +76,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.try_get_object(id, arg)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
-		.ok_or_else(|| tg::error!(%id, "failed to find the object"))?;
+		.ok_or_else(
+			|| tg::error!(%id, "failed to find the object, or to prove permission to it"),
+		)?;
 	if args.raw {
 		return Cli::print_raw(&output).await;
 	}

@@ -5,21 +5,22 @@ pub fn mask_process_metadata_with_permissions(
 	metadata: &tg::process::Metadata,
 	permissions: tg::authorization::permission::Set,
 ) -> Option<tg::process::Metadata> {
-	let mut output = tg::process::Metadata::default();
-	let mut authorized = false;
-
-	if permissions.contains(tg::authorization::Permission::Process(
+	// Require the node or the subtree permission, because a permission on a field that has no objects is proven for everyone.
+	let node = tg::authorization::Permission::Process(
 		tg::authorization::permission::process::Permission::Node,
-	)) {
-		authorized = true;
+	);
+	let subtree = tg::authorization::Permission::Process(
+		tg::authorization::permission::process::Permission::Subtree,
+	);
+	if !permissions.contains(node) && !permissions.contains(subtree) {
+		return None;
 	}
 
-	if permissions.contains(tg::authorization::Permission::Process(
-		tg::authorization::permission::process::Permission::Subtree,
-	)) {
+	let mut output = tg::process::Metadata::default();
+
+	if permissions.contains(subtree) {
 		output.subtree.count = metadata.subtree.count;
 		output.subtree.depth = metadata.subtree.depth;
-		authorized = true;
 	}
 
 	if permissions.contains(tg::authorization::Permission::Process(
@@ -27,12 +28,10 @@ pub fn mask_process_metadata_with_permissions(
 	)) {
 		output.node.command_objects = metadata.node.command_objects.clone();
 		output.subtree.command_objects = metadata.subtree.command_objects.clone();
-		authorized = true;
 	} else if permissions.contains(tg::authorization::Permission::Process(
 		tg::authorization::permission::process::Permission::NodeCommandObjects,
 	)) {
 		output.node.command_objects = metadata.node.command_objects.clone();
-		authorized = true;
 	}
 
 	if permissions.contains(tg::authorization::Permission::Process(
@@ -40,12 +39,10 @@ pub fn mask_process_metadata_with_permissions(
 	)) {
 		output.node.error_objects = metadata.node.error_objects.clone();
 		output.subtree.error_objects = metadata.subtree.error_objects.clone();
-		authorized = true;
 	} else if permissions.contains(tg::authorization::Permission::Process(
 		tg::authorization::permission::process::Permission::NodeErrorObjects,
 	)) {
 		output.node.error_objects = metadata.node.error_objects.clone();
-		authorized = true;
 	}
 
 	if permissions.contains(tg::authorization::Permission::Process(
@@ -53,12 +50,10 @@ pub fn mask_process_metadata_with_permissions(
 	)) {
 		output.node.log_objects = metadata.node.log_objects.clone();
 		output.subtree.log_objects = metadata.subtree.log_objects.clone();
-		authorized = true;
 	} else if permissions.contains(tg::authorization::Permission::Process(
 		tg::authorization::permission::process::Permission::NodeLogObjects,
 	)) {
 		output.node.log_objects = metadata.node.log_objects.clone();
-		authorized = true;
 	}
 
 	if permissions.contains(tg::authorization::Permission::Process(
@@ -66,16 +61,10 @@ pub fn mask_process_metadata_with_permissions(
 	)) {
 		output.node.output_objects = metadata.node.output_objects.clone();
 		output.subtree.output_objects = metadata.subtree.output_objects.clone();
-		authorized = true;
 	} else if permissions.contains(tg::authorization::Permission::Process(
 		tg::authorization::permission::process::Permission::NodeOutputObjects,
 	)) {
 		output.node.output_objects = metadata.node.output_objects.clone();
-		authorized = true;
-	}
-
-	if !authorized {
-		return None;
 	}
 
 	Some(output)

@@ -97,7 +97,6 @@ impl Component {
 					),
 				)
 				.await?
-				.check_exhaustion()?
 				.permissions
 				.contains(tg::authorization::Permission::Tag(
 					tg::authorization::permission::tag::Permission::Read,

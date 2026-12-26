@@ -26,7 +26,9 @@ impl tg::Sandbox {
 		instance
 			.try_stop_sandbox(self.id(), arg)
 			.await?
-			.ok_or_else(|| tg::error!("failed to find the sandbox"))?;
+			.ok_or_else(|| {
+				tg::error!("failed to find the sandbox, or to prove permission to it")
+			})?;
 
 		Ok(())
 	}

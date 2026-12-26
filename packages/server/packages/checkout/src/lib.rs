@@ -284,7 +284,6 @@ impl Component {
 			})
 			.collect::<tg::Result<Vec<_>>>()?;
 		let authorization = session.verify_batch(authorization_args).await?;
-		tangram_server_core::verify::check_exhaustion(&authorization)?;
 		let mut allowed = tree
 			.ancestors
 			.iter()

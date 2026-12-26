@@ -32,9 +32,9 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<Output = tg::Result<tg::sandbox::get::Output>> + Send {
 		let arg = tg::sandbox::get::Arg::default();
 		async move {
-			self.try_get_sandbox(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the sandbox"))
+			self.try_get_sandbox(id, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the sandbox, or to prove permission to it")
+			})
 		}
 	}
 
@@ -86,7 +86,9 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 		async move {
 			match self.try_destroy_sandbox(id, arg).await? {
 				Some(_) => Ok(()),
-				None => Err(tg::error!("failed to find the sandbox")),
+				None => Err(tg::error!(
+					"failed to find the sandbox, or to prove permission to it"
+				)),
 			}
 		}
 	}
@@ -129,9 +131,9 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 		>,
 	> + Send {
 		async move {
-			self.try_wait_sandbox_future(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the sandbox"))
+			self.try_wait_sandbox_future(id, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the sandbox, or to prove permission to it")
+			})
 		}
 	}
 

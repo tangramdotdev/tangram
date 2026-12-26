@@ -341,8 +341,7 @@ impl Component {
 						.search(exhaustive)
 						.syncs(exhaustive),
 				)
-				.await?
-				.check_exhaustion()?;
+				.await?;
 			if let tg::authorization::permission::Set::Process(set) = output.permissions {
 				*permissions.lock().unwrap() = set;
 			}

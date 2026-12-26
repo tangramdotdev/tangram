@@ -9,7 +9,7 @@ export async function setProcessTtySize(
 ): Promise<void> {
 	let found = await trySetProcessTtySize(client, id, arg);
 	if (!found) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 }
 

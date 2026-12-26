@@ -1359,7 +1359,6 @@ impl Provider {
 		let verification = session
 			.verify(arg)
 			.await
-			.and_then(tangram_server_core::verify::Output::check_exhaustion)
 			.map_err(|error| Self::map_cache_sync_error(&error))?;
 		let node = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Node,

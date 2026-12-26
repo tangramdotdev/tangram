@@ -23,7 +23,7 @@ async def destroy_sandbox(
 ) -> None:
     destroyed = await try_destroy_sandbox(client, id, arg, **options)
     if destroyed is None:
-        raise ValueError("failed to find the sandbox")
+        raise ValueError("failed to find the sandbox, or to prove permission to it")
 
 
 async def try_destroy_sandbox(

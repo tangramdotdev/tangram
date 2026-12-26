@@ -20,7 +20,7 @@ snapshot --normalize-ids $output.stderr '
 	error an error occurred
 	-> failed to get the object metadata
 	   id = dir_010000000000000000000000000000000000000000000000000000
-	-> failed to get the object metadata
+	-> failed to find the object, or to prove permission to it
 
 '
 
@@ -44,6 +44,10 @@ let alice_process_metadata = tg --token $alice.token metadata $parent | from jso
 assert equal $alice_process_metadata.subtree.count 2 "Alice should see the process subtree metadata after indexing."
 assert equal ($alice_process_metadata.node | columns) [error_objects log_objects output_objects] "Alice should see complete process aspects with no objects."
 
+let output = tg --token $bob.token metadata $parent | complete
+failure $output "Complete process aspects with no objects should not reveal to Bob that the process exists."
+
+tg --token $alice.token grant $bob.user.id process_node $parent | ignore
 let bob_process_metadata = tg --token $bob.token metadata $parent | from json
 assert equal ($bob_process_metadata.node | columns) [error_objects log_objects output_objects] "Bob should see complete process node aspects with no objects."
 assert equal ($bob_process_metadata.subtree | columns) [error_objects log_objects output_objects] "Bob should see complete process subtree aspects with no objects."

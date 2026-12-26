@@ -400,7 +400,6 @@ impl Component {
 			.verify_batch(session.context.origin, args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the cached processes"))?;
-		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let authorized = authorizations
 			.into_iter()
 			.map(|authorization| {

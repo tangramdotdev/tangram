@@ -290,7 +290,6 @@ impl Component {
 		);
 		let get_future = self.try_get_sandbox_data_local(session, id, deadline, wakeups);
 		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
-		let permissions = permissions.check_exhaustion()?;
 
 		if !permissions.permissions.contains(permission) {
 			return Ok(None);

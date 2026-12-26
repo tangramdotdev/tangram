@@ -85,7 +85,6 @@ impl Component {
 				.pop()
 				.unwrap();
 		if !visible {
-			authorized.check_exhaustion()?;
 			return Ok(None);
 		}
 		let id = id.clone();

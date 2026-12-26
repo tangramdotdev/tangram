@@ -99,8 +99,7 @@ impl Component {
 				))
 				.required(permission),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(permission)
 			&& ids_by_specifier.values().any(Option::is_some)
 		{

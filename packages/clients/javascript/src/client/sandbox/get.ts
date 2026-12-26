@@ -9,7 +9,7 @@ export async function getSandbox(
 ): Promise<tg.Sandbox.Get.Output> {
 	let output = await tryGetSandbox(client, id, arg);
 	if (output === null) {
-		throw new Error("failed to find the sandbox");
+		throw new Error("failed to find the sandbox, or to prove permission to it");
 	}
 	return output;
 }

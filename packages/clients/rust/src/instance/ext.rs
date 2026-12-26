@@ -105,7 +105,11 @@ pub trait Ext: tg::Instance {
 		Output = tg::Result<impl Stream<Item = tg::Result<tg::sandbox::Status>> + Send + 'static>,
 	> + Send {
 		self.try_get_sandbox_status(id, arg).map(|result| {
-			result.and_then(|option| option.ok_or_else(|| tg::error!("failed to find the sandbox")))
+			result.and_then(|option| {
+				option.ok_or_else(|| {
+					tg::error!("failed to find the sandbox, or to prove permission to it")
+				})
+			})
 		})
 	}
 
@@ -151,7 +155,11 @@ pub trait Ext: tg::Instance {
 						instance
 							.try_get_sandbox_status_stream(&id, arg)
 							.await?
-							.ok_or_else(|| tg::error!("failed to find the sandbox"))?
+							.ok_or_else(|| {
+								tg::error!(
+									"failed to find the sandbox, or to prove permission to it"
+								)
+							})?
 							.boxed()
 					};
 					Ok::<_, tg::Error>(Some((stream, state)))
@@ -186,7 +194,11 @@ pub trait Ext: tg::Instance {
 		>,
 	> + Send {
 		self.try_get_sandbox_processes(id, arg).map(|result| {
-			result.and_then(|option| option.ok_or_else(|| tg::error!("failed to find the sandbox")))
+			result.and_then(|option| {
+				option.ok_or_else(|| {
+					tg::error!("failed to find the sandbox, or to prove permission to it")
+				})
+			})
 		})
 	}
 
@@ -238,7 +250,11 @@ pub trait Ext: tg::Instance {
 						instance
 							.try_get_sandbox_processes_stream(&id, arg)
 							.await?
-							.ok_or_else(|| tg::error!("failed to find the sandbox"))?
+							.ok_or_else(|| {
+								tg::error!(
+									"failed to find the sandbox, or to prove permission to it"
+								)
+							})?
 							.boxed()
 					};
 					Ok::<_, tg::Error>(Some((stream, state)))
@@ -290,7 +306,11 @@ pub trait Ext: tg::Instance {
 		Output = tg::Result<impl Stream<Item = tg::Result<tg::process::Status>> + Send + 'static>,
 	> + Send {
 		self.try_get_process_status(id, arg).map(|result| {
-			result.and_then(|option| option.ok_or_else(|| tg::error!("failed to find the process")))
+			result.and_then(|option| {
+				option.ok_or_else(|| {
+					tg::error!("failed to find the process, or to prove permission to it")
+				})
+			})
 		})
 	}
 
@@ -336,7 +356,11 @@ pub trait Ext: tg::Instance {
 						instance
 							.try_get_process_status_stream(&tg::Either::Right(id.clone()), arg)
 							.await?
-							.ok_or_else(|| tg::error!("failed to find the process"))?
+							.ok_or_else(|| {
+								tg::error!(
+									"failed to find the process, or to prove permission to it"
+								)
+							})?
 							.boxed()
 					};
 					Ok::<_, tg::Error>(Some((stream, state)))
@@ -371,7 +395,11 @@ pub trait Ext: tg::Instance {
 		>,
 	> + Send {
 		self.try_get_process_children(id, arg).map(|result| {
-			result.and_then(|option| option.ok_or_else(|| tg::error!("failed to find the process")))
+			result.and_then(|option| {
+				option.ok_or_else(|| {
+					tg::error!("failed to find the process, or to prove permission to it")
+				})
+			})
 		})
 	}
 
@@ -423,7 +451,11 @@ pub trait Ext: tg::Instance {
 						instance
 							.try_get_process_children_stream(&tg::Either::Right(id.clone()), arg)
 							.await?
-							.ok_or_else(|| tg::error!("failed to find the process"))?
+							.ok_or_else(|| {
+								tg::error!(
+									"failed to find the process, or to prove permission to it"
+								)
+							})?
 							.boxed()
 					};
 					Ok::<_, tg::Error>(Some((stream, state)))
@@ -774,7 +806,9 @@ pub trait Ext: tg::Instance {
 								state.output = Some(output.boxed());
 							},
 							ControlFlow::Break(None) => {
-								return Err(tg::error!("failed to find the process"));
+								return Err(tg::error!(
+									"failed to find the process, or to prove permission to it"
+								));
 							},
 							ControlFlow::Continue(error) => {
 								tracing::error!(error = %error.trace(), "failed to reconnect the stdio read stream");

@@ -8,7 +8,7 @@ let output = tg object get fil_0100000000000000000000000000000000000000000000000
 failure $output
 snapshot --normalize-ids $output.stderr '
 	error an error occurred
-	-> failed to find the object
+	-> failed to find the object, or to prove permission to it
 	   id = fil_010000000000000000000000000000000000000000000000000000
 
 '

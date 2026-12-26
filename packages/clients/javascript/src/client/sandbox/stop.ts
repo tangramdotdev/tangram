@@ -9,7 +9,7 @@ export async function stopSandbox(
 ): Promise<void> {
 	let stopped = await tryStopSandbox(client, id, arg);
 	if (stopped === null) {
-		throw new Error("failed to find the sandbox");
+		throw new Error("failed to find the sandbox, or to prove permission to it");
 	}
 }
 

@@ -20,7 +20,7 @@ export async function cancelProcess(
 ): Promise<tg.Process.Cancel.Output> {
 	let output = await tryCancelProcess(client, id, arg);
 	if (output === null) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 	return output;
 }

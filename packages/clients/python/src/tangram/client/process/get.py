@@ -40,7 +40,7 @@ async def get_process(
 ) -> Get.Output:
     output = await try_get_process(client, id, arg, **options)
     if output is None:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
     return output
 
 

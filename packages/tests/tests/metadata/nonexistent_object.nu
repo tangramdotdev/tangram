@@ -10,6 +10,6 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to get the object metadata
 	   id = fil_010000000000000000000000000000000000000000000000000000
-	-> failed to get the object metadata
+	-> failed to find the object, or to prove permission to it
 
 '

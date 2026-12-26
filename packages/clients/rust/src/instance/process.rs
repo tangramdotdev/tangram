@@ -17,8 +17,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	> + Send {
 		async move {
 			let result = self.try_get_process_attach_stream(arg, input).await;
-			tangram_futures::retry::once(result)?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			tangram_futures::retry::once(result)?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -92,7 +93,12 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		async move {
 			self.try_get_process_metadata(id, arg)
 				.await?
-				.ok_or_else(|| tg::error!(?id, "failed to find the process"))
+				.ok_or_else(|| {
+					tg::error!(
+						?id,
+						"failed to find the process, or to prove permission to it"
+					)
+				})
 		}
 	}
 
@@ -114,9 +120,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<Output = tg::Result<tg::process::get::Output>> + Send {
 		let arg = tg::process::get::Arg::default();
 		async move {
-			self.try_get_process(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			self.try_get_process(id, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -159,9 +165,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::process::cancel::Arg,
 	) -> impl Future<Output = tg::Result<tg::process::cancel::Output>> + Send {
 		async move {
-			self.try_cancel_process(process, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			self.try_cancel_process(process, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -194,9 +200,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::process::signal::post::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send {
 		async move {
-			self.try_signal_process(process, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			self.try_signal_process(process, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -236,7 +242,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		async move {
 			self.try_set_process_tty_size(process, arg)
 				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+				.ok_or_else(|| {
+					tg::error!("failed to find the process, or to prove permission to it")
+				})
 		}
 	}
 
@@ -277,8 +285,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	> + Send {
 		async move {
 			let result = self.try_write_process_stdio(process, arg, input).await;
-			tangram_futures::retry::once(result)?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			tangram_futures::retry::once(result)?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -305,9 +314,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::process::touch::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send {
 		async move {
-			self.try_touch_process(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+			self.try_touch_process(id, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the process, or to prove permission to it")
+			})
 		}
 	}
 
@@ -329,7 +338,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		async move {
 			self.try_wait_process_future(process, arg)
 				.await?
-				.ok_or_else(|| tg::error!("failed to find the process"))
+				.ok_or_else(|| {
+					tg::error!("failed to find the process, or to prove permission to it")
+				})
 		}
 	}
 

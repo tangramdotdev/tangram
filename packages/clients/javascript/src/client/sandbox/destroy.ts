@@ -9,7 +9,7 @@ export async function destroySandbox(
 ): Promise<void> {
 	let destroyed = await tryDestroySandbox(client, id, arg);
 	if (destroyed === null) {
-		throw new Error("failed to find the sandbox");
+		throw new Error("failed to find the sandbox, or to prove permission to it");
 	}
 }
 

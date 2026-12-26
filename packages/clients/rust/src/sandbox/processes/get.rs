@@ -81,7 +81,7 @@ impl tg::Sandbox {
 	{
 		self.try_get_processes_with_instance(instance, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to get the sandbox"))
+			.ok_or_else(|| tg::error!("failed to find the sandbox, or to prove permission to it"))
 	}
 
 	pub async fn try_get_processes(

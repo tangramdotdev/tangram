@@ -158,8 +158,7 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(parent) {
 			return Ok(None);
 		}

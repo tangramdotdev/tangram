@@ -191,7 +191,6 @@ impl Component {
 				.pop()
 				.unwrap();
 		if !authorized && !visible {
-			output.check_exhaustion()?;
 			return Ok(None);
 		}
 
@@ -346,7 +345,7 @@ impl Component {
 			},
 		);
 
-		// Get a cached response.
+		// Get a cached response, except one that did not find the node for a caller that supplies ancestors, which can prove a permission that the cached request did not.
 		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
 			.server
 			.components
@@ -354,6 +353,7 @@ impl Component {
 			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			&& (cached || response.output.is_some() || selector.ancestors.is_empty())
 		{
 			let mut output = response.output;
 			if let Some(output) = &mut output {

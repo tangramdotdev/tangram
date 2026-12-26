@@ -53,8 +53,7 @@ impl Component {
 		);
 		let authorized = session
 			.verify(tangram_server_core::verify::Arg::new(group.clone()).required(permission))
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(permission) {
 			return Err(tg::error!("failed to find the group"));
 		}

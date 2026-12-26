@@ -62,7 +62,7 @@ impl tg::Object {
 	{
 		self.try_get_availability_with_instance(instance, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to get the object availability"))
+			.ok_or_else(|| tg::error!("failed to find the object, or to prove permission to it"))
 	}
 
 	pub async fn try_get_availability(

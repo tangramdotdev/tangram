@@ -10,6 +10,6 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to destroy the sandbox
 	   sandbox = sbx_010000000000000000000000000000000000000000000000000000
-	-> failed to find the sandbox
+	-> failed to find the sandbox, or to prove permission to it
 
 '

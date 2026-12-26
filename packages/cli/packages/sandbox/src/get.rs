@@ -62,6 +62,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.try_get_with_instance(&client, options)
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to get the sandbox"))?
-		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
+		.ok_or_else(
+			|| tg::error!(sandbox = %id, "failed to find the sandbox, or to prove permission to it"),
+		)?;
 	print_output(cli, &output, args.print).await
 }

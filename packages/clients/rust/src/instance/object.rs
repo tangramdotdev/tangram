@@ -7,9 +7,9 @@ pub trait Object: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<Output = tg::Result<tg::object::Metadata>> + Send {
 		let arg = tg::object::metadata::Arg::default();
 		async move {
-			self.try_get_object_metadata(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!(%id, "failed to get the object metadata"))
+			self.try_get_object_metadata(id, arg).await?.ok_or_else(
+				|| tg::error!(%id, "failed to find the object, or to prove permission to it"),
+			)
 		}
 	}
 
@@ -31,9 +31,9 @@ pub trait Object: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::object::get::Arg,
 	) -> impl Future<Output = tg::Result<tg::object::get::Output>> + Send {
 		async move {
-			self.try_get_object(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!(%id, "failed to find the object"))
+			self.try_get_object(id, arg).await?.ok_or_else(
+				|| tg::error!(%id, "failed to find the object, or to prove permission to it"),
+			)
 		}
 	}
 
@@ -60,9 +60,9 @@ pub trait Object: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::object::touch::Arg,
 	) -> impl Future<Output = tg::Result<()>> + Send {
 		async move {
-			self.try_touch_object(id, arg)
-				.await?
-				.ok_or_else(|| tg::error!("failed to find the object"))
+			self.try_touch_object(id, arg).await?.ok_or_else(|| {
+				tg::error!("failed to find the object, or to prove permission to it")
+			})
 		}
 	}
 

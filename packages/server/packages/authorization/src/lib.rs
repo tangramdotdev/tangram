@@ -33,7 +33,6 @@ impl Component {
 							.required(permission),
 					)
 					.await?
-					.check_exhaustion()?
 					.permissions
 					.contains(permission)
 			},

@@ -20,7 +20,7 @@ snapshot --normalize $existing.stderr '
 	   subject = usr_0000000000000000000000000000
 	-> the request failed
 	   status = 500 Internal Server Error
-	-> failed to find the resource
+	-> failed to find the resource, or to prove permission to it
 
 '
 
@@ -33,6 +33,6 @@ snapshot --normalize $missing.stderr '
 	   subject = usr_0000000000000000000000000000
 	-> the request failed
 	   status = 500 Internal Server Error
-	-> failed to find the resource
+	-> failed to find the resource, or to prove permission to it
 
 '

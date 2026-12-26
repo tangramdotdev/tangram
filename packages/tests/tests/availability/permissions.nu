@@ -43,11 +43,11 @@ tg --token $alice.token index
 let alice_process_availability = tg --token $alice.token availability $parent | from json
 assert equal $alice_process_availability.subtree true "the owner should see that the process subtree is available"
 
-let derived_fields = [node_error_objects node_log_objects node_output_objects subtree_error_objects subtree_log_objects subtree_output_objects]
-let bob_derived_availability = tg --token $bob.token availability $parent | from json
-assert equal ($bob_derived_availability | columns) $derived_fields "complete process aspects with no objects should reveal their availability"
+let output = tg --token $bob.token availability $parent | complete
+failure $output "complete process aspects with no objects should not reveal that the process exists"
 
 tg --token $alice.token grant $bob.user.id process_node $parent | ignore
+let derived_fields = [node_error_objects node_log_objects node_output_objects subtree_error_objects subtree_log_objects subtree_output_objects]
 let bob_node_availability = tg --token $bob.token availability $parent | from json
 assert equal ($bob_node_availability | columns) $derived_fields "a process node grant should still mask the general subtree availability"
 

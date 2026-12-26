@@ -23,7 +23,7 @@ async def stop_sandbox(
 ) -> None:
     stopped = await try_stop_sandbox(client, id, arg, **options)
     if stopped is None:
-        raise ValueError("failed to find the sandbox")
+        raise ValueError("failed to find the sandbox, or to prove permission to it")
 
 
 async def try_stop_sandbox(

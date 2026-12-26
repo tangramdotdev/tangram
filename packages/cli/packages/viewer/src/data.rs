@@ -137,7 +137,9 @@ impl Contents {
 				let output = process
 					.try_get_with_instance(client, options)
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the process"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the process, or to prove permission to it")
+					})?;
 				Contents::new(
 					tangram_util::json::to_string_pretty(&output.data).unwrap(),
 					output.data.table()?,

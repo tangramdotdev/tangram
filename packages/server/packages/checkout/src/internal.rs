@@ -582,10 +582,7 @@ impl Component {
 				.required(permissions)
 				.storage(storage)
 		});
-		let verification = session.verify_batch(args).await.and_then(|outputs| {
-			tangram_server_core::verify::check_exhaustion(&outputs)?;
-			Ok(outputs)
-		});
+		let verification = session.verify_batch(args).await;
 		if verification.as_ref().is_ok_and(|outputs| {
 			outputs.iter().all(|output| {
 				output.outcome == tangram_server_core::authorization::Outcome::Satisfied

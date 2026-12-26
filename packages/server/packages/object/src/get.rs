@@ -179,12 +179,7 @@ impl Component {
 				.required(empty_permissions())
 				.storage(storage)
 				.ancestors(arg.ancestors.clone());
-			let outcome = session
-				.verify(arg)
-				.boxed()
-				.await?
-				.check_exhaustion()?
-				.outcome;
+			let outcome = session.verify(arg).boxed().await?.outcome;
 			if outcome != tangram_server_core::authorization::Outcome::Satisfied {
 				return Ok(None);
 			}
@@ -215,7 +210,9 @@ impl Component {
 			.ancestors(arg.ancestors.clone())
 			.search(exhaustive)
 			.syncs(exhaustive);
-		session.verify(arg).boxed().await?.check_exhaustion()
+		let output = session.verify(arg).boxed().await?;
+
+		Ok(output)
 	}
 
 	async fn create_object_get_output(

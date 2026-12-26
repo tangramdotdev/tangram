@@ -54,7 +54,7 @@ async def write_process_stdio(
 ) -> None:
     output = await try_write_process_stdio(client, id, arg, input, complete, **options)
     if output is None:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
 
 
 async def try_write_process_stdio(
@@ -298,7 +298,7 @@ async def reconnect(
             error = error_
             continue
         if next_ is None:
-            raise ValueError("failed to find the process")
+            raise ValueError("failed to find the process, or to prove permission to it")
 
         return next_, attempt
 
@@ -337,7 +337,7 @@ async def receive_server_messages(response, input):
     if response.status == 404:
         input.close()
         await response.close()
-        raise NotFoundError("failed to find the process")
+        raise NotFoundError("failed to find the process, or to prove permission to it")
     if not 200 <= response.status < 300:
         input.close()
         raise await response_error(response)

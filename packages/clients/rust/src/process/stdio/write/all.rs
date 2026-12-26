@@ -128,7 +128,7 @@ async fn write<I: tg::Instance>(
 				connecting = None;
 				match result? {
 					ControlFlow::Break(Some(stream)) => output = Some(stream),
-					ControlFlow::Break(None) => return Err(tg::error!("failed to find the process")),
+					ControlFlow::Break(None) => return Err(tg::error!("failed to find the process, or to prove permission to it")),
 					ControlFlow::Continue(attempt_error) => {
 						tracing::error!(error = %attempt_error.trace(), "failed to reconnect the stdio write stream");
 						error = Some(attempt_error);

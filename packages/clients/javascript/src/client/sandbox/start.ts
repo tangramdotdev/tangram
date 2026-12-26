@@ -9,7 +9,7 @@ export async function startSandbox(
 ): Promise<void> {
 	let started = await tryStartSandbox(client, id, arg);
 	if (started === null) {
-		throw new Error("failed to find the sandbox");
+		throw new Error("failed to find the sandbox, or to prove permission to it");
 	}
 }
 

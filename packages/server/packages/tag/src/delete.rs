@@ -118,8 +118,7 @@ impl Component {
 						tg::authorization::permission::tag::Permission::Write,
 					)),
 				)
-				.await?
-				.check_exhaustion()?;
+				.await?;
 			if !authorized
 				.permissions
 				.contains(tg::authorization::Permission::Tag(

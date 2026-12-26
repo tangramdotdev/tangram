@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Private process metadata fields remain masked while the importing sync can answer verification requests.
+# The metadata of a private process remains hidden while the importing sync can answer verification requests.
 
 let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
 
@@ -25,11 +25,10 @@ tg --url $alice_local.url index
 tg --url $alice_local.url push $process
 tg --url $remote.url index
 
-# Eve cannot read the process count or output metadata through the importing sync.
-let metadata = tg --url $remote.url --token $eve.token process metadata $process | from json
-assert equal ($metadata | get -o subtree.count) null
-assert equal ($metadata | get -o node.output_objects) null
-assert equal ($metadata | get -o subtree.output_objects) null
+# Eve cannot read any of the metadata through the importing sync.
+let output = tg --url $remote.url --token $eve.token process metadata $process | complete
+failure $output "Eve should not be able to read the metadata of a private process"
+assert ($output.stderr | str contains "failed to find the process, or to prove permission to it")
 
 # Alice can still read the metadata through her permissions.
 let metadata = tg --url $remote.url --token $alice.token process metadata $process | from json

@@ -28,6 +28,6 @@ snapshot --normalize-ids $touched.stderr '
 	error an error occurred
 	-> failed to touch the object
 	   id = fil_010000000000000000000000000000000000000000000000000000
-	-> failed to touch the object
+	-> failed to find the object, or to prove permission to it
 
 '

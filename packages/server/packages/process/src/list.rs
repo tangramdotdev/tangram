@@ -198,7 +198,6 @@ impl Component {
 			.verify_batch(args)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to authorize the processes"))?;
-		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 		let mut authorized = Vec::new();
 		for (output, permissions) in std::iter::zip(items, authorizations) {
 			if !permissions.permissions.contains(permission) {

@@ -270,7 +270,9 @@ impl Node {
 				let output = process
 					.try_get_with_instance(client, tg::process::get::Options::default())
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the process"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the process, or to prove permission to it")
+					})?;
 				let data = output.data;
 				Details {
 					finished_at: data.finished_at,
