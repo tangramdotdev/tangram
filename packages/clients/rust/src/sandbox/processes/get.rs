@@ -1,10 +1,12 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, StreamExt as _, TryStreamExt as _},
+	futures::{Stream, TryStreamExt as _},
 	std::time::Duration,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.sandbox-processes";
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
@@ -26,15 +28,29 @@ pub struct Arg {
 	pub timeout: Option<Duration>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub enum Event {
+	#[tangram_serialize(id = 0)]
 	Chunk(Chunk),
+
+	#[tangram_serialize(id = 1)]
 	End,
 }
 
-#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Chunk {
+	#[tangram_serialize(id = 0)]
 	pub data: Vec<tg::process::Id>,
+
+	#[tangram_serialize(id = 1)]
 	pub position: u64,
 }
 
@@ -134,7 +150,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.arg(&arg, tangram_http::body::Empty::new())
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
@@ -148,18 +164,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}

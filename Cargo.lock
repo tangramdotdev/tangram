@@ -11028,6 +11028,7 @@ dependencies = [
  "hyper-util",
  "io-uring",
  "libc",
+ "mime",
  "num",
  "opentelemetry",
  "rand 0.10.5",

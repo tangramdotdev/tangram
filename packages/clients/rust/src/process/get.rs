@@ -22,19 +22,31 @@ pub struct Arg {
 	pub metadata: bool,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 0)]
 	pub availability: Option<tg::process::Availability>,
 
+	#[tangram_serialize(id = 1)]
 	pub data: tg::process::Data,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 2)]
 	pub location: Option<tg::Location>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 3)]
 	pub metadata: Option<tg::process::Metadata>,
 
+	#[tangram_serialize(id = 4)]
 	pub permissions: tg::authorization::permission::process::Set,
 }
 

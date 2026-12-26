@@ -27,17 +27,28 @@ pub struct Arg {
 	pub metadata: bool,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 0)]
 	pub availability: Option<tg::object::Availability>,
 
 	#[deser(as = deser::adapters::Base64)]
+	#[tangram_serialize(id = 1)]
 	pub bytes: Bytes,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 2)]
 	pub metadata: Option<tg::object::Metadata>,
 
+	#[tangram_serialize(id = 3)]
 	pub permissions: tg::authorization::permission::object::Set,
 }
 

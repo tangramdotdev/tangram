@@ -13,8 +13,16 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
+	#[tangram_serialize(id = 0)]
 	pub data: tg::secret::Data,
 }
 

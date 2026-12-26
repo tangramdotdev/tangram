@@ -3,11 +3,13 @@ use {
 	futures::{Stream, StreamExt as _, stream::BoxStream},
 	std::path::PathBuf,
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_util::deser::{is_false, is_true, return_true},
 };
 
 pub use crate::checkin::Lock;
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.checkout";
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
@@ -29,8 +31,16 @@ pub struct Arg {
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
+	#[tangram_serialize(id = 0)]
 	pub paths: Vec<PathBuf>,
 }
 
@@ -141,7 +151,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -156,18 +166,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

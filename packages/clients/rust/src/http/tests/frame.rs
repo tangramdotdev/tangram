@@ -166,3 +166,110 @@ async fn a_server_request_accepts_new_binary_fields() {
 		matches!(stream.try_next().await.unwrap(), Some(ServerMessage::Request(request)) if request.id == "request")
 	);
 }
+
+#[tokio::test]
+async fn progress_streams_preserve_headers_outputs_and_errors() {
+	use {tangram_http::frame::Encoding, tg::progress::Event};
+
+	for accept in [
+		mime::TEXT_EVENT_STREAM,
+		tg::push::TANGRAM_CONTENT_TYPE.parse().unwrap(),
+	] {
+		let encoding =
+			Encoding::from_accept(Some(&accept), tg::push::TANGRAM_CONTENT_TYPE).unwrap();
+		let id = tg::Id::from(tg::process::Id::new());
+		let header = tg::push::Header {
+			nodes: vec![id.clone()],
+		};
+		let output = tg::push::Output {
+			nodes: vec![id.clone()],
+			..Default::default()
+		};
+		let stream = futures::stream::iter([
+			Ok(Event::Output(output)),
+			Err(tg::error!("the transfer failed")),
+		]);
+		let body = encoding.encode(stream.boxed(), 1024);
+		let body =
+			tangram_http::body::header::set(body, &header, encoding.serialization()).unwrap();
+		let content_type = encoding.content_type(tg::push::TANGRAM_CONTENT_TYPE);
+		assert_eq!(content_type, accept);
+		let response = http::Response::builder()
+			.header(http::header::CONTENT_TYPE, content_type.to_string())
+			.body(body)
+			.unwrap();
+		let encoding = Encoding::from_response(&response, tg::push::TANGRAM_CONTENT_TYPE).unwrap();
+		let (header, mut stream) = encoding
+			.decode_response_with_header::<Event<tg::push::Output>, tg::push::Header, tg::Error>(
+				response, 1024, 1024,
+			)
+			.await
+			.unwrap();
+
+		assert_eq!(header.nodes, std::slice::from_ref(&id));
+		let Some(Event::Output(output)) = stream.try_next().await.unwrap() else {
+			panic!("expected an output");
+		};
+		assert_eq!(output.nodes, [id]);
+		assert!(
+			stream
+				.try_next()
+				.await
+				.unwrap_err()
+				.to_string()
+				.contains("the transfer failed")
+		);
+		assert!(stream.try_next().await.unwrap().is_none());
+	}
+}
+
+#[tokio::test]
+async fn non_resumable_streams_report_transport_errors_and_truncated_frames() {
+	use tangram_http::frame::Encoding;
+
+	for tail in [
+		Bytes::new(),
+		Bytes::from_static(&[0x80]),
+		Bytes::from_static(&[0x10, 0]),
+	] {
+		let result = if tail.is_empty() {
+			Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset))
+		} else {
+			Ok(tail)
+		};
+		let body = Boxed::with_data_stream(futures::stream::iter([result]));
+		let mut stream = Encoding::Tangram
+			.decode_response::<tg::process::status::Event, tg::Error>(
+				http::Response::new(body),
+				1024,
+			);
+		assert!(stream.try_next().await.is_err());
+	}
+}
+
+#[tokio::test]
+async fn wait_streams_end_the_attempt_on_disconnect() {
+	use tangram_http::frame::Encoding;
+
+	for encoding in [Encoding::Sse, Encoding::Tangram] {
+		let error = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+		let body = Boxed::with_data_stream(futures::stream::iter([Err::<Bytes, _>(error)]));
+		let response = http::Response::new(body);
+		let mut stream = encoding
+			.decode_response_until_lost::<tg::process::wait::Event, tg::Error>(response, 1024);
+		assert!(stream.try_next().await.unwrap().is_none());
+	}
+}
+
+#[test]
+fn response_streams_require_the_expected_content_type() {
+	use tangram_http::frame::Encoding;
+
+	let response = http::Response::new(Boxed::empty());
+	assert!(Encoding::from_response(&response, tg::push::TANGRAM_CONTENT_TYPE).is_err());
+	let response = http::Response::builder()
+		.header(http::header::CONTENT_TYPE, tg::pull::TANGRAM_CONTENT_TYPE)
+		.body(Boxed::empty())
+		.unwrap();
+	assert!(Encoding::from_response(&response, tg::push::TANGRAM_CONTENT_TYPE).is_err());
+}

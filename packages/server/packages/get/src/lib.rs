@@ -326,7 +326,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %reference, "failed to get the reference"))?;
 
-		Self::progress_response(accept.as_ref(), stream)
+		session.stream_response(accept.as_ref(), tg::get::TANGRAM_CONTENT_TYPE, stream)
 	}
 
 	pub(crate) async fn try_resolve_request(
@@ -350,7 +350,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %reference, "failed to resolve the reference"))?;
 
-		Self::progress_response(accept.as_ref(), stream)
+		session.stream_response(accept.as_ref(), tg::resolve::TANGRAM_CONTENT_TYPE, stream)
 	}
 
 	fn reference_request(
@@ -369,35 +369,6 @@ impl Component {
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the node"))?;
 
 		Ok((accept, node))
-	}
-
-	fn progress_response<T: deser::Serialize + 'static>(
-		accept: Option<&mime::Mime>,
-		stream: BoxStream<'static, tg::Result<tg::progress::Event<T>>>,
-	) -> tg::Result<http::Response<BoxBody>> {
-		let (content_type, body) = match accept.map(|accept| (accept.type_(), accept.subtype())) {
-			None | Some((mime::STAR, mime::STAR) | (mime::TEXT, mime::EVENT_STREAM)) => {
-				let content_type = mime::TEXT_EVENT_STREAM;
-				let stream = stream.map(|result| match result {
-					Ok(event) => event.try_into(),
-					Err(error) => error.try_into(),
-				});
-				(Some(content_type), BoxBody::with_sse_stream(stream))
-			},
-
-			Some((type_, subtype)) => {
-				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
-			},
-		};
-
-		// Create the response.
-		let mut response = http::Response::builder();
-		if let Some(content_type) = content_type {
-			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
-		}
-		let response = response.body(body).unwrap();
-
-		Ok(response)
 	}
 
 	pub(crate) async fn request(

@@ -13,9 +13,11 @@ use {
 		time::Duration,
 	},
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_util::deser::{is_default, is_false},
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.process-spawn";
 
 #[derive(
 	Clone,
@@ -977,7 +979,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -992,7 +994,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

@@ -1,9 +1,11 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, StreamExt as _},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	futures::Stream,
+	tangram_http::request::builder::Ext as _,
 	tangram_util::deser::{is_default, is_false},
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.pull";
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
@@ -125,7 +127,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -140,32 +142,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		// Read the header before consuming the progress stream.
-		let mut reader = response.reader();
-		let header = tangram_http::body::header::get(
-			&mut reader,
-			self.client().http.max_header_length,
-			tangram_http::body::encoding::Encoding::Json,
-		)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to deserialize the header"))?;
-
-		let stream = tangram_http::sse::decode(reader).map(|event| {
-			event
-				.map_err(|error| tg::error!(!error, "failed to read an event"))?
-				.try_into()
-		});
-		Ok((header, stream))
+		self.response_stream_with_header(response, TANGRAM_CONTENT_TYPE)
+			.await
 	}
 }

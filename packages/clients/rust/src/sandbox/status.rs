@@ -1,10 +1,9 @@
 use {
-	crate::prelude::*,
-	futures::{Stream, StreamExt as _},
-	std::time::Duration,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_uri::Uri,
+	crate::prelude::*, futures::Stream, std::time::Duration,
+	tangram_http::request::builder::Ext as _, tangram_uri::Uri,
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.sandbox-status";
 
 #[derive(
 	Clone,
@@ -53,9 +52,18 @@ pub struct Arg {
 	pub timeout: Option<Duration>,
 }
 
-#[derive(Clone, Debug, derive_more::TryUnwrap)]
+#[derive(
+	Clone,
+	Debug,
+	derive_more::TryUnwrap,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub enum Event {
+	#[tangram_serialize(id = 0)]
 	End,
+
+	#[tangram_serialize(id = 1)]
 	Status(Status),
 }
 
@@ -81,7 +89,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.arg(&arg, tangram_http::body::Empty::new())
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
@@ -95,18 +103,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(Some(stream))
 	}
 }

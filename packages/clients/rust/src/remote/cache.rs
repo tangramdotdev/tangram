@@ -12,12 +12,19 @@ use {crate::tg, std::time::Duration};
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub enum TimeToLive {
 	#[default]
+	#[tangram_serialize(id = 0)]
 	Default,
+
+	#[tangram_serialize(id = 1)]
 	Duration(Duration),
+
+	#[tangram_serialize(id = 2)]
 	Infinite,
 }
 

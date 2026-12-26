@@ -1,11 +1,13 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, StreamExt as _},
+	futures::Stream,
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 	tangram_util::deser::{ValueOrString, is_false},
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.get";
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
@@ -21,22 +23,56 @@ pub struct Arg {
 	pub resolve: tg::resolve::Arg,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 #[deser(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Output {
+	#[tangram_serialize(id = 0)]
 	Grant(tg::grant::get::Output),
+
+	#[tangram_serialize(id = 1)]
 	Group(tg::group::get::Output),
+
+	#[tangram_serialize(id = 2)]
 	Object(tg::object::get::Output),
+
+	#[tangram_serialize(id = 3)]
 	Organization(tg::organization::get::Output),
+
+	#[tangram_serialize(id = 4)]
 	Pointer(tg::graph::data::Pointer),
+
+	#[tangram_serialize(id = 5)]
 	Process(tg::process::get::Output),
+
+	#[tangram_serialize(id = 6)]
 	Remote(tg::remote::get::Output),
+
+	#[tangram_serialize(id = 7)]
 	Runner(tg::runner::get::Output),
+
+	#[tangram_serialize(id = 8)]
 	Sandbox(tg::sandbox::get::Output),
+
+	#[tangram_serialize(id = 9)]
 	Secret(tg::secret::get::Output),
+
+	#[tangram_serialize(id = 10)]
 	Tag(tg::tag::get::Output),
+
+	#[tangram_serialize(id = 11)]
 	Token(tg::token::get::Output),
+
+	#[tangram_serialize(id = 12)]
 	User(tg::user::get::Output),
+
+	#[tangram_serialize(id = 13)]
 	Watch(tg::watch::get::Output),
 }
 
@@ -88,18 +124,23 @@ impl tg::Session {
 	> {
 		arg.resolve.options = reference.options().clone();
 		let path = format!("/get/{}", reference.node());
-		self.request_reference(&path, &arg).await
+		self.request_reference(&path, &arg, TANGRAM_CONTENT_TYPE)
+			.await
 	}
 
 	pub(crate) async fn request_reference<T, A>(
 		&self,
 		path: &str,
 		arg: &A,
+		tangram_content_type: &'static str,
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<Option<T>>>> + Send + 'static + use<T, A>,
 	>
 	where
-		T: deser::de::DeserializeOwned + Send + 'static,
+		T: deser::de::DeserializeOwned
+			+ for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ 'static,
 		A: deser::Serialize,
 	{
 		let method = http::Method::GET;
@@ -107,7 +148,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, tangram_content_type)
 			.arg(arg, tangram_http::body::Empty::new())
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
@@ -118,18 +159,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, tangram_content_type)?;
 		Ok(stream)
 	}
 }

@@ -1,13 +1,13 @@
 use {
 	crate::prelude::*,
 	futures::{
-		FutureExt as _, StreamExt as _, TryStreamExt as _,
-		future::{self, BoxFuture},
-		stream::BoxStream,
+		FutureExt as _, StreamExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream,
 	},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.sandbox-wait";
 
 #[derive(
 	Clone,
@@ -24,9 +24,12 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub enum Event {
+	#[tangram_serialize(id = 0)]
 	End,
+
+	#[tangram_serialize(id = 1)]
 	Outcome(tg::sandbox::outcome::Data),
 }
 
@@ -135,7 +138,7 @@ impl tg::Session {
 			let request = http::request::Builder::default()
 				.method(http::Method::POST)
 				.uri(uri.clone())
-				.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+				.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 				.arg(arg, tangram_http::body::Empty::new())
 				.map_err(|error| tg::error!(!error, "failed to serialize the arg"));
 			async move { self.send_attempt(request?.unwrap()).await }
@@ -150,20 +153,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = crate::http::sse_until_lost(response)
-			.and_then(|event| future::ready(event.try_into()))
-			.boxed();
+		let stream = self.response_stream_until_lost(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}

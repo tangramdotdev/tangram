@@ -1,33 +1,48 @@
-use {
-	crate::prelude::*,
-	futures::{Stream, StreamExt as _},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-};
+use {crate::prelude::*, futures::Stream, tangram_http::request::builder::Ext as _};
 
-#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.clean";
+
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
 	/// The number of cached remote responses cleared.
+	#[tangram_serialize(id = 0)]
 	pub cached_responses: u64,
 
 	/// The total size of regular files deleted from checkouts.
+	#[tangram_serialize(id = 1)]
 	pub checkout_bytes: u64,
 
 	/// The number of regular files deleted from checkouts.
+	#[tangram_serialize(id = 2)]
 	pub checkout_files: u64,
 
+	#[tangram_serialize(id = 3)]
 	pub checkouts: u64,
 
 	/// The number of object payload bytes deleted from the cache.
+	#[tangram_serialize(id = 4)]
 	pub object_bytes: u64,
 
+	#[tangram_serialize(id = 5)]
 	pub objects: u64,
 
+	#[tangram_serialize(id = 6)]
 	pub processes: u64,
 
+	#[tangram_serialize(id = 7)]
 	pub sandboxes: u64,
 
 	/// The time after which the clean kept every item because a process created then is unfinished, if this limited the clean.
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 8)]
 	pub unfinished_cutoff: Option<i64>,
 }
 
@@ -42,7 +57,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.empty()
 			.unwrap();
 		let response = self
@@ -52,18 +67,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response.sse().map(|event| event?.try_into());
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

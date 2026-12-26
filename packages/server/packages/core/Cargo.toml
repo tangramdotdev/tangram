@@ -57,6 +57,7 @@ http = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 libc = { workspace = true }
+mime = { workspace = true }
 num = { workspace = true }
 opentelemetry = { workspace = true }
 rand = { workspace = true }

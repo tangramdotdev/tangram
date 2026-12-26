@@ -17,11 +17,22 @@ pub struct Arg {
 	pub time_to_live: tg::remote::cache::TimeToLive,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
+	#[tangram_serialize(id = 0)]
 	pub data: tg::organization::Data,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 1)]
 	pub location: Option<tg::Location>,
 }
 

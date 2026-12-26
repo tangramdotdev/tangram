@@ -1,6 +1,6 @@
 use {
 	crate::{
-		Context, Origin, Server,
+		Context, Origin, Server, Session,
 		context::{Client, Credentials},
 	},
 	futures::{FutureExt as _, StreamExt as _, future},
@@ -14,6 +14,7 @@ use {
 	tangram_futures::task::Stopper,
 	tangram_http::{
 		body::{Boxed as BoxBody, Ext as _},
+		frame::Encoding,
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
@@ -765,6 +766,49 @@ impl Server {
 		response.headers_mut().insert(key, value);
 
 		response
+	}
+}
+
+impl Session {
+	pub fn stream_response<T>(
+		&self,
+		accept: Option<&mime::Mime>,
+		tangram_content_type: &str,
+		stream: impl futures::Stream<Item = tg::Result<T>> + Send + 'static,
+	) -> tg::Result<http::Response<BoxBody>>
+	where
+		T: tangram_serialize::Serialize + Send + 'static,
+		tangram_http::sse::Event: TryFrom<T, Error = tg::Error>,
+	{
+		self.stream_response_with_header(accept, tangram_content_type, None::<&()>, stream)
+	}
+
+	pub fn stream_response_with_header<T, H>(
+		&self,
+		accept: Option<&mime::Mime>,
+		tangram_content_type: &str,
+		header: Option<&H>,
+		stream: impl futures::Stream<Item = tg::Result<T>> + Send + 'static,
+	) -> tg::Result<http::Response<BoxBody>>
+	where
+		H: deser::Serialize + tangram_serialize::Serialize,
+		T: tangram_serialize::Serialize + Send + 'static,
+		tangram_http::sse::Event: TryFrom<T, Error = tg::Error>,
+	{
+		let encoding =
+			Encoding::from_accept_with_default(accept, tangram_content_type, Encoding::Sse)
+				.map_err(|error| tg::error!(argument, !error, "invalid accept type"))?;
+		let content_type = encoding.content_type(tangram_content_type);
+		let mut body = encoding.encode(stream.boxed(), self.server.config.sync.max_frame_size);
+		if let Some(header) = header {
+			body = tangram_http::body::header::set(body, header, encoding.serialization())
+				.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
+		}
+		let response = http::Response::builder()
+			.header(http::header::CONTENT_TYPE, content_type.to_string())
+			.body(body)
+			.unwrap();
+		Ok(response)
 	}
 }
 

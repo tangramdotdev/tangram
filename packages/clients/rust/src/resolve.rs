@@ -6,6 +6,8 @@ use {
 	tangram_util::deser::{ValueOrString, is_default, is_false},
 };
 
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.resolve";
+
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(as = ValueOrString)]
@@ -22,8 +24,16 @@ pub struct Arg {
 	pub time_to_live: tg::remote::cache::TimeToLive,
 }
 
-#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
+	#[tangram_serialize(id = 0)]
 	pub referent: tg::Referent,
 }
 
@@ -86,6 +96,7 @@ impl tg::Session {
 	> {
 		arg.options = reference.options().clone();
 		let path = format!("/resolve/{}", reference.node());
-		self.request_reference(&path, &arg).await
+		self.request_reference(&path, &arg, TANGRAM_CONTENT_TYPE)
+			.await
 	}
 }
