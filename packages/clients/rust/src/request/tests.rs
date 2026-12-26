@@ -32,17 +32,53 @@ fn indexed_sync_roots() {
 	}
 }
 
-#[test]
-fn attach_request_rejects_unknown_fields() {
+#[tokio::test]
+async fn attach_request_rejects_unknown_fields() {
 	let mut event = tangram_http::sse::Event {
 		data: deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"}})).unwrap(),
 		event: Some("request".into()),
 		..Default::default()
 	};
-	tg::process::attach::ClientMessage::try_from(event.clone()).unwrap();
+	decode_event::<tg::process::attach::ClientMessage>(event.clone())
+		.await
+		.unwrap();
 	event.data =
 		deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"},"future":1})).unwrap();
-	assert!(tg::process::attach::ClientMessage::try_from(event).is_err());
+	assert!(
+		decode_event::<tg::process::attach::ClientMessage>(event)
+			.await
+			.is_err()
+	);
+}
+
+#[tokio::test]
+async fn sse_unknown_fields_follow_the_receiver() {
+	let ack = tangram_http::sse::Event {
+		data: r#"{"id":1,"future":true}"#.into(),
+		event: Some("ack".into()),
+		..Default::default()
+	};
+	tg::process::attach::ServerMessage::try_from(ack.clone()).unwrap();
+	assert!(
+		decode_event::<tg::process::attach::ClientMessage>(ack)
+			.await
+			.is_err()
+	);
+
+	let request = tangram_http::sse::Event {
+		data: r#"{"id":"1","arg":{"kind":"acquire_lease","value":{}},"future":true}"#.into(),
+		event: Some("request".into()),
+		..Default::default()
+	};
+	tg::process::control::ServerMessage::try_from(request).unwrap();
+
+	let sync = tangram_http::sse::Event {
+		data: r#"{"kind":"progress","value":{"future":true}}"#.into(),
+		event: Some("put".into()),
+		..Default::default()
+	};
+	tg::sync::Message::try_from(sync.clone()).unwrap();
+	assert!(decode_event::<tg::sync::Message>(sync).await.is_err());
 }
 
 #[test]
@@ -110,6 +146,16 @@ fn request_defaults_match_response_defaults() {
 
 fn decode<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<T, deser::Error> {
 	tangram_http::request::json().from_str(&deser_json::to_string(value)?)
+}
+
+async fn decode_event<T: tg::frame::DecodeEvent>(event: tangram_http::sse::Event) -> tg::Result<T> {
+	use futures::TryStreamExt as _;
+	let stream = futures::stream::iter([Ok::<_, tangram_http::Error>(event)]);
+	let body = tangram_http::body::Boxed::with_sse_stream(stream);
+	let request = http::Request::new(body);
+	let stream = tg::frame::decode_sse(request);
+	futures::pin_mut!(stream);
+	Ok(stream.try_next().await?.unwrap())
 }
 
 fn response<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<T, deser::Error> {

@@ -1,4 +1,4 @@
-use super::*;
+use {super::*, futures::TryStreamExt as _};
 
 #[tokio::test]
 async fn decode_with_header_preserves_error_trailers() {

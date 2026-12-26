@@ -2,7 +2,7 @@ use {
 	crate::prelude::*,
 	bytes::Bytes,
 	futures::{
-		StreamExt as _, TryStreamExt as _, future,
+		StreamExt as _,
 		stream::{self, BoxStream},
 	},
 	tangram_futures::{read::Ext as _, stream::Ext as _, task::Task, write::Ext as _},
@@ -23,6 +23,13 @@ mod tests;
 pub enum Encoding {
 	Sse,
 	Tangram,
+}
+
+pub trait DecodeEvent: Sized {
+	fn decode_event(
+		event: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self>;
 }
 
 #[must_use]
@@ -78,6 +85,16 @@ where
 		max_frame_size,
 		tangram_serialize::Context::default(),
 	)
+}
+
+pub fn decode_sse<T: DecodeEvent>(
+	request: http::Request<Boxed>,
+) -> impl futures::Stream<Item = tg::Result<T>> + Send + 'static {
+	let json = tangram_http::request::json();
+	request.sse().map(move |event| {
+		let event = event.map_err(|error| tg::error!(!error, "failed to read the message"))?;
+		T::decode_event(event, json)
+	})
 }
 
 /// Decode a body's header and messages, returning `None` if the body ended before its header, which happens when the connection is lost.
@@ -160,10 +177,7 @@ impl Encoding {
 		max_frame_size: u64,
 	) -> BoxStream<'static, tg::Result<T>>
 	where
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<tangram_http::sse::Event, Error = tg::Error>
-			+ 'static,
+		T: for<'de> tangram_serialize::Deserialize<'de> + Send + DecodeEvent + 'static,
 	{
 		self.decode_with_context(
 			request,
@@ -179,27 +193,10 @@ impl Encoding {
 		context: tangram_serialize::Context,
 	) -> BoxStream<'static, tg::Result<T>>
 	where
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<tangram_http::sse::Event, Error = tg::Error>
-			+ 'static,
+		T: for<'de> tangram_serialize::Deserialize<'de> + Send + DecodeEvent + 'static,
 	{
 		match self {
-			Self::Sse => request
-				.sse()
-				.map_err(|error| tg::error!(!error, "failed to read the message"))
-				.and_then(|event| {
-					// Fail with the error that an error event carries.
-					let result = if event.event.as_deref() == Some("error") {
-						match tg::Error::try_from(event) {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					};
-					future::ready(result)
-				})
-				.boxed(),
+			Self::Sse => decode_sse(request).boxed(),
 			Self::Tangram => {
 				let (reader, trailer_receiver, task) = split_body(request.into_body());
 				decode_reader_with_trailers(reader, trailer_receiver, task, max_frame_size, context)

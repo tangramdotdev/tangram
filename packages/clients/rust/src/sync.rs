@@ -1045,17 +1045,28 @@ impl TryFrom<tangram_http::sse::Event> for Message {
 	type Error = tg::Error;
 
 	fn try_from(event: tangram_http::sse::Event) -> tg::Result<Self> {
+		<Self as tg::frame::DecodeEvent>::decode_event(
+			event,
+			&deser_json::DeserializerConfig::default(),
+		)
+	}
+}
+
+impl tg::frame::DecodeEvent for Message {
+	fn decode_event(
+		event: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self> {
 		let message = match event.event.as_deref() {
-			Some("end") => deser_json::from_str::<()>(&event.data).map(|()| Self::End),
+			Some("end") => json.from_str::<()>(&event.data).map(|()| Self::End),
 			Some("error") => {
-				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					deser_json::from_str(&event.data).map_err(|error| {
-						tg::error!(!error, "failed to deserialize the sync error")
-					})?;
+				let error: tg::Either<tg::error::Data, tg::error::Id> = json
+					.from_str(&event.data)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the sync error"))?;
 				return Err(error.try_into()?);
 			},
-			Some("get") => deser_json::from_str(&event.data).map(Self::Get),
-			Some("put") => deser_json::from_str(&event.data).map(Self::Put),
+			Some("get") => json.from_str(&event.data).map(Self::Get),
+			Some("put") => json.from_str(&event.data).map(Self::Put),
 			_ => return Err(tg::error!("invalid sync message")),
 		}
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sync message"))?;

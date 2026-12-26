@@ -33,14 +33,33 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
+		<Self as tg::frame::DecodeEvent>::decode_event(
+			value,
+			&deser_json::DeserializerConfig::default(),
+		)
+	}
+}
+
+impl tg::frame::DecodeEvent for Event {
+	fn decode_event(
+		value: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			None => {
-				let chunk = deser_json::from_str(&value.data)
+				let chunk = json
+					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 
 				Ok(Self::Chunk(chunk))
 			},
 			Some("end") => Ok(Self::End),
+			Some("error") => {
+				let error = json
+					.from_str(&value.data)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
+				Err(error)
+			},
 			_ => Err(tg::error!("invalid event")),
 		}
 	}

@@ -951,8 +951,7 @@ impl TryFrom<tangram_http::sse::Event> for ServerMessage {
 				Ok(Self::Notification(notification))
 			},
 			Some("request") => {
-				let request = tangram_http::request::json()
-					.from_str(&value.data)
+				let request = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Ok(Self::Request(request))
 			},
@@ -1017,35 +1016,39 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 	}
 }
 
-impl TryFrom<tangram_http::sse::Event> for ClientMessage {
-	type Error = tg::Error;
-
-	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
+impl tg::frame::DecodeEvent for ClientMessage {
+	fn decode_event(
+		value: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			Some("ack") => {
-				let ack = deser_json::from_str(&value.data)
+				let ack = json
+					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Ok(Self::Ack(ack))
 			},
 			Some("notification") => {
-				let notification = tangram_http::request::json()
+				let notification = json
 					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Ok(Self::Notification(notification))
 			},
 			Some("request") => {
-				let request = tangram_http::request::json()
+				let request = json
 					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Ok(Self::Request(request))
 			},
 			Some("response") => {
-				let response = deser_json::from_str(&value.data)
+				let response = json
+					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Ok(Self::Response(response))
 			},
 			Some("error") => {
-				let error = deser_json::from_str(&value.data)
+				let error = json
+					.from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 				Err(error)
 			},

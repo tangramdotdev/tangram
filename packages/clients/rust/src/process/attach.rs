@@ -482,22 +482,19 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 	}
 }
 
-impl TryFrom<tangram_http::sse::Event> for ClientMessage {
-	type Error = tg::Error;
-
-	fn try_from(event: tangram_http::sse::Event) -> tg::Result<Self> {
+impl tg::frame::DecodeEvent for ClientMessage {
+	fn decode_event(
+		event: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self> {
 		let message = match event.event.as_deref() {
-			Some("ack") => deser_json::from_str(&event.data).map(Self::Ack),
-			Some("notification") => tangram_http::request::json()
-				.from_str(&event.data)
-				.map(Self::Notification),
-			Some("request") => tangram_http::request::json()
-				.from_str(&event.data)
-				.map(Self::Request),
+			Some("ack") => json.from_str(&event.data).map(Self::Ack),
+			Some("notification") => json.from_str(&event.data).map(Self::Notification),
+			Some("request") => json.from_str(&event.data).map(Self::Request),
 			Some("error") => {
-				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					deser_json::from_str(&event.data)
-						.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
+				let error: tg::Either<tg::error::Data, tg::error::Id> = json
+					.from_str(&event.data)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
 				return Err(error.try_into()?);
 			},
 			_ => return Err(tg::error!("invalid process attach message")),

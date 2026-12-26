@@ -1,7 +1,7 @@
 use {
 	crate::{Stdio, server::Server},
 	futures::{
-		Stream, StreamExt as _, TryStreamExt as _, future,
+		Stream, StreamExt as _, TryStreamExt as _,
 		stream::{self},
 	},
 	std::{
@@ -174,21 +174,7 @@ impl Server {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let stream = request
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			})
-			.boxed();
+		let stream = tg::frame::decode_sse(request);
 		let output = self
 			.write_stdio(index, arg, stream)
 			.await
