@@ -2418,21 +2418,17 @@ impl Component {
 		let Some(blob) = blob else {
 			return Ok(());
 		};
-		let blob = tg::Blob::with_id(blob.clone());
-		let reader = blob
-			.read_with_instance(
-				session,
-				tg::read::Options {
-					position: Some(std::io::SeekFrom::Start(sandbox_process.stdin().0)),
-					..Default::default()
-				},
-			)
+		let arg = tg::read::Arg {
+			position: Some(std::io::SeekFrom::Start(sandbox_process.stdin().0)),
+			..tg::read::Arg::with_blob(blob.clone())
+		};
+		let stream = session
+			.read(arg)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to read process stdin blob"))?;
-		let stream = tokio_util::io::ReaderStream::new(reader)
-			.map_ok(|bytes| {
+			.map_err(|error| tg::error!(!error, "failed to read process stdin blob"))?
+			.map_ok(|chunk| {
 				tangram_sandbox::stdio::read::Event::Chunk(tangram_sandbox::stdio::Chunk {
-					bytes,
+					bytes: chunk.bytes,
 					stream: tg::process::stdio::Stream::Stdin,
 				})
 			})

@@ -112,15 +112,12 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.locations.set_from_reference_if_unset(&args.reference);
 	let reference = args.locations.apply_to_reference(&args.reference);
 	let (reference, relative) = tangram_cli_reference::prepare(&reference).await?;
-	let resolve = tg::resolve::Arg {
-		cached: args.cached,
-		time_to_live: args.time_to_live.get(),
-		..Default::default()
-	};
 	let arg = tg::get::Arg {
 		availability: args.availability,
+		cached: args.cached,
 		metadata: args.metadata,
-		resolve,
+		time_to_live: args.time_to_live.get(),
+		..Default::default()
 	};
 	let client = cli.client().await?;
 	let stream = client

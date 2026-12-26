@@ -160,8 +160,8 @@ impl Component {
 		let arg = tg::resolve::Arg {
 			cached: arg.cached,
 			checkin: arg.checkin.clone(),
-			options,
 			time_to_live: arg.time_to_live,
+			..tg::resolve::Arg::with_reference_options(options)
 		};
 		let client = session
 			.get_region_session(region)
@@ -209,8 +209,7 @@ impl Component {
 		);
 		let request_arg = tg::resolve::Arg {
 			checkin: arg.checkin.clone(),
-			options,
-			..tg::resolve::Arg::default()
+			..tg::resolve::Arg::with_reference_options(options)
 		};
 		let request = tangram_server_remote_core::cache::Request::Resolve(
 			tangram_server_remote_core::cache::ResolveRequest {
@@ -564,9 +563,8 @@ impl Component {
 		);
 		let arg = tg::resolve::Arg {
 			cached,
-			options,
 			time_to_live,
-			..tg::resolve::Arg::default()
+			..tg::resolve::Arg::with_reference_options(options)
 		};
 		let client = session
 			.get_region_session(region)
@@ -618,10 +616,7 @@ impl Component {
 			tg::reference::Node::Specifier(specifier.clone().into()),
 			options.clone(),
 		);
-		let arg = tg::resolve::Arg {
-			options,
-			..tg::resolve::Arg::default()
-		};
+		let arg = tg::resolve::Arg::with_reference_options(options);
 		let request = tangram_server_remote_core::cache::Request::Resolve(
 			tangram_server_remote_core::cache::ResolveRequest {
 				arg: arg.clone(),

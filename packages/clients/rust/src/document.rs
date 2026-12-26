@@ -145,7 +145,6 @@ pub struct Interface {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<Location>,
 
-	#[serde(flatten)]
 	pub members: Members,
 
 	pub name: String,

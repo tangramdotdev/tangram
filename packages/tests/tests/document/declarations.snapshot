@@ -419,143 +419,145 @@
           1
         ]
       },
-      "callSignatures": [
-        {
-          "location": {
-            "module": 0,
-            "range": [
-              48,
-              1,
-              48,
-              19
-            ]
-          },
-          "parameters": [
-            {
-              "name": "x",
-              "type": {
-                "kind": "keyword",
-                "value": "number"
-              }
-            }
-          ],
-          "return": {
-            "kind": "keyword",
-            "value": "void"
-          }
-        }
-      ],
-      "constructSignatures": [
-        {
-          "location": {
-            "module": 0,
-            "range": [
-              49,
-              1,
-              49,
-              24
-            ]
-          },
-          "parameters": [
-            {
-              "name": "x",
-              "type": {
-                "kind": "keyword",
-                "value": "number"
-              }
-            }
-          ],
-          "return": {
-            "kind": "reference",
-            "value": {
-              "declarations": [
-                10
-              ],
-              "name": "Shape"
-            }
-          }
-        }
-      ],
-      "indexSignatures": [
-        {
-          "key": {
-            "kind": "keyword",
-            "value": "string"
-          },
-          "name": "key",
-          "type": {
-            "kind": "keyword",
-            "value": "unknown"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "comment": {
-            "text": "The name."
-          },
-          "name": "name",
-          "readonly": true,
-          "type": {
-            "kind": "reference",
-            "value": {
-              "fullyQualifiedName": "Shape.T",
-              "isTypeParameter": true,
-              "name": "T"
-            }
-          }
-        },
-        {
-          "method": true,
-          "name": "area",
-          "type": {
-            "kind": "function",
-            "value": {
-              "signatures": [
-                {
-                  "location": {
-                    "module": 0,
-                    "range": [
-                      45,
-                      1,
-                      45,
-                      16
-                    ]
-                  },
-                  "return": {
-                    "kind": "keyword",
-                    "value": "number"
-                  }
-                },
-                {
-                  "location": {
-                    "module": 0,
-                    "range": [
-                      46,
-                      1,
-                      46,
-                      29
-                    ]
-                  },
-                  "parameters": [
-                    {
-                      "name": "scale",
-                      "type": {
-                        "kind": "keyword",
-                        "value": "number"
-                      }
-                    }
-                  ],
-                  "return": {
-                    "kind": "keyword",
-                    "value": "number"
-                  }
-                }
+      "members": {
+        "callSignatures": [
+          {
+            "location": {
+              "module": 0,
+              "range": [
+                48,
+                1,
+                48,
+                19
               ]
+            },
+            "parameters": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "keyword",
+                  "value": "number"
+                }
+              }
+            ],
+            "return": {
+              "kind": "keyword",
+              "value": "void"
             }
           }
-        }
-      ],
+        ],
+        "constructSignatures": [
+          {
+            "location": {
+              "module": 0,
+              "range": [
+                49,
+                1,
+                49,
+                24
+              ]
+            },
+            "parameters": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "keyword",
+                  "value": "number"
+                }
+              }
+            ],
+            "return": {
+              "kind": "reference",
+              "value": {
+                "declarations": [
+                  10
+                ],
+                "name": "Shape"
+              }
+            }
+          }
+        ],
+        "indexSignatures": [
+          {
+            "key": {
+              "kind": "keyword",
+              "value": "string"
+            },
+            "name": "key",
+            "type": {
+              "kind": "keyword",
+              "value": "unknown"
+            }
+          }
+        ],
+        "properties": [
+          {
+            "comment": {
+              "text": "The name."
+            },
+            "name": "name",
+            "readonly": true,
+            "type": {
+              "kind": "reference",
+              "value": {
+                "fullyQualifiedName": "Shape.T",
+                "isTypeParameter": true,
+                "name": "T"
+              }
+            }
+          },
+          {
+            "method": true,
+            "name": "area",
+            "type": {
+              "kind": "function",
+              "value": {
+                "signatures": [
+                  {
+                    "location": {
+                      "module": 0,
+                      "range": [
+                        45,
+                        1,
+                        45,
+                        16
+                      ]
+                    },
+                    "return": {
+                      "kind": "keyword",
+                      "value": "number"
+                    }
+                  },
+                  {
+                    "location": {
+                      "module": 0,
+                      "range": [
+                        46,
+                        1,
+                        46,
+                        29
+                      ]
+                    },
+                    "parameters": [
+                      {
+                        "name": "scale",
+                        "type": {
+                          "kind": "keyword",
+                          "value": "number"
+                        }
+                      }
+                    ],
+                    "return": {
+                      "kind": "keyword",
+                      "value": "number"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
       "name": "Shape",
       "typeParameters": [
         {

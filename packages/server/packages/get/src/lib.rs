@@ -319,7 +319,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let reference = tg::Reference::with_node_and_options(node, arg.resolve.options.clone());
+		let reference = tg::Reference::with_node_and_options(node, arg.reference_options());
 
 		let stream = self
 			.try_get(session, &reference, arg)
@@ -343,7 +343,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let reference = tg::Reference::with_node_and_options(node, arg.options.clone());
+		let reference = tg::Reference::with_node_and_options(node, arg.reference_options());
 
 		let stream = self
 			.try_resolve(session, &reference, arg)
