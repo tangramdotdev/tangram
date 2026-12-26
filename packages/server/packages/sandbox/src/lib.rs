@@ -301,6 +301,16 @@ impl tangram_server_core::sandbox::Component for Component {
 		self.try_get_sandbox_from_index(session, id).boxed()
 	}
 
+	fn try_get_sandbox_local_inner<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::sandbox::get::Output>>> {
+		let request_id = tangram_server_core::control::id();
+		self.try_get_sandbox_local_inner(session, id, request_id, true)
+			.boxed()
+	}
+
 	fn validate_sandbox_create_arg_with_parent<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

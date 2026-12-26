@@ -149,6 +149,31 @@ async fn control_early_finish() -> tg::Result<()> {
 	Ok(())
 }
 
+/// A process writes its log with its owner's access before its record is indexed.
+#[tokio::test]
+async fn log_before_index() -> tg::Result<()> {
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "checkpoints": true }));
+	let (server, parent, mut finished) = finished_process_with_config(config).await?;
+
+	// Start a process while its record is held before the index.
+	let params = deser_value::value!({ "started_process": true });
+	let index = server.watch_checkpoint(None, "index.write", params).await?;
+	let (_control, id, token) = start_process(&server, &parent, &mut finished).await?;
+	server.wait_checkpoint(None, "index.write", index).await?;
+
+	// Write the process's log while the index does not have the process.
+	let data = chunk(tg::process::stdio::Stream::Stdout, 0, b"abcd", 0);
+	write(&server, &id, &token, data).await?;
+
+	server
+		.unwatch_checkpoint(None, "index.write", index)
+		.await?;
+	server.stop().await?;
+
+	Ok(())
+}
+
 /// A process log reader can follow output as the log grows.
 #[tokio::test]
 async fn log_growing() -> tg::Result<()> {
@@ -550,7 +575,14 @@ impl Control {
 
 /// Build a process that finishes, and return the server, the process, and its data.
 async fn finished_process() -> tg::Result<(Server, tg::process::Id, tg::process::Data)> {
-	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), Config::new()).await?;
+	finished_process_with_config(Config::new()).await
+}
+
+/// Build a process that finishes on a server with the config, and return the server, the process, and its data.
+async fn finished_process_with_config(
+	config: Config,
+) -> tg::Result<(Server, tg::process::Id, tg::process::Data)> {
+	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let package = package("export default function () {}")?;
 	let parent = build(&server, &package).await?;
 	server.tg(None, ["wait", &parent.to_string()]).await?;
