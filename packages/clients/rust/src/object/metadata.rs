@@ -6,6 +6,7 @@ use {
 };
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -43,6 +44,21 @@ pub struct Metadata {
 	pub subtree: Subtree,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Metadata", deny_unknown_fields)]
+pub(crate) struct MetadataArg {
+	#[serde_as(deserialize_as = "crate::object::metadata::NodeArg")]
+	#[serde(default)]
+	node: Node,
+
+	#[serde_as(deserialize_as = "crate::object::metadata::SubtreeArg")]
+	#[serde(default)]
+	subtree: Subtree,
+}
+
+crate::request::deserialize_as!(MetadataArg, Metadata);
+
 #[derive(
 	Clone,
 	Debug,
@@ -66,6 +82,16 @@ pub struct Node {
 	#[tangram_serialize(id = 2)]
 	pub solved: bool,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Node", deny_unknown_fields)]
+pub(crate) struct NodeArg {
+	size: u64,
+	solvable: bool,
+	solved: bool,
+}
+
+crate::request::deserialize_as!(NodeArg, Node);
 
 #[derive(
 	Clone,
@@ -101,6 +127,27 @@ pub struct Subtree {
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub solved: Option<bool>,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Subtree", deny_unknown_fields)]
+pub(crate) struct SubtreeArg {
+	#[serde(default)]
+	count: Option<u64>,
+
+	#[serde(default)]
+	depth: Option<u64>,
+
+	#[serde(default)]
+	size: Option<u64>,
+
+	#[serde(default)]
+	solvable: Option<bool>,
+
+	#[serde(default)]
+	solved: Option<bool>,
+}
+
+crate::request::deserialize_as!(SubtreeArg, Subtree);
 
 impl Metadata {
 	pub fn merge(&mut self, other: &Self) {

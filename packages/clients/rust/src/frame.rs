@@ -71,7 +71,13 @@ where
 {
 	let (reader, trailer_receiver, task) = split_body(body);
 
-	decode_reader_with_trailers(reader, trailer_receiver, task, max_frame_size)
+	decode_reader_with_trailers(
+		reader,
+		trailer_receiver,
+		task,
+		max_frame_size,
+		tangram_serialize::Context::default(),
+	)
 }
 
 /// Decode a body's header and messages, returning `None` if the body ended before its header, which happens when the connection is lost.
@@ -94,7 +100,13 @@ where
 	else {
 		return Ok(None);
 	};
-	let stream = decode_reader_with_trailers(reader, trailer_receiver, task, max_frame_size);
+	let stream = decode_reader_with_trailers(
+		reader,
+		trailer_receiver,
+		task,
+		max_frame_size,
+		tangram_serialize::Context::default(),
+	);
 
 	Ok(Some((header, stream)))
 }
@@ -153,6 +165,25 @@ impl Encoding {
 			+ TryFrom<tangram_http::sse::Event, Error = tg::Error>
 			+ 'static,
 	{
+		self.decode_with_context(
+			request,
+			max_frame_size,
+			tangram_serialize::Context::default(),
+		)
+	}
+
+	pub fn decode_with_context<T>(
+		self,
+		request: http::Request<Boxed>,
+		max_frame_size: u64,
+		context: tangram_serialize::Context,
+	) -> BoxStream<'static, tg::Result<T>>
+	where
+		T: for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ TryFrom<tangram_http::sse::Event, Error = tg::Error>
+			+ 'static,
+	{
 		match self {
 			Self::Sse => request
 				.sse()
@@ -169,7 +200,10 @@ impl Encoding {
 					future::ready(result)
 				})
 				.boxed(),
-			Self::Tangram => self::decode(request.into_body(), max_frame_size),
+			Self::Tangram => {
+				let (reader, trailer_receiver, task) = split_body(request.into_body());
+				decode_reader_with_trailers(reader, trailer_receiver, task, max_frame_size, context)
+			},
 		}
 	}
 
@@ -217,7 +251,11 @@ where
 	}
 }
 
-fn decode_reader<T, R>(reader: R, max_frame_size: u64) -> BoxStream<'static, tg::Result<T>>
+fn decode_reader<T, R>(
+	reader: R,
+	max_frame_size: u64,
+	context: tangram_serialize::Context,
+) -> BoxStream<'static, tg::Result<T>>
 where
 	R: tokio::io::AsyncRead + Send + Unpin + 'static,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
@@ -248,7 +286,7 @@ where
 			}
 			return Err(tg::error!(!error, "failed to read the stream message"));
 		}
-		let message = tangram_serialize::from_slice(&bytes)
+		let message = tangram_serialize::from_slice_with_context(&bytes, context)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the stream message"))?;
 
 		Ok(Some((message, reader)))
@@ -262,12 +300,13 @@ fn decode_reader_with_trailers<T, R>(
 	trailer_receiver: tokio::sync::mpsc::Receiver<http::HeaderMap>,
 	task: Task<()>,
 	max_frame_size: u64,
+	context: tangram_serialize::Context,
 ) -> BoxStream<'static, tg::Result<T>>
 where
 	R: tokio::io::AsyncRead + Send + Unpin + 'static,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
-	let data_messages = decode_reader(reader, max_frame_size);
+	let data_messages = decode_reader(reader, max_frame_size, context);
 	let trailer_messages = ReceiverStream::new(trailer_receiver).then(|trailers| async move {
 		let event = trailers
 			.get("x-tg-event")

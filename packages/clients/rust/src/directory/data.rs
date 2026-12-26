@@ -17,6 +17,16 @@ pub enum Directory {
 	Node(Node),
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Directory", untagged)]
+pub(crate) enum DirectoryArg {
+	Pointer(tg::graph::data::Pointer),
+	Node(#[serde_as(deserialize_as = "crate::graph::data::DirectoryArg")] Node),
+}
+
+crate::request::deserialize_as!(DirectoryArg, Directory);
+
 pub type Node = tg::graph::data::Directory;
 
 impl Directory {

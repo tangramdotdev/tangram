@@ -9,6 +9,7 @@ use {
 
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The path from the root to the starting object, excluding that object.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -18,6 +19,7 @@ pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
+	#[serde_as(deserialize_as = "crate::checkin::OptionsArg")]
 	#[serde(default, skip_serializing_if = "is_default")]
 	pub checkin: tg::checkin::Options,
 

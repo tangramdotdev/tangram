@@ -13,6 +13,7 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ID of the `Open` request whose read this write carries.
 	#[serde(default, skip_serializing_if = "Option::is_none")]

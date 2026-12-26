@@ -24,6 +24,7 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ID of the `Open` request whose write this read carries.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,7 +67,12 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ClientMessage {
 	/// The position, in the read's coordinates, through which the reader has the read's bytes, so they no longer need to be kept for a new read to resume from.
 	#[tangram_serialize(id = 0)]
@@ -83,6 +89,7 @@ pub enum ClientMessage {
 
 /// The data of an `ack` event.
 #[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 struct AckData {
 	#[serde(default, skip_serializing_if = "is_false")]
 	closed: bool,

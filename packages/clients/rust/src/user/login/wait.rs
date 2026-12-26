@@ -5,6 +5,7 @@ use {
 };
 
 #[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[debug(skip)]
 	pub code: String,

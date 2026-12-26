@@ -15,7 +15,9 @@ mod tests;
 
 #[serde_as]
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[serde_as(deserialize_as = "crate::checkin::OptionsArg")]
 	pub options: Options,
 
 	pub path: PathBuf,
@@ -79,6 +81,63 @@ pub struct Options {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub watch: Option<bool>,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Options", deny_unknown_fields)]
+pub(crate) struct OptionsArg {
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_true")]
+	checkout_pointers: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default)]
+	destructive: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default)]
+	deterministic: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_true")]
+	ignore: bool,
+
+	#[serde(default = "default_lock")]
+	lock: Option<Lock>,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default)]
+	locked: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default)]
+	public: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default)]
+	root: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_true")]
+	solve: bool,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_true")]
+	source_dependencies: bool,
+
+	#[serde(alias = "tag_ttl", default)]
+	tag_time_to_live: tg::remote::cache::TimeToLive,
+
+	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
+	#[serde(default = "return_false")]
+	unsolved_dependencies: bool,
+
+	#[serde_as(deserialize_as = "Option<PickFirst<(_, DisplayFromStr)>>")]
+	#[serde(default)]
+	watch: Option<bool>,
+}
+
+crate::request::deserialize_as!(OptionsArg, Options);
 
 #[derive(
 	Clone,

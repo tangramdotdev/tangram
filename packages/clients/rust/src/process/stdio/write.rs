@@ -14,6 +14,7 @@ pub use all::resume;
 
 pub mod stream;
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -22,12 +23,18 @@ pub mod stream;
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum Data {
 	#[tangram_serialize(id = 0)]
-	Chunk(super::Chunk),
+	Chunk(#[serde_as(deserialize_as = "crate::process::stdio::ChunkArg")] super::Chunk),
+
 	#[tangram_serialize(id = 1)]
-	End(super::End),
+	End(#[serde_as(deserialize_as = "crate::process::stdio::EndArg")] super::End),
 }
 
 #[derive(Clone, Debug, Default)]

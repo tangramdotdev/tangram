@@ -3,11 +3,15 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
+#[serde_with::serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[serde_as(deserialize_as = "Option<Vec<crate::process::data::ChildArg>>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub children: Option<Vec<tg::process::data::Child>>,
 
+	#[serde_as(deserialize_as = "crate::process::data::DataArg")]
 	pub data: tg::process::Data,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]

@@ -72,3 +72,20 @@ fn context_applies_to_nested_structs() {
 	let decoded = from_slice_with_context::<Record<Vec<Record<bool>>>>(&bytes, context).unwrap();
 	assert_eq!(decoded, value);
 }
+
+#[test]
+fn scoped_context_is_restored_after_an_error() {
+	let extended = Extended {
+		extra: vec![],
+		value: true,
+	};
+	let bytes = to_vec(&extended).unwrap();
+	let mut deserializer = tangram_serialize::Deserializer::new(&bytes);
+	let strict = Context::builder().deny_unknown_fields(true).build();
+	let error = deserializer
+		.deserialize_with_context::<Record<bool>>(strict)
+		.unwrap_err();
+	assert_eq!(error.kind(), ErrorKind::InvalidData);
+	deserializer.seek(0).unwrap();
+	assert!(deserializer.deserialize::<Record<bool>>().unwrap().value);
+}

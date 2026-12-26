@@ -31,7 +31,12 @@ pub struct Id(tg::Id);
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum Proof {
 	#[tangram_serialize(id = 0)]
 	V1(ProofV1),
@@ -45,6 +50,7 @@ pub enum Proof {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct ProofV1 {
 	#[tangram_serialize(id = 0)]
 	pub salt: tg::process::id::Salt,

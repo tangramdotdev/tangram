@@ -104,6 +104,25 @@ pub struct Chunk {
 	pub timestamp: Option<i64>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Chunk", deny_unknown_fields)]
+pub(crate) struct ChunkArg {
+	#[serde_as(deserialize_as = "BytesBase64")]
+	bytes: Bytes,
+
+	combined_position: u64,
+
+	stream: Stream,
+
+	stream_position: u64,
+
+	#[serde(default)]
+	timestamp: Option<i64>,
+}
+
+crate::request::deserialize_as!(ChunkArg, Chunk);
+
 #[derive(
 	Clone,
 	Debug,
@@ -121,6 +140,15 @@ pub struct End {
 	#[tangram_serialize(id = 1)]
 	pub stream_positions: BTreeMap<Stream, u64>,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "End", deny_unknown_fields)]
+pub(crate) struct EndArg {
+	combined_position: u64,
+	stream_positions: BTreeMap<Stream, u64>,
+}
+
+crate::request::deserialize_as!(EndArg, End);
 
 impl std::fmt::Display for Stdio {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

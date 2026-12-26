@@ -41,6 +41,16 @@ pub enum Graph {
 	Branch(Branch),
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Graph", untagged)]
+pub(crate) enum GraphArg {
+	Leaf(#[serde_as(deserialize_as = "crate::graph::data::LeafArg")] Leaf),
+	Branch(#[serde_as(deserialize_as = "crate::graph::data::BranchArg")] Branch),
+}
+
+crate::request::deserialize_as!(GraphArg, Graph);
+
 #[derive(
 	Clone,
 	Debug,
@@ -58,6 +68,16 @@ pub struct Leaf {
 	pub nodes: Vec<tg::graph::data::Node>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Leaf", deny_unknown_fields)]
+pub(crate) struct LeafArg {
+	#[serde_as(deserialize_as = "Vec<crate::graph::data::NodeArg>")]
+	nodes: Vec<tg::graph::data::Node>,
+}
+
+crate::request::deserialize_as!(LeafArg, Leaf);
+
 #[derive(
 	Clone,
 	Debug,
@@ -73,6 +93,16 @@ pub struct Branch {
 	#[tangram_serialize(id = 0)]
 	pub children: Vec<Child>,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Branch", deny_unknown_fields)]
+pub(crate) struct BranchArg {
+	#[serde_as(deserialize_as = "Vec<crate::graph::data::ChildArg>")]
+	children: Vec<Child>,
+}
+
+crate::request::deserialize_as!(BranchArg, Branch);
 
 #[derive(
 	Clone,
@@ -91,6 +121,15 @@ pub struct Child {
 	#[tangram_serialize(id = 1)]
 	pub graph: tg::graph::Id,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Child", deny_unknown_fields)]
+pub(crate) struct ChildArg {
+	count: u64,
+	graph: tg::graph::Id,
+}
+
+crate::request::deserialize_as!(ChildArg, Child);
 
 #[derive(
 	Clone,
@@ -118,6 +157,22 @@ pub enum Node {
 	Symlink(Symlink),
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Node",
+	deny_unknown_fields,
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum NodeArg {
+	Directory(#[serde_as(deserialize_as = "crate::graph::data::DirectoryArg")] Directory),
+	File(File),
+	Symlink(Symlink),
+}
+
+crate::request::deserialize_as!(NodeArg, Node);
+
 #[derive(
 	Clone,
 	Debug,
@@ -141,6 +196,16 @@ pub enum Directory {
 	#[tangram_serialize(id = 1)]
 	Branch(DirectoryBranch),
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Directory", untagged)]
+pub(crate) enum DirectoryArg {
+	Leaf(DirectoryLeaf),
+	Branch(#[serde_as(deserialize_as = "crate::graph::data::DirectoryBranchArg")] DirectoryBranch),
+}
+
+crate::request::deserialize_as!(DirectoryArg, Directory);
 
 #[serde_as]
 #[derive(
@@ -176,6 +241,16 @@ pub struct DirectoryBranch {
 	pub children: Vec<DirectoryChild>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "DirectoryBranch", deny_unknown_fields)]
+pub(crate) struct DirectoryBranchArg {
+	#[serde_as(deserialize_as = "Vec<crate::graph::data::DirectoryChildArg>")]
+	children: Vec<DirectoryChild>,
+}
+
+crate::request::deserialize_as!(DirectoryBranchArg, DirectoryBranch);
+
 #[derive(
 	Clone,
 	Debug,
@@ -196,6 +271,16 @@ pub struct DirectoryChild {
 	#[tangram_serialize(id = 2)]
 	pub last: String,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "DirectoryChild", deny_unknown_fields)]
+pub(crate) struct DirectoryChildArg {
+	directory: tg::graph::data::Edge<tg::directory::Id>,
+	count: u64,
+	last: String,
+}
+
+crate::request::deserialize_as!(DirectoryChildArg, DirectoryChild);
 
 #[serde_as]
 #[derive(

@@ -17,6 +17,7 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -25,6 +26,7 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
@@ -41,6 +43,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 3)]
 	pub command: tg::Either<CommandArg, tg::node::Arg<tg::command::Id>>,
 
+	#[serde_as(deserialize_as = "Option<crate::process::debug::DebugArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub debug: Option<tg::process::Debug>,
@@ -49,6 +52,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[serde_as(deserialize_as = "crate::name::NameArg")]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 16, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
@@ -85,6 +89,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 13, skip_serializing_if = "is_default")]
 	pub stdout: tg::process::Stdio,
 
+	#[serde_as(deserialize_as = "Option<tg::Either<_, crate::process::tty::TtyArg>>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 14, skip_serializing_if = "Option::is_none")]
 	pub tty: Option<tg::Either<bool, tg::process::Tty>>,
@@ -94,6 +99,7 @@ pub struct Arg {
 	pub wait: bool,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -109,6 +115,7 @@ pub struct CommandArg {
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "BTreeMap::is_empty")]
 	pub ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 
+	#[serde_as(deserialize_as = "Vec<crate::command::data::ValueArg>")]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub args: Vec<tg::command::data::Value>,
@@ -117,10 +124,12 @@ pub struct CommandArg {
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub cwd: Option<PathBuf>,
 
+	#[serde_as(deserialize_as = "BTreeMap<_, crate::command::data::ValueArg>")]
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "BTreeMap::is_empty")]
 	pub env: BTreeMap<String, tg::command::data::Value>,
 
+	#[serde_as(deserialize_as = "crate::command::data::ExecutableArg")]
 	#[tangram_serialize(id = 3)]
 	pub executable: tg::command::data::Executable,
 

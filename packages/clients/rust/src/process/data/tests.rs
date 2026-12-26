@@ -56,6 +56,9 @@ fn absent_and_null_outputs_roundtrip() {
 		data.output = output;
 		let json = serde_json::to_value(&data).unwrap();
 		assert_eq!(json.get("output").is_some(), data.output.is_some());
+		let arg: tg::process::put::Arg =
+			serde_json::from_value(serde_json::json!({"data":json})).unwrap();
+		assert_eq!(arg.data.output.is_some(), data.output.is_some());
 		let parsed: Data = serde_json::from_value(json).unwrap();
 		assert_eq!(parsed.output.is_some(), data.output.is_some());
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
@@ -98,6 +101,32 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 	assert_eq!(child.process.node, id);
 	assert!(child.cached);
 	assert_eq!(child.location, None);
+}
+
+#[test]
+fn put_rejects_unknown_fields_in_shared_records() {
+	let mut data = serde_json::to_value(process_data()).unwrap();
+	data["output"] = serde_json::json!([{"kind":"map","value":{"x":{"kind":"placeholder","value":{"name":"input"}}}}]);
+	data["error"] =
+		serde_json::json!({"source":{"name":{"custom":"compile"},"node":{"message":"failed"}}});
+	let arg = serde_json::json!({"data":data});
+	serde_json::from_value::<tg::process::put::Arg>(arg).unwrap();
+	for path in [
+		"",
+		"/error/source/name",
+		"/error/source/node",
+		"/output/0",
+		"/output/0/value/x/value",
+	] {
+		let mut invalid = data.clone();
+		invalid.pointer_mut(path).unwrap()["future"] = serde_json::json!(true);
+		serde_json::from_value::<Data>(invalid.clone()).unwrap();
+		let arg = serde_json::json!({"data":invalid});
+		assert!(
+			serde_json::from_value::<tg::process::put::Arg>(arg).is_err(),
+			"{path}"
+		);
+	}
 }
 
 fn process_data() -> Data {

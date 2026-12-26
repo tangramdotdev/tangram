@@ -15,6 +15,7 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
@@ -58,8 +59,13 @@ impl Arg {
 		}
 		let format = bytes[0];
 		match format {
-			0 => tangram_serialize::from_slice(&bytes[1..])
-				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
+			0 => {
+				let context = tangram_serialize::Context::builder()
+					.deny_unknown_fields(true)
+					.build();
+				tangram_serialize::from_slice_with_context(&bytes[1..], context)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))
+			},
 			b'{' => serde_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
@@ -74,12 +80,14 @@ impl<'de> serde::Deserialize<'de> for Object {
 	{
 		#[serde_as]
 		#[derive(serde::Deserialize)]
+		#[serde(deny_unknown_fields)]
 		struct Helper {
 			#[serde_as(as = "Option<BytesBase64>")]
 			#[serde(default)]
 			bytes: Option<Bytes>,
 
 			#[serde(default)]
+			#[serde_as(deserialize_as = "Option<crate::object::data::ObjectArg>")]
 			data: Option<tg::object::Data>,
 
 			id: tg::object::Id,

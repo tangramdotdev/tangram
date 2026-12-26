@@ -55,6 +55,8 @@ pub enum Data {
 	Secret(tg::Secret),
 }
 
+pub(crate) struct DataArg;
+
 pub type Array = Vec<Data>;
 
 pub type Map = BTreeMap<String, Data>;
@@ -165,6 +167,14 @@ impl Data {
 		let result = serde_json::from_value(json)
 			.map_err(|error| tg::error!(!error, "failed to convert from json"))?;
 		Ok(result)
+	}
+}
+
+impl DataArg {
+	pub(crate) fn deserialize_optional<'de, D: serde::Deserializer<'de>>(
+		deserializer: D,
+	) -> Result<Option<Data>, D::Error> {
+		deserialize_value::<_, true>(deserializer).map(Some)
 	}
 }
 
@@ -367,138 +377,207 @@ impl<'de> serde::Deserialize<'de> for Data {
 	where
 		D: serde::Deserializer<'de>,
 	{
-		struct Visitor;
-		impl<'de> serde::de::Visitor<'de> for Visitor {
-			type Value = Data;
+		deserialize_value::<_, false>(deserializer)
+	}
+}
 
-			fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-				formatter.write_str("a valid value")
+impl<'de> serde_with::DeserializeAs<'de, Data> for DataArg {
+	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Data, D::Error> {
+		deserialize_value::<_, true>(deserializer)
+	}
+}
+
+fn deserialize_value<'de, D: serde::Deserializer<'de>, const STRICT: bool>(
+	deserializer: D,
+) -> Result<Data, D::Error> {
+	use serde_with::de::DeserializeAsWrap;
+
+	struct Visitor<const STRICT: bool>;
+
+	impl<const STRICT: bool> Visitor<STRICT> {
+		fn field<'de, A, T, M: serde::de::MapAccess<'de>>(map: &mut M) -> Result<T, M::Error>
+		where
+			A: serde_with::DeserializeAs<'de, T>,
+			T: serde::Deserialize<'de>,
+		{
+			if STRICT {
+				map.next_value::<DeserializeAsWrap<T, A>>()
+					.map(DeserializeAsWrap::into_inner)
+			} else {
+				map.next_value()
 			}
+		}
+	}
 
-			fn visit_unit<E>(self) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Null)
-			}
+	impl<'de, const STRICT: bool> serde::de::Visitor<'de> for Visitor<STRICT> {
+		type Value = Data;
 
-			fn visit_bool<E>(self, value: bool) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bool(value))
-			}
+		fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+			formatter.write_str("a valid value")
+		}
 
-			fn visit_i64<E>(self, value: i64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value.to_f64().ok_or_else(|| {
-					serde::de::Error::custom("invalid number")
-				})?))
-			}
+		fn visit_unit<E>(self) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Null)
+		}
 
-			fn visit_u64<E>(self, value: u64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value.to_f64().ok_or_else(|| {
-					serde::de::Error::custom("invalid number")
-				})?))
-			}
+		fn visit_bool<E>(self, value: bool) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Bool(value))
+		}
 
-			fn visit_f64<E>(self, value: f64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value))
-			}
+		fn visit_i64<E>(self, value: i64) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Number(value.to_f64().ok_or_else(|| {
+				serde::de::Error::custom("invalid number")
+			})?))
+		}
 
-			fn visit_str<E>(self, value: &str) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::String(value.to_owned()))
-			}
+		fn visit_u64<E>(self, value: u64) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Number(value.to_f64().ok_or_else(|| {
+				serde::de::Error::custom("invalid number")
+			})?))
+		}
 
-			fn visit_string<E>(self, value: String) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::String(value))
-			}
+		fn visit_f64<E>(self, value: f64) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Number(value))
+		}
 
-			fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bytes(Bytes::copy_from_slice(value)))
-			}
+		fn visit_str<E>(self, value: &str) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::String(value.to_owned()))
+		}
 
-			fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bytes(value.into()))
-			}
+		fn visit_string<E>(self, value: String) -> tg::Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::String(value))
+		}
 
-			fn visit_seq<A>(self, mut seq: A) -> tg::Result<Self::Value, A::Error>
-			where
-				A: serde::de::SeqAccess<'de>,
-			{
-				let mut value = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+		fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Bytes(Bytes::copy_from_slice(value)))
+		}
+
+		fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
+		where
+			E: serde::de::Error,
+		{
+			Ok(Data::Bytes(value.into()))
+		}
+
+		fn visit_seq<A>(self, mut seq: A) -> tg::Result<Self::Value, A::Error>
+		where
+			A: serde::de::SeqAccess<'de>,
+		{
+			let mut value = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+			if STRICT {
+				while let Some(element) = seq.next_element::<DeserializeAsWrap<Data, DataArg>>()? {
+					value.push(element.into_inner());
+				}
+			} else {
 				while let Some(element) = seq.next_element()? {
 					value.push(element);
 				}
-				Ok(Data::Array(value))
 			}
-
-			fn visit_map<A>(self, mut map: A) -> tg::Result<Self::Value, A::Error>
-			where
-				A: serde::de::MapAccess<'de>,
-			{
-				#[derive(serde::Deserialize)]
-				#[serde(field_identifier, rename_all = "snake_case")]
-				enum Field {
-					Kind,
-					Value,
-				}
-				let mut kind: Option<String> = None;
-				let mut value = None;
-				while let Some(key) = map.next_key()? {
-					match key {
-						Field::Kind => kind = Some(map.next_value()?),
-						Field::Value => {
-							let Some(kind) = kind.as_deref() else {
-								return Err(serde::de::Error::missing_field("kind"));
-							};
-							value = Some(match kind {
-								"map" => Data::Map(map.next_value()?),
-								"object" => Data::Object(map.next_value()?),
-								"bytes" => Data::Bytes(
-									data_encoding::BASE64
-										.decode(map.next_value::<String>()?.as_bytes())
-										.map_err(serde::de::Error::custom)?
-										.into(),
-								),
-								"mutation" => Data::Mutation(map.next_value()?),
-								"module" => Data::Module(map.next_value()?),
-								"template" => Data::Template(map.next_value()?),
-								"placeholder" => Data::Placeholder(map.next_value()?),
-								"secret" => Data::Secret(map.next_value()?),
-								_ => {
-									return Err(serde::de::Error::unknown_variant(kind, &["kind"]));
-								},
-							});
-						},
-					}
-				}
-				let Some(value) = value else {
-					return Err(serde::de::Error::missing_field("value"));
-				};
-				Ok(value)
-			}
+			Ok(Data::Array(value))
 		}
-		deserializer.deserialize_any(Visitor)
+
+		fn visit_map<A>(self, mut map: A) -> tg::Result<Self::Value, A::Error>
+		where
+			A: serde::de::MapAccess<'de>,
+		{
+			#[derive(serde::Deserialize)]
+			#[serde(field_identifier, rename_all = "snake_case")]
+			enum Field {
+				Kind,
+				Value,
+				Unknown(String),
+			}
+			let mut kind: Option<String> = None;
+			let mut value = None;
+			while let Some(key) = map.next_key()? {
+				match key {
+					Field::Kind => kind = Some(map.next_value()?),
+					Field::Unknown(key) => {
+						if STRICT {
+							return Err(serde::de::Error::unknown_field(&key, &["kind", "value"]));
+						}
+						map.next_value::<serde::de::IgnoredAny>()?;
+					},
+					Field::Value => {
+						let Some(kind) = kind.as_deref() else {
+							return Err(serde::de::Error::missing_field("kind"));
+						};
+						value = Some(match kind {
+							"map" => {
+								Data::Map(Self::field::<BTreeMap<serde_with::Same, DataArg>, _, _>(
+									&mut map,
+								)?)
+							},
+							"object" => Data::Object(map.next_value()?),
+							"bytes" => Data::Bytes(
+								data_encoding::BASE64
+									.decode(map.next_value::<String>()?.as_bytes())
+									.map_err(serde::de::Error::custom)?
+									.into(),
+							),
+							"mutation" => {
+								Data::Mutation(Self::field::<crate::mutation::data::DataArg, _, _>(
+									&mut map,
+								)?)
+							},
+							"module" => {
+								Data::Module(Self::field::<crate::module::data::ModuleArg, _, _>(
+									&mut map,
+								)?)
+							},
+							"template" => Data::Template(Self::field::<
+								crate::template::data::TemplateArg,
+								_,
+								_,
+							>(&mut map)?),
+							"placeholder" => {
+								Data::Placeholder(Self::field::<
+									crate::placeholder::data::PlaceholderArg,
+									_,
+									_,
+								>(&mut map)?)
+							},
+							"secret" => {
+								Data::Secret(Self::field::<crate::secret::handle::SecretArg, _, _>(
+									&mut map,
+								)?)
+							},
+							_ => {
+								return Err(serde::de::Error::unknown_variant(kind, &["kind"]));
+							},
+						});
+					},
+				}
+			}
+			let Some(value) = value else {
+				return Err(serde::de::Error::missing_field("value"));
+			};
+			Ok(value)
+		}
 	}
+	deserializer.deserialize_any(Visitor::<STRICT>)
 }

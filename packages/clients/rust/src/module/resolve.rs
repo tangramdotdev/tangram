@@ -3,10 +3,14 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
+#[serde_with::serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[serde_as(deserialize_as = "crate::module::import::ImportArg")]
 	pub import: tg::module::Import,
 
+	#[serde_as(deserialize_as = "Option<crate::module::data::ModuleArg>")]
 	pub referrer: Option<tg::module::Data>,
 }
 

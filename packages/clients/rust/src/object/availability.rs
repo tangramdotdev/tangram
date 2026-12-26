@@ -6,6 +6,7 @@ use {
 };
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -31,6 +32,15 @@ pub struct Availability {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub subtree: bool,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Availability", deny_unknown_fields)]
+pub(crate) struct AvailabilityArg {
+	#[serde(default)]
+	subtree: bool,
+}
+
+crate::request::deserialize_as!(AvailabilityArg, Availability);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

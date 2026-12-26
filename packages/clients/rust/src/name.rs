@@ -32,6 +32,24 @@ pub struct Name {
 	pub tag: Option<tg::Specifier>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "Name", deny_unknown_fields)]
+pub(crate) struct NameArg {
+	#[serde(default)]
+	custom: Option<String>,
+
+	#[serde(default)]
+	id: Option<tg::object::Id>,
+
+	#[serde(default)]
+	path: Option<PathBuf>,
+
+	#[serde(default)]
+	tag: Option<tg::Specifier>,
+}
+
+crate::request::deserialize_as!(NameArg, Name);
+
 impl Name {
 	pub fn inherit(&mut self, parent: &Self) {
 		if self.id.is_some() || self.tag.is_some() {

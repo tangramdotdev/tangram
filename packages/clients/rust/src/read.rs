@@ -12,6 +12,7 @@ use {
 
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub blob: tg::node::Arg<tg::blob::Id>,
 

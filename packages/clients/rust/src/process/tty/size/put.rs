@@ -3,6 +3,7 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -11,11 +12,13 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[serde_as(deserialize_as = "crate::process::tty::SizeArg")]
 	#[tangram_serialize(id = 1)]
 	pub size: tg::process::tty::Size,
 }

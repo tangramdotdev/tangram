@@ -29,8 +29,8 @@ pub struct Resource<T: Default + PartialEq> {
 	pub min: T,
 }
 
-/// A Serde adapter for configuration files that reject unknown resource bounds.
-pub struct StrictResource;
+/// Reject unknown resource bounds in requests and configuration files.
+pub struct ResourceArg;
 
 impl<T: Copy + Default + PartialOrd> Resource<T> {
 	#[must_use]
@@ -80,7 +80,7 @@ where
 	}
 }
 
-impl<'de, T> serde_with::DeserializeAs<'de, Resource<T>> for StrictResource
+impl<'de, T> serde_with::DeserializeAs<'de, Resource<T>> for ResourceArg
 where
 	T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
 {
@@ -206,7 +206,6 @@ mod tests {
 		};
 		let config = serde_qs::Config::new().use_form_encoding(true);
 		let query = config.serialize_string(&arg).unwrap();
-		let query = format!("{query}&memory%5Bother%5D=1");
 		let decoded: crate::sandbox::create::Arg = config.deserialize_str(&query).unwrap();
 		assert_eq!(decoded.cpu, arg.cpu);
 		assert_eq!(decoded.memory, arg.memory);

@@ -90,17 +90,17 @@ pub struct SchedulerOffers {
 #[serde(deny_unknown_fields)]
 pub struct SchedulerDefaults {
 	/// The CPU bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
+	#[serde_as(deserialize_as = "Option<tg::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cpu: Option<tg::sandbox::Cpu>,
 
 	/// The memory bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
+	#[serde_as(deserialize_as = "Option<tg::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<tg::sandbox::Resource<u64>>,
 
 	/// The storage bounds for a sandbox that omits them, where an omitted maximum means no limit.
-	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
+	#[serde_as(deserialize_as = "Option<tg::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage: Option<tg::sandbox::Resource<u64>>,
 }

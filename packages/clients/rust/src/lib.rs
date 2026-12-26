@@ -12,6 +12,7 @@ use {
 
 mod filter;
 mod http;
+mod request;
 mod session;
 
 pub use {

@@ -45,6 +45,7 @@ struct Fields<T> {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ancestors {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub create: bool,
@@ -119,6 +120,16 @@ impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arg<T> {
 	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
 		let input = <Input<T> as serde::Deserialize>::deserialize(deserializer)?;
 		Ok(input.into())
+	}
+}
+
+impl<'de, T, A: serde_with::DeserializeAs<'de, T>> serde_with::DeserializeAs<'de, Arg<T>>
+	for Arg<A>
+{
+	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Arg<T>, D::Error> {
+		use serde_with::de::DeserializeAsWrap;
+		let arg = <Arg<DeserializeAsWrap<T, A>> as serde::Deserialize>::deserialize(deserializer)?;
+		Ok(arg.map(DeserializeAsWrap::into_inner))
 	}
 }
 

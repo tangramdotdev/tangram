@@ -5,6 +5,7 @@ use {
 };
 
 #[derive(Clone, serde::Deserialize, serde::Serialize, derive_more::Debug)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,

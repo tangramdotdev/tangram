@@ -40,6 +40,7 @@ pub struct Runner {
 	pub memory_sampling_interval: Option<Duration>,
 
 	/// The shared CPU capacity admitted per hardware thread.
+	#[serde_as(deserialize_as = "Option<tg::runner::OvercommitArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub overcommit: Option<tg::runner::Overcommit>,
 

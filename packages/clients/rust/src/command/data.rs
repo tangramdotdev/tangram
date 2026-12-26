@@ -44,6 +44,35 @@ pub struct Command {
 	pub user: Option<String>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Command", deny_unknown_fields)]
+pub(crate) struct CommandArg {
+	#[serde_as(deserialize_as = "Vec<crate::command::data::ValueArg>")]
+	#[serde(default)]
+	args: Vec<Value>,
+
+	#[serde(default)]
+	cwd: Option<PathBuf>,
+
+	#[serde_as(deserialize_as = "BTreeMap<_, crate::command::data::ValueArg>")]
+	#[serde(default)]
+	env: BTreeMap<String, Value>,
+
+	#[serde_as(deserialize_as = "crate::command::data::ExecutableArg")]
+	executable: Executable,
+
+	host: String,
+
+	#[serde(default)]
+	stdin: Option<tg::blob::Id>,
+
+	#[serde(default)]
+	user: Option<String>,
+}
+
+crate::request::deserialize_as!(CommandArg, Command);
+
 #[derive(
 	Clone,
 	Debug,
@@ -60,6 +89,22 @@ pub enum Value {
 	#[tangram_serialize(id = 1)]
 	Value(tg::value::Data),
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Value",
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum ValueArg {
+	String(#[serde_as(deserialize_as = "crate::value::data::DataArg")] tg::value::Data),
+	Value(#[serde_as(deserialize_as = "crate::value::data::DataArg")] tg::value::Data),
+}
+
+crate::request::deserialize_as!(ValueArg, Value);
 
 #[derive(
 	Clone,
@@ -78,6 +123,18 @@ pub struct Executable {
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Executable", deny_unknown_fields)]
+pub(crate) struct ExecutableArg {
+	#[serde(default)]
+	artifact: Option<tg::artifact::Id>,
+
+	#[serde(default)]
+	path: Option<PathBuf>,
+}
+
+crate::request::deserialize_as!(ExecutableArg, Executable);
 
 impl Command {
 	pub fn serialize(&self) -> tg::Result<Bytes> {

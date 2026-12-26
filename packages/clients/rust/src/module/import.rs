@@ -8,6 +8,17 @@ pub struct Import {
 	pub reference: tg::Reference,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "Import", deny_unknown_fields)]
+pub(crate) struct ImportArg {
+	#[serde(default)]
+	kind: Option<tg::module::Kind>,
+
+	reference: tg::Reference,
+}
+
+crate::request::deserialize_as!(ImportArg, Import);
+
 impl Import {
 	pub fn with_specifier_and_attributes(
 		specifier: &str,

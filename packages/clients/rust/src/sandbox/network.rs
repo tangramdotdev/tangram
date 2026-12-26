@@ -25,6 +25,25 @@ pub enum Network {
 	Host,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Network",
+	deny_unknown_fields,
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum NetworkArg {
+	Bridge(#[serde_as(deserialize_as = "crate::sandbox::BridgeArg")] Bridge),
+
+	// Empty records make Serde check for extra fields on internally tagged unit variants.
+	Default {},
+
+	Host {},
+}
+
+crate::request::deserialize_as!(NetworkArg, Network);
+
 #[derive(
 	Clone,
 	Debug,
@@ -41,6 +60,15 @@ pub struct Bridge {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub ports: Vec<Port>,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Bridge", deny_unknown_fields)]
+pub(crate) struct BridgeArg {
+	#[serde(default)]
+	ports: Vec<Port>,
+}
+
+crate::request::deserialize_as!(BridgeArg, Bridge);
 
 #[derive(
 	Clone,

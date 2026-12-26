@@ -6,6 +6,7 @@ use {
 };
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
@@ -68,6 +69,39 @@ pub struct Availability {
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub subtree_output_objects: bool,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Availability", deny_unknown_fields)]
+pub(crate) struct AvailabilityArg {
+	#[serde(default)]
+	node_command_objects: bool,
+
+	#[serde(default)]
+	node_error_objects: bool,
+
+	#[serde(default)]
+	node_log_objects: bool,
+
+	#[serde(default)]
+	node_output_objects: bool,
+
+	#[serde(default)]
+	subtree: bool,
+
+	#[serde(default)]
+	subtree_command_objects: bool,
+
+	#[serde(default)]
+	subtree_error_objects: bool,
+
+	#[serde(default)]
+	subtree_log_objects: bool,
+
+	#[serde(default)]
+	subtree_output_objects: bool,
+}
+
+crate::request::deserialize_as!(AvailabilityArg, Availability);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
