@@ -84,7 +84,6 @@ pub struct Branch {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Child {
 	#[tangram_serialize(id = 0)]
 	pub count: u64,
