@@ -6,7 +6,7 @@ use {
 		stream::{self, BoxStream, FuturesUnordered},
 	},
 	std::sync::{
-		Arc,
+		Arc, Mutex,
 		atomic::{AtomicBool, Ordering},
 	},
 	tangram_client::prelude::*,
@@ -184,10 +184,13 @@ impl Component {
 
 		let local = tg::Location::Local(tg::location::Local::default());
 
-		// Wait for the local process without a search.
+		// Wait for the local process without a search, keeping the permissions that are proven even if its data is missing.
+		let permissions = Arc::new(Mutex::new(
+			tg::authorization::permission::process::Set::empty(),
+		));
 		if current
 			&& let Some(future) = self
-				.try_wait_process_local(session, id, false)
+				.try_wait_process_local_with_permissions(session, id, false, &permissions)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?
 		{
@@ -200,10 +203,27 @@ impl Component {
 				return Ok(None);
 			}
 			let future = self
-				.try_wait_process_local(session, id, true)
+				.try_wait_process_local_with_permissions(session, id, true, &permissions)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?;
 			Ok(future.map(|future| (future, local)))
+		};
+
+		// Cache the permissions of the outcome's objects only if its source is trusted.
+		let cache = |future: BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>| {
+			let session = session.clone();
+			let id = id.clone();
+			let permissions = permissions.clone();
+			async move {
+				let outcome = future.await?;
+				if let Some(outcome) = &outcome {
+					let permissions = *permissions.lock().unwrap();
+					Self::cache_process_outcome_permissions(&session, &id, permissions, outcome)
+						.await?;
+				}
+				Ok(outcome)
+			}
+			.boxed()
 		};
 		let regions_and_remotes_future = async {
 			if let Some(local) = &locations.local
@@ -216,7 +236,7 @@ impl Component {
 				let location = tg::Location::Local(tg::location::Local {
 					region: Some(region),
 				});
-				return Ok(Some((future, location)));
+				return Ok(Some((cache(future), location)));
 			}
 			let output = self
 				.try_wait_process_remotes(session, &process, arg.lease, &locations.remotes)
@@ -224,7 +244,8 @@ impl Component {
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to wait for the process on the remote"),
 				)?;
-			let output = output.map(|(future, remote)| {
+			let output = output.map(|(future, remote, trusted)| {
+				let future = if trusted { cache(future) } else { future };
 				let location = tg::Location::Remote(tg::location::Remote {
 					name: remote.name.clone(),
 					region: None,
@@ -266,7 +287,7 @@ impl Component {
 				)? {
 			return Ok(Some(future));
 		}
-		let Some((future, _)) = self
+		let Some((future, _, _)) = self
 			.try_wait_process_remotes(session, process, arg.lease, &locations.remotes)
 			.await
 			.map_err(
@@ -392,6 +413,19 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
 	{
+		let permissions = Mutex::new(tg::authorization::permission::process::Set::empty());
+		self.try_wait_process_local_with_permissions(session, id, exhaustive, &permissions)
+			.await
+	}
+
+	async fn try_wait_process_local_with_permissions(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		exhaustive: bool,
+		permissions: &Mutex<tg::authorization::permission::process::Set>,
+	) -> tg::Result<Option<BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>>>
+	{
 		let mut wakeups = self
 			.create_process_status_wakeup_stream(session, id, session.context.stopper.clone(), None)
 			.await?;
@@ -407,6 +441,7 @@ impl Component {
 				requested,
 				exhaustive,
 				Some(&mut wakeups),
+				permissions,
 			)
 			.await?
 		else {
@@ -518,6 +553,7 @@ impl Component {
 		Option<(
 			BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>,
 			tangram_server_core::location::Remote,
+			bool,
 		)>,
 	> {
 		let mut futures = remotes
@@ -553,6 +589,7 @@ impl Component {
 		Option<(
 			BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>,
 			tangram_server_core::location::Remote,
+			bool,
 		)>,
 	> {
 		let client = session
@@ -564,6 +601,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
+		let trusted = client.trusted();
 
 		let arg = tg::process::wait::Arg {
 			lease,
@@ -580,7 +618,7 @@ impl Component {
 			return Ok(None);
 		};
 		let future = future.boxed();
-		Ok(Some((future, remote.clone())))
+		Ok(Some((future, remote.clone(), trusted)))
 	}
 
 	pub(super) fn attach_wait_process_guard(

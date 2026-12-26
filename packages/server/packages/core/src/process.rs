@@ -415,12 +415,14 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: TryGetProcessRegionsArg<'a>,
+		permissions: tg::authorization::permission::Set,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>>;
 
 	fn try_get_process_remotes<'a>(
 		&'a self,
 		session: &'a Session,
 		arg: TryGetProcessRemotesArg<'a>,
+		permissions: tg::authorization::permission::Set,
 	) -> BoxFuture<'a, tg::Result<Option<tg::process::get::Output>>>;
 
 	fn try_get_process_with_data_from_index<'a>(

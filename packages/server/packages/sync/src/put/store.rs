@@ -790,7 +790,7 @@ impl Component {
 							.server
 							.components
 							.process
-							.try_get_process_regions(session, arg)
+							.try_get_process_regions(session, arg, *permissions)
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %process, "failed to get the process from another region"),
@@ -807,7 +807,7 @@ impl Component {
 							.server
 							.components
 							.process
-							.try_get_process_remotes(session, arg)
+							.try_get_process_remotes(session, arg, *permissions)
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %process, "failed to get the process from a remote"),
