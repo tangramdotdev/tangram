@@ -29,6 +29,7 @@ use {
 			authorization::cache,
 			checkout::Destination,
 			context::{Context, Origin},
+			verify,
 		},
 	},
 };
@@ -96,6 +97,13 @@ struct ProcessTaskArg {
 	sandbox_create: Option<tg::process::control::SandboxCreate>,
 	sandbox_ready_receiver: Option<tokio::sync::oneshot::Receiver<()>>,
 	sandbox_stopper: Stopper,
+}
+
+struct CacheShortcutCommandPermissionsArg<'a> {
+	objects: &'a [tg::node::Arg<tg::object::Id>],
+	permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
+	sandbox: Option<&'a tg::sandbox::Id>,
+	spawner: &'a tg::Principal,
 }
 
 struct FinishProcessRunArg {
@@ -505,22 +513,32 @@ impl Component {
 		};
 		let session = session.server.session(&context);
 
-		// Grant the command roots to the process before it loads its command.
-		for (object, permissions) in command_permissions {
-			let permissions = permissions
-				.iter()
-				.map(tg::authorization::Permission::Object);
-			session
-				.cache_permissions(cache::Arg::new(object, permissions))
-				.await;
+		// Grant the command roots to the process before it loads its command. On the shortcut path, the spawn cannot grant them, because the runner derives the process's ID.
+		let data = state.to_data();
+		let command_objects = data.command.object_args(&command_ancestors);
+		if shortcut.is_some() {
+			let arg = CacheShortcutCommandPermissionsArg {
+				objects: &command_objects,
+				permissions: command_permissions,
+				sandbox: state.sandbox.as_ref(),
+				spawner: &unfinished.creator,
+			};
+			Self::cache_shortcut_command_permissions(&session, arg).await?;
+		} else {
+			for (object, permissions) in command_permissions {
+				let permissions = permissions
+					.iter()
+					.map(tg::authorization::Permission::Object);
+				session
+					.cache_permissions(cache::Arg::new(object, permissions))
+					.await;
+			}
 		}
 
 		let command_session = command_session.unwrap_or_else(|| session.clone());
 		let sandbox_index = sandbox.index();
 
 		// Store the process state before starting the process, and enqueue any shortcut command push after the boot has accepted the process.
-		let data = state.to_data();
-		let command_objects = data.command.object_args(&command_ancestors);
 		let command_push =
 			if shortcut.is_some() && !Self::is_local_process_location(&session, &location) {
 				self.enqueue_process_command(&command_session, command_objects.clone(), &location)
@@ -1986,6 +2004,61 @@ impl Component {
 		let session = session.server.session(&context);
 
 		Some(session)
+	}
+
+	/// Grant a shortcut process its spawner's permissions on the command roots, including the permissions that depend on a sync, and grant the artifacts to its sandbox.
+	async fn cache_shortcut_command_permissions(
+		session: &Session,
+		arg: CacheShortcutCommandPermissionsArg<'_>,
+	) -> tg::Result<()> {
+		let CacheShortcutCommandPermissionsArg {
+			objects,
+			permissions,
+			sandbox,
+			spawner,
+		} = arg;
+
+		// Verify the spawner's permissions on the objects whose subtrees the spawn did not prove, without waiting for them to arrive.
+		let subtree = tg::authorization::permission::object::Set::SUBTREE;
+		let (proven, unproven): (BTreeMap<_, _>, BTreeMap<_, _>) = objects
+			.iter()
+			.map(|object| {
+				let set = permissions.get(&object.node).copied().unwrap_or_default();
+				(object, set)
+			})
+			.partition(|(_, set)| set.contains(subtree));
+		let args = unproven.keys().map(|object| {
+			let arg = verify::Arg::object_read((*object).clone())
+				.search(false)
+				.syncs(false);
+			(spawner.to_subject(), arg)
+		});
+		let outputs = session
+			.server
+			.verify_batch(session.context.origin, args)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to verify the command objects"))?;
+
+		// Cache the permissions.
+		let proven = proven.into_iter().map(|(object, set)| {
+			let set = tg::authorization::permission::Set::Object(set);
+			(object, verify::Output::with_permissions(set))
+		});
+		let unproven = std::iter::zip(unproven, outputs).map(|((object, set), mut output)| {
+			let set = tg::authorization::permission::Set::Object(set);
+			output.permissions.insert(set);
+			(object, output)
+		});
+		let sandbox = sandbox.cloned().map(tg::Principal::Sandbox);
+		for (object, output) in proven.chain(unproven) {
+			let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
+			for principal in std::iter::once(&session.context.principal).chain(sandbox) {
+				let arg = cache::Arg::from_verification(object.node.clone(), &output);
+				session.server.cache_permissions(principal, arg).await;
+			}
+		}
+
+		Ok(())
 	}
 
 	async fn spawn_index_process_task(
