@@ -3,26 +3,15 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(default, skip_serializing_if = std::ops::Not::not)]
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub wait: bool,
 }
 

@@ -9,7 +9,7 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(Default, serde::Serialize)]
+#[derive(Default, deser::Serialize)]
 pub struct Metadata {
 	pub diagnostics: Vec<tg::diagnostic::Data>,
 	pub imports: BTreeMap<String, tg::module::Import>,

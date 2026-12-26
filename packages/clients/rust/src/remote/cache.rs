@@ -12,8 +12,6 @@ use {crate::tg, std::time::Duration};
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub enum TimeToLive {
@@ -65,8 +63,8 @@ mod tests {
 		for value in values {
 			let string = value.to_string();
 			assert_eq!(TimeToLive::from_str(&string).unwrap(), value);
-			let json = serde_json::to_string(&value).unwrap();
-			assert_eq!(serde_json::from_str::<TimeToLive>(&json).unwrap(), value);
+			let json = deser_json::to_string(&value).unwrap();
+			assert_eq!(deser_json::from_str::<TimeToLive>(&json).unwrap(), value);
 		}
 	}
 }

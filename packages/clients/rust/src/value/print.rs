@@ -118,7 +118,7 @@ where
 			writeln!(self.writer)?;
 			self.indent()?;
 		}
-		let key = serde_json::to_string(key).unwrap();
+		let key = deser_json::to_string(key).unwrap();
 		self.color(key, Color::Green)?;
 		write!(self.writer, ":")?;
 		if self.options.indentation.is_some() {
@@ -208,7 +208,7 @@ where
 	}
 
 	pub fn string(&mut self, value: &str) -> Result {
-		let value = serde_json::to_string(value).unwrap();
+		let value = deser_json::to_string(value).unwrap();
 		self.color(value, Color::Green)
 	}
 
@@ -749,7 +749,7 @@ where
 			})?;
 		}
 		if let Some(kind) = object.kind {
-			let kind = serde_json::to_value(kind).unwrap();
+			let kind = tangram_util::json::to_value(&kind).unwrap();
 			self.map_entry("kind", |s| s.string(kind.as_str().unwrap()))?;
 		}
 		if let Some(location) = &object.location {

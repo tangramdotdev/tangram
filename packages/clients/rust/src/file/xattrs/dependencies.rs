@@ -22,7 +22,7 @@ pub fn encode_dependencies(
 	}
 
 	// Serialize the references into shards.
-	let value = serde_json::to_vec(references)
+	let value = tangram_util::json::to_vec(&references)
 		.map_err(|error| tg::error!(!error, "failed to serialize the dependencies"))?;
 	let count = value.len().div_ceil(max_value_size);
 	let xattrs = value
@@ -43,7 +43,7 @@ pub fn encode_dependencies(
 }
 
 pub(super) fn deserialize_dependencies_xattr(value: &[u8]) -> tg::Result<Vec<tg::Reference>> {
-	serde_json::from_slice(value)
+	deser_json::from_slice(value)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the dependencies"))
 }
 

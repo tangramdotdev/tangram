@@ -191,7 +191,7 @@ impl Server {
 	/// Get an object's or a process's data without its tokens.
 	pub async fn get<T>(&self, token: Option<&str>, id: &str) -> tg::Result<T>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		let output = self.tg(token, ["get", id]).await?;
 		deserialize(&output)
@@ -208,7 +208,8 @@ impl Server {
 		let output = self
 			.tg(token, ["checkpoint", "watch", name, "--params", &params])
 			.await?;
-		let output = deserialize::<serde_json::Value>(&output)?;
+		let output = serde_json::from_str::<serde_json::Value>(&output)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the output"))?;
 		let watch = output["watch"]
 			.as_u64()
 			.ok_or_else(|| tg::error!(%output, "expected the watch"))?;
@@ -333,9 +334,9 @@ impl Drop for Server {
 
 fn deserialize<T>(output: &str) -> tg::Result<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
-	serde_json::from_str(output)
+	deser_json::from_str(output)
 		.map_err(|error| tg::error!(!error, %output, "failed to deserialize the output"))
 }
 

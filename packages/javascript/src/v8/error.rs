@@ -3,7 +3,7 @@ use {
 	num::ToPrimitive as _,
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_v8::{Deserialize as _, Serde, Serialize as _},
+	tangram_v8::{Deser, Deserialize as _, Serialize as _},
 };
 
 pub(super) fn to_exception<'s>(
@@ -26,7 +26,7 @@ pub(super) fn to_exception<'s>(
 			let from_data = error_constructor.get(scope, from_data.into()).unwrap();
 			let from_data = v8::Local::<v8::Function>::try_from(from_data).unwrap();
 
-			let data = Serde(data).serialize(scope).unwrap();
+			let data = Deser(data).serialize(scope).unwrap();
 			let undefined = v8::undefined(scope);
 			let exception = from_data.call(scope, undefined.into(), &[data])?;
 			Some(exception)
@@ -36,7 +36,7 @@ pub(super) fn to_exception<'s>(
 			let with_id = error_constructor.get(scope, with_id.into()).unwrap();
 			let with_id = v8::Local::<v8::Function>::try_from(with_id).unwrap();
 
-			let id = Serde(id).serialize(scope).unwrap();
+			let id = Deser(id).serialize(scope).unwrap();
 			let undefined = v8::undefined(scope);
 			let exception = with_id.call(scope, undefined.into(), &[id])?;
 			Some(exception)
@@ -67,7 +67,7 @@ pub(super) fn from_exception<'s>(
 		let undefined = v8::undefined(scope);
 		let data = to_data.call(scope, undefined.into(), &[exception])?;
 
-		let error = Serde::<tg::error::Data>::deserialize(scope, data)
+		let error = Deser::<tg::error::Data>::deserialize(scope, data)
 			.and_then(|data| data.0.try_into())
 			.unwrap();
 
@@ -162,7 +162,7 @@ pub(super) fn from_exception<'s>(
 			let value = value.get_index(scope, i.to_u32().unwrap()).unwrap();
 			let undefined = v8::undefined(scope);
 			let data = to_data.call(scope, undefined.into(), &[value])?;
-			let data = Serde::<tg::error::data::Location>::deserialize(scope, data).unwrap();
+			let data = Deser::<tg::error::data::Location>::deserialize(scope, data).unwrap();
 			let data = data.0.try_into().unwrap();
 			output.push(data);
 		}
@@ -294,7 +294,7 @@ pub fn prepare_stack_trace_callback<'s>(
 			column_number,
 			column_number,
 		) {
-			let data = Serde(location).serialize(scope).unwrap();
+			let data = Deser(location).serialize(scope).unwrap();
 			let undefined = v8::undefined(scope);
 			let Some(location) = location_from_data.call(scope, undefined.into(), &[data]) else {
 				return v8::undefined(scope).into();

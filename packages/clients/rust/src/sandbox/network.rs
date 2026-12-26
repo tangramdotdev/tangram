@@ -9,13 +9,10 @@ use {crate::prelude::*, std::net::Ipv4Addr};
 	derive_more::IsVariant,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Network {
 	#[tangram_serialize(id = 0)]
 	Bridge(Bridge),
@@ -36,14 +33,11 @@ pub enum Network {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Bridge {
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub ports: Vec<Port>,
 }
@@ -57,8 +51,6 @@ pub struct Bridge {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

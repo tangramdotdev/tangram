@@ -150,7 +150,7 @@ impl Scheduler {
 		};
 		let mut requests = HashMap::default();
 		for sandbox in sandboxes {
-			let mut request = serde_json::from_slice::<EnqueueSandboxRequestArg>(&sandbox.request)
+			let mut request = deser_json::from_slice::<EnqueueSandboxRequestArg>(&sandbox.request)
 				.map_err(
 					|error| tg::error!(!error, sandbox = %sandbox.id, "failed to deserialize the request"),
 				)?;

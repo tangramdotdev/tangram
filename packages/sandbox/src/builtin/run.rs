@@ -8,17 +8,8 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Arg {
 	pub as_pid_1: bool,
 	pub gid: u32,
@@ -299,7 +290,7 @@ mod tests {
 			"rlimit_nofile",
 		] {
 			let value = serde_json::json!({ (option): 0 });
-			assert!(serde_json::from_value::<Arg>(value).is_err());
+			assert!(tangram_util::json::from_value::<Arg>(value).is_err());
 		}
 	}
 }

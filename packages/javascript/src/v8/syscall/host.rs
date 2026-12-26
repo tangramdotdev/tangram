@@ -3,20 +3,20 @@ use {
 	bytes::Bytes,
 	std::rc::Rc,
 	tangram_client::prelude::*,
-	tangram_v8::{Serde, Serialize as _},
+	tangram_v8::{Deser, Serialize as _},
 };
 
 pub fn blob_chunk_lengths(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	args: (Bytes,),
-) -> tg::Result<Serde<Vec<usize>>> {
+) -> tg::Result<Deser<Vec<usize>>> {
 	let (bytes,) = args;
 	let lengths = tg::blob::chunks(&bytes)
 		.into_iter()
 		.map(|range| range.len())
 		.collect();
-	Ok(Serde(lengths))
+	Ok(Deser(lengths))
 }
 
 pub async fn close(state: Rc<State>, args: (i32,)) -> tg::Result<()> {
@@ -26,9 +26,9 @@ pub async fn close(state: Rc<State>, args: (i32,)) -> tg::Result<()> {
 
 pub async fn checksum(
 	_state: Rc<State>,
-	args: (tg::Either<String, Bytes>, Serde<tg::checksum::Algorithm>),
-) -> tg::Result<Serde<tg::Checksum>> {
-	let (bytes, Serde(algorithm)) = args;
+	args: (tg::Either<String, Bytes>, Deser<tg::checksum::Algorithm>),
+) -> tg::Result<Deser<tg::Checksum>> {
+	let (bytes, Deser(algorithm)) = args;
 	let bytes = match &bytes {
 		tg::Either::Left(string) => string.as_bytes(),
 		tg::Either::Right(bytes) => bytes.as_ref(),
@@ -36,7 +36,7 @@ pub async fn checksum(
 	let mut writer = tg::checksum::Writer::new(algorithm);
 	writer.update(bytes);
 	let checksum = writer.finalize();
-	Ok(Serde(checksum))
+	Ok(Deser(checksum))
 }
 
 pub fn current(
@@ -58,8 +58,8 @@ pub async fn enable_raw_mode(state: Rc<State>, args: (i32,)) -> tg::Result<()> {
 	state.host.enable_raw_mode(fd).await
 }
 
-pub async fn exec(state: Rc<State>, args: (Serde<crate::host::SpawnArg>,)) -> tg::Result<()> {
-	let (Serde(arg),) = args;
+pub async fn exec(state: Rc<State>, args: (Deser<crate::host::SpawnArg>,)) -> tg::Result<()> {
+	let (Deser(arg),) = args;
 	state.host.exec(arg).await
 }
 
@@ -72,8 +72,8 @@ pub fn get_tty_size(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	_args: (Option<String>,),
-) -> tg::Result<Serde<Option<tg::process::tty::Size>>> {
-	Ok(Serde(crate::host::Host::get_tty_size()))
+) -> tg::Result<Deser<Option<tg::process::tty::Size>>> {
+	Ok(Deser(crate::host::Host::get_tty_size()))
 }
 
 pub async fn getxattr(state: Rc<State>, args: (String, String)) -> tg::Result<Option<Bytes>> {
@@ -81,10 +81,10 @@ pub async fn getxattr(state: Rc<State>, args: (String, String)) -> tg::Result<Op
 	state.host.getxattr(path, name).await
 }
 
-pub async fn listxattr(state: Rc<State>, args: (String,)) -> tg::Result<Serde<Vec<String>>> {
+pub async fn listxattr(state: Rc<State>, args: (String,)) -> tg::Result<Deser<Vec<String>>> {
 	let (path,) = args;
 	let names = state.host.listxattr(path).await?;
-	Ok(Serde(names))
+	Ok(Deser(names))
 }
 
 pub fn is_tty(
@@ -122,9 +122,9 @@ pub async fn listen_signal_read(state: Rc<State>, args: (usize,)) -> tg::Result<
 
 pub async fn listen_signal_open(
 	state: Rc<State>,
-	args: (Serde<crate::host::SignalKind>,),
+	args: (Deser<crate::host::SignalKind>,),
 ) -> tg::Result<usize> {
-	let (Serde(kind),) = args;
+	let (Deser(kind),) = args;
 	state.host.listen_signal_open(kind).await
 }
 
@@ -151,7 +151,7 @@ pub fn magic<'s>(
 	let module = module.ok_or_else(|| tg::error!("failed to find the module for the function"))?;
 	let export = Some(function.get_name(scope).to_rust_string_lossy(scope));
 	let output = crate::MagicOutput { export, module };
-	let value = Serde(output).serialize(scope)?;
+	let value = Deser(output).serialize(scope)?;
 	Ok(value)
 }
 
@@ -162,23 +162,23 @@ pub async fn mkdtemp(state: Rc<State>, _args: (Option<String>,)) -> tg::Result<S
 pub fn graph_leaf_counts(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<tg::graph::data::Leaf>,),
-) -> tg::Result<Serde<Vec<usize>>> {
-	let (Serde(leaf),) = args;
+	args: (Deser<tg::graph::data::Leaf>,),
+) -> tg::Result<Deser<Vec<usize>>> {
+	let (Deser(leaf),) = args;
 	let counts = tg::graph::data::Leaf::counts(&leaf.nodes);
-	Ok(Serde(counts))
+	Ok(Deser(counts))
 }
 
 pub fn object_id(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<tg::object::Data>,),
-) -> tg::Result<Serde<tg::object::Id>> {
-	let (Serde(data),) = args;
+	args: (Deser<tg::object::Data>,),
+) -> tg::Result<Deser<tg::object::Id>> {
+	let (Deser(data),) = args;
 	let bytes = data.serialize()?;
 	data.check_limits(bytes.len())?;
 	let id = tg::object::Id::new(data.kind(), &bytes);
-	Ok(Serde(id))
+	Ok(Deser(id))
 }
 
 pub fn parallelism(
@@ -202,21 +202,21 @@ pub fn value_parse(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	args: (String,),
-) -> tg::Result<Serde<tg::value::Data>> {
+) -> tg::Result<Deser<tg::value::Data>> {
 	let (value,) = args;
 	let value = value
 		.parse::<tg::Value>()
 		.map_err(|error| tg::error!(!error, "failed to parse the value"))?;
-	Ok(Serde(value.to_data()))
+	Ok(Deser(value.to_data()))
 }
 
 pub fn value_stringify(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<tg::value::Data>,),
+	args: (Deser<tg::value::Data>,),
 ) -> tg::Result<String> {
 	let (value,) = args;
-	let Serde(value) = value;
+	let Deser(value) = value;
 	let value = tg::Value::try_from_data(value)
 		.map_err(|error| tg::error!(!error, "failed to convert the value"))?;
 	Ok(value.to_string())
@@ -240,8 +240,8 @@ pub async fn remove(state: Rc<State>, args: (String,)) -> tg::Result<()> {
 	state.host.remove(path).await
 }
 
-pub async fn signal(state: Rc<State>, args: (u32, Serde<tg::process::Signal>)) -> tg::Result<()> {
-	let (pid, Serde(signal)) = args;
+pub async fn signal(state: Rc<State>, args: (u32, Deser<tg::process::Signal>)) -> tg::Result<()> {
+	let (pid, Deser(signal)) = args;
 	state.host.signal(pid, signal).await
 }
 
@@ -252,11 +252,11 @@ pub async fn sleep(state: Rc<State>, args: (f64, Option<usize>)) -> tg::Result<(
 
 pub async fn spawn(
 	state: Rc<State>,
-	args: (Serde<crate::host::SpawnArg>,),
-) -> tg::Result<Serde<crate::host::SpawnOutput>> {
-	let (Serde(arg),) = args;
+	args: (Deser<crate::host::SpawnArg>,),
+) -> tg::Result<Deser<crate::host::SpawnOutput>> {
+	let (Deser(arg),) = args;
 	let output = state.host.spawn(arg).await?;
-	Ok(Serde(output))
+	Ok(Deser(output))
 }
 
 pub async fn stopper_close(state: Rc<State>, args: (usize,)) -> tg::Result<()> {
@@ -276,10 +276,10 @@ pub async fn stopper_stop(state: Rc<State>, args: (usize,)) -> tg::Result<()> {
 pub async fn wait(
 	state: Rc<State>,
 	args: (u32, Option<usize>),
-) -> tg::Result<Serde<crate::host::Outcome>> {
+) -> tg::Result<Deser<crate::host::Outcome>> {
 	let (pid, stopper) = args;
 	let outcome = state.host.wait(pid, stopper).await?;
-	Ok(Serde(outcome))
+	Ok(Deser(outcome))
 }
 
 pub async fn write(state: Rc<State>, args: (i32, Bytes)) -> tg::Result<()> {

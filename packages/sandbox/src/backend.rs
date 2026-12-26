@@ -1,17 +1,7 @@
 use std::path::PathBuf;
 
-#[derive(
-	Clone,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "kebab-case", tag = "kind")]
-#[serde(rename_all = "kebab-case", tag = "kind")]
 pub enum Backend {
 	Builtin,
 	Bubblewrap { path: PathBuf },
@@ -20,20 +10,8 @@ pub enum Backend {
 	Seatbelt,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Platform {
 	#[default]
 	Kvm,
@@ -41,20 +19,8 @@ pub enum Platform {
 	Systrap,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "kebab-case")]
-#[serde(rename_all = "kebab-case")]
 pub enum Kind {
 	#[default]
 	Builtin,

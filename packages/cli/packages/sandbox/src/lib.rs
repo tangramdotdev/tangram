@@ -195,7 +195,7 @@ pub struct Http2 {
 }
 
 pub(crate) fn parse_backend(value: &str) -> tg::Result<tangram_sandbox::Kind> {
-	serde_json::from_value(serde_json::Value::String(value.to_owned()))
+	tangram_util::json::from_value(serde_json::Value::String(value.to_owned()))
 		.map_err(|error| tg::error!(!error, %value, "invalid sandbox backend"))
 }
 

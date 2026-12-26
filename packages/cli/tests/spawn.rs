@@ -161,7 +161,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		"the spawn should succeed when the messenger connection drops: {}",
 		String::from_utf8_lossy(&output.stderr),
 	);
-	let output = serde_json::from_slice::<tg::process::spawn::Output>(&output.stdout)
+	let output = deser_json::from_slice::<tg::process::spawn::Output>(&output.stdout)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the spawn output"))?;
 	let process = output
 		.process

@@ -44,13 +44,10 @@ opentelemetry_sdk = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 jiff = { workspace = true }
 libc = { workspace = true }
-maml = { workspace = true }
 miette = { workspace = true }
 num = { workspace = true }
 owo-colors = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-serde_with = { workspace = true }
 syntect = { workspace = true }
 tangram_billing_stripe = { workspace = true }
 tangram_client = { workspace = true }

@@ -38,7 +38,7 @@ pub struct Dependency {
 	pub referrer: tg::Name,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, deser::Serialize)]
 struct Update {
 	new: Option<tg::Specifier>,
 	old: Option<tg::Specifier>,
@@ -107,7 +107,7 @@ pub async fn try_read_lock(path: PathBuf) -> tg::Result<Option<tg::graph::data::
 		};
 
 		// Deserialize the lock.
-		let lock = serde_json::from_slice::<tg::graph::data::Leaf>(&contents).map_err(
+		let lock = deser_json::from_slice::<tg::graph::data::Leaf>(&contents).map_err(
 			|error| tg::error!(!error, path = %path.display(), "failed to deserialize the lock"),
 		)?;
 
@@ -246,10 +246,8 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	// Print the updates.
 	let updates = create_updates(old_lock.as_ref(), new_lock.as_ref(), &root);
 	let selected = args.print.selection.is_explicit();
-	cli.print_table(updates.as_slice(), args.print, |items| {
-		Ok(render(items, selected))
-	})
-	.await?;
+	cli.print_table(&updates, args.print, |items| Ok(render(items, selected)))
+		.await?;
 
 	Ok(())
 }
@@ -377,7 +375,7 @@ mod tests {
 					{"kind": "file", "dependencies": {"dep/^1": "?tag=dep/1.0.0"}}
 				]
 			});
-			serde_json::from_value::<tg::graph::data::Leaf>(value).unwrap()
+			tangram_util::json::from_value::<tg::graph::data::Leaf>(value).unwrap()
 		};
 		let old = lock("");
 		let id = tg::directory::Id::new(b"root");

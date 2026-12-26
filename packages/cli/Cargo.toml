@@ -44,6 +44,8 @@ vsock = ["tangram_cli_core/vsock", "tangram_cli_server/vsock"]
 workspace = true
 
 [dependencies]
+tangram_util = { workspace = true }
+deser-json = { workspace = true }
 usage-rs = { workspace = true }
 foundationdb = { workspace = true, optional = true }
 futures = { workspace = true }

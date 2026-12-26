@@ -53,10 +53,11 @@ fn flattened_fields() {
 	assert_eq!(value, json!({"cached":true,"metadata":true}));
 	let blob = tg::blob::Id::new(b"hello");
 	let arg =
-		decode::<tg::read::Arg>(&json!({"blob":blob, "length":7, "position":"end.-2"})).unwrap();
+		decode::<tg::read::Arg>(&json!({"blob":blob.to_string(), "length":7, "position":"end.-2"}))
+			.unwrap();
 	assert_eq!(arg.options.length, Some(7));
 	assert_eq!(arg.options.position, Some(std::io::SeekFrom::End(-2)));
-	assert!(decode::<tg::read::Arg>(&json!({"blob":blob, "lenght":7})).is_err());
+	assert!(decode::<tg::read::Arg>(&json!({"blob":blob.to_string(), "lenght":7})).is_err());
 }
 
 #[test]

@@ -96,7 +96,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		}
 
 		// Write the error xattr.
-		let json = serde_json::to_vec(&data)
+		let json = tangram_util::json::to_vec(&data)
 			.map_err(|error| tg::error!(!error, "failed to serialize the error"))?;
 		tg::file::xattrs::write_error(&tangram_output_path, &json)
 			.map_err(|error| tg::error!(!error, "failed to write the error xattr"))?;

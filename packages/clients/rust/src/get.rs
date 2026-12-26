@@ -1,46 +1,28 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
 	tangram_util::serde::is_false,
 };
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub availability: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
 
 	#[deser(flatten)]
-	#[serde(flatten)]
 	pub resolve: tg::resolve::Arg,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(tag = "kind", content = "value", rename_all = "snake_case")]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Output {
 	Grant(tg::grant::get::Output),
 	Group(tg::group::get::Output),

@@ -22,17 +22,17 @@ pub fn object_module(module: &tg::module::Data, ancestors: &[tg::Id]) -> tg::Res
 		| tg::module::Kind::Python
 		| tg::module::Kind::TypeScript => return Err(tg::error!("expected an object module")),
 	};
-	let ancestors = serde_json::to_string(ancestors).unwrap();
+	let ancestors = deser_json::to_string(&ancestors).unwrap();
 	let mut prefix = String::new();
 	let expression = match &module.referent.node {
 		tg::module::data::Source::Edge(edge) => match edge {
 			tg::graph::data::Edge::Index(_) => return Err(tg::error!("missing graph")),
 			tg::graph::data::Edge::Object(id) => {
-				let id = serde_json::to_string(&id.to_string()).unwrap();
+				let id = deser_json::to_string(&id.to_string()).unwrap();
 				format!("tg.Object.with_id({id}, ancestors={ancestors})")
 			},
 			tg::graph::data::Edge::Pointer(pointer) => {
-				let pointer = serde_json::to_string(&pointer.to_string()).unwrap();
+				let pointer = deser_json::to_string(&pointer.to_string()).unwrap();
 				prefix = format!(
 					"pointer = tg.Graph.Pointer.from_data_string({pointer})\npointer.graph = tg.Graph.with_id(pointer.graph.id, ancestors={ancestors})\n"
 				);

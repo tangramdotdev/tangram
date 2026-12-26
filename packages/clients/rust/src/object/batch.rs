@@ -1,9 +1,7 @@
 use {
 	crate::prelude::*,
 	bytes::Bytes,
-	serde_with::serde_as,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::BytesBase64,
 };
 
 #[derive(
@@ -12,14 +10,11 @@ use {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
@@ -27,18 +22,15 @@ pub struct Arg {
 	pub objects: Vec<Object>,
 
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "tangram_util::serde::is_false")]
 	pub public: bool,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -46,24 +38,19 @@ pub struct Arg {
 pub struct Object {
 	#[tangram_serialize(id = 1)]
 	#[deser(as = deser::adapters::Base64)]
-	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
 }
 
-#[serde_as]
-#[derive(deser::Deserialize, serde::Deserialize)]
+#[derive(deser::Deserialize)]
 struct Input {
 	#[deser(as = Option<deser::adapters::Base64>)]
-	#[serde_as(as = "Option<BytesBase64>")]
 	#[deser(default)]
-	#[serde(default)]
 	bytes: Option<Bytes>,
 
 	#[deser(default)]
-	#[serde(default)]
 	data: Option<tg::object::Data>,
 
 	id: tg::object::Id,
@@ -98,16 +85,6 @@ impl Arg {
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}
-	}
-}
-
-impl<'de> serde::Deserialize<'de> for Object {
-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-	where
-		D: serde::Deserializer<'de>,
-	{
-		let input = Input::deserialize(deserializer)?;
-		Self::try_from(input).map_err(serde::de::Error::custom)
 	}
 }
 

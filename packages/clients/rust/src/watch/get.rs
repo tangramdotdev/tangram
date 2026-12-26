@@ -1,8 +1,6 @@
 use {crate::prelude::*, tangram_http::response::Ext as _, tangram_uri::Uri};
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::watch::Data,
 }

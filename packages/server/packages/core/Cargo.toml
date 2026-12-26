@@ -42,6 +42,7 @@ test = true
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 deser-json = { workspace = true }
 async-channel = { workspace = true }
 async-nats = { workspace = true, optional = true }
@@ -65,7 +66,6 @@ rustls = { workspace = true, optional = true }
 rustls-pemfile = { workspace = true, optional = true }
 semver = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 tangram_archive = { workspace = true }
 tangram_billing = { workspace = true }
 tangram_cache = { workspace = true }

@@ -38,45 +38,36 @@ pub struct Referent<T = Node> {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Options {
 	/// The path hint from the root, excluding this node.
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub store: Option<tg::artifact::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
 }
@@ -94,13 +85,10 @@ pub struct Options {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(untagged)]
-#[serde(untagged)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Node {
@@ -303,19 +291,6 @@ impl Options {
 	}
 }
 
-impl<T: std::fmt::Display> serde::Serialize for Referent<T> {
-	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		serializer.collect_str(self)
-	}
-}
-
-impl<'de, T: std::str::FromStr> serde::Deserialize<'de> for Referent<T> {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-		value.parse().map_err(serde::de::Error::custom)
-	}
-}
-
 impl std::str::FromStr for Node {
 	type Err = tg::Error;
 
@@ -372,9 +347,9 @@ mod tests {
 		let parsed: tg::Referent<tg::file::Id> = string.parse().unwrap();
 
 		assert_eq!(referent, parsed);
-		let json = serde_json::to_string(&referent).unwrap();
-		assert_eq!(json, serde_json::to_string(&string).unwrap());
-		let parsed: tg::Referent<tg::file::Id> = serde_json::from_str(&json).unwrap();
+		let json = deser_json::to_string(&referent).unwrap();
+		assert_eq!(json, deser_json::to_string(&string).unwrap());
+		let parsed: tg::Referent<tg::file::Id> = deser_json::from_str(&json).unwrap();
 		assert_eq!(referent, parsed);
 		let bytes = tangram_serialize::to_vec(&referent).unwrap();
 		let parsed: tg::Referent<tg::file::Id> = tangram_serialize::from_slice(&bytes).unwrap();

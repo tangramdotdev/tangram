@@ -5,44 +5,23 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
 	pub time_to_live: tg::remote::cache::TimeToLive,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::organization::Data,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }
 

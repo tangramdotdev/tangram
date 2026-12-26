@@ -15,57 +15,47 @@ use {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Error {
 	/// The error code.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub code: Option<tg::error::Code>,
 
 	/// Diagnostics associated with the error.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub diagnostics: Option<Vec<tg::diagnostic::Data>>,
 
 	/// The error kind, inherited from the source when unspecified.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<tg::error::Kind>,
 
 	/// The location where the error occurred.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub location: Option<Location>,
 
 	/// The error's message.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub message: Option<String>,
 
 	/// The error's source.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub source: Option<tg::Named<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
 
 	/// A stack trace associated with the error.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub stack: Option<Vec<Location>>,
 
 	/// Values associated with the error.
 	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "BTreeMap::is_empty")]
 	pub values: BTreeMap<String, String>,
 }
@@ -76,14 +66,11 @@ pub struct Error {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Location {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub symbol: Option<String>,
 	#[tangram_serialize(id = 1)]
@@ -99,13 +86,10 @@ pub struct Location {
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 #[try_unwrap(ref)]
 pub enum File {
 	#[tangram_serialize(id = 0)]

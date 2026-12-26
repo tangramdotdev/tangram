@@ -15,13 +15,10 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.sandbox-control"
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientMessage {
 	#[tangram_serialize(id = 0)]
 	Ack(ClientAck),
@@ -41,13 +38,10 @@ pub enum ClientMessage {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerMessage {
 	#[tangram_serialize(id = 0)]
 	Ack(ServerAck),
@@ -67,8 +61,6 @@ pub enum ServerMessage {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -82,13 +74,10 @@ pub struct ClientAck {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientNotification {
 	#[tangram_serialize(id = 0)]
 	End,
@@ -99,8 +88,6 @@ pub enum ClientNotification {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -118,13 +105,10 @@ pub struct ClientRequest {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientRequestArg {
 	#[tangram_serialize(id = 1)]
 	Destroy(DestroyClientRequestArg),
@@ -139,13 +123,10 @@ pub enum ClientRequestArg {
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientResponseOutput {
 	#[tangram_serialize(id = 0)]
 	Destroy(DestroyClientResponseOutput),
@@ -171,8 +152,6 @@ pub enum ClientResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -186,13 +165,10 @@ pub struct ServerAck {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerNotification {}
 
 #[derive(
@@ -200,8 +176,6 @@ pub enum ServerNotification {}
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -220,13 +194,10 @@ pub struct ServerRequest {
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerRequestArg {
 	#[tangram_serialize(id = 0)]
 	Destroy(DestroyServerRequestArg),
@@ -252,8 +223,6 @@ pub enum ServerRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -274,13 +243,10 @@ pub struct ServerResponse {
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerResponseOutput {
 	#[tangram_serialize(id = 1)]
 	Destroy(DestroyServerResponseOutput),
@@ -294,8 +260,6 @@ pub enum ServerResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -308,7 +272,6 @@ pub struct DestroyClientRequestArg {
 
 	/// The number of the end among the runner's writes of the boot.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_default")]
 	#[tangram_serialize(
 		default,
 		id = 2,
@@ -322,15 +285,12 @@ pub struct DestroyClientRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct DestroyServerRequestArg {
 	/// Whether the runner abandons the boot, because the index records that it ended, so that the runner writes nothing more for it.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::serde::is_false")]
 	pub abandon: bool,
 
@@ -343,8 +303,6 @@ pub struct DestroyServerRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -358,8 +316,6 @@ pub struct DestroyClientResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -371,8 +327,6 @@ pub struct DestroyServerResponseOutput {}
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -383,8 +337,6 @@ pub struct GetServerRequestArg {}
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -398,8 +350,6 @@ pub struct GetClientResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -416,8 +366,6 @@ pub struct GetProcessesServerRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -437,15 +385,12 @@ pub struct GetProcessesClientResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct SpawnProcessServerRequestArg {
 	/// The boot of the sandbox that the spawn is for, which only the sandbox's scheduler sets when it sends the spawn to the boot's runner, which accepts a spawn for a boot that it does not hold and finishes its process as failed.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub boot: Option<u64>,
 
@@ -454,7 +399,6 @@ pub struct SpawnProcessServerRequestArg {
 
 	/// Whether the spawn made the process public, which the runner carries to the process's home in the start of a process whose ID it derives.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::serde::is_false")]
 	pub public: bool,
 }
@@ -464,8 +408,6 @@ pub struct SpawnProcessServerRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -483,8 +425,6 @@ pub struct SpawnProcessClientResponseOutput {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -495,8 +435,6 @@ pub struct StartServerRequestArg {}
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -511,8 +449,6 @@ pub struct StartClientResponseOutput {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -525,7 +461,6 @@ pub struct StopClientRequestArg {
 
 	/// The number of the end among the runner's writes of the boot.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_default")]
 	#[tangram_serialize(
 		default,
 		id = 2,
@@ -540,15 +475,12 @@ pub struct StopClientRequestArg {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct StopServerRequestArg {
 	/// Whether the runner abandons the boot, because the index records that it ended, so that the runner writes nothing more for it.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "tangram_util::serde::is_false")]
 	pub abandon: bool,
 }
@@ -558,8 +490,6 @@ pub struct StopServerRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -574,8 +504,6 @@ pub struct StopClientResponseOutput {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -587,21 +515,17 @@ pub struct StopServerResponseOutput {}
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
 	/// The resources allocated to this boot by the runner.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
 	pub allocation: Option<tg::runner::Capacity>,
 
 	/// The boot of the sandbox that opens the connection.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_default")]
 	#[tangram_serialize(
 		default,
 		id = 8,
@@ -610,49 +534,40 @@ pub struct Arg {
 	pub boot: u64,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub create: Option<tg::sandbox::create::Arg>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub created_at: Option<i64>,
 
 	#[deser(default, skip_serializing_if = tg::Principal::is_root)]
-	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "tg::Principal::is_root")]
 	pub creator: tg::Principal,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::sandbox::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(default, skip_serializing_if = tg::Principal::is_root)]
-	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "tg::Principal::is_root")]
 	pub owner: tg::Principal,
 
 	/// The proof that the runner that opens the connection derived the sandbox's ID.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub proof: Option<tg::sandbox::id::Proof>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<tg::runner::Id>,
 
 	/// The number of the runner's write of the connection among its writes of the boot, which follows the writes of the boot's scheduler.
 	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_default")]
 	#[tangram_serialize(
 		default,
 		id = 9,
@@ -666,8 +581,6 @@ pub struct Arg {
 	derive_more::Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

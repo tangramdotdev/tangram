@@ -83,14 +83,7 @@ pub struct Symlink {
 pub struct Dependency(pub tg::Referent<Option<Edge<tg::Object>>>);
 
 #[derive(
-	Clone,
-	Debug,
-	derive_more::TryUnwrap,
-	derive_more::Unwrap,
-	deser::Deserialize,
-	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	Clone, Debug, derive_more::TryUnwrap, derive_more::Unwrap, deser::Deserialize, deser::Serialize,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[try_unwrap(ref)]

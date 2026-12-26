@@ -46,8 +46,8 @@ async fn attach_cached() -> tg::Result<()> {
 	let data = remote.get::<tg::process::Data>(None, process).await?;
 	let command = match data.command {
 		tg::Either::Left(command) => {
-			let command = serde_json::to_value(command)
-				.and_then(serde_json::from_value)
+			let command = tangram_util::json::to_value(&command)
+				.and_then(tangram_util::json::from_value)
 				.map_err(|error| tg::error!(!error, "failed to convert the command"))?;
 			tg::Either::Left(command)
 		},
@@ -90,7 +90,7 @@ async fn attach_cached() -> tg::Result<()> {
 		.ok_or_else(|| tg::error!("expected the outcome"))?;
 	assert_eq!(outcome.exit, 0);
 	assert_eq!(
-		serde_json::to_value(&outcome.output).unwrap(),
+		tangram_util::json::to_value(&outcome.output).unwrap(),
 		serde_json::json!("cached output")
 	);
 
@@ -427,7 +427,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 		let watch = runner
 			.watch_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
 			.await?;
-		let arg = serde_json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
+		let arg = tangram_util::json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
 			"command": { "executable": { "artifact": file } },
 			"sandbox": {},
 			"stderr": "pipe",
@@ -853,7 +853,7 @@ async fn build(
 	command.extend(args);
 	command.push(path);
 	let output = server.tg(None, command).await?;
-	let output = serde_json::from_str::<tg::process::spawn::Output>(&output)
+	let output = deser_json::from_str::<tg::process::spawn::Output>(&output)
 		.map_err(|error| tg::error!(!error, %output, "failed to deserialize the build output"))?;
 	let process = output
 		.process

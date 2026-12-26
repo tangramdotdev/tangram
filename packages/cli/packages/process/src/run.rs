@@ -65,10 +65,10 @@ pub struct Options {
 	Debug,
 	usage::ValueEnum,
 	derive_more::IsVariant,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum View {
 	None,
 	Inline,

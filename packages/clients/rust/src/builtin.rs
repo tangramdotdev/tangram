@@ -8,8 +8,6 @@ use {crate::prelude::*, futures::FutureExt as _, tangram_uri::Uri};
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
@@ -27,8 +25,6 @@ pub enum ArchiveFormat {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "lowercase")]
@@ -40,22 +36,12 @@ pub enum CompressionFormat {
 	Zst,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct DownloadOptions {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checksum: Option<tg::checksum::Algorithm>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub mode: Option<DownloadMode>,
 }
 
@@ -68,8 +54,6 @@ pub struct DownloadOptions {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]

@@ -158,7 +158,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 			["sandbox", "get", "--raw", &sandbox_string],
 		)
 		.await?;
-	let sandbox_output = serde_json::from_str::<tg::sandbox::get::Output>(&sandbox_output)
+	let sandbox_output = deser_json::from_str::<tg::sandbox::get::Output>(&sandbox_output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
 	let boot = sandbox_output.data.boot;
 

@@ -8,18 +8,8 @@ pub mod count;
 pub mod wait;
 pub mod watch;
 
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	derive_more::From,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, derive_more::From, deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum ParamValue {
 	#[from]
 	Bool(bool),

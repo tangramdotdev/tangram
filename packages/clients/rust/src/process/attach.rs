@@ -20,46 +20,37 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.process-attach";
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub lease: Option<tg::process::Lease>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(default)]
-	#[serde(default)]
 	#[tangram_serialize(default, id = 2)]
 	pub mode: Mode,
 
 	/// The nonce that names this attach, so that other requests can locate its process before they know its ID.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub nonce: Option<tg::Nonce>,
 
 	/// The stdio streams that the client will read or write, which a scheduled process's runner opens when the process starts, locating each by the attach's nonce.
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Vec::is_empty")]
 	pub open: Vec<tg::process::stdio::Stream>,
 
-	#[serde(deserialize_with = "deserialize_process")]
 	#[tangram_serialize(id = 3)]
 	pub process: tg::Either<Box<tg::process::spawn::Arg>, tg::process::Id>,
 
 	/// Whether an upstream routing hop pushes the command objects, using the sync in the destination's header.
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub push: bool,
 }
@@ -73,13 +64,10 @@ pub struct Arg {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Mode {
 	#[tangram_serialize(id = 0)]
 	Run,
@@ -95,14 +83,11 @@ pub enum Mode {
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Header {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub nonce: Option<tg::Nonce>,
 }
@@ -112,13 +97,10 @@ pub struct Header {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientMessage {
 	#[tangram_serialize(id = 0)]
 	Ack(Ack),
@@ -135,13 +117,10 @@ pub enum ClientMessage {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerMessage {
 	#[tangram_serialize(id = 0)]
 	Ack(Ack),
@@ -158,8 +137,6 @@ pub enum ServerMessage {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -173,13 +150,10 @@ pub struct Ack {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientNotification {
 	#[tangram_serialize(id = 1)]
 	Ready,
@@ -190,8 +164,6 @@ pub enum ClientNotification {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -209,13 +181,10 @@ pub struct ClientRequest {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientRequestArg {
 	#[tangram_serialize(id = 0)]
 	Cancel(tg::process::cancel::Arg),
@@ -235,13 +204,10 @@ pub enum ClientRequestArg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerNotification {
 	#[tangram_serialize(id = 2)]
 	Outcome(tg::process::outcome::Data),
@@ -255,8 +221,6 @@ pub enum ServerNotification {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -276,13 +240,10 @@ pub struct ServerResponse {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerResponseOutput {
 	#[tangram_serialize(id = 0)]
 	Cancel(tg::process::cancel::Output),
@@ -585,48 +546,4 @@ impl TryFrom<tangram_http::sse::Event> for ServerMessage {
 		.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 		Ok(message)
 	}
-}
-
-fn deserialize_process<'de, D>(
-	deserializer: D,
-) -> Result<tg::Either<Box<tg::process::spawn::Arg>, tg::process::Id>, D::Error>
-where
-	D: serde::Deserializer<'de>,
-{
-	struct Visitor;
-
-	impl<'de> serde::de::Visitor<'de> for Visitor {
-		type Value = tg::Either<Box<tg::process::spawn::Arg>, tg::process::Id>;
-
-		fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-			formatter.write_str("a process spawn argument or process ID")
-		}
-
-		fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
-		where
-			A: serde::de::MapAccess<'de>,
-		{
-			let deserializer = serde::de::value::MapAccessDeserializer::new(map);
-			let arg = serde::Deserialize::deserialize(deserializer)?;
-			let arg = Box::new(arg);
-			Ok(tg::Either::Left(arg))
-		}
-
-		fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
-		where
-			E: serde::de::Error,
-		{
-			let id = value.parse().map_err(E::custom)?;
-			Ok(tg::Either::Right(id))
-		}
-
-		fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
-		where
-			E: serde::de::Error,
-		{
-			self.visit_str(&value)
-		}
-	}
-
-	deserializer.deserialize_any(Visitor)
 }

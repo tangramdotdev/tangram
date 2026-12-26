@@ -3,40 +3,23 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub language: Option<Language>,
 
 	pub module: tg::module::Data,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Language {
 	#[deser(rename = "javascript")]
-	#[serde(rename = "javascript")]
 	JavaScript,
 	Python,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub text: String,
 }

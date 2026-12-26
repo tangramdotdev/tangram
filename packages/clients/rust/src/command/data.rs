@@ -13,24 +13,19 @@ use {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Command {
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub args: Vec<Value>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub cwd: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "BTreeMap::is_empty")]
 	pub env: BTreeMap<String, Value>,
 
@@ -41,12 +36,10 @@ pub struct Command {
 	pub host: String,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub stdin: Option<tg::blob::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub user: Option<String>,
 }
@@ -56,13 +49,10 @@ pub struct Command {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Value {
 	#[tangram_serialize(id = 0)]
 	String(tg::value::Data),
@@ -76,19 +66,15 @@ pub enum Value {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Executable {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub artifact: Option<tg::artifact::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }

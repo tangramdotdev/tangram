@@ -1,7 +1,6 @@
 use {
 	self::merge::Merge as _,
 	crate::Cli,
-	serde_with::{DisplayFromStr, DurationSecondsWithFrac, serde_as},
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		net::Ipv4Addr,
@@ -45,446 +44,304 @@ pub use {
 
 const SYSTEM_CONFIG_PATH: &str = "/etc/tangram/config.json";
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Config {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub archive: Option<Archive>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub authentication: Option<Authentication>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub billing: Option<Billing>,
 
 	/// Configure the builtin commands.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub builtin: Option<BuiltinOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<Cache>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkin: Option<Checkin>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkout: Option<Checkout>,
 
 	/// Enable checkpoints for coordinating tests.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkpoints: Option<bool>,
 
 	/// Configure the client.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub client: Option<Client>,
 
 	/// Use a virtual clock starting at the configured time.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub clock: Option<Clock>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub control: Option<Control>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub database: Option<Database>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directory: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub error: Option<ErrorOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http: Option<Http>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub index: Option<Index>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub indexer: Option<Indexer>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub instance: Option<String>,
 
 	/// Configure the server's log, which the server writes to files in the `log` directory of its directory when this is `true` or an object, or when `tangram serve` is run with `--log` and this is absent.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub log: Option<BoolOr<Log>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub messenger: Option<Messenger>,
 
 	/// Share state across servers using PostgreSQL, `FoundationDB`, Scylla and NATS. Disable checkouts and run each runner on a separate single-server instance.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub multi_server: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub node: Option<Node>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub object: Option<Object>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pagination: Option<Pagination>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process: Option<Process>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub progress: Option<Progress>,
 
 	/// Configure the publish command.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub publish: Option<PublishOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read: Option<Read>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub region: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub regions: Option<Regions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub remotes: Option<Remotes>,
 
 	/// Configure the REPL.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub repl: Option<ReplOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub roles: Option<BTreeSet<Role>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<Runner>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sandbox: Option<Sandbox>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub scheduler: Option<Scheduler>,
 
 	/// Configure the keys that encrypt secret values at rest.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub secrets: Option<Secrets>,
 
 	/// Configure how the CLI starts and stops the server.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub server: Option<ServerOptions>,
 
 	/// Configure shell behavior.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub shell: Option<Shell>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sync: Option<SyncOptions>,
 
 	/// Configure telemetry export via OpenTelemetry.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub telemetry: Option<Telemetry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub temp: Option<Temp>,
 
 	/// The token.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub token: Option<String>,
 
 	/// Enable tokio console.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tokio_console: Option<bool>,
 
 	/// Use the tokio current thread runtime instead of the multi-threaded runtime.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tokio_single_threaded: Option<bool>,
 
 	/// Configure tracing.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tracing: Option<BoolOr<Tracing>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage: Option<BoolOr<Usage>>,
 
 	/// Set the V8 thread pool size.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub v8_thread_pool_size: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub verification: Option<Verification>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub version: Option<String>,
 
 	/// Check for newer versions of Tangram. The default is once per hour.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub version_check: Option<VersionCheck>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub vfs: Option<BoolOr<Vfs>>,
 
 	/// Configure the viewer.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub viewer: Option<ViewerOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub watch: Option<BoolOr<Watch>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write: Option<Write>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Archive {
 	S3(S3Archive),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct S3Archive {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub access_key: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub bucket: Option<String>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub connect_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub endpoint: Option<Uri>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub express: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path_style: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<ArchivePool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reconnect: Option<Reconnect>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub region: Option<String>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub secret_key: Option<String>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub session_refresh_buffer: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ArchivePool {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub min: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum BoolOr<T> {
 	Bool(bool),
 
 	Value(T),
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum CapacityThreshold {
 	Bytes(CapacityThresholdDirection<u64>),
 
 	Ratio(CapacityThresholdDirection<f64>),
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum CapacityThresholdDirection<T> {
 	Above(CapacityThresholdAbove<T>),
 
 	Below(CapacityThresholdBelow<T>),
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct CapacityThresholdAbove<T> {
 	pub start_above: T,
 	pub stop_at: T,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct CapacityThresholdBelow<T> {
 	pub start_below: T,
 	pub stop_at: T,
 }
 
 #[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
+	Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize,
 )]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Role {
 	Api,
 
@@ -496,940 +353,486 @@ pub enum Role {
 }
 
 /// Include internal source locations in errors.
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ErrorOptions {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub internal_locations: Option<bool>,
 }
 
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Regions {
 	/// Configure the clients that the server creates for its regions.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub client: Option<ServerClient>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub entries: Option<Vec<Region>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub primary: Option<String>,
 
 	/// Authenticate tag target permissions forwarded between regions.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub secret: Option<String>,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Remotes {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<RemoteCache>,
 
 	/// Configure the clients that the server creates for its remotes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub client: Option<ServerClient>,
 
 	/// Set the remotes at startup in the primary region. Omit this field to keep the stored remotes or specify an empty map to clear them.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub entries: Option<BTreeMap<String, Remote>>,
 }
 
 /// Keep temporary directories after use.
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Temp {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub preserve: Option<bool>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VersionCheck {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub enabled: Option<bool>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub interval: Option<Duration>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Clock {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[deser(as = Option<deser::adapters::DisplayFromStr>)]
 	pub start: Option<jiff::Timestamp>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Authentication {
 	/// Allow anonymous ownership of groups, organizations, tags, processes, and sandboxes.
 	/// Defaults to true when user authentication is disabled and false when it is enabled.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub anonymous_ownership: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<AuthenticationCache>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub root: Option<RootAuthentication>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tokens: Option<TokenStrings>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub users: Option<BoolOr<UserAuthentication>>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct AuthenticationCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub capacity: Option<u64>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct RootAuthentication {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub token: Option<String>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct TokenStrings {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub previous_secrets: Option<Vec<PreviousAuthenticationSecret>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub secret: Option<BoolOr<AuthenticationSecret>>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct UserAuthentication {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub interval: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub providers: Option<AuthenticationProviders>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub web_url: Option<String>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct AuthenticationProviders {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub github: Option<Github>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub insecure: Option<BoolOr<Insecure>>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Insecure {}
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Github {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub auth_url: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub client_id: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub client_secret: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub redirect_url: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub token_url: Option<String>,
 }
 
 /// Limit the number of node IDs or specifiers in each index lookup.
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Node {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub index_batch_size: Option<usize>,
 
 	/// Retry a write when a name resolves to a different node after authorization.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_retry: Option<Retry>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Secrets {
 	/// The keys, of which the first encrypts new values and every key decrypts.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub keys: Option<Vec<SecretKey>>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct SecretKey {
 	/// The algorithm that the key uses.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub algorithm: Option<SecretAlgorithm>,
 
 	/// The key's ID, which is stored with each value that the key encrypts.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 
 	/// The path of a file that contains the key's 32 bytes, either raw or hex encoded.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub enum SecretAlgorithm {
 	#[default]
 	#[deser(rename = "aes_256_gcm")]
-	#[serde(rename = "aes_256_gcm")]
 	Aes256Gcm,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Billing {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[deser(as = Option<deser_serde::Serde>)]
 	pub stripe: Option<tangram_billing_stripe::config::Options>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Verification {
 	/// Configure permission checks and searches.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<VerificationPermissions>,
 
 	/// Give shared cache writes and live syncs time to prove availability before searching the index.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub search_delay: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VerificationPermissions {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<PermissionCache>,
 
 	/// Limit the number of ancestor IDs in a hinted path.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_ancestor_hints: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub searches: Option<BoolOr<PermissionSearchSettings>>,
 
 	/// Require permission to read objects, processes, and sandboxes by ID. Control always requires permission.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub unnamed: Option<bool>,
 }
 
-#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionSearchSettings {
 	/// Users, groups, organizations, tags, and secrets. Defaults to ancestor searches.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub named: Option<BoolOr<PermissionSearchPhases>>,
 
 	/// Objects, processes, and sandboxes. Searches are disabled by default.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub unnamed: Option<BoolOr<PermissionSearchPhases>>,
 }
 
-#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionSearchPhases {
 	#[deser(default, rename = "final", skip_serializing_if = Option::is_none)]
-	#[serde(default, rename = "final", skip_serializing_if = "Option::is_none")]
 	pub final_: Option<BoolOr<PermissionSearches>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub initial: Option<BoolOr<PermissionSearches>>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub capacity: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub channel_capacity: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "named_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "named_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub named_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionSearches {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub ancestor: Option<BoolOr<PermissionSearch>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub descendant: Option<BoolOr<PermissionSearch>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subtree: Option<BoolOr<PermissionSubtree>>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionSearch {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_depth: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_edges: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_nodes: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub page_size: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PermissionSubtree {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_depth: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_objects: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_processes: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct AuthenticationSecret {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub algorithm: Option<tg::authentication::Algorithm>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PreviousAuthenticationSecret {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub algorithm: Option<tg::authentication::Algorithm>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Checkin {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub blob: Option<CheckinBlob>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkout: Option<CheckinCheckout>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub copy: Option<CheckinCopy>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub hash: Option<CheckinHash>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub solve: Option<CheckinSolve>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct CheckinBlob {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct CheckinCheckout {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum CheckinCopy {
 	Reflink,
 	Stream,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum CheckinHash {
 	Copy,
 	Source,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct CheckinSolve {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub prefetch_concurrency: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Checkout {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub enabled: Option<bool>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttt", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttt", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_touch: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Control {
 	/// The retry for get process and get sandbox control requests.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub get_retry: Option<Retry>,
 
 	/// The maximum time in seconds to wait for a live process or sandbox read response.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_timeout: Option<Duration>,
 
 	/// The number of replies that a holder of processes or sandboxes remembers, so that it answers a duplicate request without acting on it again.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reply_capacity: Option<usize>,
 
 	/// How long in seconds a holder of processes or sandboxes remembers a reply after it was last used.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "reply_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "reply_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub reply_time_to_live: Option<Duration>,
 
 	/// The retry for process, sandbox, and runner control requests.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_retry: Option<Retry>,
 
 	/// The maximum time in seconds to wait for a process, sandbox, or runner control response.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_timeout: Option<Duration>,
 
 	/// The ttl in seconds of unacknowledged messages in a control stream inbox.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "stream_inbox_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(
-		alias = "stream_inbox_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
 	pub stream_inbox_time_to_live: Option<Duration>,
 
 	/// The retry for resending unacknowledged control stream messages.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stream_retry: Option<Retry>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Database {
 	Postgres(PostgresDatabase),
 
@@ -1438,713 +841,388 @@ pub enum Database {
 	Turso(TursoDatabase),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct DatabaseIndexQueue {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub wakeup_interval: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PostgresDatabase {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub index_queue: Option<DatabaseIndexQueue>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read: Option<PostgresDatabaseConnection>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write: Option<PostgresDatabaseConnection>,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PostgresDatabaseConnection {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<DatabasePool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct DatabasePool {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub min: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct SqliteDatabase {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub index_queue: Option<DatabaseIndexQueue>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<DatabasePool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct TursoDatabase {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub busy_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub index_queue: Option<DatabaseIndexQueue>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<DatabasePool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Http {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub coalescing_target_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http2: Option<Http2>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub idle_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub listeners: Option<Vec<HttpListener>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_arg_length: Option<u64>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_timeout: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Http2 {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub connection_window_size: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_concurrent_reset_streams: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_concurrent_streams: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stream_window_size: Option<u32>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct HttpListener {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tls: Option<HttpTls>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct HttpTls {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub certificate: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub key: Option<PathBuf>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Index {
 	Fdb(FdbIndex),
 
 	Lmdb(LmdbIndex),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct FdbIndexVerification {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct FdbIndexRead {
 	/// The maximum number of requests that a read task reads in one transaction.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 
 	/// The number of read tasks, each of which reads the requests that wait in one transaction at a time.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 
 	/// The maximum number of requests that wait for a read task.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue_size: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct FdbIndexWrite {
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrency: Option<usize>,
 
 	/// The maximum estimated bytes of the writes that wait for a write task.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub queue_size: Option<usize>,
 
 	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub transaction_size: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct FdbIndex {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cleaning_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cluster: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub instance: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permissions_partition_total: Option<u64>,
 
 	/// The maximum size in bytes of each fragment of stored process data.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process_data_fragment_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read: Option<FdbIndexRead>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_and_metadata_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage_relation_batch_size: Option<usize>,
 
 	/// The maximum size in bytes of a transaction, including its keys, values, cleared ranges, and conflict ranges, or the FDB default of 10,000,000 when none is set.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub transaction_size_limit: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage_aggregation_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage_propagation_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub verification: Option<FdbIndexVerification>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write: Option<FdbIndexWrite>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct LmdbIndex {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub map_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_readers: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub posix_sem_prefix: Option<String>,
 
 	/// The maximum size in bytes of each fragment of stored process data.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process_data_fragment_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_request_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_transaction_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub transaction_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub usage_aggregation_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Log {
 	/// The maximum number of log files to keep, including the current one. The default is 8.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_files: Option<usize>,
 
 	/// The size in bytes at which the server starts a new log file. The default is 256 MiB.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_size: Option<u64>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Messenger {
 	Memory(MemoryMessenger),
 
 	Nats(NatsMessenger),
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct MemoryMessenger {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subscription_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct NatsMessenger {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub credentials: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub password: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub username: Option<String>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Object {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<ObjectCache>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "permission_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(
-		alias = "permission_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
 	pub permission_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permission_time_to_touch: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub put: Option<ObjectPut>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttt", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttt", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_touch: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ObjectPut {
 	/// Whether this server, when it puts an object, writes it to the cache concurrently with enqueueing its index and archive writes, instead of before. Its object writes then say that the object may not be in the cache yet, so that the indexer waits for it. The default is false.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrent: Option<bool>,
 
 	/// The retry for an indexer's wait for the cache put of an object write that does not say that its object is in the cache, before it discards the index write.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub concurrent_cache_retry: Option<Retry>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub timeout: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ObjectCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub capacity: Option<CapacityThreshold>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub partition_total: Option<u64>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub poll_interval: Option<Duration>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Cache {
 	Fjall(FjallCache),
 
@@ -2157,1050 +1235,574 @@ pub enum Cache {
 	Scylla(ScyllaCache),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct FjallCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct LmdbCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub map_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_readers: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub posix_sem_prefix: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct MemoryCache {}
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct RocksdbCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub write_channel_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ScyllaCache {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub addr: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub capacity: Option<ScyllaCacheCapacity>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub connections: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub get_by_positions_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub keepalive: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub keyspace: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub object_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub partition_offset: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub password: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub speculative_execution: Option<ScyllaCacheSpeculativeExecution>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub username: Option<String>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum ScyllaCacheCapacity {
 	Prometheus(ScyllaCachePrometheusCapacity),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ScyllaCachePrometheusCapacity {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub available_query: Option<String>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub total_query: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum ScyllaCacheSpeculativeExecution {
 	Percentile(ScyllaCachePercentileSpeculativeExecution),
 
 	Simple(ScyllaCacheSimpleSpeculativeExecution),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ScyllaCachePercentileSpeculativeExecution {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_retry_count: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub percentile: Option<f64>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ScyllaCacheSimpleSpeculativeExecution {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_retry_count: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry_interval: Option<u64>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Pagination {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default_limit: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_limit: Option<u64>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Progress {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub channel_capacity: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub interval: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Read {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default_size: Option<u64>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Region {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reconnect: Option<Reconnect>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Reconnect {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub backoff: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub jitter: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_delay: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_retries: Option<u64>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Retry {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub backoff: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub jitter: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_delay: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_retries: Option<u64>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Default,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Remote {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub token: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub trusted: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 }
 
 /// The configuration of the clients that a server creates for its remotes or its regions.
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ServerClient {
 	/// Configure the client connection pool.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<Pool>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct RemoteCache {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
 /// A duration in seconds.
-#[serde_as]
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(transparent)]
-#[serde(transparent)]
-pub struct Seconds(
-	#[deser(as = deser::adapters::Seconds<f64>)]
-	#[serde_as(as = "DurationSecondsWithFrac")]
-	pub Duration,
-);
+pub struct Seconds(#[deser(as = deser::adapters::Seconds<f64>)] pub Duration);
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Sandbox {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub build_attempts: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cgroup: Option<SandboxCgroup>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub connect_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub control_channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub control_service: Option<Service>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http2: Option<Http2>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id_proof_window: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub network: Option<SandboxNetwork>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub nice: Option<u8>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "permission_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(
-		alias = "permission_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
 	pub permission_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub permission_time_to_touch: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "process_permission_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(
-		alias = "process_permission_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
 	pub process_permission_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process_permission_time_to_touch: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub processes: Option<SandboxProcesses>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_timeout: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub shutdown_timeout: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub status_wakeup_interval: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct SandboxCgroup {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cleanup_interval: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cleanup_timeout: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct SandboxProcesses {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default_page_size: Option<u64>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub wakeup_interval: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct SandboxNetwork {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub dns: Option<Vec<Ipv4Addr>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub firewall: Option<SandboxNetworkFirewall>,
 
 	#[deser(as = Option<Vec<deser::adapters::DisplayFromStr>>)]
-	#[serde_as(as = "Option<Vec<DisplayFromStr>>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub ip_ranges: Option<Vec<tangram_sandbox::ip::Range>>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub startup_timeout: Option<Duration>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum SandboxNetworkFirewall {
 	Iptables,
 
 	Nft,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Service {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "attempt_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(
-		alias = "attempt_ttl",
-		default,
-		skip_serializing_if = "Option::is_none"
-	)]
 	pub attempt_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub heartbeat_interval: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub idle_timeout: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_ack_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Vfs {
 	/// The macOS app group identifier.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub app_group_identifier: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directory_snapshot_cache_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directory_snapshot_read_entry_limit: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub fuse: Option<VfsFuse>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub io: Option<VfsIo>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<VfsKind>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub nfs: Option<VfsNfs>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub passthrough: Option<VfsPassthrough>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sqpoll: Option<bool>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VfsFuse {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub io_uring: Option<VfsFuseIoUring>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_write: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub mount_ready_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub read_write: Option<VfsFuseReadWrite>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sqpoll_entries: Option<u32>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sqpoll_idle: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VfsFuseIoUring {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub completion_batch_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_retired_slots_per_worker: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_slots_per_queue: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_worker_count: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub payload_memory_budget: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub startup_timeout: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VfsFuseReadWrite {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub async_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub async_queue_depth: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_reader_count: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct VfsNfs {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub host: Option<String>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub lease_reaper_interval: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub lease_time: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_array_length: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_compound_operations: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_connections: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_global_in_flight_requests: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_in_flight_requests_per_connection: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_name_length: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_pending_responses: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_read_size: Option<u32>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_record_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub port: Option<u16>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub readdir_concurrency: Option<usize>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum VfsKind {
 	Auto,
 
@@ -3211,11 +1813,8 @@ pub enum VfsKind {
 	Nfs,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum VfsIo {
 	Auto,
 
@@ -3224,11 +1823,8 @@ pub enum VfsIo {
 	ReadWrite,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum VfsPassthrough {
 	Auto,
 
@@ -3237,548 +1833,303 @@ pub enum VfsPassthrough {
 	Required,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Watch {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub barrier: Option<WatchBarrier>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub channel_capacity: Option<usize>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
-#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum WatchBarrier {
 	Scan,
 
 	Sentinel(WatchBarrierSentinel),
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct WatchBarrierSentinel {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub settle: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Usage {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "day_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "day_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub day_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "delta_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "delta_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub delta_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "hour_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "hour_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub hour_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "month_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "month_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub month_time_to_live: Option<Duration>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "week_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "week_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub week_time_to_live: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Write {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub checkout_pointers: Option<bool>,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Client {
 	/// Configure HTTP behavior.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http: Option<ClientHttp>,
 
 	/// Configure the client connection pool.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub pool: Option<Pool>,
 
 	/// Configure process connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process: Option<ClientProcess>,
 
 	/// Configure progress rendering.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub progress: Option<ClientProgress>,
 
 	/// Configure reconnect retry options.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reconnect: Option<Reconnect>,
 
 	/// Configure request retry options.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<Retry>,
 
 	/// Configure sandboxes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sandbox: Option<ClientSandbox>,
 
 	/// Start a local server if none is running.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub start: Option<bool>,
 
 	/// Configure the retry options for reconnecting long-lived streams.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stream_retry: Option<Retry>,
 
 	/// Configure sync.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub sync: Option<ClientSync>,
 
 	/// The URL of the server.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub url: Option<Uri>,
 
 	/// Configure values.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub value: Option<ClientValue>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientHttp {
 	/// The target size for coalesced request body frames.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub coalescing_target_size: Option<usize>,
 
 	/// The timeout for creating a connection.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub connect_timeout: Option<Duration>,
 
 	/// Configure HTTP/2.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub http2: Option<Http2>,
 
 	/// The interval between HTTP/2 keep alive pings.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub keep_alive_interval: Option<Duration>,
 
 	/// The time to wait for a keep alive ping acknowledgement before closing the connection.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub keep_alive_timeout: Option<Duration>,
 
 	/// The maximum length of a framed header in a response body.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_header_length: Option<u64>,
 
 	/// The timeout for receiving a response to a request.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub request_timeout: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientProcess {
 	/// Configure process attach connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub attach: Option<ClientProcessAttach>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientProcessAttach {
 	/// The capacity of the progress event channel.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub event_capacity: Option<usize>,
 
 	/// The capacity of the channel of messages sent to the server.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub input_capacity: Option<usize>,
 
 	/// The maximum number of queued high priority messages.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_messages: Option<usize>,
 
 	/// The maximum number of pending requests.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_requests: Option<usize>,
 
 	/// The capacity of the channel of messages sent to the connection task.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub message_capacity: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientProcessControl {
 	/// The capacity of the event channel.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub event_capacity: Option<usize>,
 
 	/// The time to remember an acknowledged incoming request, so that a redelivered request is acknowledged without being delivered again.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "inbox_ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "inbox_ttl", default, skip_serializing_if = "Option::is_none")]
 	pub inbox_time_to_live: Option<Duration>,
 
 	/// The maximum number of buffered events awaiting delivery.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_deliveries: Option<usize>,
 
 	/// The maximum number of queued untracked messages.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_untracked_messages: Option<usize>,
 
 	/// The capacity of the channel of messages sent to the connection task.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub message_capacity: Option<usize>,
 
 	/// The interval at which unacknowledged messages are resent.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub resend_interval: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientProgress {
 	/// The interval at which progress is rendered.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub interval: Option<Duration>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientSandbox {
 	/// The default ttl for a created sandbox.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
 	/// The default time to stop for a created sandbox.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub time_to_stop: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientSync {
 	/// The maximum size of a sync frame.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max_frame_size: Option<u64>,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ClientValue {
 	/// The maximum number of objects to load concurrently.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub load_concurrency: Option<usize>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Pool {
 	/// The maximum number of connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub max: Option<usize>,
 
 	/// The minimum number of connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub min: Option<usize>,
 
 	/// The maximum number of concurrent requests per connection.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub shared: Option<usize>,
 
 	/// The ttl for a connection.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Shell {
 	/// Configure automatic directory environments.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directories: Option<BTreeMap<String, ShellDirectory>>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ShellDirectory {
 	/// The export to run.
 	#[deser(default = default_export(), skip_serializing_if = is_default_export)]
-	#[serde(default = "default_export", skip_serializing_if = "is_default_export")]
 	pub export: String,
 
 	/// Start from the host environment.
 	#[deser(default, skip_serializing_if = std::ops::Not::not)]
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub no_inherit: bool,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct BuiltinOptions {
 	/// The interval at which a builtin progress indicator is redrawn.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub progress_interval: Option<Duration>,
 }
 
@@ -3788,27 +2139,15 @@ pub struct Builtin {
 	pub progress_interval: Duration,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct PublishOptions {
 	/// The maximum number of concurrent builds of the exports of published packages.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub build_concurrency: Option<usize>,
 
 	/// The maximum number of concurrent package tag lookups.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tag_concurrency: Option<usize>,
 }
 
@@ -3821,22 +2160,11 @@ pub struct Publish {
 	pub tag_concurrency: usize,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ReplOptions {
 	/// The maximum number of history entries.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub history_size: Option<usize>,
 }
 
@@ -3846,53 +2174,34 @@ pub struct Repl {
 	pub history_size: usize,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ServerOptions {
 	/// Who may use the local socket, the lock file, and checkouts: `user`, the default, for only the server's user, or `group` for the members of the server's group too.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub access: Option<tg::server::Access>,
 
 	/// The server's directory, which overrides the `directory` key for `tangram server run` and for the commands that start, stop, and find the server, but not for other commands.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub directory: Option<PathBuf>,
 
 	/// The time to wait for the server to exit after sending SIGTERM, before sending SIGKILL.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub kill_timeout: Option<Duration>,
 
 	/// The manager that starts and stops the server: `app`, `cli`, `openrc`, or `systemd`. A declared `openrc` or `systemd` applies only where that manager is running.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub manager: Option<tg::server::Manager>,
 
 	/// The time to wait for a spawned server to signal that it is ready.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub start_timeout: Option<Duration>,
 
 	/// The time to wait for the server to exit after requesting a stop or restart, before forcing exit with SIGTERM.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stop_timeout: Option<Duration>,
 }
 
@@ -3914,52 +2223,33 @@ pub struct Server {
 	pub stop_timeout: Duration,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct ViewerOptions {
 	/// The maximum length of a blob that the viewer displays.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub blob_length_limit: Option<u64>,
 
 	/// The fullscreen viewer pane layout.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub layout: Option<ViewerLayout>,
 
 	/// The time to wait for an item's contents before showing a loading placeholder.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub loading_delay: Option<Duration>,
 
 	/// The length of each page read from a process log.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub log_page_size: Option<u64>,
 
 	/// The maximum length of the latest process log line shown in the tree.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub process_log_line_limit: Option<usize>,
 
 	/// The interval at which the viewer polls for changes and redraws.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub render_interval: Option<Duration>,
 }
 
@@ -3984,18 +2274,8 @@ pub struct Viewer {
 	pub render_interval: Duration,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct ViewerLayout {
 	/// The fraction of the split with Log allocated to Data, or false to hide Data.
 	pub data: BoolOr<f64>,
@@ -4009,50 +2289,32 @@ pub struct ViewerLayout {
 	pub tree: BoolOr<f64>,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Telemetry {
 	/// The OTLP endpoint URL.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub endpoint: Option<String>,
 
 	/// The service name for OpenTelemetry.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub service_name: Option<String>,
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Tracing {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub filter: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub output: Option<TracingOutput>,
 
 	/// The span events that the JSON format writes, drawn from `new`, `enter`, `exit`, and `close`. The default is all four.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub span_events: Option<Vec<TracingSpanEvent>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub stderr_format: Option<TracingFormat>,
 }
 
@@ -4067,8 +2329,6 @@ pub struct Tracing {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
@@ -4080,20 +2340,8 @@ pub enum TracingFormat {
 	Pretty,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum TracingOutput {
 	Otlp,
 
@@ -4101,19 +2349,8 @@ pub enum TracingOutput {
 	Stderr,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum TracingSpanEvent {
 	Close,
 	Enter,
@@ -4124,7 +2361,6 @@ pub enum TracingSpanEvent {
 #[derive(Clone, Copy, Debug)]
 enum Format {
 	Json,
-	Maml,
 	Toml,
 	Yaml,
 }
@@ -4329,8 +2565,6 @@ impl Config {
 				.build()
 				.from_str(config)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the config as JSON"))?,
-			Format::Maml => maml::from_str(config)
-				.map_err(|error| tg::error!(!error, "failed to deserialize the config as MAML"))?,
 			Format::Toml => deser_toml::DeserializerConfig::builder()
 				.context(deser::Context::with(deser::de::UnknownFields::Error))
 				.build()
@@ -4420,8 +2654,6 @@ impl Config {
 				.build()
 				.to_string(self)
 				.map_err(|error| tg::error!(!error, "failed to serialize the config as JSON"))?,
-			Format::Maml => maml::to_string(self)
-				.map_err(|error| tg::error!(!error, "failed to serialize the config as MAML"))?,
 			Format::Toml => deser_toml::to_string(self)
 				.map_err(|error| tg::error!(!error, "failed to serialize the config as TOML"))?,
 			Format::Yaml => deser_yaml::to_string(self)
@@ -4436,7 +2668,6 @@ impl Format {
 	fn from_path(path: &Path) -> Self {
 		let extension = path.extension().and_then(|extension| extension.to_str());
 		match extension {
-			Some("maml") => Self::Maml,
 			Some("toml") => Self::Toml,
 			Some("yaml") => Self::Yaml,
 			None | Some(_) => Self::Json,
@@ -4925,13 +3156,13 @@ mod tests {
 
 	#[test]
 	fn merges_nested_server_settings() {
-		let system: Config = serde_json::from_value(serde_json::json!({
+		let system: Config = tangram_util::json::from_value(serde_json::json!({
 			"remotes": { "entries": { "origin": { "url": "https://example.com" } } },
 			"runner": { "stdio": { "buffer_size": 4096, "drained_ttl": 2 } },
 			"version_check": { "enabled": false },
 		}))
 		.unwrap();
-		let user: Config = serde_json::from_value(serde_json::json!({
+		let user: Config = tangram_util::json::from_value(serde_json::json!({
 			"remotes": { "cache": { "ttl": 5 } },
 			"runner": { "stdio": { "drained_ttl": 3 } },
 			"version_check": { "interval": 30 },
@@ -5035,7 +3266,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_client_http_coalescing_target_size() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"client": {
 				"http": { "coalescing_target_size": 32768 },
 			},
@@ -5049,7 +3280,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_client_http_keep_alive_interval() {
-		let source: ClientHttp = serde_json::from_value(serde_json::json!({
+		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
 			"keep_alive_interval": 0,
 		}))
 		.unwrap();
@@ -5063,7 +3294,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_client_http_coalescing_target_size() {
-		let source: ClientHttp = serde_json::from_value(serde_json::json!({
+		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
 			"coalescing_target_size": 0,
 		}))
 		.unwrap();
@@ -5077,7 +3308,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_client_http2() {
-		let source: ClientHttp = serde_json::from_value(serde_json::json!({
+		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
 			"http2": { "connection_window_size": 4_194_304, "stream_window_size": 1_048_576 },
 		}))
 		.unwrap();
@@ -5090,7 +3321,7 @@ mod tests {
 
 	#[test]
 	fn rejects_invalid_client_http2() {
-		let source: ClientHttp = serde_json::from_value(serde_json::json!({
+		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
 			"http2": { "connection_window_size": 1_048_576, "stream_window_size": 1_048_576 },
 		}))
 		.unwrap();
@@ -5114,8 +3345,8 @@ mod tests {
 				"scheduler": {runner_name: 30},
 				"watch": {name: 5},
 			});
-			let config: Config = serde_json::from_value(value).unwrap();
-			let value = serde_json::to_value(config).unwrap();
+			let config: Config = tangram_util::json::from_value(value).unwrap();
+			let value = tangram_util::json::to_value(&config).unwrap();
 			assert_eq!(
 				value,
 				serde_json::json!({
@@ -5134,7 +3365,7 @@ mod tests {
 			serde_json::json!({"sandbox": {"time_to_live": 1, "ttl": 2}}),
 			serde_json::json!({"scheduler": {"runner_time_to_live": 1, "runner_ttl": 2}}),
 		] {
-			assert!(serde_json::from_value::<Config>(value).is_err());
+			assert!(tangram_util::json::from_value::<Config>(value).is_err());
 		}
 	}
 }

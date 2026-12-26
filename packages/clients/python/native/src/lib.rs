@@ -39,7 +39,7 @@ fn checksum(input: &[u8], algorithm: &str) -> PyResult<String> {
 
 #[pyfunction]
 fn graph_leaf_counts(input: &str) -> PyResult<Vec<usize>> {
-	let leaf = serde_json::from_str::<tg::graph::data::Leaf>(input).map_err(|error| {
+	let leaf = deser_json::from_str::<tg::graph::data::Leaf>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the graph leaf"))
 	})?;
 	let leaf = leaf
@@ -51,13 +51,13 @@ fn graph_leaf_counts(input: &str) -> PyResult<Vec<usize>> {
 
 #[pyfunction]
 fn normalize_object(input: &str) -> PyResult<String> {
-	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
+	let data = deser_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
 	let data = data
 		.without_location()
 		.map_err(|error| to_python_error(&error))?;
-	let output = serde_json::to_string(&data).map_err(|error| {
+	let output = deser_json::to_string(&data).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to serialize the object data"))
 	})?;
 	Ok(output)
@@ -65,7 +65,7 @@ fn normalize_object(input: &str) -> PyResult<String> {
 
 #[pyfunction]
 fn object_id(input: &str) -> PyResult<String> {
-	let data = serde_json::from_str::<tg::object::Data>(input).map_err(|error| {
+	let data = deser_json::from_str::<tg::object::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the object data"))
 	})?;
 	let data = data
@@ -83,7 +83,7 @@ fn parse_value(input: &str) -> PyResult<String> {
 	let value = input
 		.parse::<tg::Value>()
 		.map_err(|error| to_python_error(&error))?;
-	let output = serde_json::to_string(&value.to_data()).map_err(|error| {
+	let output = deser_json::to_string(&value.to_data()).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to serialize the value data"))
 	})?;
 	Ok(output)
@@ -91,7 +91,7 @@ fn parse_value(input: &str) -> PyResult<String> {
 
 #[pyfunction]
 fn stringify_value(input: &str) -> PyResult<String> {
-	let data = serde_json::from_str::<tg::value::Data>(input).map_err(|error| {
+	let data = deser_json::from_str::<tg::value::Data>(input).map_err(|error| {
 		to_python_error(&tg::error!(!error, "failed to deserialize the value data"))
 	})?;
 	let value = tg::Value::try_from_data(data).map_err(|error| to_python_error(&error))?;

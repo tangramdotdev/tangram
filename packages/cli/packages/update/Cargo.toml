@@ -17,8 +17,9 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser-json = { workspace = true }
+deser = { workspace = true }
 usage-rs = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 tangram_cli_checkin = { workspace = true }
 tangram_cli_core = { workspace = true }

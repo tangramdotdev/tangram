@@ -14,8 +14,8 @@ use {
 #[derive(Clone, Default)]
 pub struct Component {}
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "version")]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
+#[deser(tag = "version")]
 enum Cursor {
 	V0 { after: tg::grant::Id },
 }

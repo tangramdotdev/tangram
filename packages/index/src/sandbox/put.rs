@@ -319,9 +319,9 @@ impl Arg {
 			let Some(existing) = &existing.data else {
 				return Ok(Err(tg::error!("cannot verify the existing sandbox data")));
 			};
-			let data = serde_json::to_value(&data.data)
+			let data = tangram_util::json::to_value(&data.data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the sandbox contents"))?;
-			let existing = serde_json::to_value(&existing.data)
+			let existing = tangram_util::json::to_value(&existing.data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the sandbox contents"))?;
 			if data != existing {
 				return Ok(Err(tg::error!("cannot replace an existing sandbox")));

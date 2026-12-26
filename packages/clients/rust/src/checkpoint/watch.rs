@@ -3,40 +3,18 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default)]
-	#[serde(default)]
 	pub mode: Mode,
 
 	#[deser(default, skip_serializing_if = std::collections::BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
 	pub params: tg::checkpoint::Params,
 }
 
 /// What a watch does with each matching hit.
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Default,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
 pub enum Mode {
 	/// Count each matching hit without pausing it.
 	Count,
@@ -49,9 +27,7 @@ pub enum Mode {
 	Pause,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub watch: u64,
 }

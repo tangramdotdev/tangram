@@ -4,16 +4,12 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub principal: Option<tg::principal::Selector>,
 
 	#[deser(default)]
-	#[serde(default)]
 	pub trusted: bool,
 
 	pub url: Uri,

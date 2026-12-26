@@ -12,8 +12,6 @@ use crate::prelude::*;
 	derive_more::IsVariant,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {

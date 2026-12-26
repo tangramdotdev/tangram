@@ -36,18 +36,6 @@ impl<T> From<Option<T>> for Update<T> {
 	}
 }
 
-impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Update<T> {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		<Option<T> as serde::Deserialize>::deserialize(deserializer).map(Self::from)
-	}
-}
-
-impl<T: serde::Serialize> serde::Serialize for Update<T> {
-	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		serde::Serialize::serialize(&self.as_ref().into_option(), serializer)
-	}
-}
-
 impl<'de, T: tangram_serialize::Deserialize<'de>> tangram_serialize::Deserialize<'de>
 	for Update<T>
 {
@@ -78,18 +66,11 @@ mod tests {
 			PartialEq,
 			deser::Deserialize,
 			deser::Serialize,
-			serde::Deserialize,
-			serde::Serialize,
 			tangram_serialize::Deserialize,
 			tangram_serialize::Serialize,
 		)]
 		struct Field {
 			#[deser(default, skip_serializing_if = Option::is_none, deserialize_as = deser::adapters::FromInto<Update<u64>>)]
-			#[serde(
-				default,
-				skip_serializing_if = "Option::is_none",
-				with = "serde_with::rust::unwrap_or_skip"
-			)]
 			#[tangram_serialize(
 				default,
 				id = 0,
@@ -111,8 +92,8 @@ mod tests {
 			(Some(Update::Set(42)), r#"{"value":42}"#),
 		] {
 			let field = Field { value };
-			assert_eq!(serde_json::to_string(&field).unwrap(), json);
-			assert_eq!(serde_json::from_str::<Field>(json).unwrap(), field);
+			assert_eq!(deser_json::to_string(&field).unwrap(), json);
+			assert_eq!(deser_json::from_str::<Field>(json).unwrap(), field);
 			let bytes = tangram_serialize::to_vec(&field).unwrap();
 			assert_eq!(
 				tangram_serialize::from_slice::<Field>(&bytes).unwrap(),

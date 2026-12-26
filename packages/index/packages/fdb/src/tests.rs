@@ -57,7 +57,7 @@ pub(crate) fn directory(children: &[(&str, tg::object::Id)]) -> tangram_index::o
 		.map(|(name, id)| ((*name).to_owned(), id.to_string()))
 		.collect::<BTreeMap<_, _>>();
 	let data: tg::directory::Data =
-		serde_json::from_value(serde_json::json!({ "entries": entries })).unwrap();
+		tangram_util::json::from_value(serde_json::json!({ "entries": entries })).unwrap();
 	let bytes = data.serialize().unwrap();
 	let id = tg::object::Id::new(tg::object::Kind::Directory, &bytes);
 	let metadata = tg::object::Metadata {

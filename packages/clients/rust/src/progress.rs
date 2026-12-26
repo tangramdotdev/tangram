@@ -29,13 +29,10 @@ pub struct Config {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Event<T> {
@@ -57,8 +54,6 @@ pub enum Event<T> {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -81,13 +76,10 @@ pub struct Indicator {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum IndicatorFormat {
 	#[tangram_serialize(id = 0)]
 	Bytes,
@@ -100,8 +92,6 @@ pub enum IndicatorFormat {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -119,8 +109,6 @@ pub struct Log {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

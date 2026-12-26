@@ -3,12 +3,12 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 pub struct Entry {
-	#[serde(flatten)]
+	#[deser(flatten)]
 	data: tg::object::metadata::Subtree,
 
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	objects: Option<&'static str>,
 
 	scope: &'static str,

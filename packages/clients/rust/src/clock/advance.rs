@@ -1,17 +1,12 @@
 use {
 	crate::prelude::*,
-	serde_with::{DurationSecondsWithFrac, serde_as},
 	std::time::Duration,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_as]
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(as = deser::adapters::Seconds<f64>)]
-	#[serde_as(as = "DurationSecondsWithFrac")]
 	pub duration: Duration,
 }
 

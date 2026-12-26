@@ -9,25 +9,25 @@ pub(super) const KEY: &str = "TANGRAM_ENVIRONMENT_STATE";
 
 pub(super) type Environment = BTreeMap<String, String>;
 
-#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[derive(Default, deser::Deserialize, deser::Serialize)]
 pub(crate) struct State {
 	pub directories: Vec<Entry>,
 	layers: Vec<Layer>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct Layer {
 	changes: BTreeMap<String, Change>,
 	entry: Entry,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub(super) struct Change {
 	pub current: Option<String>,
 	pub previous: Option<String>,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Entry {
 	pub directory: bool,
 	pub locked: bool,

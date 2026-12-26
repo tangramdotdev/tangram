@@ -105,16 +105,16 @@ async fn start_requires_a_successful_response_before_resume() {
 			Config::default(),
 		);
 		let value = serde_json::json!({
-			"command": tg::command::Id::new(b"command"),
+			"command": tg::command::Id::new(b"command").to_string(),
 			"created_at": 0,
 			"host": "test",
-			"id": tg::process::Id::new(),
+			"id": tg::process::Id::new().to_string(),
 			"status": "started",
 		});
 		let lease = tg::process::Lease::new();
 		let start = StartClientRequestArg {
 			boot: 0,
-			data: serde_json::from_value(value).unwrap(),
+			data: tangram_util::json::from_value(value).unwrap(),
 			lease,
 			name: tg::Name::default(),
 			sequence: 0,
@@ -171,15 +171,15 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 		Connection::with_input(ReceiverStream::new(receiver).boxed(), Config::default());
 	let sender = connection.sender();
 	let value = serde_json::json!({
-		"command": tg::command::Id::new(b"command"),
+		"command": tg::command::Id::new(b"command").to_string(),
 		"created_at": 0,
 		"host": "test",
-		"id": tg::process::Id::new(),
+		"id": tg::process::Id::new().to_string(),
 		"status": "started",
 	});
 	let start = StartClientRequestArg {
 		boot: 0,
-		data: serde_json::from_value(value).unwrap(),
+		data: tangram_util::json::from_value(value).unwrap(),
 		lease: tg::process::Lease::new(),
 		name: tg::Name::default(),
 		sequence: 0,
@@ -240,15 +240,15 @@ fn attach(state: &mut State) -> Option<tg::process::Lease> {
 
 fn request(id: &str) -> ClientMessage {
 	let value = serde_json::json!({
-		"command": tg::command::Id::new(b"command"),
+		"command": tg::command::Id::new(b"command").to_string(),
 		"created_at": 0,
 		"host": "test",
-		"id": tg::process::Id::new(),
+		"id": tg::process::Id::new().to_string(),
 		"status": "finished",
 	});
 	let finish = FinishClientRequestArg {
 		children: Vec::new(),
-		data: serde_json::from_value(value).unwrap(),
+		data: tangram_util::json::from_value(value).unwrap(),
 		sequence: 0,
 	};
 	ClientMessage::Request(ClientRequest {

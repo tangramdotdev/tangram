@@ -6,26 +6,15 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
 	pub time_to_live: tg::remote::cache::TimeToLive,
 }
 
@@ -34,8 +23,6 @@ pub struct Arg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -44,7 +31,6 @@ pub struct Output {
 	pub data: tg::sandbox::Data,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }

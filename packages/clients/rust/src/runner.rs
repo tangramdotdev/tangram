@@ -18,13 +18,10 @@ pub mod list;
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(default)]
-#[serde(default)]
 pub struct Capacity {
 	#[tangram_serialize(id = 0)]
 	pub cpu: crate::sandbox::Cpu,
@@ -45,13 +42,10 @@ pub struct Capacity {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(default)]
-#[serde(default)]
 pub struct Overcommit {
 	#[tangram_serialize(id = 0)]
 	pub cpu: u64,

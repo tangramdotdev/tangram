@@ -4,15 +4,7 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	/// The number of cached remote responses cleared.
 	pub cached_responses: u64,
@@ -36,7 +28,6 @@ pub struct Output {
 
 	/// The time after which the clean kept every item because a process created then is unfinished, if this limited the clean.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub unfinished_cutoff: Option<i64>,
 }
 

@@ -28,6 +28,7 @@ serde_json = { workspace = true }
 v8 = { workspace = true, optional = true }
 
 [dependencies]
+deser = { workspace = true }
 axum = { workspace = true, optional = true }
 bytes = { workspace = true }
 dashmap = { workspace = true }

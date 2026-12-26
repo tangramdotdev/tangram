@@ -17,6 +17,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+tangram_util = { workspace = true }
 deser-json = { workspace = true }
 usage-rs = { workspace = true }
 futures = { workspace = true }

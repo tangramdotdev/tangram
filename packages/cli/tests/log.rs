@@ -135,8 +135,8 @@ async fn control_early_finish() -> tg::Result<()> {
 		assert!(process.status.is_finished());
 		assert_eq!(process.output, finished.output);
 		assert_eq!(
-			serde_json::to_value(process.error).unwrap(),
-			serde_json::to_value(finished.error).unwrap()
+			tangram_util::json::to_value(&process.error).unwrap(),
+			tangram_util::json::to_value(&finished.error).unwrap()
 		);
 
 		server.stop().await?;

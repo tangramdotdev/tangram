@@ -65,8 +65,8 @@ pub struct Args {
 	pub tree: Tree,
 }
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize, usage::ValueEnum)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize, usage::ValueEnum)]
+#[deser(rename_all = "snake_case")]
 pub enum Mode {
 	#[default]
 	Fullscreen,

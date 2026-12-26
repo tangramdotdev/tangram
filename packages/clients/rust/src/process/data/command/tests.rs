@@ -13,17 +13,17 @@ fn id_matches_command_object() {
 #[test]
 fn serialization_round_trip() {
 	let command = command();
-	let json = serde_json::to_value(&command).unwrap();
+	let json = tangram_util::json::to_value(&command).unwrap();
 	assert_eq!(
 		json["executable"]["artifact"],
 		tg::file::Id::new(b"file").to_string()
 	);
 	assert_eq!(json["stdin"], tg::blob::Id::new(b"stdin").to_string());
-	let from_json: Command = serde_json::from_value(json.clone()).unwrap();
-	assert_eq!(serde_json::to_value(&from_json).unwrap(), json);
+	let from_json: Command = tangram_util::json::from_value(json.clone()).unwrap();
+	assert_eq!(tangram_util::json::to_value(&from_json).unwrap(), json);
 	let bytes = tangram_serialize::to_vec(&command).unwrap();
 	let from_bytes: Command = tangram_serialize::from_slice(&bytes).unwrap();
-	assert_eq!(serde_json::to_value(&from_bytes).unwrap(), json);
+	assert_eq!(tangram_util::json::to_value(&from_bytes).unwrap(), json);
 }
 
 #[test]
@@ -45,39 +45,43 @@ fn command_field_serialization_preserves_variants() {
 		tg::Either::Left(Box::new(command.clone())),
 		tg::Either::Right(id.clone()),
 	] {
-		let mut data: tg::process::Data = serde_json::from_value(serde_json::json!({
+		let mut data: tg::process::Data = tangram_util::json::from_value(serde_json::json!({
 			"command": string,
 			"created_at": 0,
 			"host": "test",
-			"id": tg::process::Id::new(),
+			"id": tg::process::Id::new().to_string(),
 			"sandbox": "sbx_00041061050r3gg28a1c60t3gf20",
 			"status": "started"
 		}))
 		.unwrap();
 		data.command = node;
-		let json = serde_json::to_value(&data).unwrap();
+		let json = tangram_util::json::to_value(&data).unwrap();
 		assert_eq!(json["command"].is_string(), data.command.is_right());
 		if data.command.is_right() {
 			assert_eq!(json["command"], string);
 		}
-		let parsed: tg::process::Data = serde_json::from_value(json.clone()).unwrap();
-		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		let parsed: tg::process::Data = tangram_util::json::from_value(json.clone()).unwrap();
+		assert_eq!(tangram_util::json::to_value(&parsed).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
 		let parsed: tg::process::Data = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		assert_eq!(tangram_util::json::to_value(&parsed).unwrap(), json);
 		let arg: tg::process::spawn::Arg =
-			serde_json::from_value(serde_json::json!({"command": json["command"]})).unwrap();
+			tangram_util::json::from_value(serde_json::json!({"command": json["command"]}))
+				.unwrap();
 		let expected = if data.command.is_right() {
 			serde_json::json!({ "node": string })
 		} else {
 			json["command"].clone()
 		};
-		assert_eq!(serde_json::to_value(&arg).unwrap()["command"], expected);
+		assert_eq!(
+			tangram_util::json::to_value(&arg).unwrap()["command"],
+			expected
+		);
 		let bytes = tangram_serialize::to_vec(&arg).unwrap();
 		let parsed: tg::process::spawn::Arg = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(
-			serde_json::to_value(&parsed).unwrap(),
-			serde_json::to_value(&arg).unwrap()
+			tangram_util::json::to_value(&parsed).unwrap(),
+			tangram_util::json::to_value(&arg).unwrap()
 		);
 	}
 }
@@ -136,20 +140,21 @@ fn inline_command_paths_survive_rebuilding_and_only_cover_inputs() {
 fn spawn_command_id_preserves_ancestors_and_rejects_ambiguous_inputs() {
 	let id = command().id().unwrap();
 	let parent = tg::directory::Id::new(b"dir");
-	let value = serde_json::json!({"command": {"node": id, "ancestors": [parent]}});
-	let arg: tg::process::spawn::Arg = serde_json::from_value(value.clone()).unwrap();
+	let value =
+		serde_json::json!({"command": {"node": id.to_string(), "ancestors": [parent.to_string()]}});
+	let arg: tg::process::spawn::Arg = tangram_util::json::from_value(value.clone()).unwrap();
 	let roots = tg::process::spawn::command_objects(&arg.command).unwrap();
 	assert_eq!(
 		roots,
 		vec![tg::node::Arg::new(id.into(), vec![parent.into()])]
 	);
 	assert_eq!(
-		serde_json::to_value(&arg).unwrap()["command"],
+		tangram_util::json::to_value(&arg).unwrap()["command"],
 		value["command"]
 	);
 	let mut invalid = value;
 	invalid["command"]["executable"] = serde_json::json!({"path": "echo"});
-	assert!(serde_json::from_value::<tg::process::spawn::Arg>(invalid).is_err());
+	assert!(tangram_util::json::from_value::<tg::process::spawn::Arg>(invalid).is_err());
 }
 
 fn command() -> Command {

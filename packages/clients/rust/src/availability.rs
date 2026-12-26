@@ -7,13 +7,10 @@ use crate::prelude::*;
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Availability {
 	#[tangram_serialize(id = 0)]
 	Object(tg::object::Availability),
@@ -40,10 +37,10 @@ mod tests {
 				1,
 			),
 		] {
-			let json = serde_json::to_value(&availability).unwrap();
+			let json = tangram_util::json::to_value(&availability).unwrap();
 			assert_eq!(json, serde_json::json!({"kind": kind, "value": {}}));
 			assert_eq!(
-				serde_json::from_value::<tg::Availability>(json).unwrap(),
+				tangram_util::json::from_value::<tg::Availability>(json).unwrap(),
 				availability
 			);
 			let bytes = tangram_serialize::to_vec(&availability).unwrap();

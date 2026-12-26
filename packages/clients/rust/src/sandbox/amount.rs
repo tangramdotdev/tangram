@@ -13,8 +13,15 @@ use crate::prelude::*;
 	deser::Deserialize,
 	deser::Serialize,
 )]
-#[deser(as = deser_serde::Serde)]
+#[deser(deserialize_as = deser::adapters::TryFromInto<f64>, serialize_as = deser::adapters::TryFromInto<Number>)]
 pub struct Amount(u64);
+
+#[derive(deser::Serialize)]
+#[deser(untagged)]
+enum Number {
+	Float(f64),
+	Integer(u32),
+}
 
 impl Amount {
 	#[must_use]
@@ -63,21 +70,16 @@ impl std::str::FromStr for Amount {
 	}
 }
 
-impl serde::Serialize for Amount {
-	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		let millis = u32::try_from(self.0).map_err(serde::ser::Error::custom)?;
-		if millis % 1000 == 0 {
-			serializer.serialize_u32(millis / 1000)
-		} else {
-			serializer.serialize_f64(f64::from(millis) / 1000.0)
-		}
-	}
-}
+impl TryFrom<Amount> for Number {
+	type Error = std::num::TryFromIntError;
 
-impl<'de> serde::Deserialize<'de> for Amount {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		let value = <f64 as serde::Deserialize>::deserialize(deserializer)?;
-		Self::try_from(value).map_err(serde::de::Error::custom)
+	fn try_from(value: Amount) -> Result<Self, Self::Error> {
+		let millis = u32::try_from(value.0)?;
+		if millis.is_multiple_of(1000) {
+			Ok(Self::Integer(millis / 1000))
+		} else {
+			Ok(Self::Float(f64::from(millis) / 1000.0))
+		}
 	}
 }
 
@@ -106,8 +108,8 @@ mod tests {
 	fn cpu_fractions_round_trip_without_losing_precision() {
 		for value in [0.0, 0.001, 0.25, 1.0, 32.125] {
 			let amount = Amount::try_from(value).unwrap();
-			let json = serde_json::to_string(&amount).unwrap();
-			let decoded: Amount = serde_json::from_str(&json).unwrap();
+			let json = deser_json::to_string(&amount).unwrap();
+			let decoded: Amount = deser_json::from_str(&json).unwrap();
 			assert_eq!(decoded, amount);
 			let bytes = tangram_serialize::to_vec(&amount).unwrap();
 			let decoded: Amount = tangram_serialize::from_slice(&bytes).unwrap();

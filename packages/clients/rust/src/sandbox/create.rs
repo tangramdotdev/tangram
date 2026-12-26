@@ -1,84 +1,66 @@
 use {
 	crate::prelude::*,
-	serde_with::{DurationSecondsWithFrac, serde_as},
 	std::time::Duration,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub cpu: Option<tg::sandbox::Cpu>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub host: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub hostname: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<tg::sandbox::Resource<u64>>,
 
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Vec::is_empty")]
 	pub mounts: Vec<tg::sandbox::Mount>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub network: Option<tg::sandbox::Network>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Option::is_none")]
 	pub owner: Option<tg::Principal>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
 	pub storage: Option<tg::sandbox::Resource<u64>>,
 
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
-	#[serde(alias = "ttl", default, skip_serializing_if = "Option::is_none")]
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[tangram_serialize(default, id = 9, skip_serializing_if = "Option::is_none")]
 	pub time_to_live: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[tangram_serialize(default, id = 11, skip_serializing_if = "Option::is_none")]
 	pub time_to_stop: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = std::ops::Not::not)]
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	#[tangram_serialize(default, id = 12, skip_serializing_if = "std::ops::Not::not")]
 	pub wait: bool,
 }
@@ -88,8 +70,6 @@ pub struct Arg {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -98,7 +78,6 @@ pub struct Output {
 	pub data: tg::sandbox::Data,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }

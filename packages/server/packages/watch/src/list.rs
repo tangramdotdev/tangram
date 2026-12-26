@@ -6,8 +6,8 @@ use {
 	tangram_server_core::Session,
 };
 
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(tag = "version")]
+#[derive(deser::Deserialize, deser::Serialize)]
+#[deser(tag = "version")]
 enum Cursor {
 	V0 { id: tg::watch::Id, path: PathBuf },
 }

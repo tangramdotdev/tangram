@@ -1014,7 +1014,7 @@ impl Component {
 			let Some(contents) = contents else {
 				return Ok(None);
 			};
-			let lock = serde_json::from_slice(&contents)
+			let lock = deser_json::from_slice(&contents)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the lock"))?;
 			Ok::<_, tg::Error>(Some(lock))
 		})

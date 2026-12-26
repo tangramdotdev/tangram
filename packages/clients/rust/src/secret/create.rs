@@ -4,21 +4,12 @@ use {
 	tangram_util::serde::is_default,
 };
 
-#[derive(
-	Clone,
-	derive_more::Debug,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = is_default)]
-	#[serde(default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::Ancestors,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	pub specifier: tg::Specifier,
@@ -27,9 +18,7 @@ pub struct Arg {
 	pub value: String,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::secret::Data,
 }

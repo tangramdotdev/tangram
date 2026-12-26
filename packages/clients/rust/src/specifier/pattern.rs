@@ -11,8 +11,6 @@ use crate::prelude::*;
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Pattern {
@@ -31,8 +29,6 @@ pub struct Pattern {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Component(String);

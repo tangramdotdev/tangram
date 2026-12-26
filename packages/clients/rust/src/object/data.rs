@@ -12,11 +12,8 @@ mod tests;
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Object {
 	Blob(tg::blob::Data),
 	Directory(tg::directory::Data),

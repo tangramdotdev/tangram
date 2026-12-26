@@ -1,22 +1,10 @@
 /// An explicit list filter. Omit the filter to use the operation's default.
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Filter<T> {
 	Any,
 
 	#[deser(untagged)]
-	#[serde(untagged)]
 	Exact(T),
 }
 
@@ -38,8 +26,8 @@ mod tests {
 				owner,
 				..Default::default()
 			};
-			assert_eq!(serde_json::to_value(&arg).unwrap(), expected);
-			let decoded: tg::runner::list::Arg = serde_json::from_value(expected).unwrap();
+			assert_eq!(tangram_util::json::to_value(&arg).unwrap(), expected);
+			let decoded: tg::runner::list::Arg = tangram_util::json::from_value(expected).unwrap();
 			assert_eq!(decoded.owner, arg.owner);
 		}
 	}

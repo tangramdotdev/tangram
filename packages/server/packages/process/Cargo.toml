@@ -17,6 +17,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 deser-json = { workspace = true }
 async-channel = { workspace = true }
 bytes = { workspace = true }
@@ -28,7 +29,6 @@ http = { workspace = true }
 indexmap = { workspace = true }
 mime = { workspace = true }
 num = { workspace = true }
-serde = { workspace = true }
 tangram_cache = { workspace = true }
 tangram_client = { workspace = true }
 tangram_futures = { workspace = true }

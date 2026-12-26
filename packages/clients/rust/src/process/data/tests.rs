@@ -4,22 +4,22 @@ use super::*;
 fn optional_sandbox_roundtrips() {
 	for sandbox in [None, Some(tg::sandbox::Id::new())] {
 		let value = serde_json::json!({
-			"command": tg::command::Id::new(b"command"),
+			"command": tg::command::Id::new(b"command").to_string(),
 			"created_at": 0,
 			"host": "test",
-			"id": tg::process::Id::new(),
-			"sandbox": sandbox,
+			"id": tg::process::Id::new().to_string(),
+			"sandbox": sandbox.as_ref().map(ToString::to_string),
 			"status": "finished",
 		});
-		let data: Data = serde_json::from_value(value).unwrap();
-		let json = serde_json::to_value(&data).unwrap();
+		let data: Data = tangram_util::json::from_value(value).unwrap();
+		let json = tangram_util::json::to_value(&data).unwrap();
 		assert_eq!(json.get("sandbox").is_some(), sandbox.is_some());
-		let parsed: Data = serde_json::from_value(json.clone()).unwrap();
+		let parsed: Data = tangram_util::json::from_value(json.clone()).unwrap();
 		assert_eq!(parsed.sandbox, sandbox);
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
 		let parsed: Data = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(parsed.sandbox, sandbox);
-		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		assert_eq!(tangram_util::json::to_value(&parsed).unwrap(), json);
 		let state = tg::process::State::try_from(data).unwrap();
 		assert_eq!(state.sandbox, sandbox);
 	}
@@ -39,13 +39,13 @@ fn outcomes_roundtrip() {
 		let mut data = process_data();
 		data.error = Some(error);
 		data.output = Some(value.clone());
-		let json = serde_json::to_value(&data).unwrap();
+		let json = tangram_util::json::to_value(&data).unwrap();
 		assert_eq!(json["output"][0]["value"], file.to_string());
-		let parsed: Data = serde_json::from_value(json.clone()).unwrap();
-		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		let parsed: Data = tangram_util::json::from_value(json.clone()).unwrap();
+		assert_eq!(tangram_util::json::to_value(&parsed).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
 		let parsed: Data = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(serde_json::to_value(&parsed).unwrap(), json);
+		assert_eq!(tangram_util::json::to_value(&parsed).unwrap(), json);
 	}
 }
 
@@ -54,13 +54,13 @@ fn absent_and_null_outputs_roundtrip() {
 	for output in [None, Some(tg::value::Data::Null)] {
 		let mut data = process_data();
 		data.output = output;
-		let json = serde_json::to_value(&data).unwrap();
+		let json = tangram_util::json::to_value(&data).unwrap();
 		assert_eq!(json.get("output").is_some(), data.output.is_some());
 		let arg: tg::process::put::Arg = tangram_http::request::json()
 			.from_str(&serde_json::json!({"data":json}).to_string())
 			.unwrap();
 		assert_eq!(arg.data.output.is_some(), data.output.is_some());
-		let parsed: Data = serde_json::from_value(json).unwrap();
+		let parsed: Data = tangram_util::json::from_value(json).unwrap();
 		assert_eq!(parsed.output.is_some(), data.output.is_some());
 		let bytes = tangram_serialize::to_vec(&data).unwrap();
 		let parsed: Data = tangram_serialize::from_slice(&bytes).unwrap();
@@ -86,10 +86,10 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 		location: Some(location.clone()),
 		process: tg::Named::new(id.clone(), name.clone()),
 	};
-	let json = serde_json::to_value(&child).unwrap();
+	let json = tangram_util::json::to_value(&child).unwrap();
 	assert_eq!(json["process"]["node"], id.to_string());
 	assert_eq!(json["process"]["name"]["custom"], "compile");
-	let child: Child = serde_json::from_value(json).unwrap();
+	let child: Child = tangram_util::json::from_value(json).unwrap();
 	let child = tg::Process::from(child);
 	assert_eq!(child.cached(), Some(true));
 	assert_eq!(child.name(), &name);
@@ -106,7 +106,7 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 
 #[test]
 fn put_roundtrips_nested_values() {
-	let mut data = serde_json::to_value(process_data()).unwrap();
+	let mut data = tangram_util::json::to_value(&process_data()).unwrap();
 	data["output"] = serde_json::json!({
 		"kind": "mutation",
 		"value": {
@@ -124,7 +124,7 @@ fn put_roundtrips_nested_values() {
 	let response: Data = deser_json::from_str(&data.to_string()).unwrap();
 	assert_eq!(request.data.output, response.output);
 	assert_eq!(
-		serde_json::to_value(&response.output).unwrap(),
+		tangram_util::json::to_value(&response.output).unwrap(),
 		data["output"]
 	);
 
@@ -140,7 +140,7 @@ fn put_roundtrips_nested_values() {
 
 #[test]
 fn put_rejects_unknown_fields_in_shared_records() {
-	let mut data = serde_json::to_value(process_data()).unwrap();
+	let mut data = tangram_util::json::to_value(&process_data()).unwrap();
 	data["output"] = serde_json::json!([{"kind":"map","value":{"x":{"kind":"placeholder","value":{"name":"input"}}}}]);
 	data["error"] =
 		serde_json::json!({"source":{"name":{"custom":"compile"},"node":{"message":"failed"}}});
@@ -170,11 +170,11 @@ fn put_rejects_unknown_fields_in_shared_records() {
 
 fn process_data() -> Data {
 	let value = serde_json::json!({
-		"command": tg::command::Id::new(b"command"),
+		"command": tg::command::Id::new(b"command").to_string(),
 		"created_at": 0,
 		"host": "test",
-		"id": tg::process::Id::new(),
+		"id": tg::process::Id::new().to_string(),
 		"status": "finished",
 	});
-	serde_json::from_value(value).unwrap()
+	tangram_util::json::from_value(value).unwrap()
 }

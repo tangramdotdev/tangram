@@ -5,13 +5,10 @@ use {crate::prelude::*, bytes::Bytes, std::collections::BTreeSet};
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum Symlink {
 	#[tangram_serialize(id = 0)]
 	Pointer(tg::graph::data::Pointer),

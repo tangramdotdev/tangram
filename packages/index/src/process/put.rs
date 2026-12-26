@@ -514,9 +514,9 @@ impl Arg {
 		if let (Some(data), Some(existing)) = (&self.data, existing_data) {
 			let data = data.clone().without_location();
 			let existing = existing.clone().without_location();
-			let data = serde_json::to_value(data)
+			let data = tangram_util::json::to_value(&data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
-			let existing = serde_json::to_value(existing)
+			let existing = tangram_util::json::to_value(&existing)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
 			if data != existing {
 				return Ok(Err(
@@ -541,7 +541,7 @@ impl Arg {
 				.cloned()
 				.map(tg::process::data::Child::without_location)
 				.collect::<Vec<_>>();
-			serde_json::to_value(children)
+			tangram_util::json::to_value(&children)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))
 		};
 		if normalize(children)? != normalize(existing)? {

@@ -1,128 +1,77 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::{path::PathBuf, pin::pin},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{
-		CommaSeparatedString, is_default, is_false, is_true, return_false, return_true,
-	},
+	tangram_util::serde::{is_default, is_false, is_true, return_false, return_true},
 };
 
 #[cfg(test)]
 mod tests;
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Eq,
-	Hash,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	pub options: Options,
 
 	pub path: PathBuf,
 
 	#[deser(as = deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)]
-	#[serde_as(as = "CommaSeparatedString")]
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub updates: Vec<tg::specifier::Pattern>,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Eq,
-	Hash,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Options {
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub checkout_pointers: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub destructive: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub deterministic: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub ignore: bool,
 
 	#[deser(default = default_lock(), skip_serializing_if = is_default_lock)]
-	#[serde(default = "default_lock", skip_serializing_if = "is_default_lock")]
 	pub lock: Option<Lock>,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub locked: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub public: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub root: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub solve: bool,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub source_dependencies: bool,
 
 	#[deser(alias = "tag_ttl", default, skip_serializing_if = is_default)]
-	#[serde(alias = "tag_ttl", default, skip_serializing_if = "is_default")]
 	pub tag_time_to_live: tg::remote::cache::TimeToLive,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default = return_false(), skip_serializing_if = is_false)]
-	#[serde(default = "return_false", skip_serializing_if = "is_false")]
 	pub unsolved_dependencies: bool,
 
 	/// Whether to watch the source, defaulting to true for non-destructive checkins.
 	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub watch: Option<bool>,
 }
 
@@ -138,8 +87,6 @@ pub struct Options {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
@@ -151,9 +98,7 @@ pub enum Lock {
 	File,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	/// The checked-in artifact.
 	pub artifact: tg::artifact::Id,
@@ -162,11 +107,8 @@ pub struct Output {
 	pub source: Source,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Source {
 	Path {
 		path: PathBuf,
@@ -177,7 +119,6 @@ pub enum Source {
 
 		/// The path within the entry, omitted for the root itself.
 		#[deser(default, skip_serializing_if = Option::is_none)]
-		#[serde(default, skip_serializing_if = "Option::is_none")]
 		path: Option<PathBuf>,
 	},
 }

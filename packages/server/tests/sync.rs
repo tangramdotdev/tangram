@@ -709,13 +709,13 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		} else {
 			Vec::new()
 		};
-		let mut data: tg::process::Data = serde_json::from_value(serde_json::json!({
-			"command": tg::command::Id::new(b"unused"),
+		let mut data: tg::process::Data = tangram_util::json::from_value(serde_json::json!({
+			"command": tg::command::Id::new(b"unused").to_string(),
 			"created_at": 0,
 			"finished_at": 0,
 			"host": "test",
-			"id": id,
-			"log": log,
+			"id": id.to_string(),
+			"log": tangram_util::json::to_value(&log).unwrap(),
 			"status": "finished"
 		}))
 		.unwrap();

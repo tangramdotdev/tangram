@@ -35,14 +35,14 @@ fn storage_sets_preserve_empty_node_and_subtree_on_the_wire() {
 		tg::storage::Set::Process(tg::process::storage::Set::NODE),
 		tg::storage::Set::Process(tg::process::storage::Set::all()),
 	] {
-		let json = serde_json::to_value(storage).unwrap();
-		let decoded: tg::storage::Set = serde_json::from_value(json).unwrap();
+		let json = tangram_util::json::to_value(&storage).unwrap();
+		let decoded: tg::storage::Set = tangram_util::json::from_value(json).unwrap();
 		assert_eq!(decoded, storage);
 		let bytes = tangram_serialize::to_vec(&storage).unwrap();
 		let decoded: tg::storage::Set = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(decoded, storage);
 		assert!(storage.contains(storage.empty_like()));
 	}
-	let json = serde_json::to_value(tg::object::storage::Set::NODE).unwrap();
+	let json = tangram_util::json::to_value(&tg::object::storage::Set::NODE).unwrap();
 	assert_eq!(json, serde_json::json!(["node"]));
 }

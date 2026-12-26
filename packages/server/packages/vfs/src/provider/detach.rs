@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub(crate) struct Snapshot {
 	authorities: Vec<Link>,
 	authorizations: Authorizations,
@@ -11,7 +11,7 @@ pub(crate) struct Snapshot {
 	principal: Option<tg::Principal>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct Link {
 	expires_at: i64,
 	id: tg::object::Id,
@@ -151,8 +151,8 @@ impl<A> State<A> {
 	}
 }
 
-impl<A> DirectorySnapshot<A> {
-	fn map<B>(&self, f: &mut impl FnMut(&A) -> B) -> DirectorySnapshot<B> {
+impl<A: Send + Sync> DirectorySnapshot<A> {
+	fn map<B: Send + Sync>(&self, f: &mut impl FnMut(&A) -> B) -> DirectorySnapshot<B> {
 		let entries = self.entries.as_ref().map(|entries| {
 			entries
 				.iter()

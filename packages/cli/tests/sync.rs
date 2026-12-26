@@ -138,7 +138,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	let search = if matches!(scenario, Scenario::StalledSearch) {
 		let name = "verification.index";
 		let watch = server
-			.watch_checkpoint(root, name, serde_json::json!({"resource": id}))
+			.watch_checkpoint(root, name, serde_json::json!({"resource": id.to_string()}))
 			.await?;
 		tokio::select! {
 			result = &mut read => panic!("the read finished before the transfer: {result:?}"),
@@ -155,7 +155,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			.watch_checkpoint(
 				root,
 				"sync.service.request",
-				serde_json::json!({"node": id}),
+				serde_json::json!({"node": id.to_string()}),
 			)
 			.await?;
 		let barrier = server
@@ -285,7 +285,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	if reconnect {
 		let name = "sync.service.ack";
 		let watch = server
-			.watch_checkpoint(root, name, serde_json::json!({ "node": id }))
+			.watch_checkpoint(root, name, serde_json::json!({ "node": id.to_string() }))
 			.await?;
 		if let Some(request) = delayed {
 			server

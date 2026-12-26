@@ -4,12 +4,9 @@ use {
 	tangram_util::serde::is_false,
 };
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub create: bool,
 
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
@@ -19,9 +16,7 @@ pub struct Arg {
 	pub subject: tg::authorization::subject::Selector,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::grant::Data,
 }

@@ -252,7 +252,7 @@ impl Options {
 		}
 	}
 
-	async fn write_json<T: serde::Serialize + ?Sized>(&self, value: &T) -> tg::Result<()> {
+	async fn write_json<T: deser::Serialize + ?Sized>(&self, value: &T) -> tg::Result<()> {
 		write_json(value, !self.raw && self.style.pretty()).await?;
 		Ok(())
 	}
@@ -368,7 +368,7 @@ impl Cli {
 		Ok(())
 	}
 
-	pub async fn print_json<T: serde::Serialize + ?Sized>(
+	pub async fn print_json<T: deser::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		options: JsonOptions,
@@ -377,12 +377,12 @@ impl Cli {
 		Ok(())
 	}
 
-	pub async fn print_raw<T: serde::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
+	pub async fn print_raw<T: deser::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
 		write_json(value, false).await?;
 		Ok(())
 	}
 
-	pub async fn print_raw_stream<T: serde::Serialize>(
+	pub async fn print_raw_stream<T: deser::Serialize>(
 		stream: impl Stream<Item = tg::Result<T>>,
 	) -> tg::Result<()> {
 		let mut stream = pin!(stream);
@@ -392,7 +392,7 @@ impl Cli {
 		Ok(())
 	}
 
-	pub async fn print_record<T: record::Record + serde::Serialize>(
+	pub async fn print_record<T: record::Record + deser::Serialize>(
 		&self,
 		value: &T,
 		options: Options,
@@ -420,7 +420,7 @@ impl Cli {
 		Ok(())
 	}
 
-	pub async fn print_resources<T: record::Record + serde::Serialize>(
+	pub async fn print_resources<T: record::Record + deser::Serialize>(
 		&self,
 		items: &[T],
 		options: Options,
@@ -428,7 +428,7 @@ impl Cli {
 	) -> tg::Result<()> {
 		if options.table_format() == Format::Json {
 			let names = options.selection.table_names().unwrap_or(defaults);
-			let rows = options.selection.project(items, names)?;
+			let rows = options.selection.project(&items, names)?;
 			options.write_json(&rows).await?;
 			return Ok(());
 		}
@@ -436,13 +436,13 @@ impl Cli {
 		Ok(())
 	}
 
-	pub async fn print_records<T: record::Record + serde::Serialize>(
+	pub async fn print_records<T: record::Record + deser::Serialize>(
 		&self,
 		items: &[T],
 		options: Options,
 		defaults: &[&str],
 	) -> tg::Result<()> {
-		self.print_list(items, options, |items, options| {
+		self.print_list(&items, options, |items, options| {
 			let names = options.selection.table_names().unwrap_or(defaults);
 			Table::from_records(
 				names,
@@ -454,7 +454,7 @@ impl Cli {
 	}
 
 	/// Keep the client response intact unless the user asks for a tabular projection.
-	pub async fn print_rows<T: serde::Serialize + ?Sized, R: serde::Serialize>(
+	pub async fn print_rows<T: deser::Serialize + ?Sized, R: deser::Serialize>(
 		&self,
 		value: &T,
 		options: Options,
@@ -464,14 +464,14 @@ impl Cli {
 		if options.table_format() == Format::Json && !options.selection.is_explicit() {
 			options.write_json(value).await?;
 		} else {
-			self.print_table(rows, options, |rows| Ok(render(rows)))
+			self.print_table(&rows, options, |rows| Ok(render(rows)))
 				.await?;
 		}
 		Ok(())
 	}
 
 	/// Preserve the original JSON response unless the caller requests specific properties.
-	pub async fn print_table<T: serde::Serialize + ?Sized>(
+	pub async fn print_table<T: deser::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		options: Options,
@@ -488,7 +488,7 @@ impl Cli {
 		Ok(())
 	}
 
-	async fn print_list<T: serde::Serialize + ?Sized>(
+	async fn print_list<T: deser::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		options: Options,
@@ -518,7 +518,7 @@ impl Cli {
 
 	/// Use fixed column widths so that each row can be written as soon as it arrives.
 	pub async fn print_stream<
-		T: serde::Serialize,
+		T: deser::Serialize,
 		S: Stream<Item = tg::Result<T>>,
 		const N: usize,
 	>(
@@ -630,7 +630,7 @@ impl Cli {
 
 	pub async fn print_id(
 		id: impl std::fmt::Display,
-		output: &impl serde::Serialize,
+		output: &impl deser::Serialize,
 		options: &StringOptions,
 	) -> tg::Result<()> {
 		if options.raw {
@@ -642,7 +642,7 @@ impl Cli {
 
 	pub fn print_ids(ids: &[tg::Id], options: &StringOptions) -> tg::Result<()> {
 		if options.json || options.format == Some(StringFormat::Json) {
-			println!("{}", json(ids, options.style.pretty())?);
+			println!("{}", json(&ids, options.style.pretty())?);
 		} else {
 			for id in ids {
 				println!("{id}");
@@ -778,7 +778,7 @@ fn width() -> usize {
 	}
 }
 
-async fn write_json<T: serde::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<()> {
+async fn write_json<T: deser::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<()> {
 	let mut output = json(value, pretty)?;
 	output.push('\n');
 	write_output(&output).await?;
@@ -795,11 +795,11 @@ async fn write_output(output: &str) -> tg::Result<()> {
 	Ok(())
 }
 
-fn json<T: serde::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<String> {
+fn json<T: deser::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<String> {
 	let result = if pretty {
-		serde_json::to_string_pretty(value)
+		tangram_util::json::to_string_pretty(value)
 	} else {
-		serde_json::to_string(value)
+		deser_json::to_string(value)
 	};
 	result.map_err(|error| tg::error!(!error, "failed to serialize the value"))
 }

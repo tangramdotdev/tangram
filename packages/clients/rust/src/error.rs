@@ -21,8 +21,6 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -55,13 +53,10 @@ pub enum Code {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Kind {
 	#[tangram_serialize(id = 0)]
 	Argument,

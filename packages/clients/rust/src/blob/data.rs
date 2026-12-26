@@ -1,31 +1,15 @@
-use {
-	crate::prelude::*, bytes::Bytes, num::ToPrimitive as _, serde_with::serde_as,
-	std::collections::BTreeSet, tangram_util::serde::BytesBase64,
-};
+use {crate::prelude::*, bytes::Bytes, num::ToPrimitive as _, std::collections::BTreeSet};
 
-#[derive(
-	Clone,
-	Debug,
-	derive_more::IsVariant,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, derive_more::IsVariant, deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum Blob {
 	Leaf(Leaf),
 	Branch(Branch),
 }
 
-#[serde_as]
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Leaf {
 	#[deser(as = deser::adapters::Base64)]
-	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 }
 
@@ -34,8 +18,6 @@ pub struct Leaf {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -49,8 +31,6 @@ pub struct Branch {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

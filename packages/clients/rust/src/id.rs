@@ -5,17 +5,7 @@ use {
 };
 
 /// An ID.
-#[derive(
-	Clone,
-	Eq,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	deser::Deserialize,
-	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
-)]
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize)]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Id {
 	pub kind: Kind,

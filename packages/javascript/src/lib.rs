@@ -25,7 +25,7 @@ pub struct Arg {
 	pub repl: Option<self::repl::Receiver>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 pub struct MagicOutput {
 	pub export: Option<String>,
 	pub module: tg::module::Data,

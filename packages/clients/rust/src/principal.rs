@@ -13,8 +13,6 @@ use crate::prelude::*;
 	derive_more::IsVariant,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -60,8 +58,6 @@ pub enum Principal {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
@@ -90,8 +86,6 @@ pub enum Kind {
 	derive_more::IsVariant,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {

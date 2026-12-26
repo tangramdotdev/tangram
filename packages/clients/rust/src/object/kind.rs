@@ -1,18 +1,7 @@
 use crate::prelude::*;
 
 #[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	Hash,
-	Ord,
-	PartialEq,
-	PartialOrd,
-	deser::Deserialize,
-	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Kind {

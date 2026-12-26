@@ -2,7 +2,6 @@ use {
 	crate::prelude::*,
 	bytes::Bytes,
 	num::ToPrimitive as _,
-	serde::ser::{SerializeMap, SerializeSeq},
 	std::collections::{BTreeMap, BTreeSet},
 };
 
@@ -156,7 +155,7 @@ impl Data {
 	where
 		T: serde::de::DeserializeOwned,
 	{
-		let json = serde_json::to_value(&self)
+		let json = tangram_util::json::to_value(&self)
 			.map_err(|error| tg::error!(!error, "failed to convert to json"))?;
 		let result = serde_json::from_value(json)
 			.map_err(|error| tg::error!(!error, "failed to deserialize from json"))?;
@@ -169,7 +168,7 @@ impl Data {
 	{
 		let json = serde_json::to_value(&value)
 			.map_err(|error| tg::error!(!error, "failed to serialize to json"))?;
-		let result = serde_json::from_value(json)
+		let result = tangram_util::json::from_value(json)
 			.map_err(|error| tg::error!(!error, "failed to convert from json"))?;
 		Ok(result)
 	}
@@ -292,220 +291,5 @@ impl<'de> tangram_serialize::Deserialize<'de> for Data {
 		};
 
 		Ok(data)
-	}
-}
-
-impl serde::Serialize for Data {
-	fn serialize<S>(&self, serializer: S) -> tg::Result<S::Ok, S::Error>
-	where
-		S: serde::Serializer,
-	{
-		match self {
-			Self::Null => serializer.serialize_none(),
-			Self::Bool(value) => serializer.serialize_bool(*value),
-			Self::Number(value) => {
-				if !value.is_finite() {
-					return Err(serde::ser::Error::custom("invalid number"));
-				}
-				serializer.serialize_f64(*value)
-			},
-			Self::String(value) => serializer.serialize_str(value),
-			Self::Array(value) => {
-				let mut seq = serializer.serialize_seq(Some(value.len()))?;
-				for value in value {
-					seq.serialize_element(value)?;
-				}
-				seq.end()
-			},
-			Self::Map(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "map")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-			Self::Object(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "object")?;
-				map.serialize_entry("value", &value.to_string())?;
-				map.end()
-			},
-			Self::Bytes(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "bytes")?;
-				map.serialize_entry("value", &data_encoding::BASE64.encode(value))?;
-				map.end()
-			},
-			Self::Mutation(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "mutation")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-			Self::Module(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "module")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-			Self::Template(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "template")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-			Self::Placeholder(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "placeholder")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-			Self::Secret(value) => {
-				let mut map = serializer.serialize_map(Some(2))?;
-				map.serialize_entry("kind", "secret")?;
-				map.serialize_entry("value", value)?;
-				map.end()
-			},
-		}
-	}
-}
-
-impl<'de> serde::Deserialize<'de> for Data {
-	fn deserialize<D>(deserializer: D) -> tg::Result<Self, D::Error>
-	where
-		D: serde::Deserializer<'de>,
-	{
-		struct Visitor;
-		impl<'de> serde::de::Visitor<'de> for Visitor {
-			type Value = Data;
-
-			fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-				formatter.write_str("a valid value")
-			}
-
-			fn visit_unit<E>(self) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Null)
-			}
-
-			fn visit_bool<E>(self, value: bool) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bool(value))
-			}
-
-			fn visit_i64<E>(self, value: i64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value.to_f64().ok_or_else(|| {
-					serde::de::Error::custom("invalid number")
-				})?))
-			}
-
-			fn visit_u64<E>(self, value: u64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value.to_f64().ok_or_else(|| {
-					serde::de::Error::custom("invalid number")
-				})?))
-			}
-
-			fn visit_f64<E>(self, value: f64) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Number(value))
-			}
-
-			fn visit_str<E>(self, value: &str) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::String(value.to_owned()))
-			}
-
-			fn visit_string<E>(self, value: String) -> tg::Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::String(value))
-			}
-
-			fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bytes(Bytes::copy_from_slice(value)))
-			}
-
-			fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
-			where
-				E: serde::de::Error,
-			{
-				Ok(Data::Bytes(value.into()))
-			}
-
-			fn visit_seq<A>(self, mut seq: A) -> tg::Result<Self::Value, A::Error>
-			where
-				A: serde::de::SeqAccess<'de>,
-			{
-				let mut value = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-				while let Some(element) = seq.next_element()? {
-					value.push(element);
-				}
-				Ok(Data::Array(value))
-			}
-
-			fn visit_map<A>(self, mut map: A) -> tg::Result<Self::Value, A::Error>
-			where
-				A: serde::de::MapAccess<'de>,
-			{
-				#[derive(serde::Deserialize)]
-				#[serde(field_identifier, rename_all = "snake_case")]
-				enum Field {
-					Kind,
-					Value,
-				}
-				let mut kind: Option<String> = None;
-				let mut value = None;
-				while let Some(key) = map.next_key()? {
-					match key {
-						Field::Kind => kind = Some(map.next_value()?),
-						Field::Value => {
-							let Some(kind) = kind.as_deref() else {
-								return Err(serde::de::Error::missing_field("kind"));
-							};
-							value = Some(match kind {
-								"map" => Data::Map(map.next_value()?),
-								"object" => Data::Object(map.next_value()?),
-								"bytes" => Data::Bytes(
-									data_encoding::BASE64
-										.decode(map.next_value::<String>()?.as_bytes())
-										.map_err(serde::de::Error::custom)?
-										.into(),
-								),
-								"mutation" => Data::Mutation(map.next_value()?),
-								"module" => Data::Module(map.next_value()?),
-								"template" => Data::Template(map.next_value()?),
-								"placeholder" => Data::Placeholder(map.next_value()?),
-								"secret" => Data::Secret(map.next_value()?),
-								_ => {
-									return Err(serde::de::Error::unknown_variant(kind, &["kind"]));
-								},
-							});
-						},
-					}
-				}
-				let Some(value) = value else {
-					return Err(serde::de::Error::missing_field("value"));
-				};
-				Ok(value)
-			}
-		}
-		deserializer.deserialize_any(Visitor)
 	}
 }

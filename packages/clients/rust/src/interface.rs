@@ -7,22 +7,11 @@ pub mod parse;
 pub mod print;
 
 /// The interface of a module, which describes its exports with types over values.
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Interface {
 	/// The named types that the exports refer to.
 	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub definitions: BTreeMap<String, Type>,
 
 	/// The exports, by name.
@@ -30,65 +19,40 @@ pub struct Interface {
 
 	/// The modules whose definitions the types refer to, by the names that references use.
 	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	pub imports: BTreeMap<String, tg::module::Data>,
 }
 
 /// An export of a module.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Export {
 	/// The export's documentation.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub documentation: Option<String>,
 
 	/// The reason that the export is not a value, if it is not.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub error: Option<String>,
 
 	/// The range of the export's name in the module's source, with UTF-8 character offsets.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub range: Option<tg::Range>,
 
 	/// The module whose namespace or export the export re-exports, if the export is a re-export.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reexport: Option<Reexport>,
 
 	/// The export's type, if it is a value.
 	#[deser(default, rename = "type", skip_serializing_if = Option::is_none)]
-	#[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
 	pub type_: Option<Type>,
 }
 
 /// A re-export of a module's namespace or of one of the module's exports.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Reexport {
 	/// The name of the module's export that the export re-exports, or `None` if the export re-exports the module's namespace.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub export: Option<String>,
 
 	/// The import of the module, with a specifier relative to the module that re-exports it.
@@ -96,17 +60,8 @@ pub struct Reexport {
 }
 
 /// A type over values.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Type {
 	/// An array whose items all have the same type.
 	Array { item: Box<Type> },
@@ -168,7 +123,6 @@ pub enum Type {
 	/// A reference to a named type in the interface's definitions, or in the definitions of an imported module's interface.
 	Reference {
 		#[deser(default, skip_serializing_if = Option::is_none)]
-		#[serde(default, skip_serializing_if = "Option::is_none")]
 		import: Option<String>,
 
 		name: String,
@@ -191,7 +145,6 @@ pub enum Type {
 		elements: Vec<Element>,
 
 		#[deser(default, skip_serializing_if = Option::is_none)]
-		#[serde(default, skip_serializing_if = "Option::is_none")]
 		rest: Option<Box<Type>>,
 	},
 
@@ -203,66 +156,34 @@ pub enum Type {
 }
 
 /// A field of a record.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Field {
 	/// Whether the field may be absent.
 	#[deser(default, skip_serializing_if = std::ops::Not::not)]
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub optional: bool,
 
 	/// The field's type.
 	#[deser(rename = "type")]
-	#[serde(rename = "type")]
 	pub type_: Type,
 }
 
 /// An element of a tuple.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Element {
 	/// Whether the element may be absent.
 	#[deser(default, skip_serializing_if = std::ops::Not::not)]
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub optional: bool,
 
 	/// The element's type.
 	#[deser(rename = "type")]
-	#[serde(rename = "type")]
 	pub type_: Type,
 }
 
 /// A literal value.
-#[derive(
-	Clone,
-	Debug,
-	PartialEq,
-	derive_more::From,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, PartialEq, derive_more::From, deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 pub enum Literal {
 	Boolean(bool),
 	Number(f64),
@@ -285,12 +206,12 @@ pub enum Language {
 
 impl Interface {
 	pub fn serialize_json(&self) -> tg::Result<String> {
-		serde_json::to_string_pretty(self)
+		tangram_util::json::to_string_pretty(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the interface"))
 	}
 
 	pub fn deserialize_json(text: &str) -> tg::Result<Self> {
-		serde_json::from_str(text)
+		deser_json::from_str(text)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the interface"))
 	}
 }

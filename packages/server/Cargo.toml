@@ -39,6 +39,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+tangram_util = { workspace = true }
 futures = { workspace = true }
 tangram_client = { workspace = true }
 tangram_server_authentication = { workspace = true }

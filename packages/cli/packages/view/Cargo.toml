@@ -17,8 +17,8 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 usage-rs = { workspace = true }
-serde = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_cli_reference = { workspace = true }
 tangram_cli_viewer = { workspace = true }

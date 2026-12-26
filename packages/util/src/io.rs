@@ -14,6 +14,16 @@ enum Readiness {
 	Stopped,
 }
 
+pub fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, std::num::ParseIntError> {
+	use std::io::SeekFrom;
+	match value.split_once('.') {
+		Some(("current", value)) => value.parse().map(SeekFrom::Current),
+		Some(("end", value)) => value.parse().map(SeekFrom::End),
+		Some(("start", value)) => value.parse().map(SeekFrom::Start),
+		_ => value.parse().map(SeekFrom::Start),
+	}
+}
+
 pub fn stdin() -> std::io::Result<impl Stream<Item = std::io::Result<Bytes>> + Send + 'static> {
 	let stopper = Stopper::new();
 	let (send, recv) = tokio::sync::mpsc::channel(1);

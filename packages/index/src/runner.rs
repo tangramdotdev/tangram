@@ -21,7 +21,7 @@ pub struct DetachedSandbox {
 	pub state: Vec<u8>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct SchedulerSandbox {
 	pub id: tg::sandbox::Id,
 	pub request: Vec<u8>,

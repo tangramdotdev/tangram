@@ -7,8 +7,6 @@ use {crate::prelude::*, sha2::Digest, std::pin::Pin};
 	derive_more::Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -30,8 +28,6 @@ pub struct Checksum {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 )]
 #[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "lowercase")]

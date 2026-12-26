@@ -1,25 +1,17 @@
-use {
-	serde_with::{DisplayFromStr, serde_as},
-	tangram_util::serde::is_default,
-};
+use tangram_util::serde::is_default;
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Default,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Debug {
 	#[deser(as = Option<deser::adapters::DisplayFromStr>)]
-	#[serde_as(as = "Option<DisplayFromStr>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(
 		id = 0,
 		default,
@@ -29,7 +21,6 @@ pub struct Debug {
 	pub addr: Option<std::net::SocketAddr>,
 
 	#[deser(default, skip_serializing_if = is_default)]
-	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub mode: Mode,
 }
@@ -45,8 +36,6 @@ pub struct Debug {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

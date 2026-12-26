@@ -12,13 +12,10 @@ use crate::prelude::*;
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Access {
 	/// The server's user and the members of the server's group.
 	Group,
@@ -29,19 +26,9 @@ pub enum Access {
 }
 
 /// The content of the lock file in a server's directory, which the server writes while it holds the lock on the file.
-#[derive(
-	Clone,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Lock {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub manager: Option<Manager>,
 
 	pub pid: u32,
@@ -58,13 +45,10 @@ pub struct Lock {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 #[deser(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
 pub enum Manager {
 	App,
 	Cli,
@@ -76,12 +60,13 @@ impl Lock {
 	/// Parse the content of a lock file, returning `None` if it is empty or invalid, because no server holds the lock.
 	#[must_use]
 	pub fn try_parse(bytes: &[u8]) -> Option<Self> {
-		serde_json::from_slice(bytes).ok()
+		deser_json::from_slice(bytes).ok()
 	}
 
 	/// Serialize the lock to the content of a lock file.
 	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
-		serde_json::to_vec(self).map_err(|error| tg::error!(!error, "failed to serialize the lock"))
+		tangram_util::json::to_vec(self)
+			.map_err(|error| tg::error!(!error, "failed to serialize the lock"))
 	}
 }
 

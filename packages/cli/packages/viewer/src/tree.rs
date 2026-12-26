@@ -1991,7 +1991,7 @@ impl Tree {
 					tg::Value::Object(command_handle(command)?.into())
 				},
 				tg::Either::Left(command) => tg::Value::from(
-					serde_json::to_value(command)
+					tangram_util::json::to_value(&command)
 						.map_err(|error| tg::error!(!error, "failed to serialize the command"))?,
 				),
 				tg::Either::Right(command) => tg::Value::Object(command.into()),

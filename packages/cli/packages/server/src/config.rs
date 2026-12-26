@@ -1849,14 +1849,14 @@ mod tests {
 
 	#[test]
 	fn resolves_secrets() {
-		let source: Secrets = serde_json::from_value(serde_json::json!({
+		let source: Secrets = tangram_util::json::from_value(serde_json::json!({
 			"keys": [
 				{ "id": "a", "path": "/tmp/a" },
 				{ "algorithm": "aes_256_gcm", "id": "b", "path": "/tmp/b" },
 			]
 		}))
 		.unwrap();
-		let serialized = serde_json::to_value(&source).unwrap();
+		let serialized = tangram_util::json::to_value(&source).unwrap();
 		assert_eq!(serialized["keys"][0].get("algorithm"), None);
 		assert_eq!(serialized["keys"][1]["algorithm"], "aes_256_gcm");
 		let target = resolve_secrets(source).unwrap();
@@ -1868,7 +1868,7 @@ mod tests {
 		assert_eq!(target.keys[1].id, "b");
 		assert_eq!(target.keys[1].path, Path::new("/tmp/b"));
 		assert!(
-			serde_json::from_value::<Secrets>(serde_json::json!({
+			tangram_util::json::from_value::<Secrets>(serde_json::json!({
 				"keys": [{ "algorithm": "unknown", "id": "c", "path": "/tmp/c" }]
 			}))
 			.is_err()
@@ -1892,7 +1892,7 @@ mod tests {
 				true,
 			),
 		] {
-			let source = serde_json::from_value(config).unwrap();
+			let source = tangram_util::json::from_value(config).unwrap();
 			let target = resolve_authentication(source).unwrap();
 			assert_eq!(target.anonymous_ownership(), expected);
 		}
@@ -1900,7 +1900,7 @@ mod tests {
 
 	#[test]
 	fn resolves_authentication_cache() {
-		let source: Authentication = serde_json::from_value(serde_json::json!({
+		let source: Authentication = tangram_util::json::from_value(serde_json::json!({
 			"cache": { "capacity": 42, "time_to_live": 1.5 }
 		}))
 		.unwrap();
@@ -1914,7 +1914,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_object_cache_and_scylla_capacity() {
-		let source: Object = serde_json::from_value(serde_json::json!({
+		let source: Object = tangram_util::json::from_value(serde_json::json!({
 			"cache": {
 				"batch_size": 128,
 				"capacity": {
@@ -1941,7 +1941,7 @@ mod tests {
 		assert_eq!(cache.partition_total, 16);
 		assert_eq!(cache.poll_interval, Duration::from_secs(5));
 
-		let source: ScyllaCache = serde_json::from_value(serde_json::json!({
+		let source: ScyllaCache = tangram_util::json::from_value(serde_json::json!({
 			"addr": "127.0.0.1:9042",
 			"capacity": {
 				"kind": "prometheus",
@@ -1971,7 +1971,7 @@ mod tests {
 
 	#[test]
 	fn parses_capacity_threshold_variants() {
-		let source: CapacityThreshold = serde_json::from_value(serde_json::json!({
+		let source: CapacityThreshold = tangram_util::json::from_value(serde_json::json!({
 			"kind": "ratio",
 			"start_above": 0.9,
 			"stop_at": 0.8,
@@ -1986,7 +1986,7 @@ mod tests {
 		assert!((threshold.start_above - 0.9).abs() < f64::EPSILON);
 		assert!((threshold.stop_at - 0.8).abs() < f64::EPSILON);
 
-		let source: CapacityThreshold = serde_json::from_value(serde_json::json!({
+		let source: CapacityThreshold = tangram_util::json::from_value(serde_json::json!({
 			"kind": "bytes",
 			"start_below": 100,
 			"stop_at": 200,
@@ -2007,12 +2007,12 @@ mod tests {
 			"start_below": 0.1,
 			"stop_at": 0.8,
 		});
-		assert!(serde_json::from_value::<CapacityThreshold>(source).is_err());
+		assert!(tangram_util::json::from_value::<CapacityThreshold>(source).is_err());
 	}
 
 	#[test]
 	fn parses_and_resolves_an_s3_archive() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"archive": {
 				"kind": "s3",
 				"access_key": "access",
@@ -2051,7 +2051,7 @@ mod tests {
 	#[test]
 	fn resolves_s3_archive_path_style() {
 		for path_style in [false, true] {
-			let source: S3Archive = serde_json::from_value(serde_json::json!({
+			let source: S3Archive = tangram_util::json::from_value(serde_json::json!({
 				"access_key": "access",
 				"bucket": "bucket",
 				"endpoint": "https://objects.example.com",
@@ -2068,7 +2068,7 @@ mod tests {
 
 	#[test]
 	fn rejects_an_incomplete_s3_archive() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"archive": {
 				"kind": "s3",
 			},
@@ -2081,7 +2081,7 @@ mod tests {
 
 	#[test]
 	fn rejects_an_s3_archive_without_an_explicit_express_setting() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"archive": {
 				"kind": "s3",
 				"access_key": "access",
@@ -2103,7 +2103,7 @@ mod tests {
 		assert!(defaults.version_check.enabled);
 		assert!(defaults.remotes.entries.is_none());
 
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"checkpoints": true,
 			"clock": { "start": "2026-01-01T00:00:00Z" },
 			"error": { "internal_locations": true },
@@ -2140,7 +2140,7 @@ mod tests {
 
 	#[test]
 	fn resolves_nested_limits_and_timeouts() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"process": {
 				"children": { "default_page_size": 12 },
 				"log": { "default_read_size": 8192, "ttl": 90 },
@@ -2202,7 +2202,7 @@ mod tests {
 
 	#[test]
 	fn parses_primary_region() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"regions": { "primary": "ash0" },
 			"region": "ewr0",
 		}))
@@ -2215,7 +2215,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_verification() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"index": { "kind": "lmdb" },
 			"node": { "write_retry": { "max_retries": 7 } },
 			"verification": {
@@ -2271,7 +2271,7 @@ mod tests {
 
 	#[test]
 	fn resolves_request_concurrency() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": {
 				"request": {
 					"concurrency": 3,
@@ -2295,7 +2295,8 @@ mod tests {
 	fn parses_and_resolves_verification_permission_search_booleans() {
 		let resolve = |searches| {
 			let source =
-				serde_json::from_value(serde_json::json!({ "searches": searches })).unwrap();
+				tangram_util::json::from_value(serde_json::json!({ "searches": searches }))
+					.unwrap();
 			resolve_verification_permissions(&source).searches
 		};
 		let disabled = server::PermissionSearchPhases::disabled();
@@ -2325,7 +2326,7 @@ mod tests {
 
 	#[test]
 	fn parses_postgres_read_and_write_connections() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"database": {
 				"kind": "postgres",
 				"read": {
@@ -2352,7 +2353,7 @@ mod tests {
 
 	#[test]
 	fn parses_bool_or_configs() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"checkout": { "enabled": false },
 			"indexer": {
 				"log_cache": false,
@@ -2372,7 +2373,7 @@ mod tests {
 	#[test]
 	fn selects_a_single_runner_backend() {
 		for platform in ["kvm", "systrap"] {
-			let source = serde_json::from_value(
+			let source = tangram_util::json::from_value(
 				serde_json::json!({ "backend": { "kind": "gvisor", "platform": platform } }),
 			)
 			.unwrap();
@@ -2384,7 +2385,7 @@ mod tests {
 			assert_eq!(config.platform.name(), platform);
 		}
 		assert!(
-			serde_json::from_value::<Runner>(
+			tangram_util::json::from_value::<Runner>(
 				serde_json::json!({ "backend": { "kind": "gvisor", "platform": "unknown" } })
 			)
 			.is_err()
@@ -2395,7 +2396,7 @@ mod tests {
 	fn runner_backend_settings_apply_only_to_supported_backends() {
 		// Verify the host seccomp settings.
 		for kind in ["builtin", "bubblewrap"] {
-			let source: Runner = serde_json::from_value(serde_json::json!({
+			let source: Runner = tangram_util::json::from_value(serde_json::json!({
 				"backend": { "kind": kind, "max_open_files": 512, "seccomp": "default" }
 			}))
 			.unwrap();
@@ -2409,7 +2410,7 @@ mod tests {
 		}
 
 		// Verify the gVisor resource settings.
-		let source: Runner = serde_json::from_value(serde_json::json!({
+		let source: Runner = tangram_util::json::from_value(serde_json::json!({
 			"backend": { "kind": "gvisor", "max_open_files": 256, "harden": true }
 		}))
 		.unwrap();
@@ -2422,7 +2423,7 @@ mod tests {
 		// Reject seccomp settings for unsupported backends.
 		for kind in ["gvisor", "seatbelt", "cloud-hypervisor"] {
 			assert!(
-				serde_json::from_value::<Runner>(serde_json::json!({
+				tangram_util::json::from_value::<Runner>(serde_json::json!({
 					"backend": { "kind": kind, "seccomp": "default" }
 				}))
 				.is_err()
@@ -2432,14 +2433,14 @@ mod tests {
 		// Reject subordinate identity maps for external runtimes.
 		for kind in ["bubblewrap", "gvisor"] {
 			assert!(
-				serde_json::from_value::<Runner>(serde_json::json!({
+				tangram_util::json::from_value::<Runner>(serde_json::json!({
 					"backend": { "kind": kind, "uid_map": { "host": 100_000 } }
 				}))
 				.is_err()
 			);
 		}
 		assert!(
-			serde_json::from_value::<Runner>(serde_json::json!({
+			tangram_util::json::from_value::<Runner>(serde_json::json!({
 				"resources": { "seccomp": "default" }
 			}))
 			.is_err()
@@ -2449,7 +2450,7 @@ mod tests {
 	#[test]
 	fn parses_and_resolves_runner_resources() {
 		// Resolve the runner configuration.
-		let source: Runner = serde_json::from_value(serde_json::json!({
+		let source: Runner = tangram_util::json::from_value(serde_json::json!({
 			"backend": {
 				"kind": "builtin",
 				"gid_map": { "host": 200_000 },
@@ -2492,7 +2493,7 @@ mod tests {
 
 	#[test]
 	fn resolves_runner_resources_as_optional() {
-		let source: Runner = serde_json::from_value(serde_json::json!({
+		let source: Runner = tangram_util::json::from_value(serde_json::json!({
 			"resources": {},
 		}))
 		.unwrap();
@@ -2511,7 +2512,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_spawn_create_delay() {
-		let source: Spawn = serde_json::from_value(serde_json::json!({
+		let source: Spawn = tangram_util::json::from_value(serde_json::json!({
 			"create_delay": 0.25,
 		}))
 		.unwrap();
@@ -2526,7 +2527,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_http_coalescing_target_size() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"http": { "coalescing_target_size": 32768 },
 		}))
 		.unwrap();
@@ -2537,7 +2538,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_http_coalescing_target_size() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"http": { "coalescing_target_size": 0 },
 		}))
 		.unwrap();
@@ -2551,7 +2552,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_queue_configuration() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"database": {
 				"kind": "sqlite",
 				"index_queue": { "wakeup_interval": 0.1 },
@@ -2677,7 +2678,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_indexer_groups() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": {
 				"enqueue": {
 					"retry": {
@@ -2800,7 +2801,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_indexer_cleaning() {
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": {
 				"cleaning": {
 					"batch_size": 11,
@@ -2834,7 +2835,7 @@ mod tests {
 		assert!((capacity.start_below - 0.15).abs() < f64::EPSILON);
 		assert!((capacity.stop_at - 0.25).abs() < f64::EPSILON);
 
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": {
 				"cleaning": {
 					"capacity": {
@@ -2857,7 +2858,7 @@ mod tests {
 		assert_eq!(capacity.start_above, 1000);
 		assert_eq!(capacity.stop_at, 900);
 
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": { "cleaning": false },
 		}))
 		.unwrap();
@@ -2867,11 +2868,11 @@ mod tests {
 
 	#[test]
 	fn resolves_indexer_database_index_queue() {
-		let source: Config = serde_json::from_value(serde_json::json!({})).unwrap();
+		let source: Config = tangram_util::json::from_value(serde_json::json!({})).unwrap();
 		let target = resolve_server_config(&source).unwrap();
 		assert!(target.indexer.database_index_queue.enabled);
 
-		let source: Config = serde_json::from_value(serde_json::json!({
+		let source: Config = tangram_util::json::from_value(serde_json::json!({
 			"indexer": { "database_index_queue": false },
 		}))
 		.unwrap();

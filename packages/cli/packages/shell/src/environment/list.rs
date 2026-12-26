@@ -20,7 +20,7 @@ pub struct Args {
 
 tangram_cli_core::columns!(directory, inherit, locked, reference);
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct Entry {
 	directory: bool,
 	inherit: bool,

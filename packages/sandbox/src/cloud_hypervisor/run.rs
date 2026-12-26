@@ -49,11 +49,8 @@ const VMM_SNAPSHOT_OUTPUT_DIR: &str = "/snapshot";
 
 const VMM_GUEST_CID: u32 = 3;
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub cloud_hypervisor_path: Option<PathBuf>,
 	pub create_snapshot: Option<PathBuf>,
@@ -93,17 +90,7 @@ pub struct Arg {
 	pub tangram_path: PathBuf,
 }
 
-#[derive(
-	Clone,
-	Copy,
-	Debug,
-	Eq,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub enum NetworkKind {
 	Passt,
 	Tap,
@@ -382,7 +369,7 @@ pub fn run(command: &crate::run::Command, arg: &Arg) -> tg::Result<u8> {
 			network_interface_timeout: arg.network_interface_timeout,
 			uid: user.uid,
 		};
-		let init_config_bytes = serde_json::to_vec(&init_config)
+		let init_config_bytes = tangram_util::json::to_vec(&init_config)
 			.map_err(|error| tg::error!(!error, "failed to serialize the init config"))?;
 		std::fs::write(
 			host_share_init_config_path_from_root(&arg.path),

@@ -38,26 +38,19 @@ const MAX_DESCRIPTORS: usize = 8;
 /// Give a launcher that closes its configuration socket time to report its error and exit.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(1);
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub backend: Backend,
 
 	pub command: Command,
 
 	#[deser(default)]
-	#[serde(default)]
 	pub options: Options,
 }
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "kebab-case", tag = "kind", deny_unknown_fields)]
-#[serde(rename_all = "kebab-case", tag = "kind", deny_unknown_fields)]
 pub enum Backend {
 	#[cfg(target_os = "linux")]
 	Builtin(crate::builtin::run::Arg),
@@ -75,17 +68,8 @@ pub enum Backend {
 	Seatbelt(crate::seatbelt::run::Arg),
 }
 
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Options {
 	#[cfg(target_os = "linux")]
 	pub affinity: Option<Vec<usize>>,
@@ -140,17 +124,8 @@ pub struct Options {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Cgroup {
 	pub cpu: Option<u64>,
 	pub memory: Option<u64>,
@@ -160,11 +135,8 @@ pub struct Cgroup {
 }
 
 #[cfg(target_os = "linux")]
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Network {
 	Host,
 	Pasta {
@@ -343,9 +315,9 @@ pub fn receive_config() -> tg::Result<Arg> {
 	receive_config_from(socket)
 }
 
-pub fn write_config<T: serde::Serialize>(path: &Path, arg: &T) -> tg::Result<()> {
+pub fn write_config<T: deser::Serialize>(path: &Path, arg: &T) -> tg::Result<()> {
 	// Serialize the configuration.
-	let contents = serde_json::to_vec(arg).map_err(|error| {
+	let contents = tangram_util::json::to_vec(arg).map_err(|error| {
 		tg::error!(
 			!error,
 			"failed to serialize the sandbox launch configuration"
@@ -1138,9 +1110,9 @@ mod tests {
 				command: Command::default(),
 				options: Options::default(),
 			};
-			let value = serde_json::to_value(&arg).unwrap();
-			let decoded: Arg = serde_json::from_value(value.clone()).unwrap();
-			assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+			let value = tangram_util::json::to_value(&arg).unwrap();
+			let decoded: Arg = tangram_util::json::from_value(value.clone()).unwrap();
+			assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), value);
 		}
 	}
 
@@ -1174,7 +1146,7 @@ mod tests {
 
 		// Send the configuration followed by other bytes while receiving it.
 		let (host, guest) = UnixStream::pair().unwrap();
-		let contents = serde_json::to_vec(&arg).unwrap();
+		let contents = tangram_util::json::to_vec(&arg).unwrap();
 		let descriptors = vec![OwnedFd::from(writer.try_clone().unwrap())];
 		let task = std::thread::spawn(move || {
 			send_config(&host, &contents, &descriptors)?;

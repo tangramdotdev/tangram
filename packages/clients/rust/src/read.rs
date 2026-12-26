@@ -3,53 +3,31 @@ use {
 	bytes::Bytes,
 	futures::{Stream, TryStreamExt as _, stream},
 	num::ToPrimitive as _,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::body::BodyStream,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{BytesBase64, SeekFromNumberOrString, is_default},
 };
 
-#[serde_as]
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	pub blob: tg::node::Arg<tg::blob::Id>,
 
 	#[deser(flatten)]
-	#[serde(default, flatten, skip_serializing_if = "is_default")]
 	pub options: Options,
 }
 
-#[serde_as]
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	PartialEq,
-	deser::Deserialize,
-	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
-)]
+#[derive(Clone, Debug, Default, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Options {
 	#[deser(as = deser::adapters::PickFirst<(_, Option<deser::adapters::DisplayFromStr>)>)]
-	#[serde_as(as = "PickFirst<(_, Option<DisplayFromStr>)>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub length: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[deser(as = Option<deser::adapters::TryFromInto<crate::request::Position>>)]
-	#[serde_as(as = "Option<SeekFromNumberOrString>")]
 	pub position: Option<std::io::SeekFrom>,
 
 	#[deser(as = deser::adapters::PickFirst<(_, Option<deser::adapters::DisplayFromStr>)>)]
-	#[serde_as(as = "PickFirst<(_, Option<DisplayFromStr>)>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub size: Option<u64>,
 }
 
@@ -59,13 +37,9 @@ pub enum Event {
 	End,
 }
 
-#[serde_as]
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Chunk {
 	#[deser(as = deser::adapters::Base64)]
-	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 
 	pub position: u64,
@@ -228,7 +202,7 @@ mod tests {
 		let arg = tangram_http::request::query::<tg::read::Arg>(&query).unwrap();
 		assert_eq!(arg.options.position, Some(SeekFrom::Start(3)));
 		let expected = serde_json::json!({
-			"blob": { "node": blob },
+			"blob": { "node": blob.to_string() },
 			"length": 12,
 			"position": "start.3",
 			"size": 4,

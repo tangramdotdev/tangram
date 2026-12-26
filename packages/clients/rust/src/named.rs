@@ -10,14 +10,11 @@ use {crate::prelude::*, tangram_util::serde::is_default};
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Named<T> {
 	#[deser(default, skip_serializing_if = is_default)]
-	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
 
@@ -61,9 +58,9 @@ mod tests {
 				"node": { "message": "failed" }
 			}
 		});
-		let error: tg::error::Data = serde_json::from_value(value.clone()).unwrap();
+		let error: tg::error::Data = tangram_util::json::from_value(value.clone()).unwrap();
 		let bytes = tangram_serialize::to_vec(&error).unwrap();
 		let error: tg::error::Data = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(serde_json::to_value(error).unwrap(), value);
+		assert_eq!(tangram_util::json::to_value(&error).unwrap(), value);
 	}
 }

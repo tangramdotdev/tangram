@@ -23,6 +23,8 @@ instance = ["database", "dep:serde", "dep:tangram_client", "dep:tangram_uri"]
 server = ["dep:tangram_cli_core", "dep:tangram_cli_server", "dep:tangram_server", "instance"]
 
 [dependencies]
+deser-json = { workspace = true }
+deser = { workspace = true }
 futures = { workspace = true, optional = true }
 libc = { workspace = true }
 rand = { workspace = true }

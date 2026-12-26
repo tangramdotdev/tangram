@@ -252,7 +252,7 @@ impl Component {
 					tg::module::Kind::Command => "Command",
 					_ => unreachable!(),
 				};
-				let ancestors = serde_json::to_string(ancestors).unwrap();
+				let ancestors = deser_json::to_string(&ancestors).unwrap();
 				let text = match source {
 					tg::module::data::Source::Edge(edge) => match edge {
 						tg::graph::data::Edge::Index(_) => return Err(tg::error!("missing graph")),

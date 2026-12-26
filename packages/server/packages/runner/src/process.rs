@@ -171,14 +171,14 @@ pub(crate) struct Io {
 	pub(crate) token: String,
 }
 
-#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Log {
 	checkpoint: tangram_server_log_common::Checkpoint,
 	stderr: u64,
 	stdout: u64,
 }
 
-#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Pipe {
 	chunks: std::collections::VecDeque<tg::process::stdio::Chunk>,
 	stderr: u64,

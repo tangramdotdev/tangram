@@ -15,8 +15,6 @@ use {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -42,8 +40,6 @@ pub struct Module {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -61,8 +57,6 @@ pub enum Source {
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -74,7 +68,7 @@ pub struct Location {
 	pub range: tg::Range,
 }
 
-#[derive(deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct Query {
 	kind: Kind,
 }

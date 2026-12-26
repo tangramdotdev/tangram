@@ -20,6 +20,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 deser-json = { workspace = true }
 bytes = { workspace = true }
 crossterm = { workspace = true }
@@ -32,8 +33,6 @@ libc = { workspace = true }
 mime = { workspace = true }
 num = { workspace = true }
 rustix = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 tangram_client = { workspace = true }
 tangram_database = { workspace = true }
 tangram_futures = { workspace = true }

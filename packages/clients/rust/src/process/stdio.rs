@@ -3,10 +3,9 @@ use {
 	bytes::Bytes,
 	futures::{StreamExt as _, TryStreamExt as _, future, stream},
 	num::ToPrimitive as _,
-	serde_with::serde_as,
 	std::collections::BTreeMap,
 	tangram_futures::task::Task,
-	tangram_util::{io, serde::BytesBase64},
+	tangram_util::io,
 	tokio::io::AsyncWriteExt as _,
 };
 
@@ -33,8 +32,6 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.process-stdio";
 	derive_more::IsVariant,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -63,8 +60,6 @@ pub enum Stdio {
 	derive_more::FromStr,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -82,20 +77,16 @@ pub enum Stream {
 	Stderr,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Chunk {
 	#[deser(as = deser::adapters::Base64)]
-	#[serde_as(as = "BytesBase64")]
 	#[tangram_serialize(id = 0)]
 	pub bytes: Bytes,
 
@@ -109,7 +100,6 @@ pub struct Chunk {
 	pub stream_position: u64,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub timestamp: Option<i64>,
 }
@@ -122,8 +112,6 @@ pub struct Chunk {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

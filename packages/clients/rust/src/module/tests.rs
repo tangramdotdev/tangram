@@ -16,9 +16,9 @@ fn language_names_preserve_numeric_ids() {
 	] {
 		assert_eq!(kind.to_string(), name);
 		assert_eq!(name.parse::<Kind>().unwrap(), kind);
-		assert_eq!(serde_json::to_value(kind).unwrap(), name);
+		assert_eq!(tangram_util::json::to_value(&kind).unwrap(), name);
 		assert_eq!(
-			serde_json::from_value::<Kind>(serde_json::json!(name)).unwrap(),
+			tangram_util::json::from_value::<Kind>(serde_json::json!(name)).unwrap(),
 			kind
 		);
 		let bytes = tangram_serialize::to_vec(&kind).unwrap();
@@ -42,9 +42,9 @@ fn load_language_names_round_trip() {
 		(Language::JavaScript, "javascript"),
 		(Language::Python, "python"),
 	] {
-		assert_eq!(serde_json::to_value(language).unwrap(), name);
+		assert_eq!(tangram_util::json::to_value(&language).unwrap(), name);
 		assert_eq!(
-			serde_json::from_value::<Language>(serde_json::json!(name)).unwrap(),
+			tangram_util::json::from_value::<Language>(serde_json::json!(name)).unwrap(),
 			language
 		);
 	}

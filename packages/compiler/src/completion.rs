@@ -47,38 +47,39 @@ pub struct LabelDetails {
 	pub description: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "camelCase")]
 pub struct EntryDetails {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub additional_text_edits: Option<Vec<TextEdit>>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub detail: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub documentation: Option<String>,
 
 	pub kind: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub kind_modifiers: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "camelCase")]
 pub struct TextEdit {
 	pub new_text: String,
 	pub range: tg::Range,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "camelCase")]
 struct ResolveData {
 	module: tg::module::Data,
 	position: tg::Position,
 	name: String,
 	source: Option<String>,
+	#[deser(as = Option<deser_serde::Serde>)]
 	data: Option<serde_json::Value>,
 }
 
@@ -182,7 +183,7 @@ impl Compiler {
 					},
 					commit_characters: entry.commit_characters,
 					label_details,
-					data: serde_json::to_value(data).ok(),
+					data: tangram_util::json::to_value(&data).ok(),
 					..Default::default()
 				}
 			})
@@ -208,7 +209,7 @@ impl Compiler {
 		let Some(data) = item.data.clone() else {
 			return Ok(item);
 		};
-		let Ok(data) = serde_json::from_value::<ResolveData>(data) else {
+		let Ok(data) = tangram_util::json::from_value::<ResolveData>(data) else {
 			return Ok(item);
 		};
 

@@ -62,9 +62,7 @@ rand = { workspace = true }
 rustls = { workspace = true, optional = true }
 rustls-platform-verifier = { workspace = true, optional = true }
 serde = { workspace = true }
-serde-untagged = { workspace = true }
 serde_json = { workspace = true }
-serde_with = { workspace = true }
 sha2 = { workspace = true }
 tangram_either = { workspace = true }
 tangram_futures = { workspace = true }

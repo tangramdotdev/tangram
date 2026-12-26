@@ -877,13 +877,13 @@ impl tangram_messenger::Payload for ClientMessage {
 		Self: Sized,
 	{
 		let message =
-			serde_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
+			deser_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
 		Ok(Self(message))
 	}
 
 	fn serialize(&self) -> Result<bytes::Bytes, tangram_messenger::Error> {
 		let message =
-			serde_json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
+			tangram_util::json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
 		Ok(message.into())
 	}
 }
@@ -894,13 +894,13 @@ impl tangram_messenger::Payload for ServerMessage {
 		Self: Sized,
 	{
 		let message =
-			serde_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
+			deser_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
 		Ok(Self(message))
 	}
 
 	fn serialize(&self) -> Result<bytes::Bytes, tangram_messenger::Error> {
 		let message =
-			serde_json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
+			tangram_util::json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
 		Ok(message.into())
 	}
 }

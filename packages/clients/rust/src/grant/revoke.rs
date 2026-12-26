@@ -3,9 +3,7 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(
-	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
 	pub resource: tg::node::Arg<tg::Selector<tg::Id>>,

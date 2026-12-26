@@ -42,9 +42,9 @@ fn binary_rejects_incomplete_headers_and_incorrect_payload_sizes() {
 #[test]
 fn json_round_trip_preserves_bytes_and_metadata() {
 	let expected = output(Bytes::from_static(&[0, 255]));
-	let json = serde_json::to_value(&expected).unwrap();
+	let json = tangram_util::json::to_value(&expected).unwrap();
 	assert_eq!(json["bytes"], "AP8=");
-	let output: Output = serde_json::from_value(json).unwrap();
+	let output: Output = tangram_util::json::from_value(json).unwrap();
 	assert_eq!(output.bytes, expected.bytes);
 	assert_eq!(output.availability, expected.availability);
 	assert_eq!(output.metadata, expected.metadata);

@@ -6,13 +6,10 @@ use {crate::prelude::*, itertools::Itertools as _, std::collections::BTreeSet};
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Data {
 	#[tangram_serialize(id = 0)]
 	Unset,
@@ -32,7 +29,6 @@ pub enum Data {
 	#[tangram_serialize(id = 5)]
 	Prefix {
 		#[deser(default, skip_serializing_if = Option::is_none)]
-		#[serde(default, skip_serializing_if = "Option::is_none")]
 		separator: Option<String>,
 		template: tg::template::Data,
 	},
@@ -40,7 +36,6 @@ pub enum Data {
 	#[tangram_serialize(id = 6)]
 	Suffix {
 		#[deser(default, skip_serializing_if = Option::is_none)]
-		#[serde(default, skip_serializing_if = "Option::is_none")]
 		separator: Option<String>,
 		template: tg::template::Data,
 	},

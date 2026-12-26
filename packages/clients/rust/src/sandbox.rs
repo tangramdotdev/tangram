@@ -16,7 +16,7 @@ pub use self::{
 	mount::Mount,
 	network::{Bridge, Network, Port, Protocol as PortProtocol, Range as PortRange},
 	outcome::Outcome,
-	resource::{Resource, StrictResource},
+	resource::Resource,
 	status::Status,
 };
 

@@ -158,7 +158,7 @@ async fn run_inner(cli: &Cli, args: Args) -> tg::Result<u8> {
 			exit,
 			output,
 		};
-		let bytes = serde_json::to_vec(&outcome.to_data())
+		let bytes = tangram_util::json::to_vec(&outcome.to_data())
 			.map_err(|error| tg::error!(!error, "failed to serialize the outcome"))?;
 		std::fs::write(&output_path, bytes).map_err(
 			|error| tg::error!(!error, path = %output_path, "failed to write the outcome"),

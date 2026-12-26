@@ -1,10 +1,4 @@
-use {
-	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
-	std::path::PathBuf,
-	tangram_uri::Uri,
-	tangram_util::serde::is_false,
-};
+use {crate::prelude::*, std::path::PathBuf, tangram_uri::Uri, tangram_util::serde::is_false};
 
 #[derive(
 	Clone,
@@ -16,8 +10,6 @@ use {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -52,7 +44,6 @@ pub enum Node {
 	Specifier(tg::specifier::Pattern),
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -64,51 +55,38 @@ pub enum Node {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 )]
 pub struct Options {
 	/// The path from the root to the starting object, excluding that object.
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
 	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	pub follow: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub get: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source: Option<PathBuf>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub store: Option<tg::artifact::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
 }
 

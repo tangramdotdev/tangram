@@ -7,7 +7,6 @@ use {
 	crate::prelude::*,
 	bytes::Bytes,
 	num::ToPrimitive as _,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::{
 		collections::{BTreeMap, BTreeSet},
 		path::PathBuf,
@@ -32,13 +31,10 @@ const MAX_LEAF_NODES_SIZE: usize = tg::object::MAX_SIZE - 1_024;
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(untagged)]
-#[serde(untagged)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Graph {
@@ -57,13 +53,10 @@ pub enum Graph {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Leaf {
 	#[tangram_serialize(id = 0)]
 	pub nodes: Vec<tg::graph::data::Node>,
@@ -76,13 +69,10 @@ pub struct Leaf {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Branch {
 	#[tangram_serialize(id = 0)]
 	pub children: Vec<Child>,
@@ -95,8 +85,6 @@ pub struct Branch {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -117,13 +105,10 @@ pub struct Child {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case", tag = "kind")]
-#[serde(rename_all = "snake_case", tag = "kind")]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Node {
@@ -147,13 +132,10 @@ pub enum Node {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(untagged)]
-#[serde(untagged)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Directory {
@@ -164,7 +146,6 @@ pub enum Directory {
 	Branch(DirectoryBranch),
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -172,16 +153,12 @@ pub enum Directory {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct DirectoryLeaf {
 	#[deser(as = BTreeMap<_, deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
-	#[serde_as(as = "BTreeMap<_, PickFirst<(_, DisplayFromStr)>>")]
 	#[tangram_serialize(id = 0)]
 	pub entries: BTreeMap<String, tg::graph::data::Edge<tg::artifact::Id>>,
 }
@@ -193,13 +170,10 @@ pub struct DirectoryLeaf {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct DirectoryBranch {
 	#[tangram_serialize(id = 0)]
 	pub children: Vec<DirectoryChild>,
@@ -212,8 +186,6 @@ pub struct DirectoryBranch {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -228,7 +200,6 @@ pub struct DirectoryChild {
 	pub last: String,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -236,36 +207,28 @@ pub struct DirectoryChild {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct File {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub contents: Option<tg::blob::Id>,
 
 	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "BTreeMap::is_empty")]
 	pub dependencies: BTreeMap<tg::Reference, Option<Dependency>>,
 
 	#[deser(default, skip_serializing_if = is_false)]
-	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_false")]
 	pub executable: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub module: Option<tg::module::Kind>,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -273,23 +236,17 @@ pub struct File {
 	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Symlink {
 	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub artifact: Option<tg::graph::data::Edge<tg::artifact::Id>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
@@ -307,13 +264,10 @@ pub struct Symlink {
 	derive_more::Unwrap,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(untagged)]
-#[serde(untagged)]
 #[try_unwrap(ref, ref_mut)]
 #[unwrap(ref, ref_mut)]
 pub enum Edge<T> {
@@ -359,13 +313,10 @@ impl TryFrom<Edge<tg::object::Id>> for Edge<tg::artifact::Id> {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde::Deserialize,
-	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(deny_unknown_fields)]
-#[serde(deny_unknown_fields)]
 pub struct Pointer {
 	#[tangram_serialize(id = 0)]
 	pub graph: tg::graph::Id,
@@ -388,8 +339,6 @@ pub struct Pointer {
 	PartialOrd,
 	deser::Deserialize,
 	deser::Serialize,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -890,9 +839,8 @@ impl std::str::FromStr for Pointer {
 	}
 }
 
-#[derive(deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 #[deser(untagged)]
-#[serde(untagged)]
 enum PointerSerde {
 	String(String),
 	Object {

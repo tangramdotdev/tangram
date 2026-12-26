@@ -26,12 +26,7 @@ impl TryFrom<Position> for std::io::SeekFrom {
 			Position::Number(value) => return Ok(Self::Start(value)),
 			Position::String(value) => value,
 		};
-		match value.split_once('.') {
-			Some(("current", value)) => value.parse().map(Self::Current),
-			Some(("end", value)) => value.parse().map(Self::End),
-			Some(("start", value)) => value.parse().map(Self::Start),
-			_ => value.parse().map(Self::Start),
-		}
+		tangram_util::io::parse_seek_from(&value)
 	}
 }
 

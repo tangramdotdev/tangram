@@ -103,7 +103,7 @@ fn nonempty_referent_options_are_preserved() {
 		("tag", "example".into()),
 	] {
 		let options: tg::referent::Options =
-			serde_json::from_value(serde_json::json!({ (field): value })).unwrap();
+			tangram_util::json::from_value(serde_json::json!({ (field): value })).unwrap();
 		let expected = print_values(options.clone());
 		let options_field = format!("\"options\":{{\"{field}\":");
 		for output in &expected {

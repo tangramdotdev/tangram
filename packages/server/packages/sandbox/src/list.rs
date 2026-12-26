@@ -6,8 +6,8 @@ use {
 	tangram_server_core::Session,
 };
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "version")]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
+#[deser(tag = "version")]
 enum Cursor {
 	V0 {
 		sandbox: tg::sandbox::Id,

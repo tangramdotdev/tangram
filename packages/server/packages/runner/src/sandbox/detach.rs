@@ -9,7 +9,7 @@ use {
 };
 
 #[cfg(target_os = "linux")]
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub(crate) struct Detached {
 	allocation: tg::runner::Capacity,
 	create: tg::sandbox::create::Arg,
@@ -25,7 +25,7 @@ pub(crate) struct Detached {
 	token: String,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub(crate) struct Process {
 	pub(crate) children: Vec<Child>,
 	pub(crate) data: tg::process::Data,
@@ -38,7 +38,7 @@ pub(crate) struct Process {
 	pub(crate) token: String,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub(crate) struct Child {
 	pub(crate) data: tg::process::data::Child,
 	pub(crate) lease: Option<tg::process::Lease>,
@@ -64,7 +64,7 @@ impl Component {
 		};
 		let mut pending = Vec::new();
 		for entry in record.detached_sandboxes {
-			let mut detached: Detached = serde_json::from_slice(&entry.state)
+			let mut detached: Detached = deser_json::from_slice(&entry.state)
 				.map_err(|error| tg::error!(!error, "failed to read the detached sandbox"))?;
 			detached
 				.physical
@@ -327,7 +327,7 @@ impl Component {
 			sequence,
 			token,
 		};
-		let state = serde_json::to_vec(&detached)
+		let state = tangram_util::json::to_vec(&detached)
 			.map_err(|error| tg::error!(!error, "failed to save the detached sandbox"))?;
 		let entry = tangram_index::runner::DetachedSandbox {
 			boot: boot.number,

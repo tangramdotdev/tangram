@@ -2,7 +2,7 @@ use {indexmap::IndexMap, serde_json::Value, tangram_client::prelude::*};
 
 mod schema;
 
-pub(super) type Properties = IndexMap<&'static str, Value>;
+pub(super) type Properties = IndexMap<&'static str, deser::adapters::As<Value, deser_serde::Serde>>;
 
 #[derive(Clone, Debug, Default)]
 pub struct Selection {
@@ -41,12 +41,12 @@ impl Selection {
 		self.all || self.names.is_some()
 	}
 
-	pub(super) fn properties<T: serde::Serialize + ?Sized>(
+	pub(super) fn properties<T: deser::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		names: &[&'static str],
 	) -> tg::Result<Properties> {
-		let value = serde_json::to_value(value)
+		let value = tangram_util::json::to_value(&value)
 			.map_err(|error| tg::error!(!error, "failed to serialize the selected properties"))?;
 		Ok(self.item(&value, names))
 	}
@@ -55,12 +55,12 @@ impl Selection {
 		self.names().or_else(|| self.all.then_some(self.schema))
 	}
 
-	pub(super) fn project<T: serde::Serialize + ?Sized>(
+	pub(super) fn project<T: deser::Serialize + ?Sized>(
 		&self,
 		value: &T,
 		names: &[&'static str],
 	) -> tg::Result<Vec<Properties>> {
-		let value = serde_json::to_value(value)
+		let value = tangram_util::json::to_value(&value)
 			.map_err(|error| tg::error!(!error, "failed to serialize the selected properties"))?;
 		let items = match self.source.rows {
 			Rows::Nested(key) => &value[key],
@@ -102,7 +102,7 @@ impl Selection {
 						.or_else(|| payload.get(name))
 						.or_else(|| item.get(name))?
 				};
-				Some((name, value.clone()))
+				Some((name, value.clone().into()))
 			})
 			.collect()
 	}
