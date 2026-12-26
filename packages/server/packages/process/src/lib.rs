@@ -143,7 +143,7 @@ impl Component {
 
 	fn process_read_permissions(session: &Session) -> tg::authorization::permission::process::Set {
 		let mut permissions = tg::authorization::permission::process::Set::all();
-		if !session.server.config.verification.permissions.processes {
+		if !session.server.config.verification.permissions.unnamed {
 			permissions.remove(tg::authorization::permission::process::Set::PARENT);
 		}
 		permissions

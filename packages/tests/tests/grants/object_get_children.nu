@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

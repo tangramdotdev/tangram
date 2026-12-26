@@ -13,10 +13,11 @@ use {
 			DatabasePool, FdbIndex, FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FjallCache,
 			Github, Http, HttpListener, HttpTls, Index, Insecure, LmdbCache, LmdbIndex,
 			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
-			PermissionSearch, PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
-			PostgresDatabaseConnection, PreviousAuthenticationSecret, Progress, Read, Reconnect,
-			Region, Remote, RemoteCache, Retry, RocksdbCache, Role, RootAuthentication, S3Archive,
-			Sandbox, SandboxNetwork, SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
+			PermissionSearch, PermissionSearchPhases, PermissionSearchSettings, PermissionSearches,
+			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection,
+			PreviousAuthenticationSecret, Progress, Read, Reconnect, Region, Remote, RemoteCache,
+			Retry, RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox, SandboxNetwork,
+			SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
 			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
 			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
 			Service, SqliteDatabase, TokenStrings, TursoDatabase, Usage, UserAuthentication,
@@ -57,7 +58,7 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 		target.authentication = resolve_authentication(source)?;
 	}
 	if let Some(source) = source.verification {
-		target.verification = resolve_verification(source)?;
+		target.verification = resolve_verification(source);
 	}
 	if let Some(source) = source.billing {
 		target.billing = Some(resolve_billing(source)?);
@@ -442,27 +443,24 @@ fn resolve_billing(source: Billing) -> tg::Result<server::Billing> {
 	Ok(target)
 }
 
-fn resolve_verification(source: Verification) -> tg::Result<server::Verification> {
+fn resolve_verification(source: Verification) -> server::Verification {
 	let mut target = server::Verification::default();
 	if let Some(search_delay) = source.search_delay {
 		target.search_delay = search_delay;
 	}
 	if let Some(source) = source.permissions {
-		target.permissions = resolve_verification_permissions(&source)?;
+		target.permissions = resolve_verification_permissions(&source);
 	}
 
-	Ok(target)
+	target
 }
 
 fn resolve_verification_permissions(
 	source: &VerificationPermissions,
-) -> tg::Result<server::VerificationPermissions> {
+) -> server::VerificationPermissions {
 	let mut target = server::VerificationPermissions::default();
-	if let Some(value) = source.objects {
-		target.objects = value;
-	}
-	if let Some(value) = source.processes {
-		target.processes = value;
+	if let Some(value) = source.unnamed {
+		target.unnamed = value;
 	}
 	if let Some(cache) = &source.cache {
 		if let Some(value) = cache.batch_size {
@@ -484,71 +482,84 @@ fn resolve_verification_permissions(
 			target.cache.time_to_live = value;
 		}
 	}
-	if let Some(source) = source.final_ {
-		target.final_ = resolve_permission_searches_bool_or(source, target.final_)?;
-	}
-	if let Some(source) = source.initial {
-		target.initial = resolve_permission_searches_bool_or(source, target.initial)?;
-	}
 	if let Some(max_ancestor_hints) = source.max_ancestor_hints {
 		target.max_ancestor_hints = max_ancestor_hints;
 	}
-
-	Ok(target)
-}
-
-fn resolve_permission_searches_bool_or(
-	source: BoolOr<PermissionSearches>,
-	target: server::PermissionSearches,
-) -> tg::Result<server::PermissionSearches> {
-	let target = resolve_bool_or(source, |source| {
-		Ok(resolve_permission_searches(source, target))
-	})?
-	.unwrap_or_else(disabled_permission_searches);
-
-	Ok(target)
-}
-
-fn disabled_permission_searches() -> server::PermissionSearches {
-	let page_size = server::PermissionSearch::default().page_size;
-	let ancestor = server::PermissionSearch {
-		max_depth: 0,
-		max_edges: 0,
-		max_nodes: 0,
-		page_size,
-	};
-	let descendant = ancestor.clone();
-	let subtree = server::PermissionSubtree {
-		max_depth: 0,
-		max_objects: 0,
-		max_processes: 0,
-	};
-
-	server::PermissionSearches {
-		ancestor,
-		descendant,
-		subtree,
-	}
-}
-
-fn resolve_permission_searches(
-	source: PermissionSearches,
-	mut target: server::PermissionSearches,
-) -> server::PermissionSearches {
-	if let Some(source) = source.ancestor {
-		target.ancestor = resolve_permission_search(source);
-	}
-	if let Some(source) = source.descendant {
-		target.descendant = resolve_permission_search(source);
-	}
-	if let Some(source) = source.subtree {
-		target.subtree = resolve_permission_subtree(source);
+	if let Some(searches) = source.searches {
+		let settings = match searches {
+			BoolOr::Bool(enabled) => PermissionSearchSettings {
+				named: Some(BoolOr::Bool(enabled)),
+				unnamed: Some(BoolOr::Bool(enabled)),
+			},
+			BoolOr::Value(settings) => settings,
+		};
+		if let Some(named) = settings.named {
+			target.searches.named =
+				resolve_permission_phases(&named, server::PermissionSearchPhases::named());
+		}
+		if let Some(unnamed) = settings.unnamed {
+			target.searches.unnamed =
+				resolve_permission_phases(&unnamed, server::PermissionSearchPhases::unnamed());
+		}
 	}
 	target
 }
 
-fn resolve_permission_search(source: PermissionSearch) -> server::PermissionSearch {
-	let mut target = server::PermissionSearch::default();
+fn resolve_permission_phases(
+	source: &BoolOr<PermissionSearchPhases>,
+	mut target: server::PermissionSearchPhases,
+) -> server::PermissionSearchPhases {
+	let source = match source {
+		BoolOr::Bool(false) => return server::PermissionSearchPhases::disabled(),
+		BoolOr::Bool(true) => return target,
+		BoolOr::Value(source) => source,
+	};
+	if let Some(initial) = source.initial {
+		target.initial = resolve_permission_searches(initial, target.initial);
+	}
+	if let Some(final_) = source.final_ {
+		target.final_ = resolve_permission_searches(final_, target.final_);
+	}
+	target
+}
+
+fn resolve_permission_searches(
+	source: BoolOr<PermissionSearches>,
+	mut target: server::PermissionSearches,
+) -> server::PermissionSearches {
+	let source = match source {
+		BoolOr::Bool(false) => return server::PermissionSearches::disabled(),
+		BoolOr::Bool(true) => return target,
+		BoolOr::Value(source) => source,
+	};
+	if let Some(source) = source.ancestor {
+		target.ancestor = resolve_permission_search(source, target.ancestor);
+	}
+	if let Some(source) = source.descendant {
+		target.descendant = resolve_permission_search(source, target.descendant);
+	}
+	if let Some(source) = source.subtree {
+		target.subtree = match source {
+			BoolOr::Bool(false) => server::PermissionSearches::disabled().subtree,
+			BoolOr::Bool(true) => server::PermissionSubtree::default(),
+			BoolOr::Value(source) => resolve_permission_subtree(source),
+		};
+	}
+	target
+}
+
+fn resolve_permission_search(
+	source: BoolOr<PermissionSearch>,
+	mut target: server::PermissionSearch,
+) -> server::PermissionSearch {
+	if target.max_nodes == 0 {
+		target = server::PermissionSearch::default();
+	}
+	let source = match source {
+		BoolOr::Bool(false) => return server::PermissionSearches::disabled().ancestor,
+		BoolOr::Bool(true) => return target,
+		BoolOr::Value(source) => source,
+	};
 	if let Some(value) = source.max_depth {
 		target.max_depth = value;
 	}
@@ -2211,15 +2222,16 @@ mod tests {
 				"search_delay": 0.025,
 				"permissions": {
 					"cache": { "ttl": 15, "named_ttl": 5 },
-					"objects": false,
-					"processes": false,
+					"unnamed": false,
 					"max_ancestor_hints": 7,
-					"final": {
-						"ancestor": { "max_edges": 2 },
-						"descendant": { "max_edges": 3 },
-						"subtree": { "max_objects": 4 },
-					},
-					"initial": { "ancestor": { "max_edges": 1 } },
+					"searches": { "unnamed": {
+						"final": {
+							"ancestor": { "max_edges": 2 },
+							"descendant": { "max_edges": 3 },
+							"subtree": { "max_objects": 4 },
+						},
+						"initial": { "ancestor": { "max_edges": 1 } },
+					} },
 				},
 			},
 		}))
@@ -2235,20 +2247,21 @@ mod tests {
 			verification.permissions.cache.named_time_to_live,
 			Duration::from_secs(5)
 		);
-		assert!(!verification.permissions.objects);
-		assert!(!verification.permissions.processes);
+		assert!(!verification.permissions.unnamed);
 		assert_eq!(verification.permissions.max_ancestor_hints, 7);
-		assert_eq!(verification.permissions.final_.ancestor.max_edges, 2);
-		assert_eq!(verification.permissions.final_.descendant.max_edges, 3);
-		assert_eq!(verification.permissions.final_.subtree.max_objects, 4);
-		assert_eq!(verification.permissions.initial.ancestor.max_edges, 1);
+		let searches = &verification.permissions.searches.unnamed;
+		assert_eq!(searches.final_.ancestor.max_edges, 2);
+		assert_eq!(searches.final_.descendant.max_edges, 3);
+		assert_eq!(searches.final_.subtree.max_objects, 4);
+		assert_eq!(searches.initial.ancestor.max_edges, 1);
 		assert_eq!(
-			verification.permissions.initial.descendant,
+			searches.initial.descendant,
 			server::PermissionSearch::default()
 		);
-		assert_eq!(verification.permissions.initial.subtree.max_depth, 0);
-		assert_eq!(verification.permissions.initial.subtree.max_objects, 0);
-		assert_eq!(verification.permissions.initial.subtree.max_processes, 0);
+		assert_eq!(
+			searches.initial.subtree,
+			server::PermissionSearches::disabled().subtree
+		);
 		assert_eq!(verification.search_delay, Duration::from_millis(25));
 		assert_eq!(
 			server::Verification::default().search_delay,
@@ -2280,25 +2293,34 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_verification_permission_search_booleans() {
-		let source: VerificationPermissions = serde_json::from_value(serde_json::json!({
-			"final": false,
-			"initial": false,
-		}))
-		.unwrap();
-		let target = resolve_verification_permissions(&source).unwrap();
-		let disabled = disabled_permission_searches();
-		assert_eq!(target.final_, disabled);
-		assert_eq!(target.initial, disabled);
-
-		let source: VerificationPermissions = serde_json::from_value(serde_json::json!({
-			"final": true,
-			"initial": true,
-		}))
-		.unwrap();
-		let target = resolve_verification_permissions(&source).unwrap();
-		let enabled = server::PermissionSearches::default();
-		assert_eq!(target.final_, enabled);
-		assert_eq!(target.initial, enabled);
+		let resolve = |searches| {
+			let source =
+				serde_json::from_value(serde_json::json!({ "searches": searches })).unwrap();
+			resolve_verification_permissions(&source).searches
+		};
+		let disabled = server::PermissionSearchPhases::disabled();
+		let off = resolve(serde_json::json!(false));
+		assert_eq!(off.named, disabled);
+		assert_eq!(off.unnamed, disabled);
+		let on = resolve(serde_json::json!(true));
+		assert_eq!(on.named, server::PermissionSearchPhases::named());
+		assert_eq!(on.unnamed, server::PermissionSearchPhases::unnamed());
+		let defaults = resolve(serde_json::json!({"named":true, "unnamed": false}));
+		assert_eq!(defaults, server::PermissionSearchSettings::default());
+		for phase in [defaults.named.initial, defaults.named.final_] {
+			assert_eq!(phase.ancestor.max_depth, 32);
+			assert_eq!(phase.ancestor.max_edges, 4096);
+			assert_eq!(phase.ancestor.max_nodes, 1024);
+			assert_eq!(phase.ancestor.page_size, 64);
+			assert_eq!(phase.descendant.max_nodes, 0);
+			assert_eq!(phase.subtree.max_objects, 0);
+		}
+		let custom = resolve(
+			serde_json::json!({"named":{"initial":false,"final":{"ancestor":{"max_nodes":5},"descendant":false,"subtree":false}}}),
+		);
+		assert_eq!(custom.named.initial, disabled.initial);
+		assert_eq!(custom.named.final_.ancestor.max_nodes, 5);
+		assert_eq!(custom.named.final_.ancestor.max_depth, 32);
 	}
 
 	#[test]

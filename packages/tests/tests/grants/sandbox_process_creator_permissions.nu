@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
 # Both the process creator and the process owner receive parent authority.
-let local = server spawn --name local --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --name local --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 let carol = tg login --raw --name carol | from json

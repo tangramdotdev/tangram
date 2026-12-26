@@ -16,15 +16,19 @@ let runner = server spawn --name runner --config {
 	tracing: { filter: 'tangram=info', stderr_format: 'json' },
 	verification: {
 		permissions: {
-			final: {
-				ancestor: { max_depth: 4, max_edges: 4, max_nodes: 4 }
-				descendant: { max_depth: 4, max_edges: 4, max_nodes: 4 }
-				subtree: { max_objects: 4 }
-			}
-			initial: {
-				ancestor: { max_depth: 4, max_edges: 4, max_nodes: 4 }
-				descendant: { max_depth: 4, max_edges: 4, max_nodes: 4 }
-				subtree: { max_objects: 4 }
+			searches: {
+				unnamed: {
+					final: {
+						ancestor: { max_depth: 4, max_edges: 4, max_nodes: 4 }
+						descendant: { max_depth: 4, max_edges: 4, max_nodes: 4 }
+						subtree: { max_objects: 4 }
+					}
+					initial: {
+						ancestor: { max_depth: 4, max_edges: 4, max_nodes: 4 }
+						descendant: { max_depth: 4, max_edges: 4, max_nodes: 4 }
+						subtree: { max_objects: 4 }
+					}
+				}
 			}
 		}
 	},

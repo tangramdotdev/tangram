@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Granting process_node to a principal should not allow that principal to resize the process's tty.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json
 

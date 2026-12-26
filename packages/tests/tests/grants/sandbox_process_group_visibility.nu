@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Group members can read processes owned by their group, and an explicit process grant confers access to others.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

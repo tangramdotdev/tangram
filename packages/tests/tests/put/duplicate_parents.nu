@@ -7,7 +7,7 @@ let local = server spawn --name local --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	verification: {
 		permissions: {
-			final: false
+			searches: { unnamed: { final: false } }
 		}
 	}
 }

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } },
-	verification: { permissions: { objects: false, processes: false } },
+	verification: { permissions: { unnamed: false } },
 }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
@@ -20,3 +20,9 @@ let process = tg --token $alice.token run --network=true --detach $path | refere
 success (tg --token $bob.token get $process | complete)
 failure (tg --token $bob.token process signal $process --signal KILL | complete)
 success (tg --token $alice.token process signal $process --signal KILL | complete)
+
+# Reading the sandbox does not give Bob control over it.
+let sandbox = tg --token $alice.token sandbox create --wait | referent node
+success (tg --token $bob.token sandbox get $sandbox | complete)
+failure (tg --token $bob.token sandbox destroy $sandbox | complete)
+success (tg --token $alice.token sandbox destroy $sandbox | complete)

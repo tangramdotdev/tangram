@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Write on a process's owner confers parent authority on the process and its descendants, and so does an explicit parent grant.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

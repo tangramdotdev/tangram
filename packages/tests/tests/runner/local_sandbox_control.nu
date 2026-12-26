@@ -3,6 +3,7 @@ use ../../util/test.nu *
 # Local sandbox operations succeed on the runner without borrowing the runner's authority.
 let root_token = random chars
 let remote = server spawn --name remote --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
@@ -11,6 +12,7 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },

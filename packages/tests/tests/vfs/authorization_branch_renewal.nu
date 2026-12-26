@@ -12,8 +12,7 @@ for io in $transports {
 		object: { permission_ttl: 5 }
 		verification: {
 			permissions: {
-				final: false
-				initial: false
+				searches: false
 			}
 		}
 		vfs: { io: $io, kind: fuse, passthrough: disabled }

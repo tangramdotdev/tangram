@@ -13,14 +13,14 @@ let remote = server spawn --cloud --name remote --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	roles: [api indexer scheduler],
 	scheduler: { runner_ttl: 300 },
-	verification: { permissions: { initial: $searches, final: $searches } },
+	verification: { permissions: { searches: { unnamed: { initial: $searches, final: $searches } } } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, id: $created.data.id, remote: "default", token: $created.token.string },
-	verification: { permissions: { initial: $searches, final: $searches } },
+	verification: { permissions: { searches: { unnamed: { initial: $searches, final: $searches } } } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {

@@ -268,7 +268,7 @@ impl Component {
 		mut output: tg::object::get::Output,
 	) -> tg::Result<tg::object::get::Output> {
 		// Cache the permissions from the region or remote.
-		if session.server.config.verification.permissions.objects {
+		if session.server.config.verification.permissions.unnamed {
 			let permissions = output
 				.permissions
 				.iter()
@@ -302,7 +302,7 @@ impl Component {
 		verification: &verify::Output,
 		bytes: &Bytes,
 	) -> tg::Result<()> {
-		if !session.server.config.verification.permissions.objects {
+		if !session.server.config.verification.permissions.unnamed {
 			return Ok(());
 		}
 		let subtree = verification.permissions.contains(SUBTREE);

@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config { remotes: { entries: { default: { url: $remote.url } } } }

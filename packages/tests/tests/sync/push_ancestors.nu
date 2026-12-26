@@ -5,7 +5,7 @@ let remote = server spawn --name remote
 let token = random chars
 let local = server spawn --name local --config {
 	authentication: { root: { token: $token }, users: { providers: { insecure: true } } },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 }
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let alice = tg login --raw --name alice | from json

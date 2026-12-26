@@ -96,7 +96,7 @@ impl Server {
 		expires_at: Option<i64>,
 	) {
 		let config = &self.config.verification.permissions;
-		if !config.objects || dependencies.is_empty() {
+		if !config.unnamed || dependencies.is_empty() {
 			return;
 		}
 		let now = self.clock.unix_timestamp();

@@ -5,8 +5,12 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	verification: {
 		permissions: {
-			initial: { ancestor: { max_edges: 3 }, descendant: { max_edges: 3 } }
-			final: { ancestor: { max_edges: 3 }, descendant: { max_edges: 3 } }
+			searches: {
+				unnamed: {
+					initial: { ancestor: { max_edges: 3 }, descendant: { max_edges: 3 } }
+					final: { ancestor: { max_edges: 3 }, descendant: { max_edges: 3 } }
+				}
+			}
 		}
 	}
 }

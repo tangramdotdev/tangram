@@ -8,7 +8,7 @@ let searches = {
 }
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
-	verification: { permissions: { initial: $searches, final: $searches } }
+	verification: { permissions: { searches: { unnamed: { initial: $searches, final: $searches } } } }
 }
 let alice = tg login --raw --name alice | from json
 let process = "pcs_00081061050r3gg28a1c60t3gf20"

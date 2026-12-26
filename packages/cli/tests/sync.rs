@@ -68,7 +68,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	}));
 	if matches!(scenario, Scenario::Search) {
 		config.merge(serde_json::json!({
-			"verification": { "permissions": { "final": false } },
+			"verification": { "permissions": { "searches": { "unnamed": { "final": false } } } },
 		}));
 	}
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;

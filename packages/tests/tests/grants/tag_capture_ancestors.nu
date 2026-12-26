@@ -7,7 +7,7 @@ let local = server spawn --now '2026-01-01T00:00:00Z' --config {
 	indexer: { capture: { delegation_ttl: 60 } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

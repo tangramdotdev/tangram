@@ -22,7 +22,7 @@ async fn principal_self() -> tg::Result<()> {
 			"tokens": { "secret": { "algorithm": "hmac_sha256", "id": 0, "path": secret_path } },
 			"users": { "providers": { "insecure": true } },
 		},
-		"verification": { "permissions": { "initial": false, "final": false } },
+		"verification": { "permissions": { "searches": false } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 

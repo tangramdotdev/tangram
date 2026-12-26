@@ -2,6 +2,7 @@ use ../../util/test.nu *
 
 # Sandbox node permission permits get, status, and listing processes.
 let local = server spawn --name local --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { users: { providers: { insecure: true } } },
 	runner: { process_state_ttl: 60, sandbox_state_ttl: 60 },
 }

@@ -4,6 +4,7 @@ use ../../util/test.nu *
 
 let root_token = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	indexer: { capture: { delegation_ttl: 60 } }

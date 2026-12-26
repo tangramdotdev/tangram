@@ -6,7 +6,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --config {
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 	vfs: { kind: fuse }
 }
 let module = artifact {

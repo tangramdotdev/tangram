@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # --public publicizes a process even on a cache hit: building privately and then --public the same command must make the output publicly readable.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

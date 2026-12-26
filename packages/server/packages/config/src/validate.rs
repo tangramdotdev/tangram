@@ -1285,12 +1285,16 @@ impl Config {
 				"the permission cache batch size and channel capacity must be greater than zero"
 			));
 		}
-		super::verification_search_config(&self.verification.permissions.initial)
-			.validate()
-			.map_err(|error| tg::error!(!error, "invalid initial verification configuration"))?;
-		super::verification_search_config(&self.verification.permissions.final_)
-			.validate()
-			.map_err(|error| tg::error!(!error, "invalid final verification configuration"))?;
+		let searches = &self.verification.permissions.searches;
+		for (kind, phases) in [("named", &searches.named), ("unnamed", &searches.unnamed)] {
+			for (phase, limits) in [("initial", &phases.initial), ("final", &phases.final_)] {
+				super::verification_search_config(limits)
+					.validate()
+					.map_err(
+						|error| tg::error!(!error, %kind, %phase, "invalid verification search configuration"),
+					)?;
+			}
+		}
 
 		Ok(())
 	}

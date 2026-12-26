@@ -15,6 +15,7 @@ pub(super) struct Lookup<'a> {
 	pub component: &'a Component,
 	pub current_sync: Option<&'a tg::sync::Key>,
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
+	pub searches: &'a tangram_server_core::config::PermissionSearchPhases,
 	pub session: &'a Session,
 	pub(super) syncs: bool,
 }
@@ -167,6 +168,14 @@ impl Component {
 			component: self,
 			current_sync,
 			pending: BTreeSet::new(),
+			// verify_batch groups requests by search policy before checking the cache.
+			searches: session
+				.server
+				.config
+				.verification
+				.permissions
+				.searches
+				.for_kind(items[0].requested.kind()),
 			session,
 			syncs,
 		};

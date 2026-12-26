@@ -3,7 +3,7 @@ use ../../util/command.nu
 
 # A grant on the process command field confers only the command object, leaving the process node and other fields masked.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

@@ -8,6 +8,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::Outcome,
+		config::{VerificationPermissions, verification_search_config},
 		verify::{Arg as VerifyArg, Output, Sync},
 	},
 };
@@ -76,15 +77,17 @@ impl Component {
 				tg::authorization::Subject::Tag(_) => (tg::Principal::Anonymous, Some(subject)),
 				_ => (subject.try_to_principal()?, None),
 			};
-			let key = (arg.search, arg.syncs, arg.current_sync.clone(), scope);
+			let settings = (arg.search, arg.syncs, arg.current_sync.clone(), scope);
 			let item = Item::new(arg, principal)?;
+			let unnamed = VerificationPermissions::is_unnamed(item.requested.kind());
+			let key = (settings, unnamed);
 			groups
 				.entry(key)
 				.or_insert_with(Vec::new)
 				.push((position, item));
 		}
 		let mut outputs = Vec::new();
-		for ((search, syncs, current_sync, subject), group) in groups {
+		for (((search, syncs, current_sync, subject), _), group) in groups {
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
 			let results = self
 				.verify_batch_inner(
@@ -179,9 +182,7 @@ impl Component {
 			}
 
 			// Apply unrestricted reads before checking the principal.
-			if (!config.objects || !config.processes)
-				&& matches!(item.resource, tg::Selector::Id(_))
-			{
+			if !config.unnamed && matches!(item.resource, tg::Selector::Id(_)) {
 				let mut permissions = item.requested.empty_like();
 				for permission in item.requested.iter() {
 					if !config.requires_permission(permission) {
@@ -337,9 +338,7 @@ impl Component {
 		}
 
 		// Search for the missing permissions using the initial limits.
-		let config = tangram_server_core::config::verification_search_config(
-			&session.server.config.verification.permissions.initial,
-		);
+		let config = verification_search_config(&lookup.searches.initial);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;
@@ -361,10 +360,7 @@ impl Component {
 		if positions.is_empty() {
 			return Ok(());
 		}
-		let verification = &session.server.config.verification;
-		let config = tangram_server_core::config::verification_search_config(
-			&verification.permissions.final_,
-		);
+		let config = verification_search_config(&lookup.searches.final_);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;

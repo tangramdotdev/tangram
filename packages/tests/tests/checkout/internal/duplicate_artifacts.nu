@@ -7,8 +7,7 @@ let server = server spawn --config {
 	authentication: { root: { token: $root } }
 	verification: {
 		permissions: {
-			final: false
-			initial: false
+			searches: false
 		}
 	}
 	vfs: false

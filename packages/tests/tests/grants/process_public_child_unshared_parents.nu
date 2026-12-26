@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A common public child is reused even when the parent builds are unshared: two owners building distinct public parents that depend on the same child share that child but not the parents.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

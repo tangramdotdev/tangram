@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let open = server spawn --name open
 assert equal (tg whoami) 'root' "whoami should print root on a server without authentication"
 
-let local_default = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { initial: false, final: false } } }
+let local_default = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { searches: false } } }
 
 let alice = tg login --raw --name alice | from json
 assert equal (tg whoami) $alice.user.id "whoami should print the logged-in user"
@@ -16,7 +16,7 @@ assert equal (tg whoami) 'anonymous' "whoami should print anonymous after logout
 assert equal (tg --token $alice.token whoami) 'anonymous' "the revoked token should be anonymous"
 
 # A named-remote login persists its token for subsequent commands at that location.
-let remote = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { initial: false, final: false } } }
+let remote = server spawn --config { authentication: { users: { providers: { insecure: true } } }, verification: { permissions: { searches: false } } }
 let local = server spawn --config {
 	remotes: { entries: { staging: { url: $remote.url } } }
 }
