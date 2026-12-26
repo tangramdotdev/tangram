@@ -145,7 +145,7 @@ impl Builder {
 	where
 		T: deser::Serialize,
 	{
-		let query = crate::query::to_string(value)?;
+		let query = crate::query::to_string_minimal(value)?;
 		self = self.query_params_inner(query)?;
 		Ok(self)
 	}
@@ -154,7 +154,7 @@ impl Builder {
 	where
 		T: deser::Serialize,
 	{
-		let query = crate::query::to_string(value)?;
+		let query = crate::query::to_string_minimal(value)?;
 		self.query = (!query.is_empty()).then_some(query);
 		Ok(self)
 	}

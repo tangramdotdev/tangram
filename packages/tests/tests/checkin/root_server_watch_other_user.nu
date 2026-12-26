@@ -27,7 +27,7 @@ mkdir ($path | path join 'nested')
 # Check in the directory as the user, which creates a watch. Send the requests directly, because the client canonicalizes the path first, which another user cannot do.
 let socket = $server.directory | path join 'socket'
 let body = { options: { lock: null, root: true }, path: $path } | to json --raw
-let request = [curl --silent --show-error --unix-socket $socket --header 'Content-Type: application/json' --data $body 'http://localhost/checkin']
+let request = [curl --silent --show-error --unix-socket $socket --header 'Accept: text/event-stream' --header 'Content-Type: application/json' --data $body 'http://localhost/checkin']
 let output = ^$request.0 ...($request | skip 1) | complete
 success $output
 assert ($output.stdout | str contains '"artifact"') 'the user should check in the directory'

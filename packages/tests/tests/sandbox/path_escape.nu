@@ -27,7 +27,7 @@ for backend in $backends {
 	let traversal = '/tmp' | path join ...(1..32 | each { '..' })
 
 	# Send the requests directly from the sandbox, so that no client canonicalizes the paths first.
-	let request = 'curl --silent --show-error --unix-socket /opt/tangram/socket --header "Authorization: Bearer $TANGRAM_TOKEN" --header "Content-Type: application/json"'
+	let request = 'curl --silent --show-error --unix-socket /opt/tangram/socket --header "Authorization: Bearer $TANGRAM_TOKEN" --header "Accept: text/event-stream" --header "Content-Type: application/json"'
 	let checkin = {|path| $"($request) --data '({ options: { lock: null }, path: $path } | to json --raw)' http://localhost/checkin" }
 	let checkout = {|path| $request + ' --data "{\"nodes\":[\"$artifact\"],\"path\":\"' + $path + '\"}" http://localhost/checkout' }
 	let secret_traversal = $traversal | path join ($secret | str trim --left --char '/') file

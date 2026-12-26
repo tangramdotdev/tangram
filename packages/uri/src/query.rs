@@ -41,6 +41,30 @@ pub fn to_string<T: deser::Serialize + ?Sized>(value: &T) -> Result<String, dese
 	Ok(output)
 }
 
+/// Serialize a query and percent-encode only the characters that a query requires, so that characters such as `/` and `:` stay readable in references and lockfiles.
+pub fn to_string_minimal<T: deser::Serialize + ?Sized>(value: &T) -> Result<String, deser::Error> {
+	let query = to_string(value)?;
+	let mut parts = query.split('%');
+	let mut output = parts.next().unwrap_or_default().to_owned();
+	for part in parts {
+		let (hex, rest) = part.split_at(2);
+		let byte = u8::from_str_radix(hex, 16).unwrap();
+		let required = matches!(
+			byte,
+			b'"' | b'#' | b'%' | b'&' | b'+' | b'<' | b'=' | b'>' | b'[' | b']'
+		);
+		if byte.is_ascii_graphic() && !required {
+			output.push(char::from(byte));
+		} else {
+			output.push('%');
+			output.push_str(hex);
+		}
+		output.push_str(rest);
+	}
+
+	Ok(output)
+}
+
 // Query strings have no entry for a nested empty collection or an explicit null.
 // Return an error so the HTTP builder can preserve the argument in the body.
 impl Layer for Check {

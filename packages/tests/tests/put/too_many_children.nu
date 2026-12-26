@@ -25,10 +25,10 @@ let id = $response.body | from json | get values.actual
 # The server rejects the object.
 let response = http put --allow-errors --full --unix-socket $socket --content-type application/json $'http://localhost/objects/($id)' $body
 assert equal $response.status 400 'the server must reject the object'
-assert ($response.body | str contains 'the object has too many children') 'the server error must name the children limit'
+assert ($response.body | to json --raw | str contains 'the object has too many children') 'the server error must name the children limit'
 let batch = { objects: [{ id: $id, data: ($body | from json) }] } | to json --raw
 let response = http post --allow-errors --full --unix-socket $socket --content-type application/json 'http://localhost/objects/batch' $batch
 assert equal $response.status 400 'the server must reject the object in a batch'
-assert ($response.body | str contains 'the object has too many children') 'the server batch error must name the children limit'
+assert ($response.body | to json --raw | str contains 'the object has too many children') 'the server batch error must name the children limit'
 let output = tg get $id | complete
 failure $output 'the object must not be stored'
