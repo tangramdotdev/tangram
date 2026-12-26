@@ -90,7 +90,7 @@ where
 pub fn decode_sse<T: DecodeEvent>(
 	request: http::Request<Boxed>,
 ) -> impl futures::Stream<Item = tg::Result<T>> + Send + 'static {
-	let json = tangram_http::request::json();
+	let json = tangram_util::json::strict_config();
 	request.sse().map(move |event| {
 		let event = event.map_err(|error| tg::error!(!error, "failed to read the message"))?;
 		T::decode_event(event, json)

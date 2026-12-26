@@ -80,7 +80,7 @@ impl Ext for http::request::Builder {
 	{
 		self.arg_with(arg, body, |encoding, arg| {
 			encoding.require_json()?;
-			Ok(deser_json::to_string(arg)?.into_bytes())
+			Ok(tangram_util::json::to_vec(arg)?)
 		})
 	}
 
@@ -185,7 +185,7 @@ impl Ext for http::request::Builder {
 	where
 		T: deser::Serialize,
 	{
-		let value = deser_json::to_string(&value)?;
+		let value = tangram_util::json::to_vec(&value)?;
 		Ok(self.body(body::Bytes::new(value)))
 	}
 

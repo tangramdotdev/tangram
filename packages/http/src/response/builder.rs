@@ -92,7 +92,7 @@ impl Ext for http::response::Builder {
 	where
 		T: deser::Serialize,
 	{
-		let value = deser_json::to_string(&value)?;
+		let value = tangram_util::json::to_vec(&value)?;
 		Ok(self.body(body::Bytes::new(value)))
 	}
 

@@ -56,9 +56,10 @@ fn absent_and_null_outputs_roundtrip() {
 		data.output = output;
 		let json = deser_value::to_value(&data).unwrap();
 		assert_eq!(json.get("output").is_some(), data.output.is_some());
-		let arg: tg::process::put::Arg = tangram_http::request::json()
-			.from_str(&deser_json::to_string(&deser_value::value!({"data":json.clone()})).unwrap())
-			.unwrap();
+		let arg: tg::process::put::Arg = tangram_util::json::from_str_strict(
+			&deser_json::to_string(&deser_value::value!({"data":json.clone()})).unwrap(),
+		)
+		.unwrap();
 		assert_eq!(arg.data.output.is_some(), data.output.is_some());
 		let parsed: Data = deser_value::from_value(&json).unwrap();
 		assert_eq!(parsed.output.is_some(), data.output.is_some());
@@ -118,9 +119,8 @@ fn put_roundtrips_nested_values() {
 		}
 	});
 	let arg = deser_value::value!({"data": data.clone()});
-	let request: tg::process::put::Arg = tangram_http::request::json()
-		.from_str(&deser_json::to_string(&arg).unwrap())
-		.unwrap();
+	let request: tg::process::put::Arg =
+		tangram_util::json::from_str_strict(&deser_json::to_string(&arg).unwrap()).unwrap();
 	let response: Data = deser_json::from_str(&deser_json::to_string(&data).unwrap()).unwrap();
 	assert_eq!(request.data.output, response.output);
 	assert_eq!(
@@ -132,9 +132,10 @@ fn put_roundtrips_nested_values() {
 	deser_json::from_str::<Data>(&deser_json::to_string(&data).unwrap()).unwrap();
 	let arg = deser_value::value!({"data": data});
 	assert!(
-		tangram_http::request::json()
-			.from_str::<tg::process::put::Arg>(&deser_json::to_string(&arg).unwrap())
-			.is_err()
+		tangram_util::json::from_str_strict::<tg::process::put::Arg>(
+			&deser_json::to_string(&arg).unwrap()
+		)
+		.is_err()
 	);
 }
 
@@ -145,9 +146,10 @@ fn put_rejects_unknown_fields_in_shared_records() {
 	data["error"] =
 		deser_value::value!({"source":{"name":{"custom":"compile"},"node":{"message":"failed"}}});
 	let arg = deser_value::value!({"data":data.clone()});
-	tangram_http::request::json()
-		.from_str::<tg::process::put::Arg>(&deser_json::to_string(&arg).unwrap())
-		.unwrap();
+	tangram_util::json::from_str_strict::<tg::process::put::Arg>(
+		&deser_json::to_string(&arg).unwrap(),
+	)
+	.unwrap();
 	let paths: &[fn(&mut deser_value::Value) -> &mut deser_value::Value] = &[
 		|value| value,
 		|value| &mut value["error"]["source"]["name"],
@@ -161,9 +163,10 @@ fn put_rejects_unknown_fields_in_shared_records() {
 		deser_json::from_str::<Data>(&deser_json::to_string(&invalid).unwrap()).unwrap();
 		let arg = deser_value::value!({"data":invalid});
 		assert!(
-			tangram_http::request::json()
-				.from_str::<tg::process::put::Arg>(&deser_json::to_string(&arg).unwrap())
-				.is_err()
+			tangram_util::json::from_str_strict::<tg::process::put::Arg>(
+				&deser_json::to_string(&arg).unwrap()
+			)
+			.is_err()
 		);
 	}
 }

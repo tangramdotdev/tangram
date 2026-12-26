@@ -9,17 +9,6 @@ use {
 
 pub mod builder;
 
-#[must_use]
-pub fn json() -> &'static deser_json::DeserializerConfig {
-	static CONFIG: std::sync::LazyLock<deser_json::DeserializerConfig> =
-		std::sync::LazyLock::new(|| {
-			deser_json::DeserializerConfig::builder()
-				.context(deser::Context::with(deser::de::UnknownFields::Error))
-				.build()
-		});
-	&CONFIG
-}
-
 pub trait Ext: Sized {
 	/// Read the arg from the query or a framed body and return the remaining request.
 	fn arg<T>(
@@ -87,7 +76,7 @@ where
 	{
 		self.arg_with(|encoding, bytes| {
 			encoding.require_json()?;
-			Ok(json().from_slice(bytes)?)
+			Ok(tangram_util::json::from_slice_strict(bytes)?)
 		})
 		.await
 	}
@@ -97,7 +86,7 @@ where
 		T: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	{
 		self.arg_with(|encoding, bytes| match encoding {
-			body::encoding::Encoding::Json => Ok(json().from_slice(bytes)?),
+			body::encoding::Encoding::Json => Ok(tangram_util::json::from_slice_strict(bytes)?),
 			body::encoding::Encoding::Tangram => {
 				let context = tangram_serialize::Context::builder()
 					.deny_unknown_fields(true)
@@ -184,7 +173,7 @@ where
 	{
 		self.headers().get(key).map(|value| {
 			let value = value.to_str()?;
-			let value = json().from_str(value)?;
+			let value = tangram_util::json::from_str_strict(value)?;
 			Ok(value)
 		})
 	}
@@ -237,7 +226,7 @@ where
 		T: deser::de::DeserializeOwned,
 	{
 		let bytes = self.bytes().await?;
-		let json = json().from_slice(&bytes)?;
+		let json = tangram_util::json::from_slice_strict(&bytes)?;
 		Ok(json)
 	}
 
@@ -249,7 +238,7 @@ where
 		if bytes.is_empty() {
 			return Ok(T::default());
 		}
-		let json = json().from_slice(&bytes)?;
+		let json = tangram_util::json::from_slice_strict(&bytes)?;
 		Ok(json)
 	}
 

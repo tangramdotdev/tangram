@@ -1,6 +1,6 @@
 use {
 	deser::{
-		Error, Serialize,
+		Deserialize, Error, Serialize,
 		adapters::As,
 		de::{DeserializeDriver, DeserializeOwned},
 		ser::SerializeDriver,
@@ -8,6 +8,25 @@ use {
 	deser_serde::Serde,
 	serde_json::Value,
 };
+
+pub fn from_slice_strict<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> Result<T, Error> {
+	strict_config().from_slice(bytes)
+}
+
+pub fn from_str_strict<'de, T: Deserialize<'de>>(value: &'de str) -> Result<T, Error> {
+	strict_config().from_str(value)
+}
+
+#[must_use]
+pub fn strict_config() -> &'static deser_json::DeserializerConfig {
+	static CONFIG: std::sync::LazyLock<deser_json::DeserializerConfig> =
+		std::sync::LazyLock::new(|| {
+			deser_json::DeserializerConfig::builder()
+				.context(deser::Context::with(deser::de::UnknownFields::Error))
+				.build()
+		});
+	&CONFIG
+}
 
 pub fn to_vec<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {
 	let mut bytes = Vec::new();

@@ -75,8 +75,7 @@ impl Data {
 	}
 
 	pub fn serialize_json(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		deser_json::to_writer(&mut bytes, self)
+		let bytes = tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 		Ok(bytes.into())
 	}

@@ -67,7 +67,7 @@ impl<B> Body<B> {
 	where
 		T: deser::Serialize,
 	{
-		let bytes = deser_json::to_string(arg)?.into_bytes();
+		let bytes = tangram_util::json::to_vec(arg)?;
 		Self::with_bytes(body, &bytes)
 	}
 

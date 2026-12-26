@@ -96,7 +96,7 @@ impl Boxed {
 	}
 
 	pub fn with_json<T: deser::Serialize + ?Sized>(value: &T) -> Result<Self, deser::Error> {
-		let body = deser_json::to_string(value)?;
+		let body = tangram_util::json::to_vec(value)?;
 		Ok(Self::with_bytes(body))
 	}
 

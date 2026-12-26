@@ -2560,10 +2560,7 @@ impl Config {
 
 	fn deserialize(config: &str, format: Format) -> tg::Result<Self> {
 		let config: Self = match format {
-			Format::Json => deser_json::DeserializerConfig::builder()
-				.context(deser::Context::with(deser::de::UnknownFields::Error))
-				.build()
-				.from_str(config)
+			Format::Json => tangram_util::json::from_str_strict(config)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the config as JSON"))?,
 			Format::Toml => deser_toml::DeserializerConfig::builder()
 				.context(deser::Context::with(deser::de::UnknownFields::Error))
@@ -2649,10 +2646,7 @@ impl Config {
 
 	fn serialize(&self, format: Format) -> tg::Result<String> {
 		let config = match format {
-			Format::Json => deser_json::SerializerConfig::builder()
-				.pretty(deser_json::Indent::Spaces(2))
-				.build()
-				.to_string(self)
+			Format::Json => tangram_util::json::to_string_pretty(self)
 				.map_err(|error| tg::error!(!error, "failed to serialize the config as JSON"))?,
 			Format::Toml => deser_toml::to_string(self)
 				.map_err(|error| tg::error!(!error, "failed to serialize the config as TOML"))?,

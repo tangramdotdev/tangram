@@ -80,8 +80,7 @@ impl Arg {
 				tangram_serialize::from_slice_with_context(&bytes[1..], context)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))
 			},
-			b'{' => tangram_http::request::json()
-				.from_slice(bytes)
+			b'{' => tangram_util::json::from_slice_strict(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}

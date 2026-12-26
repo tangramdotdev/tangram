@@ -316,8 +316,7 @@ impl Component {
 			.as_ref()
 			.map(|content_type| (content_type.type_(), content_type.subtype()))
 		{
-			Some((mime::APPLICATION, mime::JSON)) => tangram_http::request::json()
-				.from_slice(&bytes)
+			Some((mime::APPLICATION, mime::JSON)) => tangram_util::json::from_slice_strict(&bytes)
 				.map_err(|error| {
 					tg::error!(argument, !error, "failed to deserialize the request")
 				})?,

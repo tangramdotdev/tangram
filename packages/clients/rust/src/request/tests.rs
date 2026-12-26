@@ -153,7 +153,7 @@ fn request_defaults_match_response_defaults() {
 }
 
 fn decode<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<T, deser::Error> {
-	tangram_http::request::json().from_str(&deser_json::to_string(value)?)
+	tangram_util::json::from_str_strict(&deser_json::to_string(value)?)
 }
 
 async fn decode_event<T: tg::frame::DecodeEvent>(event: tangram_http::sse::Event) -> tg::Result<T> {

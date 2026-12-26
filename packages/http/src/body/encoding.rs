@@ -38,7 +38,7 @@ impl Encoding {
 		T: deser::Serialize + tangram_serialize::Serialize,
 	{
 		let bytes = match self {
-			Self::Json => deser_json::to_string(value)?.into_bytes(),
+			Self::Json => tangram_util::json::to_vec(value)?,
 			Self::Tangram => tangram_serialize::to_vec(value)?,
 		};
 		Ok(bytes)
