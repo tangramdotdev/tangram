@@ -17,6 +17,7 @@ mod ancestors;
 mod batch;
 mod cache;
 mod delegation;
+mod principals;
 mod proofs;
 mod store;
 #[cfg(test)]
@@ -338,6 +339,16 @@ impl Component {
 		}
 
 		// Search for the missing permissions using the initial limits.
+		let named = &session
+			.server
+			.config
+			.verification
+			.permissions
+			.searches
+			.named;
+		lookup
+			.verify_principals(items, positions, subject, &named.initial)
+			.await?;
 		let config = verification_search_config(&lookup.searches.initial);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, positions, subject);
@@ -360,6 +371,16 @@ impl Component {
 		if positions.is_empty() {
 			return Ok(());
 		}
+		let named = &session
+			.server
+			.config
+			.verification
+			.permissions
+			.searches
+			.named;
+		lookup
+			.verify_principals(items, &positions, subject, &named.final_)
+			.await?;
 		let config = verification_search_config(&lookup.searches.final_);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
@@ -417,8 +438,7 @@ impl Component {
 				expires_at: output.expires_at,
 				permissions: output.permissions,
 			};
-			item.indexed.insert(item.requested, output);
-			item.proofs.insert(item.requested, output);
+			item.insert_indexed(output);
 		}
 	}
 
@@ -901,6 +921,10 @@ impl Item {
 			expires_at,
 			permissions: output,
 		};
+		self.insert_indexed(output);
+	}
+
+	fn insert_indexed(&mut self, output: Authorization) {
 		self.indexed.insert(self.requested, output);
 		self.proofs.insert(self.requested, output);
 	}

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A sandbox owner can be provided as a specifier, and write on that owner grants sandbox access.
 
-let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

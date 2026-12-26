@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Revoking a member's write grant does not remove their access while their membership remains, because membership is evaluated dynamically.
 
-let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

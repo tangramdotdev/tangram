@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Read on a group lets a principal read the group's processes but not control them, and write on the group lets a principal control them.
 
-let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
