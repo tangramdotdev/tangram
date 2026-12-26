@@ -1303,10 +1303,12 @@ impl Provider {
 		&self,
 		artifact: &ArtifactState,
 	) -> std::io::Result<Option<i64>> {
-		// Authorize an artifact that points into a graph through the graph.
+		// Authorize an artifact that points into a graph through the graph, and release the artifact's other paths.
 		if let Some(graph) = artifact.graph()
 			&& let Ok(expires_at) = self.authorize_inner(&artifact.authority, &graph).await
 		{
+			artifact.authority.clear_previous(&artifact.authority.id);
+
 			return Ok(expires_at);
 		}
 
@@ -1463,10 +1465,12 @@ impl Provider {
 	}
 
 	fn authorize_artifact_sync(&self, artifact: &ArtifactState) -> std::io::Result<Option<i64>> {
-		// Authorize an artifact that points into a graph through the graph.
+		// Authorize an artifact that points into a graph through the graph, and release the artifact's other paths.
 		if let Some(graph) = artifact.graph()
 			&& let Ok(expires_at) = self.authorize_sync(&artifact.authority, &graph)
 		{
+			artifact.authority.clear_previous(&artifact.authority.id);
+
 			return Ok(expires_at);
 		}
 
