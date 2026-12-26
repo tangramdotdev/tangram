@@ -11,21 +11,21 @@ use {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Command {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub args: Vec<Value>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub cwd: Option<PathBuf>,
 
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "BTreeMap::is_empty")]
 	pub env: BTreeMap<String, Value>,
 
@@ -35,53 +35,24 @@ pub struct Command {
 	#[tangram_serialize(id = 4)]
 	pub host: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub stdin: Option<tg::blob::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub user: Option<String>,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Command", deny_unknown_fields)]
-pub(crate) struct CommandArg {
-	#[serde_as(deserialize_as = "Vec<crate::command::data::ValueArg>")]
-	#[serde(default)]
-	args: Vec<Value>,
-
-	#[serde(default)]
-	cwd: Option<PathBuf>,
-
-	#[serde_as(deserialize_as = "BTreeMap<_, crate::command::data::ValueArg>")]
-	#[serde(default)]
-	env: BTreeMap<String, Value>,
-
-	#[serde_as(deserialize_as = "crate::command::data::ExecutableArg")]
-	executable: Executable,
-
-	host: String,
-
-	#[serde(default)]
-	stdin: Option<tg::blob::Id>,
-
-	#[serde(default)]
-	user: Option<String>,
-}
-
-crate::request::deserialize_as!(CommandArg, Command);
-
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Value {
 	#[tangram_serialize(id = 0)]
 	String(tg::value::Data),
@@ -90,51 +61,23 @@ pub enum Value {
 	Value(tg::value::Data),
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Value",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum ValueArg {
-	String(#[serde_as(deserialize_as = "crate::value::data::DataArg")] tg::value::Data),
-	Value(#[serde_as(deserialize_as = "crate::value::data::DataArg")] tg::value::Data),
-}
-
-crate::request::deserialize_as!(ValueArg, Value);
-
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Executable {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub artifact: Option<tg::artifact::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Executable", deny_unknown_fields)]
-pub(crate) struct ExecutableArg {
-	#[serde(default)]
-	artifact: Option<tg::artifact::Id>,
-
-	#[serde(default)]
-	path: Option<PathBuf>,
-}
-
-crate::request::deserialize_as!(ExecutableArg, Executable);
 
 impl Command {
 	pub fn serialize(&self) -> tg::Result<Bytes> {
@@ -146,8 +89,7 @@ impl Command {
 	}
 
 	pub fn serialize_json(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		serde_json::to_writer(&mut bytes, self)
+		let bytes = tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 		Ok(bytes.into())
 	}
@@ -162,7 +104,7 @@ impl Command {
 		match format {
 			0 => tangram_serialize::from_slice(&bytes[1..])
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => deser_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}

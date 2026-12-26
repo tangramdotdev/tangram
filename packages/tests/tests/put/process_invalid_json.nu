@@ -9,6 +9,6 @@ failure $output
 snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to deserialize the data
-	-> expected ident at line 1 column 2
+	-> Syntax: unexpected character at line 1 column 3
 
 '

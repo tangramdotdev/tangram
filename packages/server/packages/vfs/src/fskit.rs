@@ -22,15 +22,15 @@ struct Mount {
 	proxy: Option<Task<()>>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct Request {
-	#[serde(rename = "cache", skip_serializing_if = "Option::is_none")]
+	#[deser(rename = "cache", skip_serializing_if = Option::is_none)]
 	cache: Option<Cache>,
 
-	#[serde(rename = "data_directory")]
+	#[deser(rename = "data_directory")]
 	data_directory: PathBuf,
 
-	#[serde(rename = "mount_path")]
+	#[deser(rename = "mount_path")]
 	mount_path: PathBuf,
 
 	principal: String,
@@ -39,30 +39,30 @@ struct Request {
 
 	token: String,
 
-	#[serde(rename = "type")]
+	#[deser(rename = "type")]
 	type_: &'static str,
 }
 
 /// The local cache the fast path opens.
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct Cache {
 	kind: &'static str,
 
-	#[serde(rename = "map_size")]
+	#[deser(rename = "map_size")]
 	map_size: u64,
 
 	path: PathBuf,
 
 	/// The prefix the server opened the lock semaphores with, forwarded to the file system extension so the sandboxed reader shares the writer's lock.
-	#[serde(rename = "posix_sem_prefix", skip_serializing_if = "Option::is_none")]
+	#[deser(rename = "posix_sem_prefix", skip_serializing_if = Option::is_none)]
 	posix_sem_prefix: Option<String>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(deser::Deserialize)]
 struct Response {
 	message: Option<String>,
 
-	#[serde(rename = "type")]
+	#[deser(rename = "type")]
 	type_: String,
 }
 
@@ -191,7 +191,7 @@ impl Mount {
 			token,
 			type_: "mount_vfs",
 		};
-		let mut request = serde_json::to_vec(&request)
+		let mut request = tangram_util::json::to_vec(&request)
 			.map_err(|error| tg::error!(!error, "failed to encode the fskit request"))?;
 		request.push(b'\n');
 
@@ -216,7 +216,7 @@ impl Mount {
 			.read_line(&mut response)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read the fskit response"))?;
-		let response = serde_json::from_str::<Response>(&response)
+		let response = deser_json::from_str::<Response>(&response)
 			.map_err(|error| tg::error!(!error, "failed to decode the fskit response"))?;
 		if response.type_ != "ok" {
 			let message = response

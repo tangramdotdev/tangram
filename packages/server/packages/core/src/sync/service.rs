@@ -4,8 +4,8 @@ use tangram_client::prelude::*;
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -16,15 +16,15 @@ pub struct VerifyArg {
 	#[tangram_serialize(id = 1)]
 	pub permissions: tg::authorization::permission::Set,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub principal: Option<tg::Principal>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub root: Option<tg::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub root_permissions: Option<tg::authorization::permission::Set>,
 
@@ -36,17 +36,17 @@ pub struct VerifyArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Response {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub output: Option<Output>,
 }
@@ -54,12 +54,12 @@ pub struct Response {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Output {
 	#[tangram_serialize(id = 0)]
 	Object(ObjectOutput),
@@ -71,8 +71,8 @@ pub enum Output {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -90,8 +90,8 @@ pub struct ObjectOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -236,9 +236,9 @@ mod tests {
 			storage: tg::object::storage::Set::NODE,
 		};
 		let output = Output::Object(output);
-		let json = serde_json::to_vec(&output).unwrap();
+		let json = tangram_util::json::to_vec(&output).unwrap();
 		let bytes = tangram_serialize::to_vec(&output).unwrap();
-		let from_json: Output = serde_json::from_slice(&json).unwrap();
+		let from_json: Output = deser_json::from_slice(&json).unwrap();
 		let from_bytes: Output = tangram_serialize::from_slice(&bytes).unwrap();
 		assert_eq!(from_json.entries(), output.entries());
 		assert_eq!(from_bytes.entries(), output.entries());

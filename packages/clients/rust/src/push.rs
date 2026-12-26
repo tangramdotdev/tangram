@@ -3,65 +3,64 @@ use {
 	futures::{Stream, TryStreamExt as _, future},
 	std::ops::AddAssign,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	pub ancestors: tg::node::AncestorsPull,
 
 	/// The destination location. An absent destination selects the default remote.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub destination: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub eager: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub force: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub group_children: bool,
 
 	pub nodes: Vec<tg::node::Arg>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub organization_children: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_children: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_command_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_error_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_log_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_output_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub public: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub sandbox_processes: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	/// The source location. An absent source selects the default remote.
 	pub source: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub tag_targets: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub user_children: bool,
 }
 
@@ -69,8 +68,8 @@ pub struct Arg {
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -79,9 +78,9 @@ pub struct Header {
 	pub nodes: Vec<tg::Id>,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Output {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub nodes: Vec<tg::Id>,
 
 	pub skipped: Amounts,
@@ -89,7 +88,7 @@ pub struct Output {
 	pub transferred: Amounts,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Amounts {
 	pub bytes: u64,
 	pub groups: u64,

@@ -3,12 +3,12 @@ use {crate::prelude::*, bytes::Bytes, std::collections::BTreeSet};
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(untagged)]
+#[deser(untagged)]
 pub enum Directory {
 	#[tangram_serialize(id = 0)]
 	Pointer(tg::graph::data::Pointer),
@@ -16,16 +16,6 @@ pub enum Directory {
 	#[tangram_serialize(id = 1)]
 	Node(Node),
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Directory", untagged)]
-pub(crate) enum DirectoryArg {
-	Pointer(tg::graph::data::Pointer),
-	Node(#[serde_as(deserialize_as = "crate::graph::data::DirectoryArg")] Node),
-}
-
-crate::request::deserialize_as!(DirectoryArg, Directory);
 
 pub type Node = tg::graph::data::Directory;
 
@@ -44,8 +34,7 @@ impl Directory {
 	}
 
 	pub fn serialize_json(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		serde_json::to_writer(&mut bytes, self)
+		let bytes = tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 		Ok(bytes.into())
 	}
@@ -60,7 +49,7 @@ impl Directory {
 		match format {
 			0 => tangram_serialize::from_slice(&bytes[1..])
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => deser_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}

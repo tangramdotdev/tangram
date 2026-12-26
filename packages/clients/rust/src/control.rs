@@ -14,24 +14,24 @@ pub enum Event<T> {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Response<T, R> {
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 0)]
 	pub error: Option<tg::error::Data>,
 
 	#[tangram_serialize(id = 1)]
 	pub id: String,
 
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 2)]
 	pub output: Option<T>,
 
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 3)]
 	pub retry: Option<R>,
 }
@@ -43,12 +43,12 @@ pub struct Response<T, R> {
 	Debug,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum Retry {
 	/// The responder does not hold the item, so the request did nothing.
 	#[tangram_serialize(id = 0)]

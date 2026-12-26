@@ -43,32 +43,44 @@ pub enum Format {
 	Yaml,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Raw {
-	#[serde(default)]
-	args: Vec<serde_json::Value>,
+	#[deser(default)]
+	args: Vec<RawValue>,
 
-	#[serde(default)]
+	#[deser(default)]
 	dependencies: BTreeMap<String, RawDependency>,
 
-	#[serde(default)]
-	metadata: Option<BTreeMap<String, serde_json::Value>>,
+	#[deser(default)]
+	metadata: Option<BTreeMap<String, RawValue>>,
 
 	runtime: RawDependency,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
+#[derive(deser::Deserialize)]
+#[deser(untagged)]
+enum RawValue {
+	Array(Vec<RawValue>),
+	Bool(bool),
+	Map(BTreeMap<String, RawValue>),
+	Null,
+	Number(f64),
+	// Keep the original atom to distinguish strings from TOML datetimes.
+	String(deser::de::Recording),
+}
+
+#[derive(deser::Deserialize)]
+#[deser(untagged)]
 enum RawDependency {
 	Map(RawDependencyMap),
 	String(String),
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct RawDependencyMap {
-	#[serde(default)]
+	#[deser(default)]
 	attributes: BTreeMap<String, String>,
 
 	specifier: String,
@@ -96,49 +108,27 @@ impl Config {
 		format: Format,
 	) -> std::result::Result<Self, (tg::Error, Option<tg::Range>)> {
 		// Parse and validate the config.
-		let raw = match format {
-			Format::Json => serde_json::from_str::<Raw>(text).map_err(|error| {
-				let position = tg::Position {
-					character: u32::try_from(error.column().saturating_sub(1)).unwrap_or(0),
-					line: u32::try_from(error.line().saturating_sub(1)).unwrap_or(0),
-				};
-				let range = tg::Range {
-					end: position,
-					start: position,
-				};
-				(error.to_string(), Some(range))
-			}),
-			Format::Toml => toml::from_str::<Raw>(text).map_err(|error| {
-				let range = error.span().and_then(|span| {
-					tg::Range::try_from_byte_range_in_string(
-						text,
-						span,
-						tg::position::Encoding::Utf8,
-					)
-				});
-				(error.message().to_owned(), range)
-			}),
-			Format::Yaml => serde_yaml::from_str::<Raw>(text).map_err(|error| {
-				let range = error.location().map(|location| {
-					let position = tg::Position {
-						character: u32::try_from(location.column().saturating_sub(1)).unwrap_or(0),
-						line: u32::try_from(location.line().saturating_sub(1)).unwrap_or(0),
-					};
-					tg::Range {
-						end: position,
-						start: position,
-					}
-				});
-				(error.to_string(), range)
-			}),
+		let raw: Raw = match format {
+			Format::Json => deser_json::from_str(text),
+			Format::Toml => deser_toml::from_str(text),
+			Format::Yaml => deser_yaml::from_str(text),
 		}
-		.map_err(|(message, range)| (tg::error!(argument, %message, "invalid config"), range))?;
+		.map_err(|error| {
+			let range = error.offset().and_then(|offset| {
+				tg::Range::try_from_byte_range_in_string(
+					text,
+					offset..offset,
+					tg::position::Encoding::Utf8,
+				)
+			});
+			(tg::error!(argument, !error, "invalid config"), range)
+		})?;
 
 		// Convert the config.
 		let args = raw
 			.args
 			.into_iter()
-			.map(value_from_json)
+			.map(tg::Value::try_from)
 			.collect::<tg::Result<_>>()
 			.map_err(|error| (error, None))?;
 		let dependencies = raw
@@ -151,7 +141,7 @@ impl Config {
 			.map(|metadata| {
 				metadata
 					.into_iter()
-					.map(|(key, value)| Ok((key, value_from_json(value)?)))
+					.map(|(key, value)| Ok((key, tg::Value::try_from(value)?)))
 					.collect::<tg::Result<_>>()
 			})
 			.transpose()
@@ -234,35 +224,33 @@ impl From<RawDependency> for Dependency {
 	}
 }
 
-/// Convert a generic value to a Tangram value, rejecting a TOML datetime, which is not a Tangram value.
-fn value_from_json(value: serde_json::Value) -> tg::Result<tg::Value> {
-	let value = match value {
-		serde_json::Value::Null => tg::Value::Null,
-		serde_json::Value::Bool(value) => tg::Value::Bool(value),
-		serde_json::Value::Number(value) => {
-			let value = value
-				.as_f64()
-				.ok_or_else(|| tg::error!(argument, %value, "the number is not a value"))?;
-			tg::Value::Number(value)
-		},
-		serde_json::Value::String(value) => tg::Value::String(value),
-		serde_json::Value::Array(values) => {
-			let values = values
-				.into_iter()
-				.map(value_from_json)
-				.collect::<tg::Result<_>>()?;
-			tg::Value::Array(values)
-		},
-		serde_json::Value::Object(map) => {
-			if map.contains_key("$__toml_private_datetime") {
-				return Err(tg::error!(argument, "a datetime is not a value"));
-			}
-			let map = map
-				.into_iter()
-				.map(|(key, value)| Ok((key, value_from_json(value)?)))
-				.collect::<tg::Result<_>>()?;
-			tg::Value::Map(map)
-		},
-	};
-	Ok(value)
+impl TryFrom<RawValue> for tg::Value {
+	type Error = tg::Error;
+
+	fn try_from(value: RawValue) -> tg::Result<Self> {
+		let value = match value {
+			RawValue::Array(values) => Self::Array(
+				values
+					.into_iter()
+					.map(Self::try_from)
+					.collect::<tg::Result<_>>()?,
+			),
+			RawValue::Bool(value) => Self::Bool(value),
+			RawValue::Map(values) => Self::Map(
+				values
+					.into_iter()
+					.map(|(key, value)| Ok((key, Self::try_from(value)?)))
+					.collect::<tg::Result<_>>()?,
+			),
+			RawValue::Null => Self::Null,
+			RawValue::Number(value) => Self::Number(value),
+			RawValue::String(value) => {
+				let value = value
+					.as_str()
+					.ok_or_else(|| tg::error!(argument, "expected a string"))?;
+				Self::String(value.to_owned())
+			},
+		};
+		Ok(value)
+	}
 }

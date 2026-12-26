@@ -111,8 +111,8 @@ impl Component {
 		{
 			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
 				let content_type = mime::APPLICATION_JSON;
-				let body = serde_json::to_vec(&output).unwrap();
-				(Some(content_type), BoxBody::with_bytes(body))
+				let body = BoxBody::with_json(&output).unwrap();
+				(Some(content_type), body)
 			},
 			Some((type_, subtype)) => {
 				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));

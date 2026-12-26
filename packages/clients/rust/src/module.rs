@@ -44,11 +44,12 @@ pub const LOCKFILE_FILE_NAME: &str = "tangram.lock";
 	PartialEq,
 	PartialOrd,
 	derive_more::Display,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 pub enum Kind {
 	#[tangram_serialize(id = 4)]

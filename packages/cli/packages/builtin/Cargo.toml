@@ -32,7 +32,6 @@ libc = { workspace = true }
 liblzma = { workspace = true }
 num = { workspace = true }
 reqwest = { workspace = true }
-serde_json = { workspace = true }
 tangram_cli_builtin_config = { workspace = true }
 tangram_cli_builtin_javascript = { workspace = true, optional = true }
 tangram_cli_builtin_python = { workspace = true, optional = true }

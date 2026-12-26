@@ -8,19 +8,21 @@ async fn request_arg_preserves_location_and_pagination() {
 	});
 	for length in [1, tangram_http::body::arg::THRESHOLD] {
 		let cursor = "x".repeat(length);
-		let value = serde_json::json!({
-			"cached": true,
-			"groups": false,
-			"limit": 7,
-			"location": location,
-			"organizations": false,
-			"cursor": cursor,
-			"recursive": true,
-			"reverse": true,
-			"tags": false,
-			"time_to_live": "infinite",
-			"users": false,
-		});
+		let value = tg::list::Arg {
+			cached: true,
+			cursor: Some(cursor.clone()),
+			groups: false,
+			limit: Some(7),
+			location: Some(location.clone().into()),
+			node: None,
+			organizations: false,
+			recursive: true,
+			reverse: true,
+			secrets: true,
+			tags: false,
+			time_to_live: tg::remote::cache::TimeToLive::Infinite,
+			users: false,
+		};
 		let mut request = http::Request::builder()
 			.uri("/list/node")
 			.arg(&value, BoxBody::empty())

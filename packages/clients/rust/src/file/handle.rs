@@ -537,21 +537,22 @@ impl File {
 			.await
 	}
 
-	pub async fn read(&self) -> tg::Result<impl AsyncBufRead + Send> {
+	pub async fn read(&self, options: tg::read::Options) -> tg::Result<impl AsyncBufRead + Send> {
 		let instance = tg::instance()?;
-		self.read_with_instance(instance).await
+		self.read_with_instance(instance, options).await
 	}
 
 	pub async fn read_with_instance<I>(
 		&self,
 		instance: &I,
+		options: tg::read::Options,
 	) -> tg::Result<impl AsyncBufRead + Send + use<I>>
 	where
 		I: tg::Instance,
 	{
 		self.contents_with_instance(instance)
 			.await?
-			.read_with_instance(instance)
+			.read_with_instance(instance, options)
 			.await
 	}
 

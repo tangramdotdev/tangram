@@ -9,13 +9,13 @@ use crate::prelude::*;
 	PartialOrd,
 	derive_more::Debug,
 	derive_more::Display,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[debug(r#"tg::indexer::Id(\"{_0}\")"#)]
-#[serde(into = "tg::Id", try_from = "tg::Id")]
+#[deser(as = deser::adapters::TryFromInto<tg::Id>)]
 #[tangram_serialize(into = "tg::Id", try_from = "tg::Id")]
 pub struct Id(tg::Id);
 

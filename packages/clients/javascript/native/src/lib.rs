@@ -44,7 +44,7 @@ fn to_napi_error(error: &tg::Error) -> napi::Error {
 }
 
 fn graph_leaf_counts_inner(input: &str) -> tg::Result<Vec<u32>> {
-	let leaf = serde_json::from_str::<tg::graph::data::Leaf>(input)
+	let leaf = deser_json::from_str::<tg::graph::data::Leaf>(input)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the graph leaf"))?;
 	let counts = tg::graph::data::Leaf::counts(&leaf.nodes)
 		.into_iter()
@@ -55,7 +55,7 @@ fn graph_leaf_counts_inner(input: &str) -> tg::Result<Vec<u32>> {
 }
 
 fn object_id_inner(input: &str) -> tg::Result<String> {
-	let data = serde_json::from_str::<tg::object::Data>(input)
+	let data = deser_json::from_str::<tg::object::Data>(input)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the object data"))?;
 	let bytes = data
 		.serialize()
@@ -70,14 +70,14 @@ fn parse_value_inner(input: &str) -> tg::Result<String> {
 	let value = input
 		.parse::<tg::Value>()
 		.map_err(|error| tg::error!(!error, "failed to parse the value"))?;
-	let output = serde_json::to_string(&value.to_data())
+	let output = deser_json::to_string(&value.to_data())
 		.map_err(|error| tg::error!(!error, "failed to serialize the value data"))?;
 
 	Ok(output)
 }
 
 fn stringify_value_inner(input: &str) -> tg::Result<String> {
-	let data = serde_json::from_str::<tg::value::Data>(input)
+	let data = deser_json::from_str::<tg::value::Data>(input)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the value data"))?;
 	let value = tg::Value::try_from_data(data)
 		.map_err(|error| tg::error!(!error, "failed to convert the value"))?;

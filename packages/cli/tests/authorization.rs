@@ -11,7 +11,7 @@ use {
 #[tokio::test]
 async fn only_a_region_can_forward_tag_permissions() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "users": { "providers": { "insecure": true } } },
 		"regions": { "secret": "region" },
 	}));
@@ -186,9 +186,10 @@ async fn put(server: &Server, value: &str) -> tg::Result<tg::object::Id> {
 
 async fn start() -> tg::Result<Server> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 		"sync": { "service": { "request_ack_timeout": 0.2, "retry": { "max_retries": 1 } } },
+		"verification": { "permissions": { "searches": { "unnamed": true } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	Ok(server)

@@ -24,6 +24,12 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
+deser-json = { workspace = true }
+deser-serde = { workspace = true }
+deser-toml = { workspace = true }
+deser-value = { workspace = true }
+deser-yaml = { workspace = true }
 anstream = { workspace = true }
 usage-rs = { workspace = true }
 console = { workspace = true }
@@ -36,17 +42,12 @@ opentelemetry = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-indexmap = { workspace = true, features = ["serde"] }
+indexmap = { workspace = true }
 jiff = { workspace = true }
 libc = { workspace = true }
-maml = { workspace = true }
 miette = { workspace = true }
 num = { workspace = true }
 owo-colors = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-serde_yaml = { workspace = true }
-serde_with = { workspace = true }
 syntect = { workspace = true }
 tangram_billing_stripe = { workspace = true }
 tangram_client = { workspace = true }
@@ -57,7 +58,6 @@ tangram_sandbox = { workspace = true }
 tangram_uri = { workspace = true }
 tangram_util = { workspace = true }
 tokio = { workspace = true }
-toml = { workspace = true }
 tracing = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }

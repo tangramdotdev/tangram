@@ -1,41 +1,38 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
 pub const AVAILABILITY_HEADER: &str = "x-tg-process-availability";
 pub const METADATA_HEADER: &str = "x-tg-process-metadata";
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub availability: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub availability: Option<tg::process::Availability>,
 
 	pub data: tg::process::Data,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub metadata: Option<tg::process::Metadata>,
 
 	pub permissions: tg::authorization::permission::process::Set,

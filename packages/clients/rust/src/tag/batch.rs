@@ -1,34 +1,29 @@
 use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub force: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub parents: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub public: bool,
 
 	pub tags: Vec<Item>,
 }
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Item {
 	pub specifier: tg::Specifier,
-
-	#[serde_as(deserialize_as = "tg::node::Arg<crate::tag::data::TargetArg>")]
 	pub target: tg::node::Arg<tg::tag::data::Target>,
 }
 

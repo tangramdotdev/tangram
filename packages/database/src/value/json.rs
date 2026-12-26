@@ -3,68 +3,55 @@ use crate::{
 	value::{Deserialize, DeserializeAs, Serialize},
 };
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(as = deser::adapters::TryFromIntoRef<String>)]
 pub struct Json<T>(pub T);
 
-impl<T> serde::Serialize for Json<T>
-where
-	T: serde::Serialize,
-{
-	fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-	where
-		S: serde::Serializer,
-	{
-		let json = serde_json::to_string(&self.0).map_err(serde::ser::Error::custom)?;
-		serializer.serialize_str(&json)
+impl<T: deser::Serialize> TryFrom<&Json<T>> for String {
+	type Error = deser::Error;
+	fn try_from(value: &Json<T>) -> Result<Self, Self::Error> {
+		deser_json::to_string(&value.0)
 	}
 }
 
-impl<'de, T> serde::Deserialize<'de> for Json<T>
-where
-	T: serde::de::DeserializeOwned,
-{
-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-	where
-		D: serde::Deserializer<'de>,
-	{
-		let json = <String as serde::Deserialize>::deserialize(deserializer)?;
-		let value = serde_json::from_str(&json).map_err(serde::de::Error::custom)?;
-		Ok(Self(value))
+impl<T: deser::de::DeserializeOwned> TryFrom<String> for Json<T> {
+	type Error = deser::Error;
+	fn try_from(value: String) -> Result<Self, Self::Error> {
+		deser_json::from_str(&value).map(Self)
 	}
 }
 
 impl<T> Serialize for Json<T>
 where
-	T: serde::Serialize,
+	T: deser::Serialize,
 {
 	fn serialize(&self) -> Result<Value, Box<dyn std::error::Error + Send + Sync + 'static>> {
-		let json = serde_json::to_string(&self.0)?;
+		let json = String::try_from(self)?;
 		Ok(Value::Text(json))
 	}
 }
 
 impl<T> Deserialize for Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	fn deserialize(
 		value: Value,
 	) -> Result<Self, Box<dyn std::error::Error + Send + Sync + 'static>> {
 		let json = value.try_unwrap_text()?;
-		let value = serde_json::from_str(&json)?;
-		Ok(Self(value))
+		let value = Self::try_from(json)?;
+		Ok(value)
 	}
 }
 
 impl<T> DeserializeAs<T> for Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	fn deserialize_as(
 		value: Value,
 	) -> Result<T, Box<dyn std::error::Error + Send + Sync + 'static>> {
-		let json = value.try_unwrap_text()?;
-		let value = serde_json::from_str(&json)?;
-		Ok(value)
+		let value = Self::deserialize(value)?;
+		Ok(value.0)
 	}
 }

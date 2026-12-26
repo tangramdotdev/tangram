@@ -30,9 +30,10 @@ const SEGMENT_ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::CONTR
 	PartialEq,
 	PartialOrd,
 	derive_more::IsVariant,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {
 	Id(tg::watch::Id),
 	Path(PathBuf),

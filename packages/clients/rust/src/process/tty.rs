@@ -3,11 +3,11 @@ use crate::prelude::*;
 pub mod size;
 
 #[derive(
-	Copy,
 	Clone,
+	Copy,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -16,22 +16,12 @@ pub struct Tty {
 	pub size: tg::process::tty::Size,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Tty", deny_unknown_fields)]
-pub(crate) struct TtyArg {
-	#[serde_as(deserialize_as = "crate::process::tty::SizeArg")]
-	size: tg::process::tty::Size,
-}
-
-crate::request::deserialize_as!(TtyArg, Tty);
-
 #[derive(
-	Copy,
 	Clone,
+	Copy,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -42,15 +32,6 @@ pub struct Size {
 	#[tangram_serialize(id = 1)]
 	pub cols: u16,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Size", deny_unknown_fields)]
-pub(crate) struct SizeArg {
-	rows: u16,
-	cols: u16,
-}
-
-crate::request::deserialize_as!(SizeArg, Size);
 
 impl std::fmt::Display for Size {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

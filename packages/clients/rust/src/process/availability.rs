@@ -2,13 +2,12 @@ use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 }
 
@@ -18,90 +17,57 @@ pub struct Arg {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Availability {
 	/// Whether this node's command's subtree is available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub node_command_objects: bool,
 
 	/// Whether this node's error's subtree is available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "is_false")]
 	pub node_error_objects: bool,
 
 	/// Whether this node's log's subtree is available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 	pub node_log_objects: bool,
 
 	/// Whether this node's outputs' subtrees are available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_false")]
 	pub node_output_objects: bool,
 
 	/// Whether this node's subtree is available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_false")]
 	pub subtree: bool,
 
 	/// Whether this node's subtree's commands' subtrees are available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_false")]
 	pub subtree_command_objects: bool,
 
 	/// Whether this node's subtree's errors' subtrees are available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "is_false")]
 	pub subtree_error_objects: bool,
 
 	/// Whether this node's subtree's logs' subtrees are available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "is_false")]
 	pub subtree_log_objects: bool,
 
 	/// Whether this node's subtree's outputs' subtrees are available.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub subtree_output_objects: bool,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Availability", deny_unknown_fields)]
-pub(crate) struct AvailabilityArg {
-	#[serde(default)]
-	node_command_objects: bool,
-
-	#[serde(default)]
-	node_error_objects: bool,
-
-	#[serde(default)]
-	node_log_objects: bool,
-
-	#[serde(default)]
-	node_output_objects: bool,
-
-	#[serde(default)]
-	subtree: bool,
-
-	#[serde(default)]
-	subtree_command_objects: bool,
-
-	#[serde(default)]
-	subtree_error_objects: bool,
-
-	#[serde(default)]
-	subtree_log_objects: bool,
-
-	#[serde(default)]
-	subtree_output_objects: bool,
-}
-
-crate::request::deserialize_as!(AvailabilityArg, Availability);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

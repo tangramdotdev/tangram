@@ -65,15 +65,15 @@ pub struct Inner {
 }
 
 /// The objects whose subtrees are known to be authorized, and the objects known to be authorized individually.
-#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[derive(Default, deser::Deserialize, deser::Serialize)]
 struct Authorizations {
 	expirations: HashMap<tg::object::Id, i64>,
 	nodes: HashMap<tg::object::Id, i64>,
 	pruned: usize,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-struct DirectorySnapshot<A = Arc<Authority>> {
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
+struct DirectorySnapshot<A: Send + Sync = Arc<Authority>> {
 	depth: u64,
 	entries: Option<Arc<[DirectorySnapshotEntry<A>]>>,
 	named: Option<NamedNodeInfo>,
@@ -83,7 +83,7 @@ struct DirectorySnapshot<A = Arc<Authority>> {
 	parent: u64,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct DirectorySnapshotEntry<A = Arc<Authority>> {
 	artifact: Option<ArtifactState<A>>,
 	kind: vfs::EntryKind,
@@ -96,13 +96,13 @@ struct Nodes {
 	state: Mutex<State>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct State<A = Arc<Authority>> {
 	next: u64,
 	nodes: BTreeMap<u64, Node<A>>,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct Node<A = Arc<Authority>> {
 	artifact: Option<ArtifactState<A>>,
 	attrs: Option<vfs::Attrs>,
@@ -124,10 +124,10 @@ struct NodeInfo {
 	parent: u64,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct ArtifactState<A = Arc<Authority>> {
 	authority: A,
-	#[serde(skip)]
+	#[deser(skip)]
 	data: Option<tg::artifact::data::Artifact>,
 	id: tg::artifact::Id,
 }
@@ -143,7 +143,7 @@ struct Authority {
 	proven: AtomicBool,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct NamedNodeInfo {
 	specifier: tg::Specifier,
 	suffix: Option<String>,
@@ -178,7 +178,7 @@ struct SnapshotLoad<'a> {
 	mutex: Arc<tokio::sync::Mutex<()>>,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct FileHandle<A = Arc<Authority>> {
 	authority: A,
 	blob: tg::blob::Id,
@@ -1926,14 +1926,17 @@ impl Provider {
 		self.authorize_inner(&file_handle.authority, &blob).await?;
 
 		// Create the stream.
+		let options = tg::read::Options {
+			length: Some(length),
+			position: Some(std::io::SeekFrom::Start(position)),
+			size: None,
+		};
 		let arg = tg::read::Arg {
 			blob: tg::node::Arg::new(
 				file_handle.blob.clone(),
 				file_handle.authority.ancestors(&blob),
 			),
-			length: Some(length),
-			position: Some(std::io::SeekFrom::Start(position)),
-			size: None,
+			options,
 		};
 		let stream = self
 			.session()

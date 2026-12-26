@@ -62,12 +62,12 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 
 	// Delay the index write past completion of the root.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 	}));
 	if matches!(scenario, Scenario::Search) {
-		config.merge(serde_json::json!({
+		config.merge(deser_value::value!({
 			"verification": { "permissions": { "searches": { "unnamed": { "final": false } } } },
 		}));
 	}
@@ -81,7 +81,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 
 	server.tg(root, ["index", "--database"]).await?;
 	let write = server
-		.watch_checkpoint(root, "index.write", serde_json::json!({}))
+		.watch_checkpoint(root, "index.write", deser_value::value!({}))
 		.await?;
 	let leaf = tg::blob::data::Leaf {
 		bytes: "contents".into(),
@@ -118,7 +118,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			.await?;
 		server.tg(root, ["index", "--database"]).await?;
 		let wait = server
-			.watch_checkpoint(root, "verification.index.wait", serde_json::json!({}))
+			.watch_checkpoint(root, "verification.index.wait", deser_value::value!({}))
 			.await?;
 		let output = tokio::time::timeout(Duration::from_secs(10), read)
 			.await
@@ -138,7 +138,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	let search = if matches!(scenario, Scenario::StalledSearch) {
 		let name = "verification.index";
 		let watch = server
-			.watch_checkpoint(root, name, serde_json::json!({"resource": id}))
+			.watch_checkpoint(
+				root,
+				name,
+				deser_value::value!({"resource": id.to_string()}),
+			)
 			.await?;
 		tokio::select! {
 			result = &mut read => panic!("the read finished before the transfer: {result:?}"),
@@ -155,11 +159,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			.watch_checkpoint(
 				root,
 				"sync.service.request",
-				serde_json::json!({"node": id}),
+				deser_value::value!({"node": id.to_string()}),
 			)
 			.await?;
 		let barrier = server
-			.watch_checkpoint(root, "indexer.wait.complete", serde_json::json!({}))
+			.watch_checkpoint(root, "indexer.wait.complete", deser_value::value!({}))
 			.await?;
 		tokio::select! {
 			result = &mut read => panic!("the read finished before the transfer: {result:?}"),
@@ -207,7 +211,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	// Rejoin the same sync with an empty graph and leave it open without sending another object.
 	if reconnect {
 		let stopped = server
-			.watch_checkpoint(root, "sync.service.stopped", serde_json::json!({}))
+			.watch_checkpoint(root, "sync.service.stopped", deser_value::value!({}))
 			.await?;
 		drop(sender);
 		drop(stream);
@@ -233,7 +237,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			};
 			let name = "verification.index.wait";
 			let wait = server
-				.watch_checkpoint(root, name, serde_json::json!({}))
+				.watch_checkpoint(root, name, deser_value::value!({}))
 				.await?;
 			loop {
 				if let Message::Get(GetMessage::Node(request)) = stream.next().await.unwrap()? {
@@ -285,7 +289,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 	if reconnect {
 		let name = "sync.service.ack";
 		let watch = server
-			.watch_checkpoint(root, name, serde_json::json!({ "node": id }))
+			.watch_checkpoint(root, name, deser_value::value!({ "node": id.to_string() }))
 			.await?;
 		if let Some(request) = delayed {
 			server
@@ -326,7 +330,7 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 #[tokio::test]
 async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 	}));
@@ -360,7 +364,7 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 	};
 	let name = "verification.index.wait";
 	let wait = server
-		.watch_checkpoint(root, name, serde_json::json!({}))
+		.watch_checkpoint(root, name, deser_value::value!({}))
 		.await?;
 	let missing = tg::sync::PutMissingMessage {
 		ancestors: Vec::new(),

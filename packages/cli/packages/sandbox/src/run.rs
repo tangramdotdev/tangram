@@ -884,16 +884,16 @@ fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandb
 }
 
 fn read_config(contents: &[u8]) -> tg::Result<tangram_sandbox::run::Arg> {
-	serde_json::from_slice(contents)
+	deser_json::from_slice(contents)
 		.map_err(|error| tg::error!(!error, "failed to parse the sandbox launch configuration"))
 }
 
 fn parse_platform(value: &str) -> tg::Result<tangram_sandbox::Platform> {
-	serde_json::from_value(serde_json::Value::String(value.to_owned()))
+	deser::de::deserialize_value(|driver| driver.emit(value))
 		.map_err(|error| tg::error!(!error, "invalid gvisor platform"))
 }
 
 fn parse_seccomp(value: &str) -> tg::Result<tangram_sandbox::SeccompPolicy> {
-	serde_json::from_value(serde_json::Value::String(value.to_owned()))
+	deser::de::deserialize_value(|driver| driver.emit(value))
 		.map_err(|error| tg::error!(!error, "invalid seccomp policy"))
 }

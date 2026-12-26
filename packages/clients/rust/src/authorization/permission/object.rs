@@ -9,11 +9,12 @@
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Permission {
@@ -32,12 +33,12 @@ pub enum Permission {
 	Eq,
 	Hash,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(from = "Vec<Permission>", into = "Vec<Permission>")]
+#[deser(as = deser::adapters::FromInto<Vec<Permission>>)]
 #[tangram_serialize(into = "Vec<Permission>", try_from = "Vec<Permission>")]
 pub struct Set(u8);
 

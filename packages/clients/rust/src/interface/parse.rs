@@ -85,15 +85,8 @@ pub fn parse_with_range(
 
 /// Parse an interface file in JSON.
 fn json(text: &str) -> Result<tg::Interface, Error> {
-	serde_json::from_str(text).map_err(|error| {
-		let line = error.line().saturating_sub(1);
-		let start = text
-			.split_inclusive('\n')
-			.take(line)
-			.map(str::len)
-			.sum::<usize>()
-			+ error.column().saturating_sub(1);
-		let start = start.min(text.len());
+	deser_json::from_str(text).map_err(|error| {
+		let start = error.offset().unwrap_or_default().min(text.len());
 		let message = error.to_string();
 		Error {
 			message,

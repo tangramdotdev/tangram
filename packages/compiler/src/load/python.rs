@@ -161,7 +161,7 @@ pub(super) fn type_(type_: &tg::interface::Type, names: &Names, view: View) -> S
 			tg::interface::Literal::Number(_) => "float".to_owned(),
 			tg::interface::Literal::String(value) => {
 				let literal = format!("{}_literal_{}", names.prefix, names.literals.borrow().len());
-				let value = serde_json::to_string(value).unwrap();
+				let value = deser_json::to_string(value).unwrap();
 				let statement = format!("type {literal} = {typing}.Literal[{value}]");
 				names.literals.borrow_mut().push(statement);
 				literal
@@ -301,7 +301,7 @@ fn typed_dict(
 	let fields = fields
 		.iter()
 		.map(|(name, field)| {
-			let name = serde_json::to_string(name).unwrap();
+			let name = deser_json::to_string(name).unwrap();
 			let type_ = self::type_(&field.type_, names, view);
 			let type_ = match view {
 				View::Input => format!("{typing}.ReadOnly[{type_}]"),
@@ -312,12 +312,12 @@ fn typed_dict(
 			} else {
 				type_
 			};
-			let type_ = serde_json::to_string(&type_).unwrap();
+			let type_ = deser_json::to_string(&type_).unwrap();
 			format!("{name}: {type_}")
 		})
 		.collect::<Vec<_>>()
 		.join(", ");
-	let quoted = serde_json::to_string(name).unwrap();
+	let quoted = deser_json::to_string(name).unwrap();
 	format!("{binding} = {typing}.TypedDict({quoted}, {{{fields}}}, closed=True)")
 }
 

@@ -596,7 +596,7 @@ fn fingerprint(nodes: &BTreeMap<Key, Node>, key: &Key) -> u64 {
 
 fn hash(interface: &tg::Interface) -> u64 {
 	let mut hasher = fnv::FnvHasher::default();
-	serde_json::to_string(&interface).unwrap().hash(&mut hasher);
+	deser_json::to_string(&interface).unwrap().hash(&mut hasher);
 	hasher.finish()
 }
 

@@ -6,7 +6,7 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	pub command: Command,
 
@@ -20,7 +20,7 @@ pub struct Arg {
 	pub url: Uri,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {}
 
 impl Client {

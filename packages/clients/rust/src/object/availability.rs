@@ -2,17 +2,16 @@ use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub ancestors: Vec<tg::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 }
 
@@ -22,25 +21,16 @@ pub struct Arg {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Availability {
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub subtree: bool,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Availability", deny_unknown_fields)]
-pub(crate) struct AvailabilityArg {
-	#[serde(default)]
-	subtree: bool,
-}
-
-crate::request::deserialize_as!(AvailabilityArg, Availability);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

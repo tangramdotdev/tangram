@@ -143,13 +143,13 @@ impl Component {
 				.boxed_body();
 			return Ok(response);
 		};
-		let body = serde_json::to_vec(&output).unwrap();
+		let body = BoxBody::with_json(&output).unwrap();
 		let response = http::Response::builder()
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
 			)
-			.body(BoxBody::with_bytes(body))
+			.body(body)
 			.unwrap()
 			.boxed_body();
 

@@ -132,7 +132,8 @@ impl Component {
 				}
 
 				// Serialize the lock.
-				let contents = serde_json::to_vec_pretty(&lock)
+				let contents = tangram_util::json::to_string_pretty(&lock)
+					.map(String::into_bytes)
 					.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 				// Write the lockfile.
@@ -165,7 +166,7 @@ impl Component {
 						}
 
 						// Serialize the lock.
-						let contents = serde_json::to_vec(&lock)
+						let contents = tangram_util::json::to_vec(&lock)
 							.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 						// Write the lockattr.
@@ -208,7 +209,8 @@ impl Component {
 						}
 
 						// Serialize the lock.
-						let contents = serde_json::to_vec_pretty(&lock)
+						let contents = tangram_util::json::to_string_pretty(&lock)
+							.map(String::into_bytes)
 							.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 						// Write the lockfile.

@@ -25,10 +25,11 @@ use {
 
 mod upgrade;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Detached {
 	accounting: Option<crate::usage::Checkpoint>,
 	cgroup: Option<PathBuf>,
+	#[deser(as = Option<deser_serde::Serde>)]
 	deadline: Option<SystemTime>,
 	files: usize,
 	pub index: u64,
@@ -36,14 +37,14 @@ pub struct Detached {
 	next_process_index: u64,
 	pid: u32,
 
-	#[serde(skip)]
+	#[deser(skip)]
 	reservation: Option<Arc<Mutex<Option<crate::network::veth::Reservation>>>>,
 
 	start_time: u64,
 	pub vfs: Option<Arc<str>>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 enum Network {
 	Pasta,
 	Veth {

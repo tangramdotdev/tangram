@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use deser::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct BaseMessage {
@@ -35,39 +35,40 @@ pub(super) struct EmptyResult {}
 pub(super) struct Request<P> {
 	pub(super) id: i32,
 	pub(super) method: &'static str,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	pub(super) params: Option<P>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct EvaluateParams<'a> {
 	pub(super) expression: &'a str,
 	pub(super) await_promise: bool,
 	pub(super) repl_mode: bool,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	pub(super) context_id: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct CallFunctionOnParams<'a> {
 	pub(super) function_declaration: &'a str,
 	pub(super) arguments: Vec<CallArgument<'a>>,
 	pub(super) await_promise: bool,
 	pub(super) return_by_value: bool,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	pub(super) execution_context_id: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct CallArgument<'a> {
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	object_id: Option<&'a str>,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	unserializable_value: Option<&'a str>,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<deser_serde::Serde>)]
 	value: Option<serde_json::Value>,
 }
 
@@ -84,25 +85,26 @@ pub(super) struct ProtocolError {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct EvaluateResponse {
 	pub(super) result: Option<RemoteObject>,
 	pub(super) exception_details: Option<ExceptionDetails>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct ExceptionDetails {
 	pub(super) text: Option<String>,
 	pub(super) exception: Option<RemoteObject>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[deser(rename_all = "camelCase")]
 pub(super) struct RemoteObject {
-	#[serde(rename = "type")]
+	#[deser(rename = "type")]
 	pub(super) kind: Option<String>,
 	pub(super) subtype: Option<String>,
+	#[deser(as = Option<deser_serde::Serde>)]
 	pub(super) value: Option<serde_json::Value>,
 	pub(super) unserializable_value: Option<String>,
 	pub(super) description: Option<String>,

@@ -66,7 +66,7 @@ impl Server {
 		let url = crate::client::server_url(&config, &path)?;
 
 		// Write the configuration.
-		let bytes = serde_json::to_vec_pretty(config.value())
+		let bytes = tangram_util::json::to_string_pretty(config.value())
 			.map_err(|error| tg::error!(!error, "failed to serialize the configuration"))?;
 		std::fs::write(temp.path().join("config.json"), bytes)
 			.map_err(|error| tg::error!(!error, "failed to write the configuration"))?;
@@ -191,7 +191,7 @@ impl Server {
 	/// Get an object's or a process's data without its tokens.
 	pub async fn get<T>(&self, token: Option<&str>, id: &str) -> tg::Result<T>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		let output = self.tg(token, ["get", id]).await?;
 		deserialize(&output)
@@ -202,14 +202,16 @@ impl Server {
 		&self,
 		token: Option<&str>,
 		name: &str,
-		params: serde_json::Value,
+		params: deser_value::Value,
 	) -> tg::Result<u64> {
-		let params = params.to_string();
+		let params = deser_json::to_string(&params)
+			.map_err(|error| tg::error!(!error, "failed to serialize the parameters"))?;
 		let output = self
 			.tg(token, ["checkpoint", "watch", name, "--params", &params])
 			.await?;
-		let output = deserialize::<serde_json::Value>(&output)?;
-		let watch = output["watch"]
+		let value = deser_json::from_str::<deser_value::Value>(&output)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the output"))?;
+		let watch = value["watch"]
 			.as_u64()
 			.ok_or_else(|| tg::error!(%output, "expected the watch"))?;
 		Ok(watch)
@@ -333,9 +335,9 @@ impl Drop for Server {
 
 fn deserialize<T>(output: &str) -> tg::Result<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
-	serde_json::from_str(output)
+	deser_json::from_str(output)
 		.map_err(|error| tg::error!(!error, %output, "failed to deserialize the output"))
 }
 

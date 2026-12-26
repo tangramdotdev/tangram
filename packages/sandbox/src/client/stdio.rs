@@ -1,12 +1,11 @@
-use {serde_with::serde_as, tangram_client::prelude::*, tangram_util::serde::CommaSeparatedString};
+use tangram_client::prelude::*;
 
 pub mod read;
 pub mod write;
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(as = "CommaSeparatedString")]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(as = deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub streams: Vec<tg::process::stdio::Stream>,
 }

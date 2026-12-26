@@ -124,7 +124,10 @@ async fn run_inner(
 	// Write the config.
 	let config = config(options);
 	if let Some(config) = config {
-		std::fs::write(temp_path.join("config.json"), serde_json::to_vec(&config)?)?;
+		std::fs::write(
+			temp_path.join("config.json"),
+			deser_json::to_string(&config)?,
+		)?;
 	}
 
 	// Spawn the test under the supervisor, in a Tangram sandbox if requested.
@@ -298,12 +301,12 @@ pub fn code(status: std::process::ExitStatus) -> i32 {
 		.unwrap_or(1)
 }
 
-fn config(options: &Options) -> Option<serde_json::Value> {
-	let mut config = serde_json::Map::new();
+fn config(options: &Options) -> Option<deser_value::Value> {
+	let mut config = deser_value::Map::new();
 	if options.preserve_failing_temps || options.preserve_temps {
-		config.insert("temp".to_owned(), serde_json::json!({ "preserve": true }));
+		config.insert("temp".to_owned(), deser_value::value!({ "preserve": true }));
 	}
-	(!config.is_empty()).then_some(serde_json::Value::Object(config))
+	(!config.is_empty()).then_some(deser_value::Value::from(config))
 }
 
 fn environment(options: &Options, temp_path: &Path) -> Vec<(String, String)> {
@@ -466,7 +469,7 @@ fn sandbox(
 
 /// Quote a path as a Nushell string literal.
 fn nuon(path: &Path) -> String {
-	serde_json::to_string(&path.display().to_string()).unwrap()
+	deser_json::to_string(&path.display().to_string()).unwrap()
 }
 
 /// Ask the supervisor to terminate the test, and kill it if it does not exit in time.

@@ -1,6 +1,6 @@
 use {
 	futures::FutureExt as _, std::time::Duration, tangram_client::prelude::*,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 pub mod delete;

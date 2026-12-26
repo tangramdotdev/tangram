@@ -28,7 +28,7 @@ pub fn try_read_lock(path: &Path) -> tg::Result<Option<tg::graph::data::Leaf>> {
 	};
 
 	// Deserialize the lock.
-	let lock = serde_json::from_slice::<tg::graph::data::Leaf>(&contents).map_err(
+	let lock = deser_json::from_slice::<tg::graph::data::Leaf>(&contents).map_err(
 		|error| tg::error!(!error, path = %path.display(), "failed to deserialize the lock"),
 	)?;
 

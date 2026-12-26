@@ -1,14 +1,14 @@
-use {super::*, futures::StreamExt as _, serde::Deserialize};
+use {super::*, deser::Deserialize, futures::StreamExt as _};
 
 #[derive(Deserialize)]
 struct Case {
-	events: Vec<serde_json::Value>,
+	events: Vec<deser_value::Value>,
 	input: String,
 }
 
 #[tokio::test]
 async fn shared_decoding_cases() {
-	let cases: Vec<Case> = serde_json::from_str(include_str!("../../fixtures/sse.json")).unwrap();
+	let cases: Vec<Case> = deser_json::from_str(include_str!("../../fixtures/sse.json")).unwrap();
 	for case in cases {
 		for capacity in [1, 2, 128] {
 			let reader = tokio::io::BufReader::with_capacity(
@@ -18,7 +18,7 @@ async fn shared_decoding_cases() {
 			let events = decode(reader)
 				.map(|event| {
 					let event = event.unwrap();
-					let mut value = serde_json::json!({"data": event.data});
+					let mut value = deser_value::value!({"data": event.data});
 					if let Some(name) = event.event {
 						value["event"] = name.into();
 					}

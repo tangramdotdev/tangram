@@ -1,34 +1,22 @@
 use crate::prelude::*;
 
-#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Availability {
 	#[tangram_serialize(id = 0)]
-	Object(
-		#[serde_as(deserialize_as = "crate::object::availability::AvailabilityArg")]
-		tg::object::Availability,
-	),
+	Object(tg::object::Availability),
 
 	#[tangram_serialize(id = 1)]
-	Process(
-		#[serde_as(deserialize_as = "crate::process::availability::AvailabilityArg")]
-		tg::process::Availability,
-	),
+	Process(tg::process::Availability),
 }
 
 #[cfg(test)]
@@ -49,10 +37,10 @@ mod tests {
 				1,
 			),
 		] {
-			let json = serde_json::to_value(&availability).unwrap();
-			assert_eq!(json, serde_json::json!({"kind": kind, "value": {}}));
+			let json = deser_value::to_value(&availability).unwrap();
+			assert_eq!(json, deser_value::value!({"kind": kind, "value": {}}));
 			assert_eq!(
-				serde_json::from_value::<tg::Availability>(json).unwrap(),
+				deser_value::from_value::<tg::Availability>(&json).unwrap(),
 				availability
 			);
 			let bytes = tangram_serialize::to_vec(&availability).unwrap();

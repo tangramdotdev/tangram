@@ -14,7 +14,7 @@ pub struct Writer<I> {
 	length: u64,
 }
 
-#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Default, deser::Deserialize, deser::Serialize)]
 pub struct Checkpoint {
 	entries: Vec<(tg::blob::Id, u64)>,
 	index: Index,
@@ -30,8 +30,8 @@ struct WriterInner {
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -50,8 +50,8 @@ pub struct Index {
 	Clone,
 	Copy,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]

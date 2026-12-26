@@ -12,11 +12,12 @@ use {foundationdb_tuple as fdbt, num_traits::FromPrimitive as _};
 	derive_more::IsVariant,
 	num_derive::FromPrimitive,
 	num_derive::ToPrimitive,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(rename_all = "snake_case")]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Kind {

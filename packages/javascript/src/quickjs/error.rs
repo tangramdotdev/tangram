@@ -4,7 +4,7 @@ use {
 	rquickjs::{self as qjs, FromJs as _, IntoJs as _, function::This},
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_quickjs::Serde,
+	tangram_quickjs::Deser,
 };
 
 /// Convert an error to a JavaScript exception.
@@ -23,7 +23,7 @@ pub fn to_exception<'javascript>(
 			let from_data = error_constructor
 				.get::<_, qjs::Function>("fromData")
 				.unwrap();
-			let data_value = Serde(&data).into_js(ctx).map_err(|error| {
+			let data_value = Deser(&data).into_js(ctx).map_err(|error| {
 				tg::error!(!error, "failed to serialize error data to JavaScript")
 			})?;
 			let exception = from_data
@@ -34,7 +34,7 @@ pub fn to_exception<'javascript>(
 		tg::Either::Right(id) => {
 			let with_id = error_constructor.get::<_, qjs::Function>("withId").unwrap();
 
-			let id = Serde(&id).into_js(ctx).map_err(|error| {
+			let id = Deser(&id).into_js(ctx).map_err(|error| {
 				tg::error!(!error, "failed to serialize the error id to JavaScript")
 			})?;
 			let exception = with_id
@@ -88,7 +88,7 @@ pub fn from_exception<'javascript>(
 	{
 		let to_data = error_constructor.get::<_, qjs::Function>("toData").unwrap();
 		if let Ok(data) = to_data.call::<_, qjs::Value>((exception.clone(),))
-			&& let Ok(data) = Serde::<tg::error::Data>::from_js(ctx, data)
+			&& let Ok(data) = Deser::<tg::error::Data>::from_js(ctx, data)
 			&& let Ok(error) = tg::error::Object::try_from_data(data.0)
 		{
 			return Some(tg::Error::with_object(error));
@@ -117,7 +117,7 @@ pub fn from_exception<'javascript>(
 			for i in 0..stack_array.len() {
 				if let Ok(node) = stack_array.get::<qjs::Value>(i)
 					&& let Ok(data) = to_data_fn.call::<_, qjs::Value>((node,))
-					&& let Ok(loc_data) = Serde::<tg::error::data::Location>::from_js(ctx, data)
+					&& let Ok(loc_data) = Deser::<tg::error::data::Location>::from_js(ctx, data)
 					&& let Ok(loc) = tg::error::Location::try_from_data(loc_data.0)
 				{
 					locations.push(loc);
@@ -162,7 +162,7 @@ pub fn from_exception<'javascript>(
 			for i in 0..stack_array.len() {
 				if let Ok(node) = stack_array.get::<qjs::Value>(i)
 					&& let Ok(data) = to_data.call::<_, qjs::Value>((node,))
-					&& let Ok(loc_data) = Serde::<tg::error::data::Location>::from_js(ctx, data)
+					&& let Ok(loc_data) = Deser::<tg::error::data::Location>::from_js(ctx, data)
 					&& let Ok(loc) = tg::error::Location::try_from_data(loc_data.0)
 				{
 					locations.push(loc);
@@ -312,7 +312,7 @@ pub fn prepare_stack_trace<'javascript>(
 			column_number,
 			column_number,
 		) {
-			let data = Serde(location).into_js(&ctx)?;
+			let data = Deser(location).into_js(&ctx)?;
 			let location: qjs::Value = location_from_data.call((data,))?;
 			stack.set(stack_index, location)?;
 			stack_index += 1;

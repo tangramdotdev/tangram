@@ -6,6 +6,7 @@ use {
 };
 
 pub mod builder;
+pub mod query;
 
 static REGEX: LazyLock<Regex> = LazyLock::new(|| {
 	Regex::new(r"^(([^:/?#]+):)?(//([^/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?").unwrap()
@@ -26,11 +27,12 @@ const QUERY_VALUE_ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::C
 #[derive(
 	Clone,
 	Debug,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Uri {
 	// Original raw string and ranges.

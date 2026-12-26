@@ -10,12 +10,12 @@ mod tests;
 	Eq,
 	Hash,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Set {
 	#[tangram_serialize(id = 0)]
 	Object(tg::object::storage::Set),

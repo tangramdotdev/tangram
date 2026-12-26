@@ -658,7 +658,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
- "indexmap 2.15.0",
+ "indexmap",
  "itoa",
  "pin-project-lite",
  "ryu",
@@ -772,6 +772,19 @@ name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
+
+[[package]]
+name = "bigdecimal"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fa3f3d8cbf4dffcfe4991de61d012bef509a409ecbe9dd41049bfe32b4d4653"
+dependencies = [
+ "autocfg",
+ "libm",
+ "num-bigint 0.4.8",
+ "num-integer",
+ "num-traits",
+]
 
 [[package]]
 name = "bincode"
@@ -1043,15 +1056,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bs58"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
-dependencies = [
- "tinyvec",
-]
-
-[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1103,7 +1107,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c719d56f7e96194cfc53460976d3ba51c85719747c9c62ed99981847b551152b"
 dependencies = [
  "rust_decimal",
- "schemars 1.2.3",
+ "schemars",
  "serde",
  "utf8-width",
 ]
@@ -2137,6 +2141,107 @@ dependencies = [
 ]
 
 [[package]]
+name = "deser"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d76d6df21374422dad94c9ee880dcb7b7038fa853d8c98677cc6d17b01866945"
+dependencies = [
+ "deser-core",
+ "deser-derive",
+]
+
+[[package]]
+name = "deser-core"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02f55809b557fd7b0edb219ea51b4368ed8bc03794d4850ffc20c7152139e7b0"
+dependencies = [
+ "bigdecimal",
+ "bytes",
+ "indexmap",
+ "jiff 0.2.46",
+ "num-bigint 0.4.8",
+ "rust_decimal",
+]
+
+[[package]]
+name = "deser-derive"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27b603a9e0a47996eb048e2e3a74cf505c283e94fa9f4bcb6efa9bc7824dd879"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "deser-json"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b2e6b0b2ca4daf985f1de5554bf586290e2eab7f954858cf6a98466e942ba27"
+dependencies = [
+ "deser-core",
+ "itoa",
+ "simdutf8",
+ "zmij",
+]
+
+[[package]]
+name = "deser-serde"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aab4434910ca997749a1b40b7dd9e5b887e0b9a4a4c8756a3f90e3d22567a2ab"
+dependencies = [
+ "deser-core",
+ "serde",
+]
+
+[[package]]
+name = "deser-toml"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c30c07a332f7f2cb8ca7f1f005e16f094d033d84d1628f41a3fe0d4c33291a87"
+dependencies = [
+ "deser-core",
+ "itoa",
+ "simdutf8",
+ "zmij",
+]
+
+[[package]]
+name = "deser-urlencoded"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afd1e473d785492ff1b043b7bf36c3a16258c87f9472f7c6dd7f09482e2d9ea9"
+dependencies = [
+ "deser-core",
+ "zmij",
+]
+
+[[package]]
+name = "deser-value"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8dce5a64c8cb0da3fcc7881bf0e0ef6b41d77c7f2d1588f6d31248716e41ef99"
+dependencies = [
+ "deser-core",
+ "indexmap",
+]
+
+[[package]]
+name = "deser-yaml"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3abf9965927c95c5e6c6bf93f7b5f7efba39ea298d5acd150ec1fbcf898a7c2c"
+dependencies = [
+ "deser-core",
+ "itoa",
+ "simdutf8",
+ "zmij",
+]
+
+[[package]]
 name = "diff"
 version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2941,7 +3046,7 @@ dependencies = [
  "compact_str 0.10.0",
  "get-size-derive2",
  "hashbrown 0.17.2",
- "indexmap 2.15.0",
+ "indexmap",
  "ordermap",
  "parking_lot 0.13.0",
  "smallvec",
@@ -3065,7 +3170,7 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "http",
- "indexmap 2.15.0",
+ "indexmap",
  "slab",
  "tokio",
  "tokio-util",
@@ -3080,12 +3185,6 @@ checksum = "b0c35f58762feb77d74ebe43bdbc3210f09be9fe6742234d573bacc26ed92b67"
 dependencies = [
  "byteorder",
 ]
-
-[[package]]
-name = "hashbrown"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
 
 [[package]]
 name = "hashbrown"
@@ -3759,17 +3858,6 @@ dependencies = [
 
 [[package]]
 name = "indexmap"
-version = "1.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd070e393353796e801d209ad339e89596eb4c8d430d18ede6a1cced8fafbd99"
-dependencies = [
- "autocfg",
- "hashbrown 0.12.3",
- "serde",
-]
-
-[[package]]
-name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
@@ -3996,12 +4084,10 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core 0.1.8",
  "jiff-static 0.2.46",
- "jiff-tzdb-platform 0.1.3",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -4012,7 +4098,7 @@ checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
  "jiff-core 1.1.1",
  "jiff-static 1.1.1",
- "jiff-tzdb-platform 1.0.0",
+ "jiff-tzdb-platform",
  "js-sys",
  "log",
  "portable-atomic",
@@ -4066,24 +4152,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-tzdb"
-version = "0.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
-
-[[package]]
-name = "jiff-tzdb"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
-
-[[package]]
-name = "jiff-tzdb-platform"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
-dependencies = [
- "jiff-tzdb 0.1.10",
-]
 
 [[package]]
 name = "jiff-tzdb-platform"
@@ -4091,7 +4162,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
- "jiff-tzdb 1.0.0",
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -4638,15 +4709,6 @@ checksum = "dc044e573034e3d1f65e0fcee4467a6dc5720951cdb7ac2d16a32301ca9b4a29"
 dependencies = [
  "nix 0.32.0",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "maml"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b362fb7a401a09d192e277e8c5d41509fcc1656dcf593aef96ba4928caef2e5"
-dependencies = [
- "serde",
 ]
 
 [[package]]
@@ -5553,7 +5615,7 @@ version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6881983c52c2be976c49e2392997568cbc9a976c7d31462cb969fa058c3d486b"
 dependencies = [
- "indexmap 2.15.0",
+ "indexmap",
  "serde",
  "serde_core",
 ]
@@ -6013,7 +6075,7 @@ dependencies = [
  "base64 0.23.1",
  "compact_str 0.10.0",
  "hmac-sha1-compact",
- "indexmap 2.15.0",
+ "indexmap",
  "itoa",
  "memchr",
  "oxc_allocator",
@@ -6301,7 +6363,7 @@ checksum = "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455"
 dependencies = [
  "fixedbitset 0.5.9",
  "hashbrown 0.15.5",
- "indexmap 2.15.0",
+ "indexmap",
  "serde",
 ]
 
@@ -6478,7 +6540,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb7a42747bbcc4374e6922a15040dccacf720e4ce48a77e668f7116b9aa19a0a"
 dependencies = [
  "base64 0.23.1",
- "indexmap 2.15.0",
+ "indexmap",
  "quick-xml",
  "serde",
  "time",
@@ -7354,7 +7416,7 @@ version = "0.15.0"
 source = "git+https://github.com/tangramdotdev/rquickjs#b96329203ad616f6916b258e7b70fd66ef6b4243"
 dependencies = [
  "either",
- "indexmap 2.15.0",
+ "indexmap",
  "rquickjs-core",
  "rquickjs-macro",
 ]
@@ -7369,7 +7431,7 @@ dependencies = [
  "dlopen2",
  "either",
  "hashbrown 0.17.2",
- "indexmap 2.15.0",
+ "indexmap",
  "phf 0.14.0",
  "relative-path",
  "rquickjs-sys",
@@ -7381,7 +7443,7 @@ version = "0.15.0"
 source = "git+https://github.com/tangramdotdev/rquickjs#b96329203ad616f6916b258e7b70fd66ef6b4243"
 dependencies = [
  "convert_case 0.12.0",
- "indexmap 2.15.0",
+ "indexmap",
  "phf_generator 0.14.0",
  "phf_shared 0.14.0",
  "proc-macro-crate",
@@ -7997,7 +8059,7 @@ dependencies = [
  "crossbeam-utils",
  "hashbrown 0.17.2",
  "hashlink",
- "indexmap 2.15.0",
+ "indexmap",
  "intrusive-collections 0.10.3",
  "inventory",
  "ordermap",
@@ -8046,18 +8108,6 @@ name = "schannel"
 version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
-
-[[package]]
-name = "schemars"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cd191f9397d57d581cddd31014772520aa448f65ef991055d7f61582c65165f"
-dependencies = [
- "dyn-clone",
- "ref-cast",
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "schemars"
@@ -8229,18 +8279,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde-untagged"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9faf48a4a2d2693be24c6289dbe26552776eb7737074e6722891fadbe6c5058"
-dependencies = [
- "erased-serde",
- "serde",
- "serde_core",
- "typeid",
-]
-
-[[package]]
 name = "serde_core"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8285,18 +8323,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_qs"
-version = "1.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "475b9310e272827d34113bf8679b6dfb7fa0023ee049764ba003f8f984e8b5d1"
-dependencies = [
- "itoa",
- "percent-encoding",
- "ryu",
- "serde",
-]
-
-[[package]]
 name = "serde_repr"
 version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8326,53 +8352,6 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
-]
-
-[[package]]
-name = "serde_with"
-version = "3.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204"
-dependencies = [
- "base64 0.23.1",
- "bs58",
- "chrono",
- "hex",
- "indexmap 1.9.3",
- "indexmap 2.15.0",
- "jiff 0.2.46",
- "jiff 1.1.1",
- "schemars 0.9.0",
- "schemars 1.2.3",
- "serde_core",
- "serde_json",
- "serde_with_macros",
- "time",
-]
-
-[[package]]
-name = "serde_with_macros"
-version = "3.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cff15a7c864bbec77d9586ca6822bc7c369bdf19e9243134a62b0b51ce26b31f"
-dependencies = [
- "darling 0.24.1",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "serde_yaml"
-version = "0.9.34+deprecated"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
-dependencies = [
- "indexmap 2.15.0",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
 ]
 
 [[package]]
@@ -9036,11 +9015,13 @@ dependencies = [
  "aws-lc-rs",
  "data-encoding",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-value",
  "http",
  "reqwest",
  "serde",
  "serde_json",
- "serde_with",
  "tangram_billing",
  "tangram_client",
  "tangram_uri",
@@ -9051,10 +9032,10 @@ name = "tangram_cache"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "deser",
+ "deser-json",
  "num",
  "num-traits",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_serialize",
 ]
@@ -9144,10 +9125,11 @@ dependencies = [
 name = "tangram_cli"
 version = "0.0.0"
 dependencies = [
+ "deser-json",
+ "deser-value",
  "foundationdb",
  "futures",
  "rustls",
- "serde_json",
  "tangram_cli_archive",
  "tangram_cli_availability",
  "tangram_cli_builtin",
@@ -9212,6 +9194,7 @@ dependencies = [
  "tangram_fdb",
  "tangram_server_authentication_common",
  "tangram_tests_util",
+ "tangram_util",
  "tokio",
  "usage-rs",
 ]
@@ -9252,7 +9235,6 @@ dependencies = [
  "liblzma",
  "num",
  "reqwest",
- "serde_json",
  "tangram_cli_builtin_config",
  "tangram_cli_builtin_javascript",
  "tangram_cli_builtin_python",
@@ -9282,11 +9264,11 @@ dependencies = [
  "deno_core_icudata",
  "derive_more",
  "futures",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
  "tangram_client",
  "tangram_javascript",
+ "tangram_util",
  "tokio",
  "usage-rs",
  "v8",
@@ -9296,10 +9278,10 @@ dependencies = [
 name = "tangram_cli_builtin_python"
 version = "0.0.0"
 dependencies = [
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_python",
+ "tangram_util",
  "tokio",
  "usage-rs",
 ]
@@ -9350,8 +9332,9 @@ dependencies = [
 name = "tangram_cli_checkpoint"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
  "humantime",
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tokio",
@@ -9413,12 +9396,17 @@ dependencies = [
  "console-subscriber",
  "crossterm",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-serde",
+ "deser-toml",
+ "deser-value",
+ "deser-yaml",
  "futures",
  "humantime",
- "indexmap 2.15.0",
+ "indexmap",
  "jiff 1.1.1",
  "libc",
- "maml",
  "miette",
  "num",
  "opentelemetry",
@@ -9426,10 +9414,6 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "owo-colors 4.4.2",
- "serde",
- "serde_json",
- "serde_with",
- "serde_yaml",
  "syntect",
  "tangram_billing_stripe",
  "tangram_client",
@@ -9440,7 +9424,6 @@ dependencies = [
  "tangram_uri",
  "tangram_util",
  "tokio",
- "toml",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -9656,7 +9639,6 @@ name = "tangram_cli_object"
 version = "0.0.0"
 dependencies = [
  "bytes",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_reference",
  "tangram_client",
@@ -9681,7 +9663,7 @@ dependencies = [
 name = "tangram_cli_outdated"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_cli_core",
  "tangram_cli_update",
  "tangram_client",
@@ -9693,13 +9675,12 @@ name = "tangram_cli_process"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
+ "deser-json",
  "futures",
  "humantime",
  "libc",
  "num",
- "serde",
- "serde_json",
- "serde_with",
  "tangram_cli_checkin",
  "tangram_cli_core",
  "tangram_cli_reference",
@@ -9719,10 +9700,10 @@ dependencies = [
 name = "tangram_cli_publish"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "petgraph",
  "radix_trie",
- "serde",
  "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
@@ -9829,9 +9810,10 @@ dependencies = [
 name = "tangram_cli_sandbox"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
  "futures",
  "humantime",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_reference",
  "tangram_client",
@@ -9858,9 +9840,9 @@ name = "tangram_cli_server"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
+ "deser-value",
  "futures",
- "serde",
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_messenger",
@@ -9878,13 +9860,14 @@ dependencies = [
 name = "tangram_cli_shell"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
  "futures",
  "rand 0.10.5",
- "serde",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
  "tangram_client",
+ "tangram_util",
  "tokio",
  "usage-rs",
 ]
@@ -9944,8 +9927,9 @@ dependencies = [
 name = "tangram_cli_update"
 version = "0.0.0"
 dependencies = [
- "serde",
- "serde_json",
+ "deser",
+ "deser-json",
+ "deser-value",
  "tangram_cli_checkin",
  "tangram_cli_core",
  "tangram_client",
@@ -9978,7 +9962,7 @@ dependencies = [
 name = "tangram_cli_view"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_cli_core",
  "tangram_cli_reference",
  "tangram_cli_viewer",
@@ -10002,7 +9986,6 @@ dependencies = [
  "num",
  "ratatui",
  "regex",
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_futures",
@@ -10073,6 +10056,12 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-serde",
+ "deser-toml",
+ "deser-value",
+ "deser-yaml",
  "fastcdc",
  "futures",
  "http",
@@ -10080,7 +10069,7 @@ dependencies = [
  "humantime",
  "hyper",
  "hyper-util",
- "indexmap 2.15.0",
+ "indexmap",
  "indoc",
  "insta",
  "itertools 0.16.0",
@@ -10095,11 +10084,7 @@ dependencies = [
  "rustls",
  "rustls-platform-verifier",
  "serde",
- "serde-untagged",
  "serde_json",
- "serde_qs",
- "serde_with",
- "serde_yaml",
  "sha2 0.11.3",
  "tangram_either",
  "tangram_futures",
@@ -10113,7 +10098,6 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tokio-vsock",
- "toml",
  "tower",
  "tower-http 0.7.1",
  "tracing",
@@ -10129,6 +10113,10 @@ version = "0.0.0"
 dependencies = [
  "dashmap",
  "data-encoding",
+ "derive_more",
+ "deser",
+ "deser-json",
+ "deser-serde",
  "fnv",
  "futures",
  "glob",
@@ -10150,7 +10138,6 @@ dependencies = [
  "salsa",
  "serde",
  "serde_json",
- "serde_repr",
  "tangram_client",
  "tangram_futures",
  "tangram_python_build",
@@ -10184,12 +10171,12 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "futures",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools 0.16.0",
  "num",
- "serde",
- "serde_json",
  "tangram_database_macro",
  "tangram_either",
  "tangram_futures",
@@ -10211,14 +10198,14 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
- "indexmap 2.15.0",
+ "indexmap",
  "postgres-protocol",
  "rustls",
  "rustls-platform-verifier",
- "serde",
- "serde_json",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10236,14 +10223,14 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools 0.16.0",
  "num",
  "rusqlite",
- "serde",
- "serde_json",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10257,11 +10244,11 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
- "indexmap 2.15.0",
- "serde",
- "serde_json",
+ "indexmap",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10274,8 +10261,7 @@ dependencies = [
 name = "tangram_either"
 version = "0.0.0"
 dependencies = [
- "serde",
- "serde_with",
+ "deser",
  "tangram_serialize",
 ]
 
@@ -10302,6 +10288,9 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-value",
  "flate2",
  "futures",
  "h2",
@@ -10313,9 +10302,6 @@ dependencies = [
  "num",
  "opentelemetry",
  "pin-project",
- "serde",
- "serde_json",
- "serde_qs",
  "tangram_futures",
  "tangram_serialize",
  "tangram_uri",
@@ -10345,14 +10331,14 @@ name = "tangram_index"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-value",
  "foundationdb-tuple",
  "futures",
  "jiff 1.1.1",
  "num-derive 0.5.1",
  "num-traits",
- "serde",
- "serde_json",
- "serde_with",
  "tangram_client",
  "tangram_serialize",
  "tangram_util",
@@ -10364,6 +10350,7 @@ name = "tangram_index_fdb"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "deser-value",
  "foundationdb",
  "foundationdb-tuple",
  "futures",
@@ -10373,7 +10360,6 @@ dependencies = [
  "num-traits",
  "opentelemetry",
  "rand 0.10.5",
- "serde_json",
  "tangram_client",
  "tangram_index",
  "tangram_serialize",
@@ -10389,6 +10375,7 @@ name = "tangram_index_lmdb"
 version = "0.0.0"
 dependencies = [
  "crossbeam-channel",
+ "deser-value",
  "foundationdb-tuple",
  "futures",
  "heed",
@@ -10397,7 +10384,6 @@ dependencies = [
  "num-derive 0.5.1",
  "num-traits",
  "rand 0.10.5",
- "serde_json",
  "tangram_client",
  "tangram_index",
  "tangram_serialize",
@@ -10417,6 +10403,12 @@ dependencies = [
  "dashmap",
  "data-encoding",
  "data-encoding-macro",
+ "deser",
+ "deser-json",
+ "deser-serde",
+ "deser-toml",
+ "deser-value",
+ "deser-yaml",
  "fnv",
  "futures",
  "http",
@@ -10434,7 +10426,6 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
- "serde_yaml",
  "sourcemap",
  "tangram_client",
  "tangram_compiler",
@@ -10446,7 +10437,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-stream",
- "toml",
  "uuid",
  "v8",
  "xattr",
@@ -10456,10 +10446,10 @@ dependencies = [
 name = "tangram_javascript_native"
 version = "0.0.0"
 dependencies = [
+ "deser-json",
  "napi",
  "napi-build",
  "napi-derive",
- "serde_json",
  "tangram_client",
  "tangram_util",
 ]
@@ -10472,11 +10462,12 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
+ "deser",
+ "deser-json",
  "futures",
- "serde",
- "serde_json",
  "tangram_either",
  "tangram_futures",
+ "tangram_util",
  "tokio",
  "uuid",
 ]
@@ -10515,6 +10506,7 @@ name = "tangram_python"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "deser-json",
  "pyo3",
  "pyo3-build-config",
  "rust-embed",
@@ -10523,6 +10515,7 @@ dependencies = [
  "tangram_compiler",
  "tangram_python_build",
  "tangram_python_native",
+ "tangram_util",
  "tokio",
 ]
 
@@ -10538,10 +10531,11 @@ dependencies = [
 name = "tangram_python_native"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
+ "deser-yaml",
  "pyo3",
  "pyo3-build-config",
- "serde_json",
- "serde_yaml",
  "tangram_client",
  "tangram_util",
 ]
@@ -10551,10 +10545,11 @@ name = "tangram_quickjs"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "deser",
  "num",
  "rquickjs",
- "serde",
  "tangram_client",
+ "tangram_util",
 ]
 
 [[package]]
@@ -10564,6 +10559,10 @@ dependencies = [
  "bytes",
  "dashmap",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-serde",
+ "deser-value",
  "env_logger 0.11.13",
  "futures",
  "http",
@@ -10578,9 +10577,7 @@ dependencies = [
  "num",
  "rand 0.10.5",
  "rustix 1.1.6",
- "serde",
  "serde_json",
- "serde_with",
  "tangram_client",
  "tangram_futures",
  "tangram_http",
@@ -10604,10 +10601,10 @@ name = "tangram_sandbox_network"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
  "libc",
  "neli",
  "rand 0.10.5",
- "serde",
  "tangram_client",
  "tokio",
  "tracing",
@@ -10646,9 +10643,9 @@ dependencies = [
 name = "tangram_server"
 version = "0.0.0"
 dependencies = [
+ "deser-value",
  "futures",
  "libc",
- "serde_json",
  "tangram_client",
  "tangram_server_authentication",
  "tangram_server_authorization",
@@ -10696,6 +10693,7 @@ dependencies = [
  "tangram_server_whoami",
  "tangram_server_write",
  "tangram_tests_util",
+ "tangram_util",
  "tokio",
 ]
 
@@ -10744,7 +10742,7 @@ dependencies = [
 name = "tangram_server_authentication_core"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_client",
 ]
 
@@ -10810,7 +10808,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -10822,17 +10819,17 @@ version = "0.0.0"
 dependencies = [
  "dashmap",
  "derive_more",
+ "deser-json",
  "fnv",
  "futures",
  "http",
  "im",
- "indexmap 2.15.0",
+ "indexmap",
  "libc",
  "mime",
  "num",
  "petgraph",
  "reflink-copy",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_compiler",
@@ -10869,9 +10866,9 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser-json",
  "fnv",
  "im",
- "serde_json",
  "smallvec",
  "tangram_client",
  "tangram_util",
@@ -10889,7 +10886,6 @@ dependencies = [
  "libc",
  "mime",
  "num",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -10913,7 +10909,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -10963,7 +10958,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -11024,6 +11018,8 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "http",
@@ -11040,7 +11036,6 @@ dependencies = [
  "rustls-pemfile",
  "semver",
  "serde",
- "serde_json",
  "tangram_archive",
  "tangram_billing",
  "tangram_cache",
@@ -11131,7 +11126,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -11158,11 +11152,11 @@ dependencies = [
 name = "tangram_server_get"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "http",
  "mime",
  "num",
- "serde",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11177,12 +11171,11 @@ dependencies = [
 name = "tangram_server_grant"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_http",
@@ -11212,12 +11205,11 @@ dependencies = [
 name = "tangram_server_group"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11235,7 +11227,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -11291,8 +11282,6 @@ dependencies = [
  "http",
  "mime",
  "num",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11333,7 +11322,7 @@ dependencies = [
 name = "tangram_server_log_common"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",
@@ -11363,7 +11352,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -11387,11 +11375,11 @@ dependencies = [
 name = "tangram_server_module"
 version = "0.0.0"
 dependencies = [
+ "deser-json",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_compiler",
  "tangram_http",
@@ -11430,14 +11418,13 @@ name = "tangram_server_object"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "deser",
  "fnv",
  "futures",
  "http",
  "mime",
  "num",
  "rand 0.10.5",
- "serde",
- "serde_json",
  "tangram_archive",
  "tangram_cache",
  "tangram_client",
@@ -11446,6 +11433,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_object_common",
+ "tangram_util",
  "tokio",
  "tracing",
  "uuid",
@@ -11462,12 +11450,11 @@ dependencies = [
 name = "tangram_server_organization"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde",
- "serde_json",
  "tangram_billing",
  "tangram_client",
  "tangram_database",
@@ -11487,14 +11474,14 @@ dependencies = [
  "bytes",
  "dashmap",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "http",
- "indexmap 2.15.0",
+ "indexmap",
  "mime",
  "num",
- "serde",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",
@@ -11529,7 +11516,7 @@ dependencies = [
  "bytes",
  "dashmap",
  "futures",
- "indexmap 2.15.0",
+ "indexmap",
  "tangram_client",
  "tangram_futures",
  "tangram_index",
@@ -11572,12 +11559,12 @@ version = "0.0.0"
 dependencies = [
  "async-channel",
  "bytes",
+ "deser-json",
  "futures",
  "http",
  "hyper",
  "mime",
  "num",
- "serde_json",
  "tangram_client",
  "tangram_futures",
  "tangram_http",
@@ -11602,13 +11589,13 @@ name = "tangram_server_remote"
 version = "0.0.0"
 dependencies = [
  "dashmap",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_http",
@@ -11625,7 +11612,7 @@ dependencies = [
 name = "tangram_server_remote_core"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_client",
 ]
 
@@ -11636,16 +11623,16 @@ dependencies = [
  "bytes",
  "crossterm",
  "dashmap",
+ "deser",
+ "deser-json",
  "futures",
  "http",
- "indexmap 2.15.0",
+ "indexmap",
  "indoc",
  "libc",
  "mime",
  "num",
  "rustix 1.1.6",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11680,7 +11667,7 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "fnv",
- "indexmap 2.15.0",
+ "indexmap",
  "tangram_client",
  "tangram_sandbox",
  "tangram_server_config",
@@ -11699,13 +11686,13 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "dashmap",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "http",
  "mime",
  "num",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_futures",
  "tangram_http",
@@ -11719,6 +11706,7 @@ dependencies = [
  "tangram_server_sandbox_core",
  "tangram_server_scheduler_core",
  "tangram_server_service",
+ "tangram_util",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -11728,7 +11716,7 @@ dependencies = [
 name = "tangram_server_sandbox_common"
 version = "0.0.0"
 dependencies = [
- "serde",
+ "deser",
  "tangram_client",
  "tangram_sandbox",
 ]
@@ -11747,10 +11735,10 @@ dependencies = [
 name = "tangram_server_scheduler"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
  "futures",
  "moka",
- "serde",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",
@@ -11759,6 +11747,7 @@ dependencies = [
  "tangram_server_core",
  "tangram_server_sandbox_common",
  "tangram_server_scheduler_core",
+ "tangram_util",
  "tokio",
  "tracing",
 ]
@@ -11769,7 +11758,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
- "serde",
+ "deser",
  "tangram_client",
  "tangram_messenger",
  "tangram_serialize",
@@ -11786,7 +11775,6 @@ dependencies = [
  "indoc",
  "mime",
  "rand 0.10.5",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11820,15 +11808,15 @@ dependencies = [
  "blake3",
  "bytes",
  "dashmap",
+ "deser-json",
  "fnv",
  "futures",
  "http",
- "indexmap 2.15.0",
+ "indexmap",
  "indoc",
  "mime",
  "num",
  "petgraph",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_database",
@@ -11847,6 +11835,7 @@ dependencies = [
  "tangram_server_service",
  "tangram_server_sync_graph",
  "tangram_server_tag_common",
+ "tangram_util",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -11858,11 +11847,11 @@ name = "tangram_server_sync_graph"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser-value",
  "fnv",
- "indexmap 2.15.0",
+ "indexmap",
  "num",
  "petgraph",
- "serde_json",
  "smallvec",
  "tangram_cache",
  "tangram_client",
@@ -11881,7 +11870,6 @@ dependencies = [
  "http",
  "indoc",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11908,12 +11896,11 @@ dependencies = [
 name = "tangram_server_token"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "futures",
  "http",
  "indoc",
  "mime",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_http",
@@ -11943,8 +11930,6 @@ dependencies = [
  "octocrab",
  "rand 0.10.5",
  "reqwest",
- "serde",
- "serde_json",
  "tangram_billing",
  "tangram_client",
  "tangram_database",
@@ -11982,13 +11967,13 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "dashmap",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "heed",
  "libc",
  "num",
- "serde",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",
@@ -12014,14 +11999,13 @@ dependencies = [
 name = "tangram_server_watch"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "fnv",
  "futures",
  "http",
  "libc",
  "mime",
  "percent-encoding",
- "serde",
- "serde_json",
  "tangram_client",
  "tangram_futures",
  "tangram_http",
@@ -12043,7 +12027,6 @@ dependencies = [
  "futures",
  "http",
  "mime",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_server_core",
@@ -12059,7 +12042,6 @@ dependencies = [
  "itertools 0.16.0",
  "mime",
  "num",
- "serde_json",
  "tangram_client",
  "tangram_http",
  "tangram_index",
@@ -12074,10 +12056,11 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "crossterm",
+ "deser",
+ "deser-json",
+ "deser-value",
  "libc",
  "regex",
- "serde",
- "serde_json",
  "tangram_tests_util",
  "tokio",
 ]
@@ -12095,12 +12078,13 @@ dependencies = [
 name = "tangram_tests_util"
 version = "0.0.0"
 dependencies = [
+ "deser",
+ "deser-json",
+ "deser-value",
  "futures",
  "libc",
  "rand 0.10.5",
  "regex",
- "serde",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_server",
  "tangram_client",
@@ -12115,12 +12099,11 @@ name = "tangram_uri"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
+ "deser-urlencoded",
  "http",
  "percent-encoding",
  "regex",
- "serde",
- "serde_qs",
- "serde_with",
  "tangram_serialize",
 ]
 
@@ -12132,15 +12115,16 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
+ "deser",
+ "deser-json",
+ "deser-serde",
  "fnv",
  "futures",
  "im",
  "libc",
  "num",
  "rustix 1.1.6",
- "serde",
- "serde-untagged",
- "serde_with",
+ "serde_json",
  "tangram_either",
  "tangram_futures",
  "tokio",
@@ -12156,9 +12140,10 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
  "num",
- "serde",
  "tangram_client",
+ "tangram_util",
  "v8",
 ]
 
@@ -12170,15 +12155,16 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "dashmap",
+ "deser",
+ "deser-json",
  "futures",
  "io-uring",
  "libc",
  "num",
  "rustix 1.1.6",
- "serde",
- "serde_json",
  "tangram_either",
  "tangram_futures",
+ "tangram_util",
  "tokio",
  "tokio-util",
  "tracing",
@@ -12199,7 +12185,6 @@ dependencies = [
  "heed",
  "libc",
  "num",
- "serde_json",
  "tangram_cache",
  "tangram_cache_lmdb",
  "tangram_cache_rocksdb",
@@ -12813,7 +12798,7 @@ version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
- "indexmap 2.15.0",
+ "indexmap",
  "serde_core",
  "serde_spanned",
  "toml_datetime",
@@ -12837,7 +12822,7 @@ version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
 dependencies = [
- "indexmap 2.15.0",
+ "indexmap",
  "toml_datetime",
  "toml_parser",
  "winnow",
@@ -12925,7 +12910,7 @@ checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
 dependencies = [
  "futures-core",
  "futures-util",
- "indexmap 2.15.0",
+ "indexmap",
  "pin-project-lite",
  "slab",
  "sync_wrapper",
@@ -13240,7 +13225,7 @@ dependencies = [
  "dragonbox_ecma",
  "hashbrown 0.17.2",
  "icu_normalizer",
- "indexmap 2.15.0",
+ "indexmap",
  "libc",
  "memchr",
  "num-bigint 0.5.1",
@@ -13291,7 +13276,7 @@ version = "7.1.0"
 source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
 dependencies = [
  "bitflags 2.13.2",
- "indexmap 2.15.0",
+ "indexmap",
  "rayon",
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13766,7 +13751,7 @@ dependencies = [
  "bitflags 2.13.2",
  "compact_str 0.10.0",
  "get-size2",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools 0.15.0",
  "rayon",
  "regex",
@@ -13910,7 +13895,7 @@ dependencies = [
  "compact_str 0.10.0",
  "drop_bomb",
  "get-size2",
- "indexmap 2.15.0",
+ "indexmap",
  "itertools 0.15.0",
  "memchr",
  "ordermap",
@@ -13954,7 +13939,7 @@ dependencies = [
  "camino",
  "colored",
  "get-size2",
- "indexmap 2.15.0",
+ "indexmap",
  "ruff_annotate_snippets",
  "ruff_db",
  "ruff_python_ast",
@@ -14143,12 +14128,6 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
-
-[[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "unscanny"
@@ -14605,7 +14584,7 @@ dependencies = [
  "anyhow",
  "auditable-serde",
  "flate2",
- "indexmap 2.15.0",
+ "indexmap",
  "serde",
  "serde_derive",
  "serde_json",
@@ -14636,7 +14615,7 @@ checksum = "0f51cad774fb3c9461ab9bccc9c62dfb7388397b5deda31bf40e8108ccd678b2"
 dependencies = [
  "bitflags 2.13.2",
  "hashbrown 0.15.5",
- "indexmap 2.15.0",
+ "indexmap",
  "semver",
 ]
 
@@ -15097,7 +15076,7 @@ checksum = "9d0809dc5ba19e2e98661bf32fc0addc5a3ca5bf3a6a7083aa6ba484085ff3ce"
 dependencies = [
  "anyhow",
  "heck",
- "indexmap 2.15.0",
+ "indexmap",
  "prettyplease 0.2.37",
  "syn 2.0.119",
  "wasm-metadata",
@@ -15128,7 +15107,7 @@ checksum = "635c3adc595422cbf2341a17fb73a319669cc8d33deed3a48368a841df86b676"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
- "indexmap 2.15.0",
+ "indexmap",
  "log",
  "serde",
  "serde_derive",
@@ -15147,7 +15126,7 @@ checksum = "ddf445ed5157046e4baf56f9138c124a0824d4d1657e7204d71886ad8ce2fc11"
 dependencies = [
  "anyhow",
  "id-arena",
- "indexmap 2.15.0",
+ "indexmap",
  "log",
  "semver",
  "serde",
@@ -15375,7 +15354,7 @@ dependencies = [
  "constant_time_eq",
  "crc32fast",
  "getrandom 0.4.4",
- "indexmap 2.15.0",
+ "indexmap",
  "libc",
  "memchr",
  "nix 0.32.0",

@@ -3,18 +3,15 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde_as(deserialize_as = "Vec<crate::module::data::ModuleArg>")]
 	pub modules: Vec<tg::module::Data>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub diagnostics: Vec<tg::diagnostic::Data>,
 }
@@ -23,7 +20,7 @@ impl tg::Session {
 	pub async fn check(&self, arg: Arg) -> tg::Result<tg::check::Output> {
 		let method = http::Method::POST;
 		let uri = "/check";
-		let arg = serde_json::to_string(&arg)
+		let arg = deser_json::to_string(&arg)
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?;
 		let request = http::request::Builder::default()
 			.method(method)

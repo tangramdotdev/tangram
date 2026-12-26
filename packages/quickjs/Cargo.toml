@@ -18,8 +18,9 @@ test = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
+tangram_util = { workspace = true }
 bytes = { workspace = true }
 num = { workspace = true }
 rquickjs = { workspace = true }
-serde = { workspace = true }
 tangram_client = { workspace = true }

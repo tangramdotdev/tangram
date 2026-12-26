@@ -680,7 +680,7 @@ impl Server {
 					Some(tg::error::Kind::Unavailable) => http::StatusCode::SERVICE_UNAVAILABLE,
 				};
 				let bytes = match error.to_data_or_id() {
-					tg::Either::Left(data) => serde_json::to_string(&data).unwrap(),
+					tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
 					tg::Either::Right(id) => id.to_string(),
 				};
 				let response = http::Response::builder()
@@ -784,7 +784,7 @@ impl Server {
 				Some(tg::error::Kind::Unavailable) => http::StatusCode::SERVICE_UNAVAILABLE,
 			};
 			let bytes = match error.to_data_or_id() {
-				tg::Either::Left(data) => serde_json::to_string(&data).unwrap(),
+				tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
 				tg::Either::Right(id) => id.to_string(),
 			};
 			http::Response::builder()
@@ -877,7 +877,7 @@ fn request_timeout_response() -> http::Response<BoxBody> {
 
 fn error_response(status: http::StatusCode, error: &tg::Error) -> http::Response<BoxBody> {
 	let bytes = match error.to_data_or_id() {
-		tg::Either::Left(data) => serde_json::to_string(&data).unwrap(),
+		tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
 		tg::Either::Right(id) => id.to_string(),
 	};
 	http::Response::builder()

@@ -106,25 +106,25 @@ struct State {
 }
 
 /// A build of an export of a published package on a host, whose process gets the tag.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, deser::Serialize)]
 struct Build {
 	export: String,
 	host: String,
-	#[serde(skip)]
+	#[deser(skip)]
 	package: tg::Specifier,
 	tag: tg::Specifier,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
-#[serde(untagged)]
+#[derive(Clone, Debug, deser::Serialize)]
+#[deser(untagged)]
 enum Step {
 	Item(Item),
 	Cycle(Vec<Item>),
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, deser::Serialize)]
 struct Item {
-	#[serde(skip_serializing_if = "Vec::is_empty")]
+	#[deser(skip_serializing_if = Vec::is_empty)]
 	builds: Vec<Build>,
 	id: tg::object::Id,
 	name: tg::Name,

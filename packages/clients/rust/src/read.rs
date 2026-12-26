@@ -3,29 +3,31 @@ use {
 	bytes::Bytes,
 	futures::{Stream, TryStreamExt as _, stream},
 	num::ToPrimitive as _,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::body::BodyStream,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{BytesBase64, SeekFromNumberOrString},
 };
 
-#[serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	pub blob: tg::node::Arg<tg::blob::Id>,
 
-	#[serde_as(as = "PickFirst<(_, Option<DisplayFromStr>)>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(flatten)]
+	pub options: Options,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, deser::Deserialize, deser::Serialize)]
+pub struct Options {
+	#[deser(as = deser::adapters::PickFirst<(_, Option<deser::adapters::DisplayFromStr>)>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub length: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<SeekFromNumberOrString>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<deser::adapters::TryFromInto<crate::request::Position>>)]
 	pub position: Option<std::io::SeekFrom>,
 
-	#[serde_as(as = "PickFirst<(_, Option<DisplayFromStr>)>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = deser::adapters::PickFirst<(_, Option<deser::adapters::DisplayFromStr>)>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub size: Option<u64>,
 }
 
@@ -35,10 +37,9 @@ pub enum Event {
 	End,
 }
 
-#[serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Chunk {
-	#[serde_as(as = "BytesBase64")]
+	#[deser(as = deser::adapters::Base64)]
 	pub bytes: Bytes,
 
 	pub position: u64,
@@ -124,7 +125,7 @@ impl tg::Session {
 									.ok_or_else(|| tg::error!("missing data"))?
 									.to_str()
 									.map_err(|error| tg::error!(!error, "invalid data"))?;
-								let error = serde_json::from_str(data).map_err(|error| {
+								let error = deser_json::from_str(data).map_err(|error| {
 									tg::error!(!error, "failed to deserialize the header value")
 								})?;
 								return Err(error);
@@ -147,9 +148,7 @@ impl Arg {
 	pub fn with_blob(blob: tg::blob::Id) -> Self {
 		Self {
 			blob: tg::node::Arg::with_node(blob),
-			length: None,
-			position: None,
-			size: None,
+			options: tg::read::Options::default(),
 		}
 	}
 }
@@ -160,7 +159,7 @@ impl TryFrom<tg::read::Event> for tangram_http::sse::Event {
 	fn try_from(value: tg::read::Event) -> Result<Self, Self::Error> {
 		let event = match value {
 			tg::read::Event::Chunk(chunk) => {
-				let data = serde_json::to_string(&chunk)
+				let data = deser_json::to_string(&chunk)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
 				tangram_http::sse::Event {
 					data,
@@ -182,7 +181,7 @@ impl TryFrom<tangram_http::sse::Event> for tg::read::Event {
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			None => {
-				let chunk = serde_json::from_str(&value.data)
+				let chunk = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Ok(Self::Chunk(chunk))
 			},
@@ -200,14 +199,18 @@ mod tests {
 	fn read_range() {
 		let blob = tg::blob::Id::new(b"blob");
 		let query = format!("blob={blob}&length=12&position=start.3&size=4");
-		let arg = serde_qs::from_str::<tg::read::Arg>(&query).unwrap();
-		assert_eq!(arg.position, Some(SeekFrom::Start(3)));
-		let expected = serde_json::json!({
-			"blob": { "node": blob },
+		let arg = tangram_uri::query::from_str_strict::<tg::read::Arg>(&query).unwrap();
+		assert_eq!(arg.options.position, Some(SeekFrom::Start(3)));
+		let expected = deser_value::value!({
+			"blob": { "node": blob.to_string() },
 			"length": 12,
 			"position": "start.3",
 			"size": 4,
 		});
-		assert_eq!(serde_json::to_value(arg).unwrap(), expected);
+		assert_eq!(
+			deser_json::from_str::<deser_value::Value>(&deser_json::to_string(&arg).unwrap())
+				.unwrap(),
+			expected
+		);
 	}
 }

@@ -3,25 +3,21 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "Option<Vec<crate::process::data::ChildArg>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub children: Option<Vec<tg::process::data::Child>>,
 
-	#[serde_as(deserialize_as = "crate::process::data::DataArg")]
 	pub data: tg::process::Data,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
 	pub public: bool,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Output {}
 
 impl tg::Session {

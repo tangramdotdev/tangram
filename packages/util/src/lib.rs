@@ -1,14 +1,16 @@
 pub mod arc;
 pub mod artifact;
 pub mod collections;
+pub mod deser;
 pub mod env;
 pub mod fs;
 pub mod interrupt;
 pub mod io;
 pub mod iter;
+pub mod javascript;
+pub mod json;
 pub mod notify;
 pub mod path;
 pub mod read;
-pub mod serde;
 pub mod tty;
 pub mod varint;

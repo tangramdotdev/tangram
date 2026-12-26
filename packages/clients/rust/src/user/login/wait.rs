@@ -4,19 +4,18 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	#[debug(skip)]
 	pub code: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 }
 
-#[derive(Clone, derive_more::Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, derive_more::Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::Location>,
 
 	#[debug(skip)]
@@ -79,7 +78,7 @@ mod tests {
 		assert!(debug.contains(&output.user.id.to_string()));
 		assert!(!debug.contains(&output.token));
 		assert_eq!(
-			serde_json::to_value(&output).unwrap()["token"],
+			deser_value::to_value(&output).unwrap()["token"],
 			output.token
 		);
 	}

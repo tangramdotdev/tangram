@@ -26,7 +26,7 @@ async fn internal_checkout_waits_for_inherited_writers() -> tg::Result<()> {
 async fn checkout(external: bool) -> tg::Result<()> {
 	// Start the server and store an executable that has not been checked out.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": "root" } },
 		"runner": { "sandbox_pool_size": 0 },

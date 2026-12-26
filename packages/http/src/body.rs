@@ -95,6 +95,11 @@ impl Boxed {
 		Self::new(Bytes::new(bytes))
 	}
 
+	pub fn with_json<T: deser::Serialize + ?Sized>(value: &T) -> Result<Self, deser::Error> {
+		let body = tangram_util::json::to_vec(value)?;
+		Ok(Self::with_bytes(body))
+	}
+
 	pub fn with_stream<S, T, E>(stream: S) -> Self
 	where
 		S: Stream<Item = Result<T, E>> + Send + 'static,

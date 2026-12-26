@@ -223,8 +223,8 @@ impl Component {
 			.map(|accept| (accept.type_(), accept.subtype()))
 		{
 			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
-				let body = serde_json::to_vec(&output).unwrap();
-				(Some(mime::APPLICATION_JSON), BoxBody::with_bytes(body))
+				let body = BoxBody::with_json(&output).unwrap();
+				(Some(mime::APPLICATION_JSON), body)
 			},
 			Some((type_, subtype)) => {
 				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));

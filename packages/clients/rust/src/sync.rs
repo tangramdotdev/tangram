@@ -2,13 +2,10 @@ use {
 	crate::prelude::*,
 	bytes::Bytes,
 	futures::{prelude::*, stream::BoxStream},
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::ops::ControlFlow,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{
-		BytesBase64, CommaSeparatedString, is_default, is_false, is_true, return_true,
-	},
+	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
 
 #[cfg(test)]
@@ -28,8 +25,8 @@ pub const CONTENT_TYPE: &str = "application/vnd.tangram.sync";
 	PartialEq,
 	PartialOrd,
 	derive_more::Display,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -47,99 +44,97 @@ pub struct Config {
 	pub max_frame_size: u64,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::AncestorsPull,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "is_false")]
 	pub eager: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "is_false")]
 	pub force: bool,
 
 	/// The roots to get.
-	#[serde_as(deserialize_as = "PickFirst<(_, CommaSeparatedString)>")]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(deserialize_as = deser::adapters::PickFirst<(_, deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)>)]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Vec::is_empty")]
 	pub get: Vec<Root<tg::node::Arg<tg::Selector<tg::Id>>>>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 4, default, skip_serializing_if = "is_false")]
 	pub group_children: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 6, default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
 
 	#[tangram_serialize(id = 15)]
 	pub nonce: tg::Nonce,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 7, default, skip_serializing_if = "is_false")]
 	pub organization_children: bool,
 
 	/// The location of the peer, which the put side does not get nodes from.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 18, default, skip_serializing_if = "Option::is_none")]
 	pub peer: Option<tg::Location>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 20, default, skip_serializing_if = "is_false")]
 	pub public: bool,
 
 	/// The roots to put.
-	#[serde_as(deserialize_as = "PickFirst<(_, CommaSeparatedString)>")]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(deserialize_as = deser::adapters::PickFirst<(_, deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)>)]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(id = 13, default, skip_serializing_if = "Vec::is_empty")]
 	pub put: Vec<Root<tg::node::Arg>>,
 
 	/// The roots.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(id = 19, default, skip_serializing_if = "Vec::is_empty")]
 	pub roots: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
 
 	/// The runner submitting roots on behalf of its processes and sandboxes.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 21, default, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<tg::runner::Id>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 14, default, skip_serializing_if = "is_false")]
 	pub sandbox_processes: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 16, default, skip_serializing_if = "is_false")]
 	pub tag_targets: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 17, default, skip_serializing_if = "is_false")]
 	pub user_children: bool,
 }
@@ -147,18 +142,17 @@ pub struct Arg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Root<T> {
 	/// The goal for an object or process, or for processes reached through another kind of root.
 	#[tangram_serialize(id = 0)]
 	pub availability: tg::Availability,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<PushKind>,
 
@@ -166,15 +160,15 @@ pub struct Root<T> {
 	pub node: T,
 
 	/// Use the session principal when omitted.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Option::is_none")]
 	pub principal: Option<tg::Principal>,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(id = 4, default, skip_serializing_if = "is_default")]
 	pub priority: Priority,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "is_false")]
 	pub public: bool,
 }
@@ -183,8 +177,8 @@ pub struct Root<T> {
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -197,12 +191,12 @@ pub struct Header {
 	Clone,
 	Debug,
 	derive_more::TryUnwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Message {
 	#[tangram_serialize(id = 2)]
 	End,
@@ -217,12 +211,12 @@ pub enum Message {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum GetMessage {
 	#[tangram_serialize(id = 1)]
 	Available(GetAvailableMessage),
@@ -247,8 +241,8 @@ pub enum GetMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -256,7 +250,7 @@ pub struct GetPrioritizeMessage {
 	#[tangram_serialize(id = 0)]
 	pub id: tg::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<PushKind>,
 
@@ -269,13 +263,13 @@ pub struct GetPrioritizeMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct GetRootMessage {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
 	#[tangram_serialize(id = 1)]
@@ -284,8 +278,8 @@ pub struct GetRootMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -295,7 +289,7 @@ pub struct PutRootMessage {
 	#[tangram_serialize(id = 1)]
 	pub id: tg::object::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<PushKind>,
 
@@ -311,18 +305,18 @@ pub struct PutRootMessage {
 #[derive(
 	Clone,
 	Copy,
+	Debug,
 	Eq,
 	Hash,
 	Ord,
 	PartialEq,
 	PartialOrd,
-	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum PushKind {
 	#[tangram_serialize(id = 0)]
 	ScheduledCommand,
@@ -336,35 +330,35 @@ pub enum PushKind {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct GetNodeMessage {
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	#[tangram_serialize(default = "return_true", id = 3, skip_serializing_if = "is_true")]
 	pub descendants: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 	pub eager: bool,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<PushKind>,
 
-	#[serde(default, skip_serializing_if = "Priority::is_normal")]
+	#[deser(default, skip_serializing_if = Priority::is_normal)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Priority::is_normal")]
 	pub priority: Priority,
 
 	/// The goal for this process or for processes reached through this node.
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "is_default")]
 	pub process: tg::process::Availability,
 
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
 }
@@ -379,12 +373,12 @@ pub struct GetNodeMessage {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum Priority {
 	#[tangram_serialize(id = 1)]
 	High,
@@ -397,12 +391,12 @@ pub enum Priority {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum GetAvailableMessage {
 	#[tangram_serialize(id = 0)]
 	Object(GetAvailableObjectMessage),
@@ -414,8 +408,8 @@ pub enum GetAvailableMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -426,7 +420,7 @@ pub struct GetAvailableObjectMessage {
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
 }
@@ -434,8 +428,8 @@ pub struct GetAvailableObjectMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -450,8 +444,8 @@ pub struct GetAvailableProcessMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -463,12 +457,12 @@ pub struct GetOutputMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum PutMessage {
 	#[tangram_serialize(id = 3)]
 	End,
@@ -496,12 +490,12 @@ pub enum PutMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum PutNodeMessage {
 	#[tangram_serialize(id = 0)]
 	Group(PutNodeGroupMessage),
@@ -531,13 +525,13 @@ pub enum PutNodeMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeGroupMessage {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
 	pub children: Vec<tg::Id>,
 
@@ -547,7 +541,7 @@ pub struct PutNodeGroupMessage {
 	#[tangram_serialize(id = 1)]
 	pub name: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::Id>,
 
@@ -555,31 +549,30 @@ pub struct PutNodeGroupMessage {
 	pub specifier: tg::Specifier,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeObjectMessage {
 	#[tangram_serialize(id = 1)]
-	#[serde_as(as = "BytesBase64")]
+	#[deser(as = deser::adapters::Base64)]
 	pub bytes: Bytes,
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::object::Metadata>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<tg::authorization::permission::object::Set>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
 }
@@ -587,13 +580,13 @@ pub struct PutNodeObjectMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeOrganizationMessage {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Vec::is_empty")]
 	pub children: Vec<tg::Id>,
 
@@ -607,28 +600,27 @@ pub struct PutNodeOrganizationMessage {
 	pub specifier: tg::Specifier,
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeProcessMessage {
 	#[tangram_serialize(id = 1)]
-	#[serde_as(as = "BytesBase64")]
+	#[deser(as = deser::adapters::Base64)]
 	pub bytes: Bytes,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub children: Option<Vec<tg::process::data::Child>>,
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::process::Metadata>,
 }
@@ -636,8 +628,8 @@ pub struct PutNodeProcessMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -658,8 +650,8 @@ pub struct PutNodeSandboxMessage {
 #[derive(
 	Clone,
 	derive_more::Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -670,7 +662,7 @@ pub struct PutNodeSecretMessage {
 	#[tangram_serialize(id = 1)]
 	pub name: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::Id>,
 
@@ -685,8 +677,8 @@ pub struct PutNodeSecretMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -697,11 +689,11 @@ pub struct PutNodeTagMessage {
 	#[tangram_serialize(id = 2)]
 	pub name: String,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub permissions: Option<Vec<tg::authorization::Permission>>,
 
@@ -711,7 +703,7 @@ pub struct PutNodeTagMessage {
 	#[tangram_serialize(id = 1)]
 	pub target: tg::Id,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "is_false")]
 	pub target_included: bool,
 }
@@ -719,13 +711,13 @@ pub struct PutNodeTagMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutNodeUserMessage {
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
 	pub children: Vec<tg::Id>,
 
@@ -745,21 +737,21 @@ pub struct PutNodeUserMessage {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct PutMissingMessage {
 	/// The ancestors of the missing object in order from the root, excluding the object.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
 	#[tangram_serialize(id = 0)]
 	pub selector: tg::Selector<tg::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<tg::authorization::Subject>,
 }
@@ -770,17 +762,17 @@ pub struct PutMissingMessage {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct ProgressMessage {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_default")]
 	pub skipped: ProgressMessageAmounts,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub transferred: ProgressMessageAmounts,
 }
@@ -791,45 +783,45 @@ pub struct ProgressMessage {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct ProgressMessageAmounts {
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "num::Zero::is_zero")]
 	pub bytes: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "num::Zero::is_zero")]
 	pub groups: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "num::Zero::is_zero")]
 	pub objects: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "num::Zero::is_zero")]
 	pub organizations: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "num::Zero::is_zero")]
 	pub processes: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "num::Zero::is_zero")]
 	pub sandboxes: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "num::Zero::is_zero")]
 	pub secrets: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "num::Zero::is_zero")]
 	pub tags: u64,
 
-	#[serde(default, skip_serializing_if = "num::Zero::is_zero")]
+	#[deser(default, skip_serializing_if = num::Zero::is_zero)]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "num::Zero::is_zero")]
 	pub users: u64,
 }
@@ -1032,9 +1024,9 @@ impl TryFrom<Message> for tangram_http::sse::Event {
 
 	fn try_from(message: Message) -> tg::Result<Self> {
 		let (event, data) = match message {
-			Message::End => ("end", serde_json::to_string(&())),
-			Message::Get(message) => ("get", serde_json::to_string(&message)),
-			Message::Put(message) => ("put", serde_json::to_string(&message)),
+			Message::End => ("end", deser_json::to_string(&())),
+			Message::Get(message) => ("get", deser_json::to_string(&message)),
+			Message::Put(message) => ("put", deser_json::to_string(&message)),
 		};
 		let data =
 			data.map_err(|error| tg::error!(!error, "failed to serialize the sync message"))?;
@@ -1053,17 +1045,28 @@ impl TryFrom<tangram_http::sse::Event> for Message {
 	type Error = tg::Error;
 
 	fn try_from(event: tangram_http::sse::Event) -> tg::Result<Self> {
+		<Self as tg::frame::DecodeEvent>::decode_event(
+			event,
+			&deser_json::DeserializerConfig::default(),
+		)
+	}
+}
+
+impl tg::frame::DecodeEvent for Message {
+	fn decode_event(
+		event: tangram_http::sse::Event,
+		json: &deser_json::DeserializerConfig,
+	) -> tg::Result<Self> {
 		let message = match event.event.as_deref() {
-			Some("end") => serde_json::from_str::<()>(&event.data).map(|()| Self::End),
+			Some("end") => json.from_str::<()>(&event.data).map(|()| Self::End),
 			Some("error") => {
-				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					serde_json::from_str(&event.data).map_err(|error| {
-						tg::error!(!error, "failed to deserialize the sync error")
-					})?;
+				let error: tg::Either<tg::error::Data, tg::error::Id> = json
+					.from_str(&event.data)
+					.map_err(|error| tg::error!(!error, "failed to deserialize the sync error"))?;
 				return Err(error.try_into()?);
 			},
-			Some("get") => serde_json::from_str(&event.data).map(Self::Get),
-			Some("put") => serde_json::from_str(&event.data).map(Self::Put),
+			Some("get") => json.from_str(&event.data).map(Self::Get),
+			Some("put") => json.from_str(&event.data).map(Self::Put),
 			_ => return Err(tg::error!("invalid sync message")),
 		}
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sync message"))?;

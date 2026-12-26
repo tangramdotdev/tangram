@@ -83,13 +83,9 @@ pub struct Symlink {
 pub struct Dependency(pub tg::Referent<Option<Edge<tg::Object>>>);
 
 #[derive(
-	Clone,
-	Debug,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
-	derive_more::TryUnwrap,
-	derive_more::Unwrap,
+	Clone, Debug, derive_more::TryUnwrap, derive_more::Unwrap, deser::Deserialize, deser::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[try_unwrap(ref)]
 pub enum Edge<T> {
 	Index(usize),
@@ -715,7 +711,7 @@ impl std::fmt::Display for Pointer {
 impl std::str::FromStr for Pointer {
 	type Err = tg::Error;
 	fn from_str(s: &str) -> Result<Self, Self::Err> {
-		let value = serde_qs::from_str::<BTreeMap<String, String>>(s)
+		let value = tangram_uri::query::from_str::<BTreeMap<String, String>>(s)
 			.map_err(|_| tg::error!("failed to deserialize edge"))?;
 		let graph = value
 			.get("graph")

@@ -1,45 +1,59 @@
 use {
 	crate::prelude::*,
 	bytes::Bytes,
-	serde_with::serde_as,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::BytesBase64,
 };
 
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	#[tangram_serialize(id = 1)]
 	pub objects: Vec<Object>,
 
-	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub public: bool,
 }
 
-#[serde_as]
 #[derive(
-	Clone, Debug, serde::Serialize, tangram_serialize::Deserialize, tangram_serialize::Serialize,
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
 )]
+#[deser(deserialize_as = deser::adapters::TryFromInto<Input>)]
 pub struct Object {
 	#[tangram_serialize(id = 1)]
-	#[serde_as(as = "BytesBase64")]
+	#[deser(as = deser::adapters::Base64)]
 	pub bytes: Bytes,
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::object::Id,
+}
+
+#[derive(deser::Deserialize)]
+struct Input {
+	#[deser(as = Option<deser::adapters::Base64>)]
+	#[deser(default)]
+	bytes: Option<Bytes>,
+
+	#[deser(default)]
+	data: Option<tg::object::Data>,
+
+	id: tg::object::Id,
 }
 
 impl Arg {
@@ -66,44 +80,26 @@ impl Arg {
 				tangram_serialize::from_slice_with_context(&bytes[1..], context)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))
 			},
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => tangram_util::json::from_slice_strict(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}
 	}
 }
 
-impl<'de> serde::Deserialize<'de> for Object {
-	fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-	where
-		D: serde::Deserializer<'de>,
-	{
-		#[serde_as]
-		#[derive(serde::Deserialize)]
-		#[serde(deny_unknown_fields)]
-		struct Helper {
-			#[serde_as(as = "Option<BytesBase64>")]
-			#[serde(default)]
-			bytes: Option<Bytes>,
-
-			#[serde(default)]
-			#[serde_as(deserialize_as = "Option<crate::object::data::ObjectArg>")]
-			data: Option<tg::object::Data>,
-
-			id: tg::object::Id,
-		}
-
-		let helper = Helper::deserialize(deserializer)?;
+impl TryFrom<Input> for Object {
+	type Error = tg::Error;
+	fn try_from(helper: Input) -> tg::Result<Self> {
 		let bytes = match (helper.bytes, helper.data) {
 			(Some(bytes), None) => bytes,
 			(None, Some(data)) => {
 				if data.kind() != helper.id.kind() {
-					return Err(serde::de::Error::custom("invalid object kind"));
+					return Err(tg::error!("invalid object kind"));
 				}
-				data.serialize().map_err(serde::de::Error::custom)?
+				data.serialize()?
 			},
 			(Some(_), Some(_)) | (None, None) => {
-				return Err(serde::de::Error::custom("expected bytes or data"));
+				return Err(tg::error!("expected bytes or data"));
 			},
 		};
 		Ok(Self {

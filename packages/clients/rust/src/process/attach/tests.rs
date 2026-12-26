@@ -161,7 +161,7 @@ fn opening_metadata_roundtrips() {
 		process: tg::Either::Right(id.clone()),
 		push: false,
 	};
-	let json = serde_json::to_value(&arg).unwrap();
+	let json = deser_value::to_value(&arg).unwrap();
 	assert_eq!(json["process"], id.to_string());
 	assert_eq!(json["mode"], "run");
 	assert_eq!(json["lease"], lease.to_string());
@@ -173,8 +173,8 @@ fn opening_metadata_roundtrips() {
 #[tokio::test]
 async fn spawn_sends_the_name_and_keeps_it_on_the_handle() {
 	let (client, connections, _server) = mock_server(http::StatusCode::OK).await;
-	let arg: tg::process::spawn::Arg = serde_json::from_value(serde_json::json!({
-		"command": tg::command::Id::new(b"command"),
+	let arg: tg::process::spawn::Arg = deser_value::from_value(&deser_value::value!({
+		"command": tg::command::Id::new(b"command").to_string(),
 		"name": {"custom": "compile", "path": "build.ts"},
 		"sandbox": {},
 		"stderr": "null",
@@ -220,7 +220,7 @@ async fn spawn_sends_the_name_and_keeps_it_on_the_handle() {
 #[tokio::test]
 async fn spawn_metadata_uses_native_types() {
 	let (client, connections, _server) = mock_server(http::StatusCode::OK).await;
-	let arg = serde_json::json!({
+	let arg = deser_value::value!({
 		"cache_location": "local",
 		"cached": false,
 		"command": {
@@ -237,7 +237,7 @@ async fn spawn_metadata_uses_native_types() {
 		"debug": {"addr": "127.0.0.1:9229", "mode": "wait"},
 		"location": "remote:test",
 		"name": {"custom": "compile"},
-		"parent": tg::process::Id::new(),
+		"parent": tg::process::Id::new().to_string(),
 		"public": true,
 		"retry": true,
 		"sandbox": {
@@ -254,7 +254,7 @@ async fn spawn_metadata_uses_native_types() {
 		"stdout": "pipe",
 		"tty": {"size": {"cols": 80, "rows": 24}}
 	});
-	let mut arg: tg::process::spawn::Arg = serde_json::from_value(arg).unwrap();
+	let mut arg: tg::process::spawn::Arg = deser_value::from_value(&arg).unwrap();
 	for mode in [Mode::Run, Mode::Spawn] {
 		let request = Arg {
 			lease: None,
@@ -265,9 +265,9 @@ async fn spawn_metadata_uses_native_types() {
 			process: tg::Either::Left(Box::new(arg.clone())),
 			push: false,
 		};
-		let json = serde_json::to_value(&request).unwrap();
-		assert_eq!(json["process"], serde_json::to_value(&arg).unwrap());
-		assert_eq!(json["mode"], serde_json::to_value(mode).unwrap());
+		let json = deser_value::to_value(&request).unwrap();
+		assert_eq!(json["process"], deser_value::to_value(&arg).unwrap());
+		assert_eq!(json["mode"], deser_value::to_value(&mode).unwrap());
 		assert!(json.get("target").is_none());
 		assert_roundtrip(&request);
 		let (_, _stream) = tokio::time::timeout(
@@ -278,7 +278,7 @@ async fn spawn_metadata_uses_native_types() {
 		.unwrap()
 		.unwrap();
 		let connection = connections.recv().await.unwrap();
-		assert_eq!(serde_json::to_value(&connection.arg).unwrap(), json);
+		assert_eq!(deser_value::to_value(&connection.arg).unwrap(), json);
 		arg.command = tg::Either::Right(tg::node::Arg::with_node(tg::command::Id::new(b"command")));
 		arg.sandbox = Some(tg::Either::Right(tg::sandbox::Id::new()));
 		arg.tty = Some(tg::Either::Left(true));
@@ -288,12 +288,12 @@ async fn spawn_metadata_uses_native_types() {
 #[test]
 fn operation_payloads_are_native_structs() {
 	let args = [
-		serde_json::json!({"kind": "cancel", "value": {"lease": "06d0000001r010000000000000", "location": "local"}}),
-		serde_json::json!({"kind": "signal", "value": {"signal": "TERM"}}),
-		serde_json::json!({"kind": "tty", "value": {"size": {"cols": 80, "rows": 24}}}),
+		deser_value::value!({"kind": "cancel", "value": {"lease": "06d0000001r010000000000000", "location": "local"}}),
+		deser_value::value!({"kind": "signal", "value": {"signal": "TERM"}}),
+		deser_value::value!({"kind": "tty", "value": {"size": {"cols": 80, "rows": 24}}}),
 	];
 	for arg in args {
-		let arg: ClientRequestArg = serde_json::from_value(arg).unwrap();
+		let arg: ClientRequestArg = deser_value::from_value(&arg).unwrap();
 		assert_roundtrip(&arg);
 		let bytes = tangram_serialize::to_vec(&arg).unwrap();
 		let tangram_serialize::Value::Enum(value) = tangram_serialize::from_slice(&bytes).unwrap()
@@ -307,20 +307,20 @@ fn operation_payloads_are_native_structs() {
 #[test]
 fn progress_preserves_variants() {
 	let events = [
-		serde_json::json!({"kind": "diagnostic", "value": {"message": "diagnostic", "severity": "warning"}}),
-		serde_json::json!({"kind": "indicators", "value": [
+		deser_value::value!({"kind": "diagnostic", "value": {"message": "diagnostic", "severity": "warning"}}),
+		deser_value::value!({"kind": "indicators", "value": [
 			{"current": 1, "format": "bytes", "name": "download", "title": "Downloading", "total": null},
 			{"current": null, "format": "normal", "name": "build", "title": "Building", "total": 2}
 		]}),
-		serde_json::json!({"kind": "log", "value": {"level": null, "message": "log"}}),
-		serde_json::json!({"kind": "log", "value": {"level": "error", "message": "error"}}),
-		serde_json::json!({"kind": "log", "value": {"level": "info", "message": "info"}}),
-		serde_json::json!({"kind": "log", "value": {"level": "success", "message": "success"}}),
-		serde_json::json!({"kind": "log", "value": {"level": "warning", "message": "warning"}}),
+		deser_value::value!({"kind": "log", "value": {"level": null, "message": "log"}}),
+		deser_value::value!({"kind": "log", "value": {"level": "error", "message": "error"}}),
+		deser_value::value!({"kind": "log", "value": {"level": "info", "message": "info"}}),
+		deser_value::value!({"kind": "log", "value": {"level": "success", "message": "success"}}),
+		deser_value::value!({"kind": "log", "value": {"level": "warning", "message": "warning"}}),
 	];
 	for event in events {
 		let event: tg::progress::Event<tg::process::spawn::Output> =
-			serde_json::from_value(event).unwrap();
+			deser_value::from_value(&event).unwrap();
 		assert_roundtrip(&ServerNotification::Progress(event));
 	}
 }
@@ -400,15 +400,15 @@ fn read_completion_preserves_and_validates_positions() {
 
 fn assert_roundtrip<T>(value: &T) -> T
 where
-	T: serde::Serialize
+	T: deser::Serialize
 		+ tangram_serialize::Serialize
 		+ for<'de> tangram_serialize::Deserialize<'de>,
 {
 	let bytes = tangram_serialize::to_vec(value).unwrap();
 	let decoded: T = tangram_serialize::from_slice(&bytes).unwrap();
 	assert_eq!(
-		serde_json::to_value(value).unwrap(),
-		serde_json::to_value(&decoded).unwrap()
+		deser_value::to_value(&value).unwrap(),
+		deser_value::to_value(&decoded).unwrap()
 	);
 	assert_eq!(bytes, tangram_serialize::to_vec(&decoded).unwrap());
 	decoded

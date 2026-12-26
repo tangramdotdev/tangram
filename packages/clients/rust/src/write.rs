@@ -1,24 +1,22 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
+	tangram_util::deser::ValueOrString,
 	tokio::io::AsyncRead,
 };
 
 #[cfg(test)]
 mod tests;
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<ValueOrString>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub checkout_pointers: Option<bool>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub blob: tg::blob::Id,
 }

@@ -16,7 +16,7 @@ pub(super) fn export(export: &tg::interface::Export, names: &Names) -> String {
 			.error
 			.as_deref()
 			.unwrap_or("the export is not a value");
-		let error = serde_json::to_string(error).unwrap();
+		let error = deser_json::to_string(error).unwrap();
 		return format!("tg.NonValue<{error}>");
 	};
 	self::type_(type_, names)
@@ -126,7 +126,7 @@ pub(super) fn type_(type_: &tg::interface::Type, names: &Names) -> String {
 			let fields = fields
 				.iter()
 				.map(|(name, field)| {
-					let name = serde_json::to_string(name).unwrap();
+					let name = deser_json::to_string(name).unwrap();
 					let optional = if field.optional { "?" } else { "" };
 					let type_ = self::type_(&field.type_, names);
 					format!("{name}{optional}: {type_}")
@@ -201,6 +201,6 @@ fn literal(value: &tg::interface::Literal) -> String {
 		tg::interface::Literal::Boolean(value) => value.to_string(),
 		tg::interface::Literal::Number(value) if value.is_finite() => value.to_string(),
 		tg::interface::Literal::Number(_) => "number".to_owned(),
-		tg::interface::Literal::String(value) => serde_json::to_string(value).unwrap(),
+		tg::interface::Literal::String(value) => deser_json::to_string(value).unwrap(),
 	}
 }

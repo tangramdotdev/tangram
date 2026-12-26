@@ -38,7 +38,7 @@ impl Scheduler {
 			token: None,
 			..request.clone()
 		};
-		let stored = serde_json::to_vec(&stored)
+		let stored = tangram_util::json::to_vec(&stored)
 			.map_err(|error| tg::error!(!error, "failed to serialize the request"))?;
 		self.put_sandbox_status(
 			request,
@@ -107,7 +107,7 @@ impl Scheduler {
 			token: None,
 			..request.clone()
 		};
-		let stored = serde_json::to_vec(&stored)
+		let stored = tangram_util::json::to_vec(&stored)
 			.map_err(|error| tg::error!(!error, "failed to serialize the request"))?;
 		let queue_arg = tangram_index::scheduler::sandbox::put::Arg {
 			boot: request.boot,

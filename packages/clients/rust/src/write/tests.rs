@@ -71,7 +71,7 @@ fn client(bodies: Arc<Mutex<Vec<Vec<u8>>>>, timeout: bool) -> tg::Result<tg::Cli
 					"the connection closed"
 				)));
 			}
-			let output = serde_json::json!({ "blob": ID });
+			let output = std::collections::BTreeMap::from([("blob", ID)]);
 			let response = http::Response::builder()
 				.json(output)
 				.unwrap()

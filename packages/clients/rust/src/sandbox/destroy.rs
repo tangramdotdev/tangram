@@ -3,18 +3,15 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "Option<tg::Either<crate::error::data::ErrorArg, _>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	pub wait: bool,
 }
 

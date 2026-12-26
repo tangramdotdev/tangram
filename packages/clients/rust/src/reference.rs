@@ -1,9 +1,8 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::path::PathBuf,
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
 #[derive(
@@ -14,11 +13,12 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Reference {
 	node: Node,
@@ -49,7 +49,6 @@ pub enum Node {
 	Specifier(tg::specifier::Pattern),
 }
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -59,40 +58,40 @@ pub enum Node {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 )]
 pub struct Options {
 	/// The path from the root to the starting object, excluding that object.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub ancestors: Vec<tg::Id>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub follow: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub get: Option<PathBuf>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub id: Option<tg::object::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub name: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub path: Option<PathBuf>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub source: Option<PathBuf>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub store: Option<tg::artifact::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub tag: Option<tg::Specifier>,
 }
 
@@ -185,7 +184,7 @@ impl Reference {
 			.map_err(|error| tg::error!(!error, "failed to parse the reference node"))?;
 		let options = uri
 			.query_raw()
-			.map(serde_qs::from_str::<Options>)
+			.map(tangram_uri::query::from_str::<Options>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the query params"))?
 			.unwrap_or_default();
@@ -380,17 +379,14 @@ mod tests {
 	#[test]
 	fn get_and_resolve_preserve_reference_options() {
 		let query = "follow=true&get=src&name=main&path=lib&source=source&tag=foo";
-		let options = serde_qs::from_str::<tg::reference::Options>(query).unwrap();
-		let expected = serde_json::to_value(&options).unwrap();
-		let get = tg::get::Arg::with_reference_options(options.clone());
-		let resolve = tg::resolve::Arg::with_reference_options(options.clone());
-		assert_eq!(serde_json::to_value(get).unwrap(), expected);
-		assert_eq!(serde_json::to_value(resolve).unwrap(), expected);
-
-		let get = serde_qs::from_str::<tg::get::Arg>(query).unwrap();
-		let resolve = serde_qs::from_str::<tg::resolve::Arg>(query).unwrap();
-		assert_eq!(get.reference_options(), options);
-		assert_eq!(resolve.reference_options(), options);
+		let options = tangram_uri::query::from_str_strict::<tg::reference::Options>(query).unwrap();
+		let get = tangram_uri::query::from_str_strict::<tg::get::Arg>(query).unwrap();
+		let resolve = tangram_uri::query::from_str_strict::<tg::resolve::Arg>(query).unwrap();
+		assert_eq!(get.resolve.options, options);
+		assert_eq!(resolve.options, options);
+		let expected = deser_json::to_string(&options).unwrap();
+		assert_eq!(deser_json::to_string(&get).unwrap(), expected);
+		assert_eq!(deser_json::to_string(&resolve).unwrap(), expected);
 	}
 
 	// Only dot, dot-dot, ./, ../, and / prefixes parse as paths, while other dot-prefixed strings parse as specifiers and round-trip.

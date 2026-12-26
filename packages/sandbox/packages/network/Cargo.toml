@@ -18,7 +18,7 @@ workspace = true
 
 [dependencies]
 derive_more = { workspace = true }
-serde = { workspace = true }
+deser = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true }

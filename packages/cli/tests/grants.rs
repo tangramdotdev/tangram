@@ -16,10 +16,10 @@ async fn principal_self() -> tg::Result<()> {
 		tg::authentication::Secret::new(0, tg::authentication::Algorithm::HmacSha256, bytes);
 	let root_token = "root";
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": {
 			"root": { "token": root_token },
-			"tokens": { "secret": { "algorithm": "hmac_sha256", "id": 0, "path": secret_path } },
+			"tokens": { "secret": { "algorithm": "hmac_sha256", "id": 0, "path": secret_path.to_str().unwrap() } },
 			"users": { "providers": { "insecure": true } },
 		},
 		"verification": { "permissions": { "searches": false } },

@@ -1,6 +1,6 @@
 use tangram_client::prelude::*;
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 pub struct Discarded {
 	pub error: tg::Either<tg::error::Data, tg::error::Id>,
 }

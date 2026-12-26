@@ -162,7 +162,7 @@ impl Server {
 					// Without a sandbox socket, mount with the fusermount3 helper after unmounting a stale mount.
 					if let Some(detached) = detached {
 						let (saved, transport) =
-							serde_json::from_str(&detached.state).map_err(|error| {
+							deser_json::from_str(&detached.state).map_err(|error| {
 								tg::error!(!error, "failed to decode the saved mount")
 							})?;
 						provider.restore(saved)?;
@@ -470,7 +470,7 @@ impl tangram_server_vfs_core::Server for Server {
 				.await
 				.map_err(|error| tg::error!(!error, "failed to detach the FUSE server"))?;
 			let saved = provider.detach();
-			let state = serde_json::to_string(&(saved, transport))
+			let state = deser_json::to_string(&(saved, transport))
 				.map_err(|error| tg::error!(!error, "failed to save the VFS mount"))?;
 			let state = Arc::from(state);
 			Ok(tangram_server_vfs_core::Detached { files, state })

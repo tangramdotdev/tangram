@@ -1,32 +1,28 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DurationSecondsWithFrac, serde_as},
 	std::time::Duration,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::SeekFromNumberOrString,
 };
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub length: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<SeekFromNumberOrString>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<deser::adapters::TryFromInto<crate::request::Position>>)]
 	pub position: Option<std::io::SeekFrom>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub size: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	pub timeout: Option<Duration>,
 }
 
@@ -36,7 +32,7 @@ pub enum Event {
 	End,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Chunk {
 	pub data: Vec<tg::process::Id>,
 	pub position: u64,
@@ -194,7 +190,7 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
 			Event::Chunk(chunk) => {
-				let data = serde_json::to_string(&chunk)
+				let data = deser_json::to_string(&chunk)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
 				tangram_http::sse::Event {
 					data,
@@ -217,7 +213,7 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			None => {
-				let chunk = serde_json::from_str(&value.data)
+				let chunk = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Ok(Self::Chunk(chunk))
 			},

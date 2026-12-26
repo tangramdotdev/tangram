@@ -1,49 +1,46 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false, is_true, return_true},
+	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
 
-#[serde_as]
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub cached: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cursor: Option<String>,
 
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub groups: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<ValueOrString>)]
 	pub limit: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub organizations: bool,
 
 	pub pattern: tg::specifier::Pattern,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub reverse: bool,
 
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub secrets: bool,
 
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub tags: bool,
 
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
+	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
 	pub time_to_live: tg::remote::cache::TimeToLive,
 
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub users: bool,
 }
 

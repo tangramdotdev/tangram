@@ -48,13 +48,13 @@ pub async fn command(subcommand: Subcommand) -> Result<ExitCode> {
 			instance,
 			region,
 		} => {
-			let instance = Instance::with_data(serde_json::from_str(&instance)?);
+			let instance = Instance::with_data(deser_json::from_str(&instance)?);
 			let mut config = instance.config(region.as_deref())?;
 			if let Some(server) = server {
-				config.merge(serde_json::from_str(&server)?);
+				config.merge(deser_json::from_str(&server)?);
 			}
 			let config = instance.server_config(config)?;
-			println!("{}", serde_json::to_string(config.value())?);
+			println!("{}", deser_json::to_string(config.value())?);
 		},
 		Subcommand::Create {
 			cloud,
@@ -64,7 +64,7 @@ pub async fn command(subcommand: Subcommand) -> Result<ExitCode> {
 			semaphore_namespace,
 		} => {
 			let config = config
-				.map(|config| serde_json::from_str(&config))
+				.map(|config| deser_json::from_str(&config))
 				.transpose()?
 				.unwrap_or_default();
 			let arg = instance::Arg {
@@ -80,7 +80,7 @@ pub async fn command(subcommand: Subcommand) -> Result<ExitCode> {
 			} else {
 				Instance::local(arg)?
 			};
-			println!("{}", serde_json::to_string(&instance.into_data())?);
+			println!("{}", deser_json::to_string(&instance.into_data())?);
 		},
 	}
 	Ok(ExitCode::SUCCESS)

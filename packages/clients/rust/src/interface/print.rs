@@ -49,7 +49,7 @@ fn number(value: f64) -> tg::Result<String> {
 
 /// Print a string as a quoted string with escapes, which is valid in TypeScript and Python.
 fn string(value: &str) -> String {
-	serde_json::to_string(value).unwrap()
+	deser_json::to_string(value).unwrap()
 }
 
 /// Determine whether a name is an identifier that is not one of the reserved words.

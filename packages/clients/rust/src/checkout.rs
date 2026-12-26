@@ -4,36 +4,32 @@ use {
 	std::path::PathBuf,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_false, is_true, return_true},
+	tangram_util::deser::{is_false, is_true, return_true},
 };
 
 pub use crate::checkin::Lock;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub dependencies: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub extension: Option<String>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub force: bool,
 
-	#[serde(
-		default = "tg::checkin::default_lock",
-		skip_serializing_if = "tg::checkin::is_default_lock"
-	)]
+	#[deser(default = tg::checkin::default_lock(), skip_serializing_if = tg::checkin::is_default_lock)]
 	pub lock: Option<Lock>,
 
 	pub nodes: Vec<tg::node::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub paths: Vec<PathBuf>,
 }

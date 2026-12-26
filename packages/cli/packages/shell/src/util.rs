@@ -46,14 +46,15 @@ pub(super) fn load_state(path: impl AsRef<Path>) -> tg::Result<Option<State>> {
 			));
 		},
 	};
-	let state = serde_json::from_str(&state).map_err(
+	let state = deser_json::from_str(&state).map_err(
 		|error| tg::error!(!error, path = %path.display(), "failed to deserialize the environment state"),
 	)?;
 	Ok(Some(state))
 }
 
 pub(super) fn write_state(path: &Path, state: &State) -> tg::Result<()> {
-	let json = serde_json::to_vec_pretty(state)
+	let json = tangram_util::json::to_string_pretty(state)
+		.map(String::into_bytes)
 		.map_err(|error| tg::error!(!error, "failed to serialize the environment state"))?;
 	let temporary = path.with_extension("json.tmp");
 	std::fs::OpenOptions::new()
@@ -216,6 +217,6 @@ fn quote(shell: super::Kind, value: &str) -> String {
 			let value = value.replace('\'', "'\"'\"'");
 			format!("'{value}'")
 		},
-		super::Kind::Nu => serde_json::to_string(value).unwrap(),
+		super::Kind::Nu => deser_json::to_string(value).unwrap(),
 	}
 }

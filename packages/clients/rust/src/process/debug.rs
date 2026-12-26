@@ -1,21 +1,17 @@
-use {
-	serde_with::{DisplayFromStr, serde_as},
-	tangram_util::serde::is_default,
-};
+use tangram_util::deser::is_default;
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Debug {
-	#[serde_as(as = "Option<DisplayFromStr>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<deser::adapters::DisplayFromStr>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(
 		id = 0,
 		default,
@@ -24,39 +20,26 @@ pub struct Debug {
 	)]
 	pub addr: Option<std::net::SocketAddr>,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub mode: Mode,
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Debug", deny_unknown_fields)]
-pub(crate) struct DebugArg {
-	#[serde_as(deserialize_as = "Option<DisplayFromStr>")]
-	#[serde(default)]
-	addr: Option<std::net::SocketAddr>,
-
-	#[serde(default)]
-	mode: Mode,
-}
-
-crate::request::deserialize_as!(DebugArg, Debug);
 
 #[derive(
 	Clone,
 	Copy,
 	Debug,
 	Default,
-	derive_more::Display,
-	derive_more::FromStr,
 	Eq,
 	PartialEq,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	derive_more::Display,
+	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Mode {

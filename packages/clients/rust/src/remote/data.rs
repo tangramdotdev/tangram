@@ -1,15 +1,15 @@
 use {crate::prelude::*, tangram_uri::Uri};
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Data {
 	pub id: tg::remote::Id,
 
 	pub name: String,
 
-	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
+	#[deser(default, skip_serializing_if = tg::Principal::is_root)]
 	pub principal: tg::Principal,
 
-	#[serde(default)]
+	#[deser(default)]
 	pub trusted: bool,
 
 	pub url: Uri,

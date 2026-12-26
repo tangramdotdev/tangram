@@ -31,7 +31,7 @@ pub enum SchedulerProcess {
 }
 
 /// A process in a scheduler's queue.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct QueuedProcess {
 	pub id: tg::process::Id,
 	pub request: Vec<u8>,

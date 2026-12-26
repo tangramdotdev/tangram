@@ -258,6 +258,13 @@ data-encoding = "2"
 data-encoding-macro = "0.1"
 deno_core_icudata = "0.78"
 derive_more = { version = "2", features = ["full"] }
+deser = { version = "0.10.2", features = ["derive", "bytes", "indexmap"] }
+deser-json = "0.10.2"
+deser-serde = "0.10.2"
+deser-toml = "0.10.2"
+deser-urlencoded = "0.10.2"
+deser-value = "0.10.2"
+deser-yaml = "0.10.2"
 env_logger = "0.11"
 fastcdc = { version = "5", features = ["tokio"] }
 fjall = "3.1"
@@ -288,7 +295,6 @@ libc = "0.2"
 liblzma = { version = "0.4", features = ["static"] }
 log = "0.4"
 lsp-types = "0.97"
-maml = "0.1"
 miette = { version = "7.6", features = ["fancy", "syntect-highlighter"] }
 mime = "0.3"
 moka = { version = "0.12", features = ["future"] }
@@ -354,12 +360,7 @@ salsa = "0.29"
 scylla = { version = "1", features = ["metrics"] }
 semver = "1"
 serde = { version = "1", features = ["rc", "derive"] }
-serde-untagged = "0.1"
 serde_json = "1"
-serde_qs = "1.1"
-serde_repr = "0.1"
-serde_with = "3"
-serde_yaml = { version = "0.9" }
 sha2 = "0.11"
 smallvec = "1"
 sourcemap = "9"

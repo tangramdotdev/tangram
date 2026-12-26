@@ -324,7 +324,7 @@ impl Server {
 			let bytes = error
 				.state()
 				.object()
-				.and_then(|object| serde_json::to_string(&object.unwrap_error_ref().to_data()).ok())
+				.and_then(|object| deser_json::to_string(&object.unwrap_error_ref().to_data()).ok())
 				.unwrap_or_default();
 			http::Response::builder()
 				.status(http::StatusCode::INTERNAL_SERVER_ERROR)

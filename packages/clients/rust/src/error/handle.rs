@@ -4,8 +4,8 @@ use {
 	std::{collections::BTreeMap, sync::Arc},
 };
 
-#[derive(Clone, Debug, serde::Deserialize)]
-#[serde(try_from = "Data")]
+#[derive(Clone, Debug, deser::Deserialize)]
+#[deser(deserialize_as = deser::adapters::TryFromInto<Data>)]
 pub struct Error {
 	state: tg::object::State,
 	source: Option<Box<Error>>,

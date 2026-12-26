@@ -238,13 +238,13 @@ async fn cleans_command_cache_key_without_command_objects() {
 	let mut process = process_arg(id.clone(), Vec::new(), command.clone());
 	process.command = Some(Vec::new());
 	process.data = Some(
-		serde_json::from_value(serde_json::json!({
+		deser_value::from_value(&deser_value::value!({
 			"cacheable": true,
 			"command": command.to_string(),
 			"created_at": 0,
 			"host": "x86_64-linux",
-			"id": process.id,
-			"sandbox": tg::sandbox::Id::new(),
+			"id": process.id.to_string(),
+			"sandbox": tg::sandbox::Id::new().to_string(),
 			"status": "finished"
 		}))
 		.unwrap(),

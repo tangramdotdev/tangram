@@ -3,12 +3,12 @@ use {crate::prelude::*, bytes::Bytes, std::collections::BTreeSet};
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(untagged)]
+#[deser(untagged)]
 pub enum Symlink {
 	#[tangram_serialize(id = 0)]
 	Pointer(tg::graph::data::Pointer),
@@ -34,8 +34,7 @@ impl Symlink {
 	}
 
 	pub fn serialize_json(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		serde_json::to_writer(&mut bytes, self)
+		let bytes = tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 		Ok(bytes.into())
 	}
@@ -50,7 +49,7 @@ impl Symlink {
 		match format {
 			0 => tangram_serialize::from_slice(&bytes[1..])
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => deser_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}

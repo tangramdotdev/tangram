@@ -20,6 +20,6 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	Ok(())
 }
 
-fn parse_params(value: &str) -> Result<tg::checkpoint::Params, serde_json::Error> {
-	serde_json::from_str(value)
+fn parse_params(value: &str) -> Result<tg::checkpoint::Params, deser::Error> {
+	deser_json::from_str(value)
 }

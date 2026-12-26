@@ -1,4 +1,4 @@
-use {super::*, serde_json::json};
+use {super::*, deser_value::value};
 
 #[test]
 fn webhook_authentication() {
@@ -28,30 +28,31 @@ fn webhook_events() {
 	for (kind, object, previous_attributes, customer) in [
 		(
 			"customer.updated",
-			json!({"id": "cus_1"}),
-			json!({}),
+			value!({"id": "cus_1"}),
+			value!({}),
 			Some("cus_1"),
 		),
 		(
 			"payment_method.attached",
-			json!({"customer": "cus_2"}),
-			json!({}),
+			value!({"customer": "cus_2"}),
+			value!({}),
 			Some("cus_2"),
 		),
 		(
 			"payment_method.detached",
-			json!({"customer": null}),
-			json!({"customer": "cus_3"}),
+			value!({"customer": null}),
+			value!({"customer": "cus_3"}),
 			Some("cus_3"),
 		),
-		("payment_method.detached", json!({}), json!({}), None),
+		("payment_method.detached", value!({}), value!({}), None),
 	] {
-		let body = serde_json::to_vec(&json!({
+		let body = deser_json::to_string(&value!({
 			"data": {"object": object, "previous_attributes": previous_attributes},
 			"id": "evt_1",
 			"type": kind,
 		}))
-		.unwrap();
+		.unwrap()
+		.into_bytes();
 		let event = billing
 			.try_parse_webhook(&headers(&body, 1000), &body, 1000)
 			.unwrap()

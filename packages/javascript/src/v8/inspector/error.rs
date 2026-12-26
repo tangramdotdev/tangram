@@ -36,7 +36,7 @@ pub(super) fn from_response(response: &protocol::Response, fallback: &str) -> tg
 	let Some(value) = remote.value.as_ref() else {
 		return tg::error!("{fallback}");
 	};
-	serde_json::from_value::<tg::error::Data>(value.clone())
+	tangram_util::json::from_value::<tg::error::Data>(value.clone())
 		.ok()
 		.and_then(|data| tg::error::Object::try_from_data(data).ok())
 		.map_or_else(|| tg::error!("{fallback}"), tg::Error::with_object)

@@ -1,36 +1,21 @@
 use crate::prelude::*;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Data {
 	pub id: tg::tag::Id,
 	pub name: String,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub parent: Option<tg::Id>,
 	pub specifier: tg::Specifier,
 	pub target: Target,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case", tag = "kind", content = "id")]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "snake_case", tag = "kind", content = "id")]
 pub enum Target {
 	Object(tg::object::Id),
 	Process(tg::process::Id),
 }
-
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Target",
-	deny_unknown_fields,
-	rename_all = "snake_case",
-	tag = "kind",
-	content = "id"
-)]
-pub(crate) enum TargetArg {
-	Object(tg::object::Id),
-	Process(tg::process::Id),
-}
-
-crate::request::deserialize_as!(TargetArg, Target);
 
 impl From<tg::Either<tg::object::Id, tg::process::Id>> for Target {
 	fn from(value: tg::Either<tg::object::Id, tg::process::Id>) -> Self {

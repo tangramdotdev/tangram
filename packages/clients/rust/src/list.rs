@@ -1,86 +1,83 @@
 use {
 	crate::prelude::*,
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
 	std::cmp::Ordering,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false, is_true, return_true},
+	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
 
-#[serde_as]
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub cached: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cursor: Option<String>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub groups: bool,
 
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<ValueOrString>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub limit: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub node: Option<tg::Id>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub organizations: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub recursive: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub reverse: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub secrets: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub tags: bool,
 
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
+	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
 	pub time_to_live: tg::remote::cache::TimeToLive,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub users: bool,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cursor: Option<String>,
 
 	pub items: Vec<Item>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Item {
 	pub id: tg::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub parent: Option<tg::Id>,
 
 	pub specifier: tg::Specifier,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub target: Option<tg::Either<tg::object::Id, tg::process::Id>>,
 }
 

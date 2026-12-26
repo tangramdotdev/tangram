@@ -1,16 +1,13 @@
 use {
 	crate::prelude::*,
-	serde_with::serde_as,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 }
 
@@ -25,17 +22,17 @@ pub struct Options {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Metadata {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_default")]
 	pub node: Node,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub subtree: Subtree,
 }
@@ -46,25 +43,25 @@ pub struct Metadata {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Node {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_default")]
 	pub command_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub error_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_default")]
 	pub log_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_default")]
 	pub output_objects: tg::object::metadata::Subtree,
 }
@@ -75,33 +72,33 @@ pub struct Node {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Subtree {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_default")]
 	pub command_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub count: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "is_default")]
 	pub depth: Option<u64>,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_default")]
 	pub error_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_default")]
 	pub log_objects: tg::object::metadata::Subtree,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_default")]
 	pub output_objects: tg::object::metadata::Subtree,
 }

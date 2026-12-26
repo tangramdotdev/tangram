@@ -16,10 +16,10 @@ unsafe extern "C" {
 	fn sandbox_free_error(errorbuf: *const libc::c_char);
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub struct Arg {
-	#[serde(default)]
+	#[deser(default)]
 	pub cleanup_fd: Option<libc::c_int>,
 
 	pub profile: PathBuf,

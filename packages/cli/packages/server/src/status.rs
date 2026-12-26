@@ -22,19 +22,19 @@ pub struct Args {
 
 tangram_cli_core::fields!(manager, pid, status);
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, deser::Serialize)]
 pub struct Output {
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	pub manager: Option<tg::server::Manager>,
 
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	pub pid: Option<u32>,
 
 	pub status: Status,
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, deser::Serialize)]
+#[deser(rename_all = "snake_case")]
 pub enum Status {
 	Started,
 	Stopped,

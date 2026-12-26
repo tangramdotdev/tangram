@@ -1,23 +1,12 @@
 use {crate::prelude::*, std::collections::BTreeMap};
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Import {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub kind: Option<tg::module::Kind>,
 
 	pub reference: tg::Reference,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Import", deny_unknown_fields)]
-pub(crate) struct ImportArg {
-	#[serde(default)]
-	kind: Option<tg::module::Kind>,
-
-	reference: tg::Reference,
-}
-
-crate::request::deserialize_as!(ImportArg, Import);
 
 impl Import {
 	pub fn with_specifier_and_attributes(

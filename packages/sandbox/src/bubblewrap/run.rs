@@ -7,8 +7,8 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(default, deny_unknown_fields)]
 pub struct Arg {
 	pub as_pid_1: bool,
 	pub gid: u32,

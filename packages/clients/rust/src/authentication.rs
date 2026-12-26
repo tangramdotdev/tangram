@@ -10,9 +10,10 @@ use crate::prelude::*;
 	PartialEq,
 	PartialOrd,
 	derive_more::Display,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Algorithm {
 	#[display("blake3")]
 	Blake3,

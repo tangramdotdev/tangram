@@ -43,7 +43,7 @@ type Stoppers = DashMap<usize, Stopper, fnv::FnvBuildHasher>;
 
 type Termios = DashMap<i32, libc::termios, fnv::FnvBuildHasher>;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct SpawnArg {
 	pub args: Vec<String>,
 	pub cwd: Option<String>,
@@ -54,8 +54,8 @@ pub struct SpawnArg {
 	pub stdout: Stdio,
 }
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "snake_case")]
 pub enum Stdio {
 	Inherit,
 	#[default]
@@ -63,8 +63,8 @@ pub enum Stdio {
 	Pipe,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "camelCase")]
 pub struct SpawnOutput {
 	pub pid: u32,
 	pub stdin: Option<i32>,
@@ -72,13 +72,13 @@ pub struct SpawnOutput {
 	pub stderr: Option<i32>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Outcome {
 	pub exit: u8,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "snake_case")]
 pub enum SignalKind {
 	Sigwinch,
 }

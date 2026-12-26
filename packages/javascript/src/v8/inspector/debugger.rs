@@ -1,7 +1,7 @@
 use {
 	super::{http, protocol},
+	deser::Serialize,
 	futures::task::AtomicWaker,
-	serde::Serialize,
 	std::{
 		cell::{Cell, RefCell},
 		rc::Rc,
@@ -183,7 +183,7 @@ impl State {
 	}
 
 	fn handle_local_command(&self, message: &str) -> bool {
-		let Ok(envelope) = serde_json::from_str::<protocol::CdpCommandEnvelope>(message) else {
+		let Ok(envelope) = deser_json::from_str::<protocol::CdpCommandEnvelope>(message) else {
 			return false;
 		};
 		let Some(method) = envelope.method.as_deref() else {
@@ -218,13 +218,13 @@ impl State {
 		if !self.break_on_next_user_script.get() {
 			return;
 		}
-		let Ok(base) = serde_json::from_str::<protocol::BaseMessage>(message) else {
+		let Ok(base) = deser_json::from_str::<protocol::BaseMessage>(message) else {
 			return;
 		};
 		if base.method.as_deref() != Some("Debugger.scriptParsed") {
 			return;
 		}
-		let Ok(notification) = serde_json::from_str::<protocol::ScriptParsedNotification>(message)
+		let Ok(notification) = deser_json::from_str::<protocol::ScriptParsedNotification>(message)
 		else {
 			return;
 		};
@@ -241,7 +241,7 @@ impl State {
 
 	fn send_protocol_message<T: Serialize>(&self, message: &T) {
 		if let Some(active) = self.active.borrow().as_ref()
-			&& let Ok(message) = serde_json::to_string(message)
+			&& let Ok(message) = deser_json::to_string(message)
 		{
 			let _ = active.outgoing.send(message);
 		}
