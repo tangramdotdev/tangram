@@ -7,7 +7,7 @@ use {
 	futures::TryStreamExt as _,
 	num::ToPrimitive as _,
 	std::{
-		collections::{BTreeMap, HashMap},
+		collections::{BTreeMap, BTreeSet, HashMap},
 		ops::Deref,
 		os::fd::OwnedFd,
 		os::unix::{ffi::OsStrExt as _, fs::FileExt as _},
@@ -752,11 +752,7 @@ impl Provider {
 			match tg::store::path::parse_component(name) {
 				Ok(tg::store::path::Component::Id { id, .. }) => {
 					let artifact = self.nodes.root_artifact(&id);
-					if self
-						.authorize_inner(&artifact.authority, &id.clone().into())
-						.await
-						.is_err()
-					{
+					if self.authorize_artifact_inner(&artifact).await.is_err() {
 						return Ok(None);
 					}
 					let attrs = Self::attrs_from_artifact(Some(&artifact));
@@ -1164,7 +1160,7 @@ impl Provider {
 			};
 			// Defer to the asynchronous path if the local proofs do not authorize the artifact.
 			let artifact = self.nodes.root_artifact(&id);
-			self.authorize_sync(&artifact.authority, &id.clone().into())?;
+			self.authorize_artifact_sync(&artifact)?;
 			Some((artifact, 1))
 		};
 
@@ -1303,6 +1299,21 @@ impl Provider {
 		Some(expires_at)
 	}
 
+	async fn authorize_artifact_inner(
+		&self,
+		artifact: &ArtifactState,
+	) -> std::io::Result<Option<i64>> {
+		// Authorize an artifact that points into a graph through the graph.
+		if let Some(graph) = artifact.graph()
+			&& let Ok(expires_at) = self.authorize_inner(&artifact.authority, &graph).await
+		{
+			return Ok(expires_at);
+		}
+
+		self.authorize_inner(&artifact.authority, &artifact.id.clone().into())
+			.await
+	}
+
 	async fn authorize_inner(
 		&self,
 		authority: &Authority,
@@ -1339,28 +1350,55 @@ impl Provider {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
 
-		let resource = id.clone();
-		let permission = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		let requested = tg::authorization::permission::Set::from(permission);
-		let output = self
-			.session()
-			.verify(
-				tangram_server_core::verify::Arg::new(resource)
-					.ancestors(authority.ancestors(id))
-					.required(requested),
-			)
+		// Verify the permissions, waiting only for the permission on the object itself.
+		let session = self.session();
+		let arg = tangram_server_core::verify::Arg::object_read(id.clone())
+			.ancestors(authority.ancestors(id));
+		let verification = session
+			.verify(arg)
 			.await
 			.and_then(tangram_server_core::verify::Output::check_exhaustion)
 			.map_err(|error| Self::map_cache_sync_error(&error))?;
-		if !output.permissions.contains(permission) {
+		let node = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		if !verification.permissions.contains(node) {
 			return Err(std::io::Error::from_raw_os_error(libc::ENOENT));
 		}
+		let expires_at = self.permission_expiration(verification.expires_at)?;
 
-		// Remember the authorization, so that the object and the objects reached through it are not searched again.
-		let expires_at = self.permission_expiration(output.expires_at)?;
-		self.insert_expiration(id, expires_at);
+		// Remember a permission on the subtree, so that the object and the objects reached through it are not searched again.
+		if verification.permissions.contains(subtree) {
+			self.insert_expiration(id, expires_at);
+			return Ok(Some(expires_at));
+		}
+
+		// Cache the syncs for the object's children, and leave a missing object to the get that supplies its bytes.
+		if !verification.syncs.is_empty() {
+			let output = self
+				.server
+				.components
+				.object
+				.try_get_object_local_with_server(&self.server, id, false)
+				.await
+				.map_err(|error| Self::map_cache_sync_error(&error))?;
+			let Some(output) = output else {
+				return Ok(Some(expires_at));
+			};
+			let data = tg::object::Data::deserialize(id.kind(), output.bytes)
+				.map_err(|error| Self::map_cache_sync_error(&error))?;
+			let mut children = BTreeSet::new();
+			data.children(&mut children);
+			session
+				.cache_object_child_syncs(id, &children, &verification.syncs)
+				.await;
+		}
+
+		// Remember the permission on the object alone.
+		self.insert_node_expiration(id, expires_at);
 
 		Ok(Some(expires_at))
 	}
@@ -1398,13 +1436,7 @@ impl Provider {
 			.permissions
 			.contains(tg::authorization::permission::object::Set::NODE)
 		{
-			self.authorizations
-				.lock()
-				.unwrap()
-				.nodes
-				.entry(id.clone())
-				.and_modify(|existing| *existing = (*existing).max(expires_at))
-				.or_insert(expires_at);
+			self.insert_node_expiration(id, expires_at);
 		}
 
 		Ok(Some(output))
@@ -1418,6 +1450,27 @@ impl Provider {
 			.entry(id.clone())
 			.and_modify(|existing| *existing = (*existing).max(expires_at))
 			.or_insert(expires_at);
+	}
+
+	fn insert_node_expiration(&self, id: &tg::object::Id, expires_at: i64) {
+		let mut authorizations = self.authorizations.lock().unwrap();
+		authorizations.prune(self.server.clock.unix_timestamp());
+		authorizations
+			.nodes
+			.entry(id.clone())
+			.and_modify(|existing| *existing = (*existing).max(expires_at))
+			.or_insert(expires_at);
+	}
+
+	fn authorize_artifact_sync(&self, artifact: &ArtifactState) -> std::io::Result<Option<i64>> {
+		// Authorize an artifact that points into a graph through the graph.
+		if let Some(graph) = artifact.graph()
+			&& let Ok(expires_at) = self.authorize_sync(&artifact.authority, &graph)
+		{
+			return Ok(expires_at);
+		}
+
+		self.authorize_sync(&artifact.authority, &artifact.id.clone().into())
 	}
 
 	fn authorize_sync(
@@ -1527,8 +1580,15 @@ impl Provider {
 			transaction,
 		)?;
 
-		// Attempt to open a backing file for passthrough.
-		let backing_fd = self.try_open_backing_fd_sync_inner(&blob, transaction)?;
+		// Attempt to open a backing file for passthrough if the blob is already authorized.
+		let backing_fd = if self
+			.authorize(&artifact.authority, &blob.clone().into())
+			.is_ok()
+		{
+			self.try_open_backing_fd_sync_inner(&blob, transaction)?
+		} else {
+			None
+		};
 
 		// Insert the file handle.
 		let id = self.handle_count.fetch_add(1, Ordering::Relaxed);
@@ -2518,8 +2578,7 @@ impl Provider {
 	async fn get(&self, id: u64) -> std::io::Result<NodeInfo> {
 		let node = self.nodes.get_sync(id)?;
 		if let Some(artifact) = &node.artifact {
-			self.authorize_inner(&artifact.authority, &artifact.id.clone().into())
-				.await?;
+			self.authorize_artifact_inner(artifact).await?;
 		}
 		Ok(node)
 	}
@@ -2527,7 +2586,7 @@ impl Provider {
 	fn get_sync(&self, id: u64) -> std::io::Result<NodeInfo> {
 		let node = self.nodes.get_sync(id)?;
 		if let Some(artifact) = &node.artifact {
-			self.authorize_sync(&artifact.authority, &artifact.id.clone().into())?;
+			self.authorize_artifact_sync(artifact)?;
 		}
 		Ok(node)
 	}
@@ -2682,7 +2741,7 @@ impl Provider {
 					index,
 					kind: node.kind(),
 				};
-				self.artifact_from_pointer_inner(
+				Self::artifact_from_pointer_inner(
 					authority,
 					&pointer,
 					Some(tg::artifact::Kind::Directory),
@@ -2691,7 +2750,7 @@ impl Provider {
 			tg::graph::data::Edge::Object(directory) => {
 				Ok(Self::artifact(directory.into(), authority))
 			},
-			tg::graph::data::Edge::Pointer(pointer) => self.artifact_from_pointer_inner(
+			tg::graph::data::Edge::Pointer(pointer) => Self::artifact_from_pointer_inner(
 				authority,
 				&pointer,
 				Some(tg::artifact::Kind::Directory),
@@ -2716,17 +2775,16 @@ impl Provider {
 					index,
 					kind: node.kind(),
 				};
-				self.artifact_from_pointer_inner(authority, &pointer, None)
+				Self::artifact_from_pointer_inner(authority, &pointer, None)
 			},
 			tg::graph::data::Edge::Object(id) => Ok(Self::artifact(id, authority)),
 			tg::graph::data::Edge::Pointer(pointer) => {
-				self.artifact_from_pointer_inner(authority, &pointer, None)
+				Self::artifact_from_pointer_inner(authority, &pointer, None)
 			},
 		}
 	}
 
 	fn artifact_from_pointer_inner(
-		&self,
 		authority: &Arc<Authority>,
 		pointer: &tg::graph::data::Pointer,
 		expected_kind: Option<tg::artifact::Kind>,
@@ -2751,7 +2809,6 @@ impl Provider {
 		})?;
 		let id = tg::artifact::Id::new(kind, &bytes);
 		let graph = graph.into();
-		self.authorize(authority, &graph)?;
 		let mut artifact = Self::artifact(id, authority);
 
 		// Use the graph that contains the node in place of the synthetic pointer artifact.
@@ -2767,8 +2824,7 @@ impl Provider {
 		&self,
 		artifact: &ArtifactState,
 	) -> std::io::Result<tg::artifact::data::Artifact> {
-		self.authorize_inner(&artifact.authority, &artifact.id.clone().into())
-			.await?;
+		self.authorize_artifact_inner(artifact).await?;
 		if let Some(data) = artifact.data.clone() {
 			return Ok(data);
 		}
@@ -3183,7 +3239,7 @@ impl Provider {
 		artifact: &ArtifactState,
 		transaction: Option<&Transaction<'_>>,
 	) -> std::io::Result<tg::artifact::data::Artifact> {
-		self.authorize_sync(&artifact.authority, &artifact.id.clone().into())?;
+		self.authorize_artifact_sync(artifact)?;
 		if let Some(data) = artifact.data.clone() {
 			return Ok(data);
 		}
@@ -3841,6 +3897,20 @@ impl Provider {
 			.checked_div(header_size)
 			.unwrap()
 			.min(self.directory_snapshot_read_entry_limit)
+	}
+}
+
+impl ArtifactState {
+	/// Get the graph that contains the artifact's node, if the artifact is a pointer that was built from its parent.
+	fn graph(&self) -> Option<tg::object::Id> {
+		match self.data.as_ref()? {
+			tg::artifact::Data::Directory(tg::directory::Data::Pointer(pointer))
+			| tg::artifact::Data::File(tg::file::Data::Pointer(pointer))
+			| tg::artifact::Data::Symlink(tg::symlink::Data::Pointer(pointer)) => {
+				Some(pointer.graph.clone().into())
+			},
+			_ => None,
+		}
 	}
 }
 
