@@ -39,7 +39,7 @@ snapshot --normalize-ids $escalation.stderr '
 	   resource = fil_010000000000000000000000000000000000000000000000000000
 	   subject = usr_0000000000000000000000000000
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 404 Not Found
 	-> failed to find the resource, or to prove permission to it
 
 '

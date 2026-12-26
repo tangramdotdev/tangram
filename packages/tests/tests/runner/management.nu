@@ -31,6 +31,14 @@ let runners = tg --token $alice.token runner list --owner=any | from json
 assert equal ($runners | length) 1
 assert equal $runners.0.id $organization_runner.data.id
 
+# Deleting a runner whose owner the caller may not administer fails as if the runner did not exist.
+let outputs = [$alice_runner.data.id rnr_0006hb7qf6d5rcqcvbc17nk7hmcm] | each {|id|
+	let output = tg --token $bob.token runner delete $id | complete
+	$output | update stderr { str replace --all $id ID }
+}
+failure $outputs.0
+assert equal $outputs.0 $outputs.1
+
 let global_runner = tg --token $root_token runner create | from json
 let runners = tg --token $root_token runner list | from json
 assert equal ($runners | length) 1

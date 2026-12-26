@@ -26,4 +26,4 @@ let response = (
 		$'http://localhost/processes/($process)/tty/size'
 		{ size: { rows: 40, cols: 100 } }
 )
-assert equal $response.status 404 "a process_node grant must not confer the ability to resize the process's tty."
+assert equal $response.status 403 "a process_node grant must not confer the ability to resize the process's tty."

@@ -39,7 +39,7 @@ impl Component {
 			None => matches!(session.context.principal, tg::Principal::Root),
 		};
 		if !authorized {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(())
 	}

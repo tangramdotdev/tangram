@@ -121,10 +121,11 @@ impl Component {
 		let permission = tg::authorization::Permission::User(
 			tg::authorization::permission::user::Permission::Admin,
 		);
-		session
-			.verify(tangram_server_core::verify::Arg::new(user).required(permission))
-			.await?
-			.into_result()?;
+		let verify_arg = tangram_server_core::verify::Arg::new(tg::Selector::Id(id.clone()))
+			.required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Ok(None);
+		}
 		let account = Some(tg::usage::Account::User(id));
 
 		Ok(account)

@@ -542,7 +542,7 @@ impl Component {
 						| tg::sync::PutNodeMessage::Tag(_)
 				)
 			}) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		// Read the existing IDs, specifiers, and tag targets from the database.
@@ -661,7 +661,7 @@ impl Component {
 							tg::Selector::Id(_) => false,
 						});
 				if !authorized {
-					return Err(tg::error!("unauthorized"));
+					return Err(tg::error!(unauthorized, "unauthorized"));
 				}
 			}
 		}

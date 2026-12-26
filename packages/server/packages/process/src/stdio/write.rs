@@ -211,7 +211,7 @@ impl Component {
 		}
 		if !streams.contains(&tg::process::stdio::Stream::Stdin) {
 			let output = self
-				.try_write_process_stdio_log_local(session, id, streams, input)
+				.try_write_process_stdio_log_local(session, id, streams, input, exhaustive)
 				.await?;
 			return Ok(output.map(|output| PendingWrite { output, sender }));
 		}
@@ -253,7 +253,7 @@ impl Component {
 			if !exhaustive {
 				return Ok(None);
 			}
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		let arg = WriteProcessStdioWithControlArg {
 			control_sender: None,

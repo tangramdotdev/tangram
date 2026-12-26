@@ -17,7 +17,7 @@ impl Component {
 			&& matches!(arg.module.referent.node, tg::module::data::Source::Path(_))
 			&& !matches!(session.context.principal, tg::Principal::Root)
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		#[cfg(not(feature = "python"))]

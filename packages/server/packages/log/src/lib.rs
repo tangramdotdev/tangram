@@ -312,7 +312,7 @@ impl Component {
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
 			.await?;
 		if !authorized.permissions.contains(permission) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		Ok(())

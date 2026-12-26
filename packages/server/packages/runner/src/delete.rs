@@ -63,7 +63,14 @@ impl Component {
 			return Ok(None);
 		};
 		let owner = data.owner.as_ref().and_then(tg::Principal::to_id);
-		self.authorize_runner_owner(session, owner.as_ref()).await?;
+
+		// Treat the runner as missing if the caller may not administer its owner.
+		if !self
+			.is_runner_owner_authorized(session, owner.as_ref())
+			.await?
+		{
+			return Ok(None);
+		}
 		let runner = runner.clone();
 		session
 			.server

@@ -44,7 +44,7 @@ impl Component {
 	) -> tg::Result<Option<&std::sync::Arc<tangram_server_core::clock::Virtual>>> {
 		session.verify_request_from_host()?;
 		if !matches!(session.context.principal, tg::Principal::Root) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(session.server.clock.try_virtual())
 	}

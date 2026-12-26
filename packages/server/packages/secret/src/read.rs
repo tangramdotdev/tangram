@@ -61,13 +61,14 @@ impl Component {
 		);
 		let resource = tg::secret::Selector::Id(id.clone());
 		let principal = session.context.principal.clone();
-		session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?
-			.into_result()
-			.map_err(|error| {
-				tg::error!(!error, secret = %id, %principal, "the principal is not authorized to read the secret")
-			})?;
+		let verify_arg = tangram_server_core::verify::Arg::new(resource).required(permission);
+		let authorized = session
+			.try_authorize(verify_arg)
+			.await
+			.map_err(|error| tg::error!(!error, secret = %id, %principal, "the principal is not authorized to read the secret"))?;
+		if authorized.is_none() {
+			return Ok(None);
+		}
 
 		// Get the secret's record.
 		let Some(record) = Self::try_get_secret_record(session, id).await? else {

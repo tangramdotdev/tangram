@@ -137,16 +137,11 @@ impl Component {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Parent,
 		);
-		let resource = id.clone();
-		let authorized = session
-			.verify(
-				tangram_server_core::verify::Arg::new(resource)
-					.required(permission)
-					.search(exhaustive)
-					.syncs(exhaustive),
-			)
-			.await?;
-		if !authorized.permissions.contains(permission) {
+		let verify_arg = tangram_server_core::verify::Arg::new(id.clone())
+			.required(permission)
+			.search(exhaustive)
+			.syncs(exhaustive);
+		if session.try_authorize(verify_arg).await?.is_none() {
 			return Ok(None);
 		}
 

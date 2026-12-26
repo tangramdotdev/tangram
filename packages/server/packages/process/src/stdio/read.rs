@@ -310,7 +310,7 @@ impl Component {
 			if !exhaustive {
 				return Ok(None);
 			}
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		let mut arg = arg;
 		if arg.size == Some(0) {

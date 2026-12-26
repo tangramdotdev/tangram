@@ -50,13 +50,35 @@ impl Component {
 		group: &tg::group::Selector,
 		member: &tg::group::Member,
 	) -> tg::Result<Option<()>> {
+		// Resolve the group.
+		let selector = match group {
+			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
+			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),
+		};
+		let Some((id, _)) = session
+			.server
+			.components
+			.node
+			.try_resolve_named_node(session, &selector)
+			.await?
+		else {
+			return Ok(None);
+		};
+		let Ok(group) = tg::group::Id::try_from(id) else {
+			return Ok(None);
+		};
+		let group = tg::Selector::Id(group);
+
+		// Authorize the change.
 		let permission = tg::authorization::Permission::Group(
 			tg::authorization::permission::group::Permission::Admin,
 		);
-		session
-			.verify(tangram_server_core::verify::Arg::new(group.clone()).required(permission))
-			.await?
-			.into_result()?;
+		let verify_arg = tangram_server_core::verify::Arg::new(group.clone()).required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Ok(None);
+		}
+
+		// Remove the member.
 		let component = self.clone();
 		let session = session.clone();
 		let output = session

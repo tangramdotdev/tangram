@@ -20,7 +20,7 @@ snapshot --normalize $output.stderr '
 	   resource = team
 	   subject = usr_0000000000000000000000000000
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '

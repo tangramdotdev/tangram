@@ -103,7 +103,7 @@ impl Component {
 		if !authorized.permissions.contains(permission)
 			&& ids_by_specifier.values().any(Option::is_some)
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		tangram_server_core::checkpoint!(session.server, "group.create.authorized", specifier = %arg.specifier)
 			.await;

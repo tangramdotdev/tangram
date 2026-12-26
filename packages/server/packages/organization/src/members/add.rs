@@ -52,15 +52,36 @@ impl Component {
 		organization: &tg::organization::Selector,
 		member: &tg::organization::Member,
 	) -> tg::Result<()> {
+		// Resolve the organization.
+		let selector = match organization {
+			tg::Selector::Id(id) => tg::Selector::Id(id.clone().into()),
+			tg::Selector::Specifier(specifier) => tg::Selector::Specifier(specifier.clone()),
+		};
+		let Some((id, _)) = session
+			.server
+			.components
+			.node
+			.try_resolve_named_node(session, &selector)
+			.await?
+		else {
+			return Err(tg::error!(missing, "failed to find the organization"));
+		};
+		let Ok(organization) = tg::organization::Id::try_from(id) else {
+			return Err(tg::error!(missing, "failed to find the organization"));
+		};
+		let organization = tg::Selector::Id(organization);
+
+		// Authorize the change.
 		let permission = tg::authorization::Permission::Organization(
 			tg::authorization::permission::organization::Permission::Admin,
 		);
-		session
-			.verify(
-				tangram_server_core::verify::Arg::new(organization.clone()).required(permission),
-			)
-			.await?
-			.into_result()?;
+		let verify_arg =
+			tangram_server_core::verify::Arg::new(organization.clone()).required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Err(tg::error!(missing, "failed to find the organization"));
+		}
+
+		// Add the member.
 		let component = self.clone();
 		let session = session.clone();
 		session
@@ -240,14 +261,14 @@ impl Component {
 				id.and_then(|id| id.try_into().ok())
 			},
 		}
-		.ok_or_else(|| tg::error!("failed to find the organization"))?;
+		.ok_or_else(|| tg::error!(missing, "failed to find the organization"))?;
 		let organization =
 			match Self::try_get_organization_with_transaction(transaction, &id).await? {
 				ControlFlow::Break(organization) => organization,
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			};
 		if organization.is_none() {
-			return Err(tg::error!("failed to find the organization"));
+			return Err(tg::error!(missing, "failed to find the organization"));
 		}
 		let organization_id: tg::Id = id.into();
 		let member_id: tg::Id = member.clone().into();

@@ -14,7 +14,7 @@ impl Component {
 			session.context.principal,
 			tg::Principal::Process(_) | tg::Principal::Sandbox(_)
 		) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		Ok(())
@@ -27,7 +27,7 @@ impl Component {
 				"a runner cannot own remotes; set runner.remote in the runner's configuration"
 			);
 		}
-		tg::error!("unauthorized")
+		tg::error!(unauthorized, "unauthorized")
 	}
 
 	/// Resolve the principal whose remotes a request uses from the arg, or else from the session, where the anonymous principal and runners own no remotes.
@@ -56,9 +56,9 @@ impl Component {
 			tg::Principal::Anonymous | tg::Principal::Runner(_) => None,
 			tg::Principal::Group(id) => Some(tg::Principal::Group(id)),
 			tg::Principal::Organization(id) => Some(tg::Principal::Organization(id)),
-			tg::Principal::Process(_) => return Err(tg::error!("unauthorized")),
+			tg::Principal::Process(_) => return Err(tg::error!(unauthorized, "unauthorized")),
 			tg::Principal::Root => Some(tg::Principal::Root),
-			tg::Principal::Sandbox(_) => return Err(tg::error!("unauthorized")),
+			tg::Principal::Sandbox(_) => return Err(tg::error!(unauthorized, "unauthorized")),
 			tg::Principal::User(id) => Some(tg::Principal::User(id)),
 		};
 
@@ -139,7 +139,7 @@ impl Component {
 	) -> tg::Result<()> {
 		let authorized = Self::is_remote_principal_authorized(session, principal).await?;
 		if !authorized {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(())
 	}

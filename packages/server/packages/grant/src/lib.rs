@@ -212,41 +212,22 @@ impl Component {
 					.contains(permissions)
 				{
 					return Err(tg::error!(
+						missing,
 						"failed to find the resource, or to prove permission to it"
 					));
 				}
 			},
 			_ => {
-				// The resource is not found without read permission, so creating a grant does not reveal whether a resource the actor cannot see exists.
-				let permission =
-					tangram_server_grant_common::read_permission_for_resource(&resource)?;
-				if !session
-					.verify(
-						tangram_server_core::verify::Arg::new(arg.resource.clone())
-							.required(permission),
-					)
-					.await?
-					.permissions
-					.contains(permission)
-				{
-					return Err(tg::error!(
-						"failed to find the resource, or to prove permission to it"
-					));
-				}
-
-				// Creating a grant requires admin permission on the resource.
+				// Creating a grant requires admin permission on the resource, and the resource is not found if the actor cannot see it.
 				let permission =
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
-				if !session
-					.verify(
-						tangram_server_core::verify::Arg::new(arg.resource.clone())
-							.required(permission),
-					)
-					.await?
-					.permissions
-					.contains(permission)
-				{
-					return Err(tg::error!("unauthorized"));
+				let verify_arg = tangram_server_core::verify::Arg::new(arg.resource.clone())
+					.required(permission);
+				if session.try_authorize(verify_arg).await?.is_none() {
+					return Err(tg::error!(
+						missing,
+						"failed to find the resource, or to prove permission to it"
+					));
 				}
 			},
 		}
@@ -348,13 +329,14 @@ impl Component {
 				// Revoking a grant on a user, group, organization, or tag requires admin permission on the resource.
 				let permission =
 					tangram_server_grant_common::admin_permission_for_resource(&resource)?;
-				session
-					.verify(
-						tangram_server_core::verify::Arg::new(arg.resource.clone())
-							.required(permission),
-					)
-					.await?
-					.into_result()?;
+				let verify_arg = tangram_server_core::verify::Arg::new(arg.resource.clone())
+					.required(permission);
+				if session.try_authorize(verify_arg).await?.is_none() {
+					return Err(tg::error!(
+						missing,
+						"failed to find the resource, or to prove permission to it"
+					));
+				}
 			},
 		}
 
@@ -447,7 +429,10 @@ impl Component {
 				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 			}
 			.ok_or_else(|| {
-				tg::error!("failed to find the resource, or to prove permission to it")
+				tg::error!(
+					missing,
+					"failed to find the resource, or to prove permission to it"
+				)
 			})?;
 		let permissions = Self::normalize_grant_permissions(&resource, arg.permissions)?;
 		tangram_index::verify::validate(&resource, permissions)?;
@@ -1102,7 +1087,10 @@ impl Component {
 		let id = Self::try_resolve_resource_with_options(session, resource, options)
 			.await?
 			.ok_or_else(|| {
-				tg::error!("failed to find the resource, or to prove permission to it")
+				tg::error!(
+					missing,
+					"failed to find the resource, or to prove permission to it"
+				)
 			})?;
 
 		Ok(id)
@@ -1385,31 +1373,18 @@ impl Component {
 				|| tg::object::Id::try_from(id.clone()).is_ok())
 		{
 			if !matches!(session.context.principal, tg::Principal::Root) {
-				return Err(tg::error!("unauthorized"));
+				return Err(tg::error!(unauthorized, "unauthorized"));
 			}
 			let output = self.list_resource_grants(session, id, after, limit).await?;
 			return Ok(Some(output));
 		}
-		// Listing the grants on a node requires admin permission, and the node is not found without read permission.
+		// Listing the grants on a node requires admin permission, and the node is not found if the caller cannot see it.
 		let id = self.resolve_resource(session, &resource.node).await?;
 		let resource = resource.map(|_| tg::Selector::Id(id.clone()));
-		let read = tangram_server_grant_common::read_permission_for_resource(&id)?;
-		if !session
-			.verify(tangram_server_core::verify::Arg::new(resource.clone()).required(read))
-			.await?
-			.permissions
-			.contains(read)
-		{
+		let permission = tangram_server_grant_common::admin_permission_for_resource(&id)?;
+		let verify_arg = tangram_server_core::verify::Arg::new(resource).required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
 			return Ok(None);
-		}
-		let admin = tangram_server_grant_common::admin_permission_for_resource(&id)?;
-		if !session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(admin))
-			.await?
-			.permissions
-			.contains(admin)
-		{
-			return Err(tg::error!("unauthorized"));
 		}
 		let output = self
 			.list_resource_grants(session, &id, after, limit)
@@ -1484,7 +1459,7 @@ impl Component {
 
 		// Authorize the subject.
 		match &subject {
-			// Listing the grants held by a user, group, or organization requires admin permission on it, and it is not found without read permission.
+			// Listing the grants held by a user, group, or organization requires admin permission on it, and it is not found if the caller cannot see it.
 			tg::authorization::Subject::Group(_)
 			| tg::authorization::Subject::Organization(_)
 			| tg::authorization::Subject::User(_) => {
@@ -1494,28 +1469,11 @@ impl Component {
 					tg::authorization::Subject::User(id) => id.clone().into(),
 					_ => unreachable!(),
 				};
-				let read = tangram_server_grant_common::read_permission_for_resource(&id)?;
-				if !session
-					.verify(
-						tangram_server_core::verify::Arg::new(tg::Selector::Id(id.clone()))
-							.required(read),
-					)
-					.await?
-					.permissions
-					.contains(read)
-				{
+				let permission = tangram_server_grant_common::admin_permission_for_resource(&id)?;
+				let verify_arg = tangram_server_core::verify::Arg::new(tg::Selector::Id(id))
+					.required(permission);
+				if session.try_authorize(verify_arg).await?.is_none() {
 					return Ok(None);
-				}
-				let admin = tangram_server_grant_common::admin_permission_for_resource(&id)?;
-				if !session
-					.verify(
-						tangram_server_core::verify::Arg::new(tg::Selector::Id(id)).required(admin),
-					)
-					.await?
-					.permissions
-					.contains(admin)
-				{
-					return Err(tg::error!("unauthorized"));
 				}
 			},
 			// Listing the grants held by any other subject requires the root principal.
@@ -1526,7 +1484,7 @@ impl Component {
 			| tg::authorization::Subject::Sandbox(_)
 			| tg::authorization::Subject::Tag(_) => {
 				if !matches!(session.context.principal, tg::Principal::Root) {
-					return Err(tg::error!("unauthorized"));
+					return Err(tg::error!(unauthorized, "unauthorized"));
 				}
 			},
 		}

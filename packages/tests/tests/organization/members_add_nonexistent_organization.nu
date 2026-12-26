@@ -14,7 +14,7 @@ snapshot --normalize $output.stderr '
 	   member = usr_0000000000000000000000000000
 	   organization = ghost
 	-> the request failed
-	   status = 500 Internal Server Error
-	-> unauthorized
+	   status = 404 Not Found
+	-> failed to find the organization
 
 '

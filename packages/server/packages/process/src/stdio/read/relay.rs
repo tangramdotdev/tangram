@@ -100,7 +100,7 @@ impl Component {
 		// The relay subjects are scoped to the process, so only the process may read its own stdin.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
-			_ => return Err(tg::error!("unauthorized")),
+			_ => return Err(tg::error!(unauthorized, "unauthorized")),
 		}
 		let (sender, receiver) = tokio::sync::mpsc::channel(1);
 		let task = Task::spawn({

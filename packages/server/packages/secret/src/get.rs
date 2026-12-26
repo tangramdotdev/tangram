@@ -59,11 +59,14 @@ impl Component {
 			tg::authorization::permission::secret::Permission::Read,
 		);
 		let resource = tg::secret::Selector::Id(id.clone());
-		session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?
-			.into_result()
+		let verify_arg = tangram_server_core::verify::Arg::new(resource).required(permission);
+		let authorized = session
+			.try_authorize(verify_arg)
+			.await
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
+		if authorized.is_none() {
+			return Ok(None);
+		}
 
 		// Get the secret's data, and verify the value's checksum if one is given.
 		let Some(record) = Self::try_get_secret_record(session, id).await? else {

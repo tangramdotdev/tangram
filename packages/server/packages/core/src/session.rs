@@ -188,7 +188,7 @@ impl Session {
 
 	pub fn verify_anonymous_ownership(&self, owner: &tg::Principal) -> tg::Result<()> {
 		if owner.is_anonymous() && !self.server.config.authentication.anonymous_ownership() {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(())
 	}

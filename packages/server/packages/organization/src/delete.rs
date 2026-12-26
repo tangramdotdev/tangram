@@ -112,13 +112,12 @@ impl Component {
 		let permission = tg::authorization::Permission::Organization(
 			tg::authorization::permission::organization::Permission::Admin,
 		);
-		session
-			.verify(
-				tangram_server_core::verify::Arg::new(tg::Selector::Id(organization.clone()))
-					.required(permission),
-			)
-			.await?
-			.into_result()?;
+		let verify_arg =
+			tangram_server_core::verify::Arg::new(tg::Selector::Id(organization.clone()))
+				.required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Ok(ControlFlow::Break(None));
+		}
 		let ids_by_specifier = BTreeMap::from([(specifier, Some(id))]);
 		let component = self.clone();
 		let session = session.clone();

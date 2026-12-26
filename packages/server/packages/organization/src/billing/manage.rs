@@ -104,22 +104,21 @@ impl Component {
 			.try_resolve_named_node(session, &selector)
 			.await?
 		else {
-			return Err(tg::error!("failed to find the organization"));
+			return Err(tg::error!(missing, "failed to find the organization"));
 		};
 		let organization = tg::organization::Id::try_from(id.clone())
-			.map_err(|_| tg::error!("failed to find the organization"))?;
+			.map_err(|_| tg::error!(missing, "failed to find the organization"))?;
 
 		// Authorize the organization.
 		let permission = tg::authorization::Permission::Organization(
 			tg::authorization::permission::organization::Permission::Admin,
 		);
-		session
-			.verify(
-				tangram_server_core::verify::Arg::new(tg::Selector::Id(organization.clone()))
-					.required(permission),
-			)
-			.await?
-			.into_result()?;
+		let verify_arg =
+			tangram_server_core::verify::Arg::new(tg::Selector::Id(organization.clone()))
+				.required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Err(tg::error!(missing, "failed to find the organization"));
+		}
 		let ids_by_specifier = BTreeMap::from([(specifier, Some(id))]);
 		let data = session
 			.server

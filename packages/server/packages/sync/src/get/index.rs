@@ -1035,7 +1035,7 @@ impl Component {
 			return Ok(Vec::new());
 		}
 		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		// Create the sandbox and permission args.

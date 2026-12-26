@@ -75,7 +75,7 @@ impl Component {
 	) -> tg::Result<Option<&tangram_server_core::checkpoint::State>> {
 		session.verify_request_from_host()?;
 		if !matches!(session.context.principal, tg::Principal::Root) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(session.server.checkpoints.as_deref())
 	}
