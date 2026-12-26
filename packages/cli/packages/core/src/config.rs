@@ -417,7 +417,7 @@ pub struct VersionCheck {
 #[deser(deny_unknown_fields)]
 pub struct Clock {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[deser(as = Option<deser::adapters::DisplayFromStr>)]
+	#[deser(as = Option<deser_serde::Serde>)]
 	pub start: Option<jiff::Timestamp>,
 }
 

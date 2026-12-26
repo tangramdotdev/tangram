@@ -89,13 +89,13 @@ pub enum PeriodKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Range {
 	/// The exclusive end of the period.
-	#[deser(as = deser::adapters::DisplayFromStr)]
+	#[deser(as = deser_serde::Serde)]
 	pub end: jiff::Timestamp,
 
 	pub kind: PeriodKind,
 
 	/// The inclusive start of the period.
-	#[deser(as = deser::adapters::DisplayFromStr)]
+	#[deser(as = deser_serde::Serde)]
 	pub start: jiff::Timestamp,
 }
 

@@ -10,7 +10,7 @@ assert equal (tg clock advance 90s | from json | get now) '2026-01-01T00:01:30Z'
 assert equal (tg clock get | from json | get now) '2026-01-01T00:01:30Z'
 
 # Setting the clock moves its time to the timestamp, whether it is later or earlier.
-assert equal (tg clock set '2026-01-02T00:00:00Z' | from json | get now) '2026-01-02T00:00:00Z'
+assert equal (tg clock set '2026-01-02T00:00:00.123456789Z' | from json | get now) '2026-01-02T00:00:00.123456789Z'
 assert equal (tg clock set '2025-12-31T00:00:00Z' | from json | get now) '2025-12-31T00:00:00Z'
 assert equal (tg clock get | from json | get now) '2025-12-31T00:00:00Z'
 

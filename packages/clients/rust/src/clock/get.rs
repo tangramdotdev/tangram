@@ -5,7 +5,7 @@ use {
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
-	#[deser(as = deser::adapters::DisplayFromStr)]
+	#[deser(as = deser_serde::Serde)]
 	pub now: jiff::Timestamp,
 }
 

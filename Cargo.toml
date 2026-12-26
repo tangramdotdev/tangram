@@ -258,7 +258,7 @@ data-encoding = "2"
 data-encoding-macro = "0.1"
 deno_core_icudata = "0.78"
 derive_more = { version = "2", features = ["full"] }
-deser = { version = "0.10.2", features = ["derive", "bytes", "indexmap", "jiff"] }
+deser = { version = "0.10.2", features = ["derive", "bytes", "indexmap"] }
 deser-json = "0.10.2"
 deser-serde = "0.10.2"
 deser-toml = "0.10.2"
