@@ -61,7 +61,8 @@ for location in [local remote] {
 
 	# Root authorization remains valid, but the index entry and runner state are gone.
 	for endpoint in ['' '/status' '/children'] {
-		let response = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/processes/($process)($endpoint)?location=($location)&timeout=0'
+		let timeout = if $endpoint == '' { '' } else { '&timeout=0' }
+		let response = http get --allow-errors --full --max-time 10sec --unix-socket $socket --headers $headers $'http://localhost/processes/($process)($endpoint)?location=($location)($timeout)'
 		assert equal $response.status 404 $'($location) process ($endpoint) must not return the cleaned process'
 	}
 	let response = http post --allow-errors --full --max-time 10sec --unix-socket $socket --headers ($headers | insert Accept 'text/event-stream') $'http://localhost/processes/($process)/wait?location=($location)' ''
