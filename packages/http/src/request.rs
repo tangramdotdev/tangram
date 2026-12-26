@@ -85,7 +85,16 @@ where
 	where
 		T: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	{
-		self.arg_with(body::encoding::Encoding::deserialize).await
+		self.arg_with(|encoding, bytes| match encoding {
+			body::encoding::Encoding::Json => Ok(serde_json::from_slice(bytes)?),
+			body::encoding::Encoding::Tangram => {
+				let context = tangram_serialize::Context::builder()
+					.deny_unknown_fields(true)
+					.build();
+				Ok(tangram_serialize::from_slice_with_context(bytes, context)?)
+			},
+		})
+		.await
 	}
 
 	async fn arg_with<T, F>(

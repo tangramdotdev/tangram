@@ -82,16 +82,16 @@ pub trait Ext: tg::Instance {
 				let mut state = state.lock().unwrap();
 
 				// Compute the end condition.
-				state.end = chunk.bytes.is_empty() || matches!(state.arg.options.length, Some(0));
+				state.end = chunk.bytes.is_empty() || matches!(state.arg.length, Some(0));
 
 				// Update the length argument.
-				if let Some(length) = &mut state.arg.options.length {
+				if let Some(length) = &mut state.arg.length {
 					*length -= chunk.bytes.len().to_u64().unwrap().min(*length);
 				}
 
 				// Update the position argument.
 				let position = chunk.position + chunk.bytes.len().to_u64().unwrap();
-				state.arg.options.position = Some(SeekFrom::Start(position));
+				state.arg.position = Some(SeekFrom::Start(position));
 			});
 			Ok(Some(stream))
 		}

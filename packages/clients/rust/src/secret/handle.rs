@@ -20,6 +20,17 @@ pub struct Secret {
 	pub selector: tg::secret::Selector,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "Secret", deny_unknown_fields)]
+pub(crate) struct SecretArg {
+	#[serde(default)]
+	checksum: Option<tg::Checksum>,
+
+	selector: tg::secret::Selector,
+}
+
+crate::request::deserialize_as!(SecretArg, Secret);
+
 impl Secret {
 	#[must_use]
 	pub fn new(selector: impl Into<tg::secret::Selector>, checksum: Option<tg::Checksum>) -> Self {

@@ -15,7 +15,9 @@ use {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub cpu: Option<tg::sandbox::Cpu>,
@@ -32,6 +34,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<tg::sandbox::Resource<u64>>,
@@ -40,6 +43,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Vec::is_empty")]
 	pub mounts: Vec<tg::sandbox::Mount>,
 
+	#[serde_as(deserialize_as = "Option<crate::sandbox::NetworkArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub network: Option<tg::sandbox::Network>,
@@ -48,6 +52,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Option::is_none")]
 	pub owner: Option<tg::Principal>,
 
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
 	pub storage: Option<tg::sandbox::Resource<u64>>,

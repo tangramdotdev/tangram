@@ -7,6 +7,7 @@ use {
 };
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
@@ -34,6 +35,19 @@ pub struct Output {
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Output", deny_unknown_fields)]
+pub(crate) struct OutputArg {
+	#[serde_as(deserialize_as = "crate::sandbox::DataArg")]
+	data: tg::sandbox::Data,
+
+	#[serde(default)]
+	location: Option<tg::Location>,
+}
+
+crate::request::deserialize_as!(OutputArg, Output);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

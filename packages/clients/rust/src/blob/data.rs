@@ -10,12 +10,32 @@ pub enum Blob {
 	Branch(Branch),
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Blob", untagged)]
+pub(crate) enum BlobArg {
+	Leaf(#[serde_as(deserialize_as = "crate::blob::data::LeafArg")] Leaf),
+	Branch(#[serde_as(deserialize_as = "crate::blob::data::BranchArg")] Branch),
+}
+
+crate::request::deserialize_as!(BlobArg, Blob);
+
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct Leaf {
 	#[serde_as(as = "BytesBase64")]
 	pub bytes: Bytes,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Leaf", deny_unknown_fields)]
+pub(crate) struct LeafArg {
+	#[serde_as(deserialize_as = "BytesBase64")]
+	bytes: Bytes,
+}
+
+crate::request::deserialize_as!(LeafArg, Leaf);
 
 #[derive(
 	Clone,
@@ -29,6 +49,16 @@ pub struct Branch {
 	#[tangram_serialize(id = 0)]
 	pub children: Vec<Child>,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Branch", deny_unknown_fields)]
+pub(crate) struct BranchArg {
+	#[serde_as(deserialize_as = "Vec<crate::blob::data::ChildArg>")]
+	children: Vec<Child>,
+}
+
+crate::request::deserialize_as!(BranchArg, Branch);
 
 #[derive(
 	Clone,
@@ -45,6 +75,15 @@ pub struct Child {
 	#[tangram_serialize(id = 1)]
 	pub length: u64,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "Child", deny_unknown_fields)]
+pub(crate) struct ChildArg {
+	blob: tg::blob::Id,
+	length: u64,
+}
+
+crate::request::deserialize_as!(ChildArg, Child);
 
 #[derive(Clone, Copy, Debug)]
 pub enum Kind {

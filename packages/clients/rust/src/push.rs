@@ -7,6 +7,7 @@ use {
 };
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::AncestorsPull,

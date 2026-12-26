@@ -91,6 +91,27 @@ pub enum Set {
 	User(user::Set),
 }
 
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Set",
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum SetArg {
+	Group(group::Set),
+	Object(object::Set),
+	Organization(organization::Set),
+	Process(process::Set),
+	Sandbox(sandbox::Set),
+	Secret(secret::Set),
+	Tag(tag::Set),
+	User(user::Set),
+}
+
+crate::request::deserialize_as!(SetArg, Set);
+
 impl Permission {
 	pub fn parse_for_kind(kind: tg::authorization::ResourceKind, s: &str) -> tg::Result<Self> {
 		match kind {

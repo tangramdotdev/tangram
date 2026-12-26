@@ -4,11 +4,14 @@ use {
 	tangram_util::serde::is_false,
 };
 
+#[serde_with::serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub create: bool,
 
+	#[serde_as(deserialize_as = "tg::Either<crate::authorization::permission::SetArg, _>")]
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
 
 	pub resource: tg::node::Arg<tg::Selector<tg::Id>>,

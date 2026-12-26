@@ -23,6 +23,7 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.process-control"
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
@@ -48,13 +49,14 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(rename_all = "snake_case", tag = "kind")]
+#[serde(deny_unknown_fields, rename_all = "snake_case", tag = "kind")]
 pub enum Mode {
 	#[tangram_serialize(id = 0)]
 	Resume {
 		#[tangram_serialize(id = 0)]
 		lease: tg::process::Lease,
 	},
+
 	#[tangram_serialize(id = 1)]
 	Start(StartClientRequestArg),
 }
@@ -119,7 +121,12 @@ pub struct ClientAck {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ClientNotification {
 	#[tangram_serialize(id = 0)]
 	BorrowableCapacity(BorrowableCapacityClientNotification),
@@ -131,6 +138,7 @@ pub enum ClientNotification {
 	End,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -139,11 +147,14 @@ pub enum ClientNotification {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct BorrowableCapacityClientNotification {
 	#[tangram_serialize(id = 4)]
 	pub available: bool,
 
-	#[tangram_serialize(id = 0)]
+	#[serde_as(deserialize_as = "crate::runner::CapacityArg")]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
 	pub capacity: tg::runner::Capacity,
 
 	#[tangram_serialize(id = 5)]
@@ -167,8 +178,10 @@ pub struct BorrowableCapacityClientNotification {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct ClientRequest {
-	#[tangram_serialize(id = 2)]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 2)]
 	pub arg: ClientRequestArg,
 
 	#[tangram_serialize(id = 0)]
@@ -183,7 +196,12 @@ pub struct ClientRequest {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ClientRequestArg {
 	#[tangram_serialize(id = 0)]
 	Finish(FinishClientRequestArg),
@@ -192,6 +210,7 @@ pub enum ClientRequestArg {
 	Start(StartClientRequestArg),
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -200,10 +219,13 @@ pub enum ClientRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct FinishClientRequestArg {
+	#[serde_as(deserialize_as = "Vec<crate::process::data::ChildArg>")]
 	#[tangram_serialize(id = 2)]
 	pub children: Vec<tg::process::data::Child>,
 
+	#[serde_as(deserialize_as = "crate::process::data::DataArg")]
 	#[tangram_serialize(id = 0)]
 	pub data: tg::process::Data,
 
@@ -217,6 +239,7 @@ pub struct FinishClientRequestArg {
 	pub sequence: u64,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -225,18 +248,21 @@ pub struct FinishClientRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct StartClientRequestArg {
 	/// The boot of the process's sandbox that the runner runs the process in.
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_default")]
 	pub boot: u64,
 
+	#[serde_as(deserialize_as = "crate::process::data::DataArg")]
 	#[tangram_serialize(id = 0)]
 	pub data: tg::process::Data,
 
 	#[tangram_serialize(id = 1)]
 	pub lease: tg::process::Lease,
 
+	#[serde_as(deserialize_as = "crate::name::NameArg")]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
@@ -260,6 +286,7 @@ pub struct StartClientRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Shortcut {
 	/// The paths supplied for the command roots.
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -286,6 +313,7 @@ pub struct Shortcut {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Parent {
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
@@ -305,6 +333,7 @@ pub struct Parent {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Sandbox {
 	/// The sandbox to create, when the process does not run in an existing sandbox.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,6 +347,7 @@ pub struct Sandbox {
 	pub token: Option<String>,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -326,8 +356,10 @@ pub struct Sandbox {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct SandboxCreate {
 	/// The resources allocated to this boot by the runner.
+	#[serde_as(deserialize_as = "Option<crate::runner::CapacityArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub allocation: Option<tg::runner::Capacity>,
@@ -546,8 +578,10 @@ pub enum ServerNotification {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct ServerRequest {
-	#[tangram_serialize(id = 2)]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 2)]
 	pub arg: ServerRequestArg,
 
 	#[tangram_serialize(id = 0)]
@@ -562,7 +596,12 @@ pub struct ServerRequest {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ServerRequestArg {
 	#[tangram_serialize(id = 6)]
 	AcquireLease(AcquireLeaseServerRequestArg),
@@ -598,8 +637,10 @@ pub enum ServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct AcquireLeaseServerRequestArg {}
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -608,7 +649,9 @@ pub struct AcquireLeaseServerRequestArg {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct FinishServerRequestArg {
+	#[serde_as(deserialize_as = "Option<crate::error::data::ErrorArg>")]
 	#[tangram_serialize(id = 0)]
 	pub error: Option<tg::error::Data>,
 
@@ -625,6 +668,7 @@ pub struct FinishServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct GetServerRequestArg {}
 
 #[derive(
@@ -635,6 +679,7 @@ pub struct GetServerRequestArg {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct GetChildrenServerRequestArg {
 	#[tangram_serialize(id = 1)]
 	pub length: u64,
@@ -651,6 +696,7 @@ pub struct GetChildrenServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct OpenServerRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub arg: tg::process::stdio::read::Arg,
@@ -664,6 +710,7 @@ pub struct OpenServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseLeaseServerRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub lease: tg::process::Lease,
@@ -677,11 +724,13 @@ pub struct ReleaseLeaseServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct SignalServerRequestArg {
 	#[tangram_serialize(id = 1, display, from_str)]
 	pub signal: tg::process::signal::Signal,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -690,7 +739,9 @@ pub struct SignalServerRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct TtyServerRequestArg {
+	#[serde_as(deserialize_as = "crate::process::tty::SizeArg")]
 	#[tangram_serialize(id = 1)]
 	pub size: tg::process::tty::Size,
 }

@@ -22,6 +22,15 @@ pub struct Named<T> {
 	pub node: T,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NamedArg<T> {
+	#[serde(default, deserialize_with = "crate::name::NameArg::deserialize")]
+	name: tg::Name,
+
+	node: T,
+}
+
 impl<T> Named<T> {
 	#[must_use]
 	pub fn new(node: T, name: tg::Name) -> Self {
@@ -43,6 +52,17 @@ impl<T> Named<T> {
 
 	pub fn inherit<U>(&mut self, parent: &Named<U>) {
 		self.name.inherit(&parent.name);
+	}
+}
+
+impl<'de, T, A: serde_with::DeserializeAs<'de, T>> serde_with::DeserializeAs<'de, Named<T>>
+	for NamedArg<A>
+{
+	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Named<T>, D::Error> {
+		use serde_with::de::DeserializeAsWrap;
+		let arg =
+			<NamedArg<DeserializeAsWrap<T, A>> as serde::Deserialize>::deserialize(deserializer)?;
+		Ok(Named::new(arg.node.into_inner(), arg.name))
 	}
 }
 

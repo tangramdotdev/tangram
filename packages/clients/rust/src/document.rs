@@ -5,11 +5,14 @@ use {
 	tangram_util::serde::is_false,
 };
 
+#[serde_with::serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[serde_as(deserialize_as = "crate::module::data::ModuleArg")]
 	pub module: tg::module::Data,
 }
 
@@ -145,7 +148,6 @@ pub struct Interface {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<Location>,
 
-	#[serde(flatten)]
 	pub members: Members,
 
 	pub name: String,

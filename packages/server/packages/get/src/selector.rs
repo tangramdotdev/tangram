@@ -268,10 +268,7 @@ impl Component {
 			},
 		};
 		let reference = tg::Reference::with_node_and_options(node, options.clone());
-		let arg = tg::resolve::Arg {
-			options,
-			..tg::resolve::Arg::default()
-		};
+		let arg = tg::resolve::Arg::with_reference_options(options);
 
 		// Get the node from the region.
 		let client = session
@@ -335,10 +332,7 @@ impl Component {
 			},
 		};
 		let cache_reference = tg::Reference::with_node_and_options(node, cache_options.clone());
-		let cache_arg = tg::resolve::Arg {
-			options: cache_options,
-			..tg::resolve::Arg::default()
-		};
+		let cache_arg = tg::resolve::Arg::with_reference_options(cache_options);
 		let request = tangram_server_remote_core::cache::Request::Resolve(
 			tangram_server_remote_core::cache::ResolveRequest {
 				arg: cache_arg,
@@ -397,10 +391,7 @@ impl Component {
 			},
 		};
 		let reference = tg::Reference::with_node_and_options(node, options.clone());
-		let arg = tg::resolve::Arg {
-			options,
-			..tg::resolve::Arg::default()
-		};
+		let arg = tg::resolve::Arg::with_reference_options(options);
 		let stream = client
 			.try_resolve(&reference, arg)
 			.await

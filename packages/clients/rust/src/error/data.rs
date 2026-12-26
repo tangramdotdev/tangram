@@ -60,6 +60,43 @@ pub struct Error {
 	pub values: BTreeMap<String, String>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Error", deny_unknown_fields)]
+pub(crate) struct ErrorArg {
+	#[serde(default)]
+	code: Option<tg::error::Code>,
+
+	#[serde_as(deserialize_as = "Option<Vec<crate::diagnostic::data::DiagnosticArg>>")]
+	#[serde(default)]
+	diagnostics: Option<Vec<tg::diagnostic::Data>>,
+
+	#[serde(default)]
+	kind: Option<tg::error::Kind>,
+
+	#[serde_as(deserialize_as = "Option<crate::error::data::LocationArg>")]
+	#[serde(default)]
+	location: Option<Location>,
+
+	#[serde(default)]
+	message: Option<String>,
+
+	#[serde_as(
+		deserialize_as = "Option<crate::named::NamedArg<tg::Either<Box<crate::error::data::ErrorArg>, _>>>"
+	)]
+	#[serde(default)]
+	source: Option<tg::Named<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
+
+	#[serde_as(deserialize_as = "Option<Vec<crate::error::data::LocationArg>>")]
+	#[serde(default)]
+	stack: Option<Vec<Location>>,
+
+	#[serde(default)]
+	values: BTreeMap<String, String>,
+}
+
+crate::request::deserialize_as!(ErrorArg, Error);
+
 /// An error location.
 #[derive(
 	Clone,
@@ -79,6 +116,22 @@ pub struct Location {
 	pub range: tg::Range,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Location", deny_unknown_fields)]
+pub(crate) struct LocationArg {
+	#[serde(default)]
+	symbol: Option<String>,
+
+	#[serde_as(deserialize_as = "crate::error::data::FileArg")]
+	file: File,
+
+	#[serde_as(deserialize_as = "crate::range::RangeArg")]
+	range: tg::Range,
+}
+
+crate::request::deserialize_as!(LocationArg, Location);
+
 /// An error location's source.
 #[derive(
 	Clone,
@@ -97,6 +150,22 @@ pub enum File {
 	#[tangram_serialize(id = 1)]
 	Module(tg::module::Data),
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "File",
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum FileArg {
+	Internal(PathBuf),
+	Module(#[serde_as(deserialize_as = "crate::module::data::ModuleArg")] tg::module::Data),
+}
+
+crate::request::deserialize_as!(FileArg, File);
 
 impl Error {
 	pub fn serialize(&self) -> tg::Result<Bytes> {

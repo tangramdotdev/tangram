@@ -29,6 +29,20 @@ pub struct Debug {
 	pub mode: Mode,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Debug", deny_unknown_fields)]
+pub(crate) struct DebugArg {
+	#[serde_as(deserialize_as = "Option<DisplayFromStr>")]
+	#[serde(default)]
+	addr: Option<std::net::SocketAddr>,
+
+	#[serde(default)]
+	mode: Mode,
+}
+
+crate::request::deserialize_as!(DebugArg, Debug);
+
 #[derive(
 	Clone,
 	Copy,

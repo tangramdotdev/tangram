@@ -13,15 +13,11 @@ pub async fn format_blob(
 			"cannot view a blob larger than the length limit"
 		));
 	}
-	let options = tg::read::Options {
-		length: Some(length_limit),
-		..tg::read::Options::default()
-	};
 	let reader = blob
-		.read_with_instance(client, options)
+		.read_with_instance(client)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to read the blob"))?;
-	let mut reader = pin!(reader);
+	let mut reader = pin!(reader.take(length_limit));
 	let mut contents = Vec::with_capacity(length.try_into().unwrap_or_default());
 	reader
 		.read_to_end(&mut contents)

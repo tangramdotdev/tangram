@@ -20,6 +20,21 @@ pub struct Diagnostic {
 	pub severity: Severity,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Diagnostic", deny_unknown_fields)]
+pub(crate) struct DiagnosticArg {
+	#[serde_as(deserialize_as = "Option<crate::module::data::LocationArg>")]
+	#[serde(default)]
+	location: Option<tg::module::data::Location>,
+
+	message: String,
+
+	severity: Severity,
+}
+
+crate::request::deserialize_as!(DiagnosticArg, Diagnostic);
+
 #[derive(
 	Clone,
 	Copy,

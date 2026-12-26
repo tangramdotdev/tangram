@@ -7,6 +7,7 @@ use {
 
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde_as(as = "DurationSecondsWithFrac")]
 	pub duration: Duration,

@@ -10,6 +10,7 @@ use {
 pub use crate::checkin::Lock;
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub dependencies: bool,

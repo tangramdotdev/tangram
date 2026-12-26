@@ -5,6 +5,7 @@ use {
 };
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub path: PathBuf,
 }

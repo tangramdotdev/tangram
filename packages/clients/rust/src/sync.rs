@@ -57,6 +57,7 @@ pub struct Config {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
 	#[serde(default, skip_serializing_if = "is_default")]
@@ -151,6 +152,7 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Root<T> {
 	/// The goal for an object or process, or for processes reached through another kind of root.
 	#[tangram_serialize(id = 0)]

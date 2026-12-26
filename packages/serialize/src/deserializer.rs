@@ -115,6 +115,14 @@ impl<'de> Deserializer<'de> {
 		T::deserialize(self)
 	}
 
+	/// Apply the context to one value and its descendants, then restore the previous context.
+	pub fn deserialize_with_context<T: Deserialize<'de>>(&mut self, context: Context) -> Result<T> {
+		let previous = std::mem::replace(&mut self.context, context);
+		let result = self.deserialize();
+		self.context = previous;
+		result
+	}
+
 	pub fn read_kind(&mut self) -> Result<Kind> {
 		let value = self.read_byte()?;
 		let kind = Kind::from_u8(value).ok_or_else(|| Error::other("invalid kind"))?;

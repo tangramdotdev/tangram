@@ -613,7 +613,10 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
 		let max_frame_size = session.server.config.sync.max_frame_size;
-		let input = input_encoding.decode(request, max_frame_size);
+		let context = tangram_serialize::Context::builder()
+			.deny_unknown_fields(true)
+			.build();
+		let input = input_encoding.decode_with_context(request, max_frame_size, context);
 		let output = match self
 			.try_write_process_stdio(session, &process, arg, input)
 			.await?

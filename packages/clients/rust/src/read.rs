@@ -7,21 +7,15 @@ use {
 	tangram_http::body::BodyStream,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{BytesBase64, SeekFromNumberOrString, is_default},
+	tangram_util::serde::{BytesBase64, SeekFromNumberOrString},
 };
 
 #[serde_as]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub blob: tg::node::Arg<tg::blob::Id>,
 
-	#[serde(default, flatten, skip_serializing_if = "is_default")]
-	pub options: Options,
-}
-
-#[serde_as]
-#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct Options {
 	#[serde_as(as = "PickFirst<(_, Option<DisplayFromStr>)>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub length: Option<u64>,
@@ -153,7 +147,9 @@ impl Arg {
 	pub fn with_blob(blob: tg::blob::Id) -> Self {
 		Self {
 			blob: tg::node::Arg::with_node(blob),
-			options: tg::read::Options::default(),
+			length: None,
+			position: None,
+			size: None,
 		}
 	}
 }
@@ -193,5 +189,25 @@ impl TryFrom<tangram_http::sse::Event> for tg::read::Event {
 			Some("end") => Ok(Self::End),
 			_ => Err(tg::error!("invalid event")),
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {crate::prelude::*, std::io::SeekFrom};
+
+	#[test]
+	fn read_range() {
+		let blob = tg::blob::Id::new(b"blob");
+		let query = format!("blob={blob}&length=12&position=start.3&size=4");
+		let arg = serde_qs::from_str::<tg::read::Arg>(&query).unwrap();
+		assert_eq!(arg.position, Some(SeekFrom::Start(3)));
+		let expected = serde_json::json!({
+			"blob": { "node": blob },
+			"length": 12,
+			"position": "start.3",
+			"size": 4,
+		});
+		assert_eq!(serde_json::to_value(arg).unwrap(), expected);
 	}
 }

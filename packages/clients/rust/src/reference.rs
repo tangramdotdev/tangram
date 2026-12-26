@@ -377,6 +377,22 @@ mod tests {
 		);
 	}
 
+	#[test]
+	fn get_and_resolve_preserve_reference_options() {
+		let query = "follow=true&get=src&name=main&path=lib&source=source&tag=foo";
+		let options = serde_qs::from_str::<tg::reference::Options>(query).unwrap();
+		let expected = serde_json::to_value(&options).unwrap();
+		let get = tg::get::Arg::with_reference_options(options.clone());
+		let resolve = tg::resolve::Arg::with_reference_options(options.clone());
+		assert_eq!(serde_json::to_value(get).unwrap(), expected);
+		assert_eq!(serde_json::to_value(resolve).unwrap(), expected);
+
+		let get = serde_qs::from_str::<tg::get::Arg>(query).unwrap();
+		let resolve = serde_qs::from_str::<tg::resolve::Arg>(query).unwrap();
+		assert_eq!(get.reference_options(), options);
+		assert_eq!(resolve.reference_options(), options);
+	}
+
 	// Only dot, dot-dot, ./, ../, and / prefixes parse as paths, while other dot-prefixed strings parse as specifiers and round-trip.
 	#[test]
 	fn paths_and_dot_prefixed_specifiers() {

@@ -78,7 +78,12 @@ pub struct ClientAck {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ClientNotification {
 	/// The last message of a runner that shuts down, after which the server removes the runner at once.
 	#[tangram_serialize(id = 2)]
@@ -96,8 +101,10 @@ pub enum ClientNotification {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct ClientRequest {
-	#[tangram_serialize(id = 0)]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
 	pub arg: ClientRequestArg,
 
 	#[tangram_serialize(id = 1)]
@@ -112,7 +119,12 @@ pub struct ClientRequest {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ClientRequestArg {
 	#[tangram_serialize(id = 5)]
 	BootEnded(BootEndedClientRequestArg),
@@ -191,8 +203,10 @@ pub struct ServerAck {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct ServerRequest {
-	#[tangram_serialize(id = 0)]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
 	pub arg: ServerRequestArg,
 
 	#[tangram_serialize(id = 1)]
@@ -208,7 +222,12 @@ pub struct ServerRequest {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(
+	deny_unknown_fields,
+	content = "value",
+	rename_all = "snake_case",
+	tag = "kind"
+)]
 pub enum ServerRequestArg {
 	#[tangram_serialize(id = 1)]
 	DestroySandbox(DestroySandboxServerRequestArg),
@@ -271,6 +290,7 @@ pub enum ServerResponseOutput {
 	SandboxCreated(SandboxCreatedServerResponseOutput),
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -280,8 +300,11 @@ pub enum ServerResponseOutput {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
+#[tangram_serialize(deny_unknown_fields)]
 pub struct HeartbeatClientNotification {
-	#[tangram_serialize(id = 0)]
+	#[serde_as(deserialize_as = "crate::runner::control::CapacityArg")]
+	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
 	pub capacity: Capacity,
 
 	#[tangram_serialize(id = 1)]
@@ -317,6 +340,25 @@ pub struct Capacity {
 	pub total: tg::runner::Capacity,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Capacity", deny_unknown_fields)]
+pub(crate) struct CapacityArg {
+	#[serde_as(deserialize_as = "crate::runner::CapacityArg")]
+	available: tg::runner::Capacity,
+
+	cpu_limit: u64,
+
+	#[serde_as(deserialize_as = "crate::runner::OvercommitArg")]
+	overcommit: tg::runner::Overcommit,
+
+	#[serde_as(deserialize_as = "crate::runner::CapacityArg")]
+	total: tg::runner::Capacity,
+}
+
+crate::request::deserialize_as!(CapacityArg, Capacity);
+
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	derive_more::Debug,
@@ -325,11 +367,13 @@ pub struct Capacity {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Process {
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "is_default")]
 	pub cacheable: bool,
 
+	#[serde_as(deserialize_as = "crate::process::checksum::ChecksumArg")]
 	#[serde(default, skip_serializing_if = "tg::process::Checksum::is_empty")]
 	#[tangram_serialize(
 		default,
@@ -338,6 +382,7 @@ pub struct Process {
 	)]
 	pub checksum: tg::process::Checksum,
 
+	#[serde_as(deserialize_as = "tg::Either<Box<crate::command::data::CommandArg>, _>")]
 	#[tangram_serialize(id = 12)]
 	pub command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
 
@@ -357,6 +402,7 @@ pub struct Process {
 	#[tangram_serialize(default, id = 14, skip_serializing_if = "tg::Principal::is_root")]
 	pub creator: tg::Principal,
 
+	#[serde_as(deserialize_as = "Option<crate::process::debug::DebugArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 15, skip_serializing_if = "Option::is_none")]
 	pub debug: Option<tg::process::Debug>,
@@ -381,6 +427,7 @@ pub struct Process {
 	#[tangram_serialize(id = 8, default, skip_serializing_if = "is_default")]
 	pub link_parent: bool,
 
+	#[serde_as(deserialize_as = "crate::name::NameArg")]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
@@ -423,11 +470,13 @@ pub struct Process {
 	#[debug(skip)]
 	pub token: Option<String>,
 
+	#[serde_as(deserialize_as = "Option<crate::process::tty::TtyArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 23, skip_serializing_if = "Option::is_none")]
 	pub tty: Option<tg::process::Tty>,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	derive_more::Debug,
@@ -436,6 +485,7 @@ pub struct Process {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct OfferBootServerRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub arg: tg::sandbox::create::Arg,
@@ -449,6 +499,7 @@ pub struct OfferBootServerRequestArg {
 	)]
 	pub boot: u64,
 
+	#[serde_as(deserialize_as = "crate::runner::CapacityArg")]
 	#[tangram_serialize(id = 2)]
 	pub capacity: tg::runner::Capacity,
 
@@ -536,6 +587,7 @@ pub enum Answer {
 	Yes,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -544,7 +596,9 @@ pub enum Answer {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct DestroySandboxClientRequestArg {
+	#[serde_as(deserialize_as = "Option<tg::Either<crate::error::data::ErrorArg, _>>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
@@ -566,6 +620,7 @@ pub struct DestroySandboxServerResponseOutput {
 	pub destroyed: bool,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -574,7 +629,9 @@ pub struct DestroySandboxServerResponseOutput {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct DestroySandboxServerRequestArg {
+	#[serde_as(deserialize_as = "Option<crate::error::data::ErrorArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
@@ -605,6 +662,7 @@ pub struct DestroySandboxClientResponseOutput {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct DestroyStoppedSandboxClientRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub boot: u64,
@@ -636,6 +694,7 @@ pub struct DestroyStoppedSandboxServerResponseOutput {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct SandboxCreatedClientRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub boot: u64,
@@ -666,12 +725,14 @@ pub struct SandboxCreatedServerResponseOutput {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct ReportSandboxUsageClientRequestArg {
 	/// The sandboxes with directories that the runner does not hold, which the report covers.
 	#[tangram_serialize(id = 0)]
 	pub sandboxes: Vec<ReportSandboxUsageClientRequestSandbox>,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -680,6 +741,7 @@ pub struct ReportSandboxUsageClientRequestArg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct ReportSandboxUsageClientRequestSandbox {
 	/// The boot of the sandbox in the runner's local record, after whose stop the runner measured the usage.
 	#[tangram_serialize(id = 0)]
@@ -689,6 +751,7 @@ pub struct ReportSandboxUsageClientRequestSandbox {
 	pub sandbox: tg::sandbox::Id,
 
 	/// The storage usage of the stopped directory since the boot ended, if the runner measured it.
+	#[serde_as(deserialize_as = "Option<crate::sandbox::UsageArg>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub usage: Option<tg::sandbox::Usage>,
@@ -774,6 +837,7 @@ pub enum StoppedSandboxRemoval {
 	Unrecorded,
 }
 
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -782,11 +846,13 @@ pub enum StoppedSandboxRemoval {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct FinishProcessesClientRequestArg {
 	/// The boot that the scheduler offered the processes into.
 	#[tangram_serialize(id = 2)]
 	pub boot: u64,
 
+	#[serde_as(deserialize_as = "tg::Either<crate::error::data::ErrorArg, _>")]
 	#[tangram_serialize(id = 0)]
 	pub error: tg::Either<tg::error::Data, tg::error::Id>,
 
@@ -819,6 +885,7 @@ pub struct FinishProcessesClientRequestArg {
 pub struct FinishProcessesServerResponseOutput {}
 
 /// A runner's report that a boot that it held ended, which left its sandbox stopped or destroyed, which the runner sends after a server accepted the finish of every process of the boot.
+#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
@@ -827,6 +894,7 @@ pub struct FinishProcessesServerResponseOutput {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct BootEndedClientRequestArg {
 	#[tangram_serialize(id = 0)]
 	pub boot: u64,
@@ -835,6 +903,7 @@ pub struct BootEndedClientRequestArg {
 	pub created_at: i64,
 
 	/// The sandbox's data at the end of the boot, with its status and error.
+	#[serde_as(deserialize_as = "crate::sandbox::get::OutputArg")]
 	#[tangram_serialize(id = 2)]
 	pub data: tg::sandbox::get::Output,
 
@@ -890,6 +959,7 @@ pub struct BootEndedServerResponseOutput {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// Whether this is the first connection of the runner's program since it started, in which case the scheduler ends the boots that the runner no longer holds.
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -928,6 +998,7 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[serde(deny_unknown_fields)]
 pub struct ArgSandbox {
 	#[tangram_serialize(id = 0)]
 	pub boot: u64,

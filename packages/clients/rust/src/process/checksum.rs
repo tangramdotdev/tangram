@@ -19,6 +19,18 @@ pub struct Checksum {
 	pub expected: Option<tg::Checksum>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "Checksum", deny_unknown_fields)]
+pub(crate) struct ChecksumArg {
+	#[serde(default)]
+	actual: Option<tg::Checksum>,
+
+	#[serde(default)]
+	expected: Option<tg::Checksum>,
+}
+
+crate::request::deserialize_as!(ChecksumArg, Checksum);
+
 impl Checksum {
 	#[must_use]
 	pub fn is_empty(&self) -> bool {

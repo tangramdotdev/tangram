@@ -17,6 +17,21 @@ pub enum Target {
 	Process(tg::process::Id),
 }
 
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Target",
+	deny_unknown_fields,
+	rename_all = "snake_case",
+	tag = "kind",
+	content = "id"
+)]
+pub(crate) enum TargetArg {
+	Object(tg::object::Id),
+	Process(tg::process::Id),
+}
+
+crate::request::deserialize_as!(TargetArg, Target);
+
 impl From<tg::Either<tg::object::Id, tg::process::Id>> for Target {
 	fn from(value: tg::Either<tg::object::Id, tg::process::Id>) -> Self {
 		match value {

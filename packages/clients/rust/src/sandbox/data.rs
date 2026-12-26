@@ -100,6 +100,74 @@ pub struct Data {
 	pub usage: Option<Usage>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Data", deny_unknown_fields)]
+pub(crate) struct DataArg {
+	#[serde_as(deserialize_as = "Option<crate::runner::CapacityArg>")]
+	#[serde(default)]
+	allocation: Option<tg::runner::Capacity>,
+
+	#[serde(default)]
+	boot: u64,
+
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
+	#[serde(default)]
+	cpu: Option<tg::sandbox::Cpu>,
+
+	#[serde(default)]
+	creator: tg::Principal,
+
+	#[serde_as(deserialize_as = "Option<tg::Either<crate::error::data::ErrorArg, _>>")]
+	#[serde(default)]
+	error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
+
+	#[serde(default)]
+	expires_at: Option<i64>,
+
+	#[serde(default)]
+	hostname: Option<String>,
+
+	id: tg::sandbox::Id,
+
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
+	#[serde(default)]
+	memory: Option<tg::sandbox::Resource<u64>>,
+
+	#[serde(default)]
+	mounts: Vec<tg::sandbox::Mount>,
+
+	#[serde_as(deserialize_as = "Option<crate::sandbox::NetworkArg>")]
+	#[serde(default)]
+	network: Option<tg::sandbox::Network>,
+
+	#[serde(default)]
+	owner: tg::Principal,
+
+	status: tg::sandbox::Status,
+
+	#[serde(default)]
+	stopped_at: Option<i64>,
+
+	#[serde_as(deserialize_as = "Option<crate::sandbox::ResourceArg>")]
+	#[serde(default)]
+	storage: Option<tg::sandbox::Resource<u64>>,
+
+	#[serde(alias = "ttl", default)]
+	#[serde_as(deserialize_as = "Option<DurationSecondsWithFrac>")]
+	time_to_live: Option<Duration>,
+
+	#[serde(default)]
+	#[serde_as(deserialize_as = "Option<DurationSecondsWithFrac>")]
+	time_to_stop: Option<Duration>,
+
+	#[serde_as(deserialize_as = "Option<crate::sandbox::UsageArg>")]
+	#[serde(default)]
+	usage: Option<Usage>,
+}
+
+crate::request::deserialize_as!(DataArg, Data);
+
 #[derive(
 	Clone,
 	Debug,
@@ -121,6 +189,22 @@ pub struct Usage {
 	pub storage: ResourceUsage,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Usage", deny_unknown_fields)]
+pub(crate) struct UsageArg {
+	#[serde_as(deserialize_as = "crate::sandbox::ResourceUsageArg")]
+	cpu: ResourceUsage,
+
+	#[serde_as(deserialize_as = "crate::sandbox::ResourceUsageArg")]
+	memory: ResourceUsage,
+
+	#[serde_as(deserialize_as = "crate::sandbox::ResourceUsageArg")]
+	storage: ResourceUsage,
+}
+
+crate::request::deserialize_as!(UsageArg, Usage);
+
 /// Resource time charged for a reservation and for consumption above it.
 #[derive(
 	Clone,
@@ -141,3 +225,12 @@ pub struct ResourceUsage {
 	#[tangram_serialize(id = 1)]
 	pub reservation: u64,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(remote = "ResourceUsage", deny_unknown_fields)]
+pub(crate) struct ResourceUsageArg {
+	consumption: u64,
+	reservation: u64,
+}
+
+crate::request::deserialize_as!(ResourceUsageArg, ResourceUsage);

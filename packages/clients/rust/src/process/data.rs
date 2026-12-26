@@ -115,6 +115,82 @@ pub struct Data {
 	pub tty: Option<tg::process::Tty>,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Data", deny_unknown_fields)]
+pub(crate) struct DataArg {
+	#[serde(default)]
+	cacheable: bool,
+
+	#[serde_as(deserialize_as = "crate::process::checksum::ChecksumArg")]
+	#[serde(default)]
+	checksum: tg::process::Checksum,
+
+	#[serde_as(deserialize_as = "tg::Either<Box<crate::command::data::CommandArg>, _>")]
+	command: tg::Either<Box<tg::command::Data>, tg::command::Id>,
+
+	created_at: i64,
+
+	#[serde(default)]
+	creator: tg::Principal,
+
+	#[serde_as(deserialize_as = "Option<crate::process::debug::DebugArg>")]
+	#[serde(default)]
+	debug: Option<tg::process::Debug>,
+
+	#[serde_as(deserialize_as = "Option<tg::Either<Box<crate::error::data::ErrorArg>, _>>")]
+	#[serde(default)]
+	error: Option<tg::Either<Box<tg::error::Data>, tg::error::Id>>,
+
+	#[serde(default)]
+	exit: Option<u8>,
+
+	#[serde(default)]
+	finished_at: Option<i64>,
+
+	host: String,
+
+	id: tg::process::Id,
+
+	#[serde(default)]
+	log: Option<tg::blob::Id>,
+
+	#[serde(
+		default,
+		deserialize_with = "crate::value::data::DataArg::deserialize_optional"
+	)]
+	output: Option<tg::value::Data>,
+
+	#[serde(default)]
+	owner: tg::Principal,
+
+	#[serde(default)]
+	retry: bool,
+
+	#[serde(default)]
+	sandbox: Option<tg::sandbox::Id>,
+
+	#[serde(default)]
+	started_at: Option<i64>,
+
+	status: tg::process::Status,
+
+	#[serde(default)]
+	stderr: tg::process::Stdio,
+
+	#[serde(default)]
+	stdin: tg::process::Stdio,
+
+	#[serde(default)]
+	stdout: tg::process::Stdio,
+
+	#[serde_as(deserialize_as = "Option<crate::process::tty::TtyArg>")]
+	#[serde(default)]
+	tty: Option<tg::process::Tty>,
+}
+
+crate::request::deserialize_as!(DataArg, Data);
+
 #[derive(
 	Clone,
 	Debug,
@@ -135,6 +211,22 @@ pub struct Child {
 	#[tangram_serialize(id = 2)]
 	pub process: tg::Named<tg::process::Id>,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Child", deny_unknown_fields)]
+pub(crate) struct ChildArg {
+	#[serde(default)]
+	cached: bool,
+
+	#[serde(default)]
+	location: Option<tg::Location>,
+
+	#[serde_as(deserialize_as = "crate::named::NamedArg<_>")]
+	process: tg::Named<tg::process::Id>,
+}
+
+crate::request::deserialize_as!(ChildArg, Child);
 
 impl Data {
 	pub fn validate_id(&self, id: &tg::process::Id) -> tg::Result<()> {

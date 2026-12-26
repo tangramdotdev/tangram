@@ -26,6 +26,15 @@ pub struct Module {
 	pub referent: tg::Referent<Source>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(remote = "Module", deny_unknown_fields)]
+pub(crate) struct ModuleArg {
+	kind: Kind,
+	referent: tg::Referent<Source>,
+}
+
+crate::request::deserialize_as!(ModuleArg, Module);
+
 #[derive(
 	Clone,
 	Debug,
@@ -66,6 +75,19 @@ pub struct Location {
 	#[tangram_serialize(id = 1)]
 	pub range: tg::Range,
 }
+
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Location", deny_unknown_fields)]
+pub(crate) struct LocationArg {
+	#[serde_as(deserialize_as = "crate::module::data::ModuleArg")]
+	module: tg::module::Data,
+
+	#[serde_as(deserialize_as = "crate::range::RangeArg")]
+	range: tg::Range,
+}
+
+crate::request::deserialize_as!(LocationArg, Location);
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Query {

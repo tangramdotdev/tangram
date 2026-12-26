@@ -19,6 +19,19 @@ pub struct Range {
 	pub end: tg::Position,
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(remote = "Range", deny_unknown_fields)]
+pub(crate) struct RangeArg {
+	#[serde_as(deserialize_as = "crate::position::PositionArg")]
+	start: tg::Position,
+
+	#[serde_as(deserialize_as = "crate::position::PositionArg")]
+	end: tg::Position,
+}
+
+crate::request::deserialize_as!(RangeArg, Range);
+
 impl Range {
 	#[must_use]
 	pub fn try_from_byte_range_in_string(

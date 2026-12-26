@@ -327,3 +327,37 @@ fn with_max_length<B>(mut request: http::Request<B>) -> http::Request<B> {
 		.insert(body::arg::MaxLength::default());
 	request
 }
+
+#[tokio::test]
+async fn binary_request_args_reject_unknown_nested_fields() {
+	#[derive(
+		serde::Deserialize,
+		serde::Serialize,
+		tangram_serialize::Deserialize,
+		tangram_serialize::Serialize,
+	)]
+	struct Envelope<T> {
+		#[tangram_serialize(id = 0)]
+		data: T,
+	}
+
+	#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
+	struct Empty {}
+
+	let data = Envelope { data: true };
+	let arg = Envelope { data };
+	let bytes = tangram_serialize::to_vec(&arg).unwrap();
+	tangram_serialize::from_slice::<Envelope<Empty>>(&bytes).unwrap();
+	let request = http::Request::builder()
+		.uri("/sync")
+		.header(http::header::CONTENT_TYPE, "application/vnd.tangram.sync")
+		.header(body::arg::HEADER, "true")
+		.arg_with_tangram(&arg, body::Bytes::new("payload"))
+		.unwrap()
+		.unwrap();
+	let result = with_max_length(request)
+		.arg_with_tangram::<Envelope<Empty>>()
+		.await;
+	let error = result.err().unwrap();
+	assert!(error.to_string().contains("unknown field ID 0 in Empty"));
+}

@@ -44,6 +44,52 @@ pub enum Data {
 	Merge { value: tg::value::data::Map },
 }
 
+#[serde_with::serde_as]
+#[derive(serde::Deserialize)]
+#[serde(
+	remote = "Data",
+	deny_unknown_fields,
+	rename_all = "snake_case",
+	tag = "kind"
+)]
+pub(crate) enum DataArg {
+	Unset {},
+	Set {
+		#[serde_as(deserialize_as = "Box<crate::value::data::DataArg>")]
+		value: Box<tg::value::Data>,
+	},
+	SetIfUnset {
+		#[serde_as(deserialize_as = "Box<crate::value::data::DataArg>")]
+		value: Box<tg::value::Data>,
+	},
+	Prepend {
+		#[serde_as(deserialize_as = "Vec<crate::value::data::DataArg>")]
+		values: Vec<tg::value::Data>,
+	},
+	Append {
+		#[serde_as(deserialize_as = "Vec<crate::value::data::DataArg>")]
+		values: Vec<tg::value::Data>,
+	},
+	Prefix {
+		#[serde(default)]
+		separator: Option<String>,
+		#[serde_as(deserialize_as = "crate::template::data::TemplateArg")]
+		template: tg::template::Data,
+	},
+	Suffix {
+		#[serde(default)]
+		separator: Option<String>,
+		#[serde_as(deserialize_as = "crate::template::data::TemplateArg")]
+		template: tg::template::Data,
+	},
+	Merge {
+		#[serde_as(deserialize_as = "std::collections::BTreeMap<_, crate::value::data::DataArg>")]
+		value: tg::value::data::Map,
+	},
+}
+
+crate::request::deserialize_as!(DataArg, Data);
+
 impl Data {
 	pub fn children(&self, children: &mut BTreeSet<tg::object::Id>) {
 		match self {

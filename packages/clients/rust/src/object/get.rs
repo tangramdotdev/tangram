@@ -12,6 +12,7 @@ mod tests;
 
 #[serde_as]
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
