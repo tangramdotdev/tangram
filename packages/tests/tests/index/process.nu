@@ -57,6 +57,7 @@ snapshot --name local_metadata ($metadata | to json --indent 2) '
 	      "solved": true
 	    },
 	    "count": 1,
+	    "depth": 1,
 	    "error_objects": {
 	      "count": 0,
 	      "depth": 0,

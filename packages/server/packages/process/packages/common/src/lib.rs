@@ -18,6 +18,7 @@ pub fn mask_process_metadata_with_permissions(
 		tg::authorization::permission::process::Permission::Subtree,
 	)) {
 		output.subtree.count = metadata.subtree.count;
+		output.subtree.depth = metadata.subtree.depth;
 		authorized = true;
 	}
 
