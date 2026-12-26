@@ -19,7 +19,7 @@ async fn shared_decoding_cases() {
 				.map(|event| {
 					let event = event.unwrap();
 					let mut value = deser_value::value!({"data": event.data});
-					if let Some(name) = event.event {
+					if let Some(name) = event.name {
 						value["event"] = name.into();
 					}
 					if let Some(id) = event.id {
@@ -35,4 +35,30 @@ async fn shared_decoding_cases() {
 			assert_eq!(events, case.events, "{}", case.input);
 		}
 	}
+}
+
+#[tokio::test]
+async fn only_requests_reject_unknown_json_fields() {
+	use {
+		crate::{body::Boxed, request::Ext as _, response::Ext as _},
+		futures::TryStreamExt as _,
+	};
+
+	#[derive(Deserialize)]
+	struct Data {
+		id: u64,
+	}
+
+	let bytes = "event: ack\ndata: {\"id\":42,\"future\":true}\n\n";
+	let request = http::Request::new(Boxed::with_bytes(bytes));
+	let response = http::Response::new(Boxed::with_bytes(bytes));
+	let input = request.sse();
+	let output = response.sse();
+	futures::pin_mut!(input, output);
+	let event = input.try_next().await.unwrap().unwrap();
+	assert_eq!(event.name(), Some("ack"));
+	assert!(event.json::<Data>().is_err());
+	let event = output.try_next().await.unwrap().unwrap();
+	assert_eq!(event.name(), Some("ack"));
+	assert_eq!(event.json::<Data>().unwrap().id, 42);
 }

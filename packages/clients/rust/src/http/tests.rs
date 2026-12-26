@@ -1,5 +1,7 @@
 use super::is_repeatable;
 
+mod frame;
+
 #[test]
 fn only_reads_are_repeated_after_a_failure_before_the_response() {
 	assert!(is_repeatable(&http::Method::GET));

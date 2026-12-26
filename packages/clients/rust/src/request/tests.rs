@@ -41,11 +41,10 @@ fn indexed_sync_roots() {
 
 #[tokio::test]
 async fn attach_request_rejects_unknown_fields() {
-	let mut event = tangram_http::sse::Event {
-		data: deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"}})).unwrap(),
-		event: Some("request".into()),
-		..Default::default()
-	};
+	let mut event = tangram_http::sse::Event::new(
+		Some("request"),
+		deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"}})).unwrap(),
+	);
 	decode_event::<tg::process::attach::ClientMessage>(event.clone())
 		.await
 		.unwrap();
@@ -60,11 +59,7 @@ async fn attach_request_rejects_unknown_fields() {
 
 #[tokio::test]
 async fn sse_unknown_fields_follow_the_receiver() {
-	let ack = tangram_http::sse::Event {
-		data: r#"{"id":1,"future":true}"#.into(),
-		event: Some("ack".into()),
-		..Default::default()
-	};
+	let ack = tangram_http::sse::Event::new(Some("ack"), r#"{"id":1,"future":true}"#.into());
 	tg::process::attach::ServerMessage::try_from(ack.clone()).unwrap();
 	assert!(
 		decode_event::<tg::process::attach::ClientMessage>(ack)
@@ -72,18 +67,16 @@ async fn sse_unknown_fields_follow_the_receiver() {
 			.is_err()
 	);
 
-	let request = tangram_http::sse::Event {
-		data: r#"{"id":"1","arg":{"kind":"acquire_lease","value":{}},"future":true}"#.into(),
-		event: Some("request".into()),
-		..Default::default()
-	};
+	let request = tangram_http::sse::Event::new(
+		Some("request"),
+		r#"{"id":"1","arg":{"kind":"acquire_lease","value":{}},"future":true}"#.into(),
+	);
 	tg::process::control::ServerMessage::try_from(request).unwrap();
 
-	let sync = tangram_http::sse::Event {
-		data: r#"{"kind":"progress","value":{"future":true}}"#.into(),
-		event: Some("put".into()),
-		..Default::default()
-	};
+	let sync = tangram_http::sse::Event::new(
+		Some("put"),
+		r#"{"kind":"progress","value":{"future":true}}"#.into(),
+	);
 	tg::sync::Message::try_from(sync.clone()).unwrap();
 	assert!(decode_event::<tg::sync::Message>(sync).await.is_err());
 }
@@ -156,12 +149,14 @@ fn decode<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<
 	tangram_util::json::from_str_strict(&deser_json::to_string(value)?)
 }
 
-async fn decode_event<T: tg::frame::DecodeEvent>(event: tangram_http::sse::Event) -> tg::Result<T> {
+async fn decode_event<T: TryFrom<tangram_http::sse::Event, Error = tg::Error>>(
+	event: tangram_http::sse::Event,
+) -> tg::Result<T> {
 	use futures::TryStreamExt as _;
 	let stream = futures::stream::iter([Ok::<_, tangram_http::Error>(event)]);
 	let body = tangram_http::body::Boxed::with_sse_stream(stream);
 	let request = http::Request::new(body);
-	let stream = tg::frame::decode_sse(request);
+	let stream = tangram_http::frame::decode_sse(request);
 	futures::pin_mut!(stream);
 	Ok(stream.try_next().await?.unwrap())
 }

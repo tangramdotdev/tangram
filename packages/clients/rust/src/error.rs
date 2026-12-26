@@ -226,28 +226,22 @@ impl std::fmt::Display for File {
 impl TryFrom<Error> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
-	fn try_from(value: Error) -> Result<Self, Self::Error> {
-		let json = deser_json::to_string(&value.to_data_or_id()).unwrap();
-		let event = tangram_http::sse::Event {
-			event: Some("error".to_owned()),
-			data: json,
-			..Default::default()
-		};
-		Ok(event)
+	fn try_from(value: Error) -> tg::Result<Self> {
+		let data = deser_json::to_string(&value.to_data_or_id())
+			.map_err(|error| tg::error!(!error, "failed to serialize the error"))?;
+		Ok(Self::new(Some("error"), data))
 	}
 }
 
 impl TryFrom<tangram_http::sse::Event> for Error {
 	type Error = tg::Error;
 
-	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		if value.event.as_ref().is_none_or(|event| event != "error") {
+	fn try_from(event: tangram_http::sse::Event) -> tg::Result<Self> {
+		if event.name() != Some("error") {
 			return Err(tg::error!("invalid event"));
 		}
-		let data: Data = deser_json::from_str(&value.data)
-			.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
-		let object = Object::try_from_data(data)?;
-		Ok(Error::with_object(object))
+		let data = event.json::<tg::Either<Data, Id>>()?;
+		Self::try_from(data)
 	}
 }
 

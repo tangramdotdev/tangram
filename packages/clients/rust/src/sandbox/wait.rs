@@ -180,18 +180,11 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
-			Event::End => tangram_http::sse::Event {
-				event: Some("end".to_owned()),
-				..Default::default()
-			},
+			Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
 			Event::Outcome(outcome) => {
 				let data = deser_json::to_string(&outcome)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("outcome".into()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("outcome"), data)
 			},
 		};
 		Ok(event)
@@ -202,18 +195,10 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
+		match value.name() {
 			Some("end") => Ok(Self::End),
-			Some("outcome") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Ok(Self::Outcome(data))
-			},
-			Some("error") => {
-				let error = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Err(error)
-			},
+			Some("outcome") => Ok(Self::Outcome(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			value => Err(tg::error!(?value, "invalid event")),
 		}
 	}

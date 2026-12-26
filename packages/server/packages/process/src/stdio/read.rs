@@ -1141,9 +1141,9 @@ impl Component {
 			})?;
 		let tangram_content_type = tg::process::stdio::TANGRAM_CONTENT_TYPE;
 		let output_encoding =
-			tangram_client::frame::Encoding::from_accept(accept.as_ref(), tangram_content_type)
+			tangram_http::frame::Encoding::from_accept(accept.as_ref(), tangram_content_type)
 				.map_err(|error| tg::error!(argument, !error, "invalid accept type"))?;
-		let input_encoding = tangram_client::frame::Encoding::from_content_type(
+		let input_encoding = tangram_http::frame::Encoding::from_content_type(
 			content_type
 				.as_ref()
 				.ok_or_else(|| tg::error!(argument, "missing the content type"))?,

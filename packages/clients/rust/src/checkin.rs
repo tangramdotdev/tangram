@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
+	futures::{Stream, StreamExt as _},
 	std::{path::PathBuf, pin::pin},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
@@ -190,20 +190,7 @@ impl tg::Session {
 		) {
 			return Err(tg::error!(?content_type, "invalid content type"));
 		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = response.sse().map(|event| event?.try_into());
 		Ok(stream)
 	}
 }

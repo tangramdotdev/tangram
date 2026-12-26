@@ -58,7 +58,7 @@ async fn reconnect_preserves_the_resolved_reverse_window() {
 									.await
 									.ok();
 							});
-							let stream = stream::iter(messages.into_iter().map(Ok))
+							let stream = stream::iter(messages.into_iter().map(Ok::<_, tg::Error>))
 								.chain(stream::poll_fn(move |_| {
 									if attempt == 0 {
 										std::task::Poll::Ready(None)
@@ -68,7 +68,7 @@ async fn reconnect_preserves_the_resolved_reverse_window() {
 								}))
 								.attach(input)
 								.boxed();
-							let body = crate::frame::encode(stream, 1024);
+							let body = tangram_http::frame::encode(stream, 1024);
 							let response = http::Response::builder()
 								.header(http::header::CONTENT_TYPE, TANGRAM_CONTENT_TYPE)
 								.body(body)

@@ -17,8 +17,7 @@ pub fn from_str_strict<'de, T: Deserialize<'de>>(value: &'de str) -> Result<T, E
 	strict_config().from_str(value)
 }
 
-#[must_use]
-pub fn strict_config() -> &'static deser_json::DeserializerConfig {
+fn strict_config() -> &'static deser_json::DeserializerConfig {
 	static CONFIG: std::sync::LazyLock<deser_json::DeserializerConfig> =
 		std::sync::LazyLock::new(|| {
 			deser_json::DeserializerConfig::builder()

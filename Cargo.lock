@@ -10307,6 +10307,7 @@ dependencies = [
  "tangram_uri",
  "tangram_util",
  "tokio",
+ "tokio-stream",
  "tokio-util",
  "tower",
  "tracing",
@@ -11559,7 +11560,6 @@ version = "0.0.0"
 dependencies = [
  "async-channel",
  "bytes",
- "deser-json",
  "futures",
  "http",
  "hyper",

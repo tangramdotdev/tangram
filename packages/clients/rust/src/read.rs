@@ -112,28 +112,7 @@ impl tg::Session {
 						let trailers = error
 							.into_trailers()
 							.map_err(|_| tg::error!("expected trailers"))?;
-						let event = trailers
-							.get("x-tg-event")
-							.ok_or_else(|| tg::error!("missing event"))?
-							.to_str()
-							.map_err(|error| tg::error!(!error, "invalid event"))?;
-						match event {
-							"end" => tg::read::Event::End,
-							"error" => {
-								let data = trailers
-									.get("x-tg-data")
-									.ok_or_else(|| tg::error!("missing data"))?
-									.to_str()
-									.map_err(|error| tg::error!(!error, "invalid data"))?;
-								let error = deser_json::from_str(data).map_err(|error| {
-									tg::error!(!error, "failed to deserialize the header value")
-								})?;
-								return Err(error);
-							},
-							_ => {
-								return Err(tg::error!(%event, "unknown event"));
-							},
-						}
+						tangram_http::sse::Event::from_trailers(&trailers)?.try_into()?
 					},
 				};
 				Ok(Some((event, (position, frames))))
@@ -161,15 +140,9 @@ impl TryFrom<tg::read::Event> for tangram_http::sse::Event {
 			tg::read::Event::Chunk(chunk) => {
 				let data = deser_json::to_string(&chunk)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event {
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(None, data)
 			},
-			tg::read::Event::End => tangram_http::sse::Event {
-				event: Some("end".to_owned()),
-				..Default::default()
-			},
+			tg::read::Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
 		};
 		Ok(event)
 	}
@@ -179,13 +152,10 @@ impl TryFrom<tangram_http::sse::Event> for tg::read::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			None => {
-				let chunk = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Ok(Self::Chunk(chunk))
-			},
+		match value.name() {
+			None => Ok(Self::Chunk(value.json()?)),
 			Some("end") => Ok(Self::End),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid event")),
 		}
 	}

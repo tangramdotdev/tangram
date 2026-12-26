@@ -220,47 +220,27 @@ where
 			Event::Diagnostic(data) => {
 				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event {
-					event: Some("diagnostic".to_owned()),
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("diagnostic"), data)
 			},
 			Event::Indicators(data) => {
 				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event {
-					event: Some("indicators".to_owned()),
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("indicators"), data)
 			},
 			Event::Resolved(data) => {
 				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event {
-					event: Some("resolved".to_owned()),
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("resolved"), data)
 			},
 			Event::Log(data) => {
 				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event {
-					event: Some("log".to_owned()),
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("log"), data)
 			},
 			Event::Output(data) => {
 				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event {
-					event: Some("output".to_owned()),
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("output"), data)
 			},
 		};
 		Ok(event)
@@ -274,32 +254,13 @@ where
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("diagnostic") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-				Ok(Self::Diagnostic(data))
-			},
-			Some("indicators") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-				Ok(Self::Indicators(data))
-			},
-			Some("resolved") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-				Ok(Self::Resolved(data))
-			},
-			Some("log") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-				Ok(Self::Log(data))
-			},
-			Some("output") => {
-				let data = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
-				Ok(Self::Output(data))
-			},
+		match value.name() {
+			Some("diagnostic") => Ok(Self::Diagnostic(value.json()?)),
+			Some("indicators") => Ok(Self::Indicators(value.json()?)),
+			Some("resolved") => Ok(Self::Resolved(value.json()?)),
+			Some("log") => Ok(Self::Log(value.json()?)),
+			Some("output") => Ok(Self::Output(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid event")),
 		}
 	}

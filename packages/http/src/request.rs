@@ -251,7 +251,9 @@ where
 	}
 
 	fn sse(self) -> impl Stream<Item = Result<sse::Event, Error>> + Send + 'static {
-		sse::decode(self.reader()).err_into()
+		sse::decode(self.reader())
+			.map_ok(sse::Event::strict)
+			.err_into()
 	}
 
 	fn boxed_body(self) -> http::Request<body::Boxed> {

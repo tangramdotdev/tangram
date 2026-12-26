@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
+	futures::{Stream, StreamExt as _, TryStreamExt as _},
 	std::time::Duration,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
@@ -165,20 +165,7 @@ impl tg::Session {
 		) {
 			return Err(tg::error!(?content_type, "invalid content type"));
 		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = response.sse().map(|event| event?.try_into());
 
 		Ok(Some(stream))
 	}
@@ -192,15 +179,9 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 			Event::Chunk(chunk) => {
 				let data = deser_json::to_string(&chunk)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event {
-					data,
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(None, data)
 			},
-			Event::End => tangram_http::sse::Event {
-				event: Some("end".to_owned()),
-				..Default::default()
-			},
+			Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
 		};
 
 		Ok(event)
@@ -211,13 +192,10 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			None => {
-				let chunk = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Ok(Self::Chunk(chunk))
-			},
+		match value.name() {
+			None => Ok(Self::Chunk(value.json()?)),
 			Some("end") => Ok(Self::End),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid event")),
 		}
 	}

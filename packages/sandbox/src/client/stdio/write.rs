@@ -1,7 +1,7 @@
 use {
 	super::Arg,
 	crate::client::Client,
-	futures::{Stream, StreamExt as _, TryStreamExt as _, future},
+	futures::{Stream, StreamExt as _},
 	tangram_client::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
@@ -46,20 +46,7 @@ impl Client {
 				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
 			return Err(error);
 		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = response.sse().map(|event| event?.try_into());
 		Ok(stream)
 	}
 }

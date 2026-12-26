@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
+	futures::{Stream, StreamExt as _},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_util::deser::{is_default, is_false},
 };
@@ -167,19 +167,11 @@ impl tg::Session {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to deserialize the header"))?;
 
-		let stream = tangram_http::sse::decode(reader)
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = tangram_http::sse::decode(reader).map(|event| {
+			event
+				.map_err(|error| tg::error!(!error, "failed to read an event"))?
+				.try_into()
+		});
 		Ok((header, stream))
 	}
 }

@@ -208,16 +208,12 @@ impl Component {
 				Ok::<_, tg::Error>(hyper::body::Frame::data(chunk.bytes))
 			},
 			Ok(tg::read::Event::End) => {
-				let mut trailers = http::HeaderMap::new();
-				trailers.insert("x-tg-event", http::HeaderValue::from_static("end"));
-				Ok(hyper::body::Frame::trailers(trailers))
+				let event = tangram_http::sse::Event::new(Some("end"), String::new());
+				Ok(hyper::body::Frame::trailers(event.into_trailers()?))
 			},
 			Err(error) => {
-				let mut trailers = http::HeaderMap::new();
-				trailers.insert("x-tg-event", http::HeaderValue::from_static("error"));
-				let json = deser_json::to_string(&error.to_data_or_id()).unwrap();
-				trailers.insert("x-tg-data", http::HeaderValue::from_str(&json).unwrap());
-				Ok(hyper::body::Frame::trailers(trailers))
+				let event = tangram_http::sse::Event::try_from(error)?;
+				Ok(hyper::body::Frame::trailers(event.into_trailers()?))
 			},
 		});
 		let body = BoxBody::with_stream(frames);

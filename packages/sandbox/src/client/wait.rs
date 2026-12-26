@@ -1,6 +1,6 @@
 use {
 	super::Client,
-	futures::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, future},
+	futures::{StreamExt as _, TryFutureExt as _},
 	tangram_client::prelude::*,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
@@ -48,21 +48,7 @@ impl Client {
 		) {
 			return Err(tg::error!(?content_type, "invalid content type"));
 		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			})
-			.boxed();
+		let stream = response.sse().map(|event| event?.try_into()).boxed();
 		let future = stream.boxed().try_last().map_ok(|option: Option<Event>| {
 			option.map(|event| {
 				let Event::Outcome(outcome) = event;
@@ -81,11 +67,7 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 			Event::Outcome(outcome) => {
 				let data = deser_json::to_string(&outcome)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				Ok(tangram_http::sse::Event {
-					data,
-					event: Some("outcome".into()),
-					..Default::default()
-				})
+				Ok(tangram_http::sse::Event::new(Some("outcome"), data))
 			},
 		}
 	}
@@ -95,17 +77,9 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("outcome") => {
-				let outcome = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Ok(Self::Outcome(outcome))
-			},
-			Some("error") => {
-				let error = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Err(error)
-			},
+		match value.name() {
+			Some("outcome") => Ok(Self::Outcome(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			value => Err(tg::error!(?value, "invalid event")),
 		}
 	}

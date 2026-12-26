@@ -174,7 +174,7 @@ impl Server {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let stream = tg::frame::decode_sse(request);
+		let stream = tangram_http::frame::decode_sse(request);
 		let output = self
 			.write_stdio(index, arg, stream)
 			.await

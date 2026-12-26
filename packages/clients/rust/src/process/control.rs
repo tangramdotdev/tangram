@@ -820,7 +820,7 @@ impl tg::Session {
 		let path = "/processes/control";
 		let uri = Uri::builder().path(path).build().unwrap();
 		let max_frame_size = self.client().sync.max_frame_size;
-		let body = crate::frame::encode(stream, max_frame_size);
+		let body = tangram_http::frame::encode(stream, max_frame_size);
 		let affinity = crate::http::Affinity::Process(arg.id.clone());
 		let request = http::request::Builder::default()
 			.method(method)
@@ -861,7 +861,7 @@ impl tg::Session {
 		if content_type != Some(TANGRAM_CONTENT_TYPE.parse().unwrap()) {
 			return Err(tg::error!(?content_type, "invalid content type"));
 		}
-		let Some((header, stream)) = crate::frame::decode_with_header(
+		let Some((header, stream)) = tangram_http::frame::decode_with_header(
 			response.into_body(),
 			self.client().http.max_header_length,
 			max_frame_size,
@@ -897,38 +897,22 @@ impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 			ServerMessage::Ack(ack) => {
 				let data = deser_json::to_string(&ack)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("ack".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("ack"), data)
 			},
 			ServerMessage::Notification(notification) => {
 				let data = deser_json::to_string(&notification)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("notification".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("notification"), data)
 			},
 			ServerMessage::Request(request) => {
 				let data = deser_json::to_string(&request)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("request".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("request"), data)
 			},
 			ServerMessage::Response(response) => {
 				let data = deser_json::to_string(&response)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("response".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("response"), data)
 			},
 		};
 		Ok(event)
@@ -939,32 +923,12 @@ impl TryFrom<tangram_http::sse::Event> for ServerMessage {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("ack") => {
-				let ack = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Ack(ack))
-			},
-			Some("notification") => {
-				let notification = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Notification(notification))
-			},
-			Some("request") => {
-				let request = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Request(request))
-			},
-			Some("response") => {
-				let response = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Response(response))
-			},
-			Some("error") => {
-				let error = deser_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Err(error)
-			},
+		match value.name() {
+			Some("ack") => Ok(Self::Ack(value.json()?)),
+			Some("notification") => Ok(Self::Notification(value.json()?)),
+			Some("request") => Ok(Self::Request(value.json()?)),
+			Some("response") => Ok(Self::Response(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid message")),
 		}
 	}
@@ -978,80 +942,38 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 			ClientMessage::Ack(ack) => {
 				let data = deser_json::to_string(&ack)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("ack".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("ack"), data)
 			},
 			ClientMessage::Notification(notification) => {
 				let data = deser_json::to_string(&notification)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("notification".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("notification"), data)
 			},
 			ClientMessage::Request(request) => {
 				let data = deser_json::to_string(&request)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("request".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("request"), data)
 			},
 			ClientMessage::Response(response) => {
 				let data = deser_json::to_string(&response)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("response".to_owned()),
-					..Default::default()
-				}
+				tangram_http::sse::Event::new(Some("response"), data)
 			},
 		};
 		Ok(event)
 	}
 }
 
-impl tg::frame::DecodeEvent for ClientMessage {
-	fn decode_event(
-		value: tangram_http::sse::Event,
-		json: &deser_json::DeserializerConfig,
-	) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("ack") => {
-				let ack = json
-					.from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Ack(ack))
-			},
-			Some("notification") => {
-				let notification = json
-					.from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Notification(notification))
-			},
-			Some("request") => {
-				let request = json
-					.from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Request(request))
-			},
-			Some("response") => {
-				let response = json
-					.from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Ok(Self::Response(response))
-			},
-			Some("error") => {
-				let error = json
-					.from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
-				Err(error)
-			},
+impl TryFrom<tangram_http::sse::Event> for ClientMessage {
+	type Error = tg::Error;
+
+	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
+		match value.name() {
+			Some("ack") => Ok(Self::Ack(value.json()?)),
+			Some("notification") => Ok(Self::Notification(value.json()?)),
+			Some("request") => Ok(Self::Request(value.json()?)),
+			Some("response") => Ok(Self::Response(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid message")),
 		}
 	}
