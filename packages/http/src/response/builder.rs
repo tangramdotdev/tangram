@@ -18,7 +18,7 @@ pub trait Ext: Sized {
 	fn header_json<K, V>(self, key: K, value: V) -> Result<Self, Error>
 	where
 		http::HeaderName: TryFrom<K, Error: Into<http::Error>>,
-		V: serde::Serialize;
+		V: deser::Serialize;
 
 	fn empty(self) -> http::Result<http::Response<body::Empty>>;
 
@@ -28,7 +28,7 @@ pub trait Ext: Sized {
 
 	fn json<T>(self, value: T) -> Result<http::Result<http::Response<body::Bytes>>, Error>
 	where
-		T: serde::Serialize;
+		T: deser::Serialize;
 
 	fn data_stream<S, T, E>(self, value: S) -> http::Result<http::Response<body::Boxed>>
 	where
@@ -62,9 +62,9 @@ impl Ext for http::response::Builder {
 	fn header_json<K, V>(self, key: K, value: V) -> Result<Self, Error>
 	where
 		http::HeaderName: TryFrom<K, Error: Into<http::Error>>,
-		V: serde::Serialize,
+		V: deser::Serialize,
 	{
-		let value = serde_json::to_string(&value)?;
+		let value = deser_json::to_string(&value)?;
 		Ok(self.header(key, value))
 	}
 
@@ -90,9 +90,9 @@ impl Ext for http::response::Builder {
 
 	fn json<T>(self, value: T) -> Result<http::Result<http::Response<body::Bytes>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let value = serde_json::to_string(&value)?;
+		let value = deser_json::to_string(&value)?;
 		Ok(self.body(body::Bytes::new(value)))
 	}
 

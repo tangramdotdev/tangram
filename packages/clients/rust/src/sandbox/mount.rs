@@ -5,11 +5,14 @@ use {crate::prelude::*, std::path::PathBuf};
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Mount {
 	pub source: PathBuf,

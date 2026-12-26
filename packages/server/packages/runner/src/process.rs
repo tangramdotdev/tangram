@@ -2491,17 +2491,21 @@ impl Component {
 		let Some(blob) = blob else {
 			return Ok(());
 		};
-		let arg = tg::read::Arg {
-			position: Some(std::io::SeekFrom::Start(sandbox_process.stdin().0)),
-			..tg::read::Arg::with_blob(blob.clone())
-		};
-		let stream = session
-			.read(arg)
+		let blob = tg::Blob::with_id(blob.clone());
+		let reader = blob
+			.read_with_instance(
+				session,
+				tg::read::Options {
+					position: Some(std::io::SeekFrom::Start(sandbox_process.stdin().0)),
+					..Default::default()
+				},
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to read process stdin blob"))?
-			.map_ok(|chunk| {
+			.map_err(|error| tg::error!(!error, "failed to read process stdin blob"))?;
+		let stream = tokio_util::io::ReaderStream::new(reader)
+			.map_ok(|bytes| {
 				tangram_sandbox::stdio::read::Event::Chunk(tangram_sandbox::stdio::Chunk {
-					bytes: chunk.bytes,
+					bytes,
 					stream: tg::process::stdio::Stream::Stdin,
 				})
 			})
@@ -2613,7 +2617,7 @@ impl Component {
 		};
 		let has_outcome = outcome_bytes.is_some();
 		if let Some(bytes) = outcome_bytes {
-			let data = serde_json::from_slice::<tg::process::outcome::Data>(&bytes)
+			let data = deser_json::from_slice::<tg::process::outcome::Data>(&bytes)
 				.map_err(|error| tg::error!(!error, "failed to parse the outcome xattr"))?;
 			let value = tg::process::Outcome::try_from(data)?;
 			outcome.checksum = value.checksum;
@@ -2632,7 +2636,7 @@ impl Component {
 
 			// Try to read the user.tangram.error xattr.
 			if let Some(bytes) = tg::file::xattrs::read_error(&path)? {
-				let error = if let Ok(data) = serde_json::from_slice::<tg::error::Data>(&bytes) {
+				let error = if let Ok(data) = deser_json::from_slice::<tg::error::Data>(&bytes) {
 					tg::Error::try_from(data)
 						.map_err(|error| tg::error!(!error, "failed to convert the error data"))?
 				} else {

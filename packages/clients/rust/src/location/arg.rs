@@ -17,11 +17,14 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Arg(pub Vec<Component>);
 

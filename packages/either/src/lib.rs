@@ -1,6 +1,17 @@
 #[derive(
-	Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+	Clone,
+	Debug,
+	Eq,
+	Hash,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
 )]
+#[deser(untagged)]
 #[serde(untagged)]
 pub enum Either<L, R> {
 	Left(L),

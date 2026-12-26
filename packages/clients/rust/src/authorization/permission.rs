@@ -19,11 +19,14 @@ pub mod user;
 	PartialEq,
 	PartialOrd,
 	derive_more::Display,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[tangram_serialize(display, from_str)]
 pub enum Permission {
@@ -59,11 +62,14 @@ pub enum Permission {
 	Eq,
 	Hash,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Set {
 	#[tangram_serialize(id = 0)]
@@ -90,27 +96,6 @@ pub enum Set {
 	#[tangram_serialize(id = 6)]
 	User(user::Set),
 }
-
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Set",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum SetArg {
-	Group(group::Set),
-	Object(object::Set),
-	Organization(organization::Set),
-	Process(process::Set),
-	Sandbox(sandbox::Set),
-	Secret(secret::Set),
-	Tag(tag::Set),
-	User(user::Set),
-}
-
-crate::request::deserialize_as!(SetArg, Set);
 
 impl Permission {
 	pub fn parse_for_kind(kind: tg::authorization::ResourceKind, s: &str) -> tg::Result<Self> {

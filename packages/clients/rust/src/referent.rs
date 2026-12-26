@@ -13,9 +13,12 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Referent<T = Node> {
 	#[tangram_serialize(id = 0)]
 	pub node: T,
@@ -33,6 +36,8 @@ pub struct Referent<T = Node> {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -40,30 +45,37 @@ pub struct Referent<T = Node> {
 )]
 pub struct Options {
 	/// The path hint from the root, excluding this node.
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub store: Option<tg::artifact::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
@@ -72,19 +84,22 @@ pub struct Options {
 #[derive(
 	Clone,
 	Debug,
-	derive_more::Display,
-	derive_more::TryUnwrap,
-	derive_more::Unwrap,
 	Eq,
 	Hash,
 	Ord,
 	PartialEq,
 	PartialOrd,
+	derive_more::Display,
+	derive_more::TryUnwrap,
+	derive_more::Unwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(untagged)]
 #[serde(untagged)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
@@ -235,7 +250,7 @@ where
 			.map_err(|_| tg::error!("failed to parse the node"))?;
 		let options = uri
 			.query_raw()
-			.map(serde_qs::from_str::<Options>)
+			.map(deser_urlencoded::from_str::<Options>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the query params"))?
 			.unwrap_or_default();

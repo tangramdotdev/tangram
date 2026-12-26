@@ -18,6 +18,7 @@ test = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 serde = { workspace = true }
 serde_with = { workspace = true }
 tangram_serialize = { workspace = true }

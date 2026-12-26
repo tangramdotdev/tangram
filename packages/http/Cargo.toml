@@ -18,6 +18,9 @@ test = true
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
+deser-json = { workspace = true }
+deser-urlencoded = { workspace = true }
 opentelemetry = { workspace = true }
 bytes = { workspace = true }
 derive_more = { workspace = true }
@@ -33,7 +36,6 @@ num = { workspace = true }
 pin-project = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_qs = { workspace = true }
 tangram_futures = { workspace = true }
 tangram_serialize = { workspace = true }
 tangram_uri = { workspace = true }

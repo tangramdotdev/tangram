@@ -5,20 +5,29 @@ use {
 	tangram_uri::Uri,
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(skip)]
 	#[serde(skip)]
 	pub bytes: Bytes,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde_as(deserialize_as = "Option<crate::object::metadata::MetadataArg>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::object::Metadata>,
 
+	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
 	#[serde(default, skip_serializing_if = "tangram_util::serde::is_false")]
 	pub public: bool,
 }

@@ -15,12 +15,15 @@ const CONTEXT: &str = "tangram process id v1";
 	PartialOrd,
 	derive_more::Debug,
 	derive_more::Display,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[debug(r#"tg::process::Id("{_0}")"#)]
+#[deser(deserialize_as = deser::adapters::TryFromInto<tg::Id>, serialize_as = deser::adapters::FromInto<tg::Id>)]
 #[serde(into = "tg::Id", try_from = "tg::Id")]
 #[tangram_serialize(into = "tg::Id", try_from = "tg::Id")]
 pub struct Id(tg::Id);
@@ -29,17 +32,15 @@ pub struct Id(tg::Id);
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Proof {
 	#[tangram_serialize(id = 0)]
 	V1(ProofV1),
@@ -48,12 +49,13 @@ pub enum Proof {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct ProofV1 {
 	#[tangram_serialize(id = 0)]
 	pub salt: Salt,
@@ -69,11 +71,14 @@ pub struct ProofV1 {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Salt([u8; 16]);
 

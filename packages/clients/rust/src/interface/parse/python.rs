@@ -7,31 +7,31 @@ use {
 	},
 };
 
-#[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Script {
-	#[serde(default)]
+	#[deser(default)]
 	tool: Tool,
 }
 
-#[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Tool {
-	#[serde(default)]
+	#[deser(default)]
 	tangram: Tangram,
 }
 
-#[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Tangram {
-	#[serde(default)]
+	#[deser(default)]
 	dependencies: BTreeMap<String, Dependency>,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Dependency {
-	#[serde(default)]
+	#[deser(default)]
 	kind: Option<String>,
 
 	specifier: String,
@@ -143,7 +143,7 @@ fn dependencies(text: &str) -> Result<(BTreeMap<String, Dependency>, Range<usize
 		if line == "# ///" {
 			let range = start.unwrap()..offset;
 			let toml = lines.join("\n");
-			let script = toml::from_str::<Script>(&toml).map_err(|error| Error {
+			let script = deser_toml::from_str::<Script>(&toml).map_err(|error| Error {
 				message: error.message().to_owned(),
 				range: range.clone(),
 			})?;

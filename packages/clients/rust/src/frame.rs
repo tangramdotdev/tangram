@@ -54,7 +54,7 @@ where
 			Err(error) => {
 				let mut trailers = http::HeaderMap::new();
 				trailers.insert("x-tg-event", http::HeaderValue::from_static("error"));
-				let json = serde_json::to_string(&error.to_data_or_id()).unwrap();
+				let json = deser_json::to_string(&error.to_data_or_id()).unwrap();
 				trailers.insert("x-tg-data", http::HeaderValue::from_str(&json).unwrap());
 				hyper::body::Frame::trailers(trailers)
 			},
@@ -87,7 +87,7 @@ pub async fn decode_with_header<T, H>(
 	max_frame_size: u64,
 ) -> tg::Result<Option<(H, BoxStream<'static, tg::Result<T>>)>>
 where
-	H: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+	H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
 	let (mut reader, trailer_receiver, task) = split_body(body);
@@ -234,7 +234,7 @@ async fn header<H, R>(
 	encoding: tangram_http::body::encoding::Encoding,
 ) -> tg::Result<Option<H>>
 where
-	H: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+	H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	R: tokio::io::AsyncRead + Send + Unpin,
 {
 	let result = tangram_http::body::header::get(reader, max_header_length, encoding).await;
@@ -321,7 +321,7 @@ where
 			.ok_or_else(|| tg::error!("missing data"))?
 			.to_str()
 			.map_err(|error| tg::error!(!error, "invalid data"))?;
-		let data = serde_json::from_str::<tg::Either<tg::error::Data, tg::error::Id>>(data)
+		let data = deser_json::from_str::<tg::Either<tg::error::Data, tg::error::Id>>(data)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the header value"))?;
 		let error = match data {
 			tg::Either::Left(data) => tg::Error::try_from(data)?,

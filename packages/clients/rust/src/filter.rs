@@ -1,31 +1,23 @@
 /// An explicit list filter. Omit the filter to use the operation's default.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
+#[deser(rename_all = "snake_case", tag = "kind")]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Filter<T> {
 	Any,
 
+	#[deser(untagged)]
 	#[serde(untagged)]
 	Exact(T),
-}
-
-impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Filter<T> {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		#[derive(serde::Deserialize)]
-		#[serde(
-			remote = "Filter",
-			deny_unknown_fields,
-			rename_all = "snake_case",
-			tag = "kind"
-		)]
-		enum FilterArg<T> {
-			Any {},
-
-			#[serde(untagged)]
-			Exact(T),
-		}
-
-		FilterArg::deserialize(deserializer)
-	}
 }
 
 #[cfg(test)]

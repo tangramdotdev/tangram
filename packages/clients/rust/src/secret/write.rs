@@ -4,9 +4,16 @@ use {
 	tangram_uri::Uri,
 };
 
-#[derive(Clone, serde::Deserialize, serde::Serialize, derive_more::Debug)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	derive_more::Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
@@ -14,7 +21,9 @@ pub struct Arg {
 	pub value: String,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Output {
 	pub data: tg::secret::Data,
 }

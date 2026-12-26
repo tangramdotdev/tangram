@@ -9,9 +9,12 @@ use crate::prelude::*;
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Kind {
 	Blob,
 	Directory,

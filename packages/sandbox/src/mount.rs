@@ -23,7 +23,10 @@ const MOUNT_ATTR_RDONLY: u64 = 0x0000_0001;
 pub(crate) type Sources = std::collections::BTreeMap<RawFd, (OwnedFd, bool)>;
 
 /// The caller's on-disk identities and the host identities of the sandbox workload.
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 pub struct MountMapping {
 	pub(crate) gid: u32,
@@ -40,7 +43,16 @@ struct MountAttributes {
 	readonly: bool,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
+#[deser(default, deny_unknown_fields)]
 #[serde(default, deny_unknown_fields)]
 pub struct Arg {
 	pub binds: Vec<Bind>,
@@ -55,12 +67,17 @@ pub struct Arg {
 	pub tmpfs: Vec<PathBuf>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 pub struct Bind {
+	#[deser(default)]
 	#[serde(default)]
 	pub devices: bool,
 
+	#[deser(default)]
 	#[serde(default)]
 	pub fd: Option<RawFd>,
 
@@ -69,7 +86,10 @@ pub struct Bind {
 	pub target: PathBuf,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 pub struct Overlay {
 	pub target: PathBuf,

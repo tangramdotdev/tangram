@@ -49,7 +49,10 @@ const VMM_SNAPSHOT_OUTPUT_DIR: &str = "/snapshot";
 
 const VMM_GUEST_CID: u32 = 3;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 pub struct Arg {
 	pub cloud_hypervisor_path: Option<PathBuf>,
@@ -57,6 +60,7 @@ pub struct Arg {
 	pub cpu: Option<u64>,
 	pub dax: Option<u64>,
 	pub dns: Vec<Ipv4Addr>,
+	#[deser(as = deser::adapters::DisplayFromStr)]
 	pub firewall: crate::network::Firewall,
 	pub guest_ip: Option<Ipv4Addr>,
 	pub host_ip: Option<Ipv4Addr>,
@@ -69,13 +73,18 @@ pub struct Arg {
 	pub memory: Option<u64>,
 	pub mounts: Vec<tg::sandbox::Mount>,
 	pub network: Option<NetworkKind>,
+	#[deser(as = deser_serde::Serde)]
 	pub network_interface_timeout: Duration,
+	#[deser(as = deser_serde::Serde)]
 	pub network_startup_timeout: Duration,
 	pub path: PathBuf,
 	pub ports: Vec<tg::sandbox::Port>,
+	#[deser(as = deser_serde::Serde)]
 	pub ready_timeout: Duration,
 	pub rootfs_path: PathBuf,
+	#[deser(as = deser_serde::Serde)]
 	pub serial_connect_interval: Duration,
+	#[deser(as = deser_serde::Serde)]
 	pub serial_connect_timeout: Duration,
 	pub snapshot: Option<PathBuf>,
 	pub snapshot_cpu: u64,
@@ -84,7 +93,17 @@ pub struct Arg {
 	pub tangram_path: PathBuf,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub enum NetworkKind {
 	Passt,
 	Tap,

@@ -3,19 +3,24 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
 	pub specifier: tg::Specifier,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Output {
 	pub data: tg::organization::Data,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }

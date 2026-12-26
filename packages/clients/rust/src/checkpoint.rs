@@ -8,13 +8,23 @@ pub mod count;
 pub mod wait;
 pub mod watch;
 
-#[derive(Clone, Debug, derive_more::From, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	PartialEq,
+	derive_more::From,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
+#[deser(untagged)]
 #[serde(untagged)]
 pub enum ParamValue {
 	#[from]
 	Bool(bool),
 	#[from(i8, i16, i32, i64, isize, serde_json::Number, u8, u16, u32, u64, usize)]
-	Number(serde_json::Number),
+	Number(#[deser(as = deser_serde::Serde)] serde_json::Number),
 	#[from]
 	String(String),
 }

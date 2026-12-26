@@ -10,12 +10,15 @@ use crate::prelude::*;
 	derive_more::Debug,
 	derive_more::Display,
 	derive_more::Into,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[debug(r#"tg::command::Id("{_0}")"#)]
+#[deser(deserialize_as = deser::adapters::TryFromInto<tg::Id>, serialize_as = deser::adapters::FromInto<tg::Id>)]
 #[serde(into = "tg::Id", try_from = "tg::Id")]
 #[tangram_serialize(into = "tg::Id", try_from = "tg::Id")]
 pub struct Id(tg::Id);

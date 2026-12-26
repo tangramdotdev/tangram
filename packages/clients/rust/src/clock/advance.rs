@@ -6,9 +6,11 @@ use {
 };
 
 #[serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(as = deser::adapters::Seconds<f64>)]
 	#[serde_as(as = "DurationSecondsWithFrac")]
 	pub duration: Duration,
 }

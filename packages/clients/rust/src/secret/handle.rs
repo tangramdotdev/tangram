@@ -6,12 +6,15 @@ use crate::prelude::*;
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Secret {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub checksum: Option<tg::Checksum>,
@@ -19,17 +22,6 @@ pub struct Secret {
 	#[tangram_serialize(id = 1)]
 	pub selector: tg::secret::Selector,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Secret", deny_unknown_fields)]
-pub(crate) struct SecretArg {
-	#[serde(default)]
-	checksum: Option<tg::Checksum>,
-
-	selector: tg::secret::Selector,
-}
-
-crate::request::deserialize_as!(SecretArg, Secret);
 
 impl Secret {
 	#[must_use]

@@ -13,13 +13,15 @@ use {
 	Clone,
 	Debug,
 	Default,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
@@ -186,7 +188,7 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 				..Default::default()
 			},
 			Event::Outcome(outcome) => {
-				let data = serde_json::to_string(&outcome)
+				let data = deser_json::to_string(&outcome)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
 				tangram_http::sse::Event {
 					data,
@@ -206,12 +208,12 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 		match value.event.as_deref() {
 			Some("end") => Ok(Self::End),
 			Some("outcome") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Ok(Self::Outcome(data))
 			},
 			Some("error") => {
-				let error = serde_json::from_str(&value.data)
+				let error = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Err(error)
 			},

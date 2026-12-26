@@ -8,27 +8,21 @@ use {crate::prelude::*, tangram_util::serde::is_default};
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Named<T> {
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
 
 	#[tangram_serialize(id = 0)]
 	pub node: T,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct NamedArg<T> {
-	#[serde(default, deserialize_with = "crate::name::NameArg::deserialize")]
-	name: tg::Name,
-
-	node: T,
 }
 
 impl<T> Named<T> {
@@ -52,17 +46,6 @@ impl<T> Named<T> {
 
 	pub fn inherit<U>(&mut self, parent: &Named<U>) {
 		self.name.inherit(&parent.name);
-	}
-}
-
-impl<'de, T, A: serde_with::DeserializeAs<'de, T>> serde_with::DeserializeAs<'de, Named<T>>
-	for NamedArg<A>
-{
-	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Named<T>, D::Error> {
-		use serde_with::de::DeserializeAsWrap;
-		let arg =
-			<NamedArg<DeserializeAsWrap<T, A>> as serde::Deserialize>::deserialize(deserializer)?;
-		Ok(Named::new(arg.node.into_inner(), arg.name))
 	}
 }
 

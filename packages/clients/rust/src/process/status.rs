@@ -16,13 +16,16 @@ use {
 	derive_more::Display,
 	derive_more::FromStr,
 	derive_more::IsVariant,
-	derive_more::Unwrap,
 	derive_more::TryUnwrap,
+	derive_more::Unwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Status {
@@ -37,13 +40,23 @@ pub enum Status {
 }
 
 #[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	pub timeout: Option<Duration>,
 }
@@ -187,7 +200,7 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
 			Event::Status(status) => {
-				let data = serde_json::to_string(&status)
+				let data = deser_json::to_string(&status)
 					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
 				tangram_http::sse::Event {
 					data,
@@ -209,13 +222,13 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			None => {
-				let status = serde_json::from_str(&value.data)
+				let status = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Ok(Self::Status(status))
 			},
 			Some("end") => Ok(Self::End),
 			Some("error") => {
-				let error = serde_json::from_str(&value.data)
+				let error = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
 				Err(error)
 			},

@@ -13,7 +13,7 @@ pub trait Ext: Sized {
 		body: B,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 		B: http_body::Body<Data = Bytes>;
 
 	fn arg_with_tangram<T, B>(
@@ -22,7 +22,7 @@ pub trait Ext: Sized {
 		body: B,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize + tangram_serialize::Serialize,
+		T: deser::Serialize + tangram_serialize::Serialize,
 		B: http_body::Body<Data = Bytes>;
 
 	fn arg_with<T, B, F>(
@@ -32,7 +32,7 @@ pub trait Ext: Sized {
 		serialize: F,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 		B: http_body::Body<Data = Bytes>,
 		F: FnOnce(body::encoding::Encoding, &T) -> Result<Vec<u8>, Error>;
 
@@ -44,7 +44,7 @@ pub trait Ext: Sized {
 
 	fn json<T>(self, value: T) -> Result<http::Result<http::Request<body::Bytes>>, Error>
 	where
-		T: serde::Serialize;
+		T: deser::Serialize;
 
 	fn stream<S, T, E>(self, value: S) -> http::Result<http::Request<body::Boxed>>
 	where
@@ -75,12 +75,12 @@ impl Ext for http::request::Builder {
 		body: B,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 		B: http_body::Body<Data = Bytes>,
 	{
 		self.arg_with(arg, body, |encoding, arg| {
 			encoding.require_json()?;
-			Ok(serde_json::to_vec(arg)?)
+			Ok(deser_json::to_string(arg)?.into_bytes())
 		})
 	}
 
@@ -90,7 +90,7 @@ impl Ext for http::request::Builder {
 		body: B,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize + tangram_serialize::Serialize,
+		T: deser::Serialize + tangram_serialize::Serialize,
 		B: http_body::Body<Data = Bytes>,
 	{
 		self.arg_with(arg, body, body::encoding::Encoding::serialize)
@@ -103,15 +103,15 @@ impl Ext for http::request::Builder {
 		serialize: F,
 	) -> Result<http::Result<http::Request<body::arg::Body<B>>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 		B: http_body::Body<Data = Bytes>,
 		F: FnOnce(body::encoding::Encoding, &T) -> Result<Vec<u8>, Error>,
 	{
 		// Serialize the arg.
-		let query = serde_qs::Config::new()
-			.use_form_encoding(true)
-			.serialize_string(arg)
-			.ok();
+		let query = tangram_uri::query::to_string(arg).ok().filter(|query| {
+			// Encode deeply nested arguments in the body.
+			query.split('&').all(|pair| pair.matches('[').count() <= 5)
+		});
 		let arg_in_body = self
 			.headers_ref()
 			.map(body::arg::get_header)
@@ -183,9 +183,9 @@ impl Ext for http::request::Builder {
 
 	fn json<T>(self, value: T) -> Result<http::Result<http::Request<body::Bytes>>, Error>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let value = serde_json::to_string(&value)?;
+		let value = deser_json::to_string(&value)?;
 		Ok(self.body(body::Bytes::new(value)))
 	}
 

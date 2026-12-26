@@ -6,14 +6,15 @@ use {
 };
 
 impl tg::Blob {
-	pub async fn read(&self) -> tg::Result<impl AsyncBufRead + Send> {
+	pub async fn read(&self, options: tg::read::Options) -> tg::Result<impl AsyncBufRead + Send> {
 		let instance = tg::instance()?;
-		self.read_with_instance(instance).await
+		self.read_with_instance(instance, options).await
 	}
 
 	pub async fn read_with_instance<I>(
 		&self,
 		instance: &I,
+		options: tg::read::Options,
 	) -> tg::Result<impl AsyncBufRead + Send + use<I>>
 	where
 		I: tg::Instance,
@@ -23,9 +24,7 @@ impl tg::Blob {
 
 		let arg = tg::read::Arg {
 			blob: tg::node::Arg::new(id, self.state().ancestors()),
-			length: None,
-			position: None,
-			size: None,
+			options,
 		};
 		let stream = instance.read(arg).boxed().await?.boxed();
 		let reader = StreamReader::new(

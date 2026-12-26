@@ -1,7 +1,19 @@
 use crate::prelude::*;
 
 /// CPU execution capacity in thousandths of a hardware thread.
-#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Default,
+	Eq,
+	Ord,
+	PartialEq,
+	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
+)]
+#[deser(as = deser_serde::Serde)]
 pub struct Amount(u64);
 
 impl Amount {

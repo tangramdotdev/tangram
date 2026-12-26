@@ -4,25 +4,28 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::Ancestors,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub force: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub public: bool,
 
 	pub specifier: tg::Specifier,
 
-	#[serde_as(deserialize_as = "tg::node::Arg<crate::tag::data::TargetArg>")]
 	pub target: tg::node::Arg<tg::tag::data::Target>,
 }
 

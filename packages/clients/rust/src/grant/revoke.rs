@@ -3,15 +3,12 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "tg::Either<crate::authorization::permission::SetArg, _>")]
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
-
 	pub resource: tg::node::Arg<tg::Selector<tg::Id>>,
-
 	pub subject: tg::authorization::subject::Selector,
 }
 

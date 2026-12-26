@@ -18,8 +18,10 @@ use {
 	derive_more::TryInto,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
+	deser::Deserialize,
 	serde::Deserialize,
 )]
+#[deser(deserialize_as = deser::adapters::TryFromInto<Data>)]
 #[serde(try_from = "Data")]
 #[try_unwrap(ref)]
 #[unwrap(ref)]

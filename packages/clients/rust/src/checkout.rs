@@ -9,18 +9,23 @@ use {
 
 pub use crate::checkin::Lock;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	#[serde(default = "return_true", skip_serializing_if = "is_true")]
 	pub dependencies: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub extension: Option<String>,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub force: bool,
 
+	#[deser(default = tg::checkin::default_lock(), skip_serializing_if = tg::checkin::is_default_lock)]
 	#[serde(
 		default = "tg::checkin::default_lock",
 		skip_serializing_if = "tg::checkin::is_default_lock"
@@ -29,11 +34,14 @@ pub struct Arg {
 
 	pub nodes: Vec<tg::node::Arg>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Output {
 	pub paths: Vec<PathBuf>,
 }

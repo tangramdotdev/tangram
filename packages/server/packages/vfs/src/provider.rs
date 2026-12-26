@@ -1926,14 +1926,17 @@ impl Provider {
 		self.authorize_inner(&file_handle.authority, &blob).await?;
 
 		// Create the stream.
+		let options = tg::read::Options {
+			length: Some(length),
+			position: Some(std::io::SeekFrom::Start(position)),
+			size: None,
+		};
 		let arg = tg::read::Arg {
 			blob: tg::node::Arg::new(
 				file_handle.blob.clone(),
 				file_handle.authority.ancestors(&blob),
 			),
-			length: Some(length),
-			position: Some(std::io::SeekFrom::Start(position)),
-			size: None,
+			options,
 		};
 		let stream = self
 			.session()

@@ -5,11 +5,14 @@ use {crate::prelude::*, sha2::Digest, std::pin::Pin};
 	Eq,
 	PartialEq,
 	derive_more::Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 #[debug(r#"tg::Checksum("{self}")"#)]
 pub struct Checksum {
@@ -23,11 +26,14 @@ pub struct Checksum {
 	Debug,
 	Eq,
 	PartialEq,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
+	serde_with::DeserializeFromStr,
+	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "lowercase")]
 #[from_str(rename_all = "lowercase")]
 pub enum Algorithm {

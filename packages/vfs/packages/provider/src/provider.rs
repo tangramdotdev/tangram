@@ -883,9 +883,11 @@ impl Inner {
 		// Read through the client.
 		let arg = tg::read::Arg {
 			blob: tg::node::Arg::with_node(blob.clone()),
-			length: Some(length),
-			position: Some(SeekFrom::Start(position)),
-			size: None,
+			options: tg::read::Options {
+				length: Some(length),
+				position: Some(SeekFrom::Start(position)),
+				size: None,
+			},
 		};
 		let stream = self
 			.client

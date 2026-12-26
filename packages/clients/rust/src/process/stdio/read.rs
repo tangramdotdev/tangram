@@ -19,41 +19,52 @@ use {
 	Clone,
 	Debug,
 	Default,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ID of the `Open` request whose write this read carries.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub length: Option<i64>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<deser::adapters::TryFromInto<crate::request::Position>>)]
 	#[serde_as(as = "Option<SeekFromNumberOrString>")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub position: Option<std::io::SeekFrom>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub size: Option<u64>,
 
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(as = deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)]
 	#[serde_as(as = "CommaSeparatedString")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
 	pub streams: Vec<Stream>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub timeout: Option<Duration>,
@@ -62,22 +73,21 @@ pub struct Arg {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientMessage {
 	/// The position, in the read's coordinates, through which the reader has the read's bytes, so they no longer need to be kept for a new read to resume from.
 	#[tangram_serialize(id = 0)]
 	Ack {
 		/// Whether the destination that the reader writes the read's bytes into has closed, which ends the read, so that the writer can tell a finished read from a lost one.
+		#[deser(default, skip_serializing_if = is_false)]
 		#[serde(default, skip_serializing_if = "is_false")]
 		#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 		closed: bool,
@@ -88,9 +98,9 @@ pub enum ClientMessage {
 }
 
 /// The data of an `ack` event.
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize)]
 struct AckData {
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	closed: bool,
 
@@ -100,11 +110,14 @@ struct AckData {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerMessage {
 	#[tangram_serialize(id = 0)]
@@ -116,11 +129,14 @@ pub enum ServerMessage {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Event {
 	#[tangram_serialize(id = 0)]
@@ -150,11 +166,14 @@ pub struct Options {
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Output {
 	#[tangram_serialize(id = 0)]
@@ -392,7 +411,7 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 		let (event, data) = match message {
 			ClientMessage::Ack { closed, position } => {
 				let data = AckData { closed, position };
-				("ack", serde_json::to_string(&data))
+				("ack", deser_json::to_string(&data))
 			},
 		};
 		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
@@ -409,11 +428,11 @@ impl TryFrom<tangram_http::sse::Event> for ClientMessage {
 	type Error = tg::Error;
 	fn try_from(event: tangram_http::sse::Event) -> tg::Result<Self> {
 		let message = match event.event.as_deref() {
-			Some("ack") => serde_json::from_str::<AckData>(&event.data)
+			Some("ack") => deser_json::from_str::<AckData>(&event.data)
 				.map(|AckData { closed, position }| Self::Ack { closed, position }),
 			Some("error") => {
 				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					serde_json::from_str(&event.data)
+					deser_json::from_str(&event.data)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
 				return Err(error.try_into()?);
 			},
@@ -428,8 +447,8 @@ impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 	type Error = tg::Error;
 	fn try_from(message: ServerMessage) -> tg::Result<Self> {
 		let (event, data) = match message {
-			ServerMessage::Notification(event) => ("notification", serde_json::to_string(&event)),
-			ServerMessage::Response(output) => ("response", serde_json::to_string(&output)),
+			ServerMessage::Notification(event) => ("notification", deser_json::to_string(&event)),
+			ServerMessage::Response(output) => ("response", deser_json::to_string(&output)),
 		};
 		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
 		let event = Self {
@@ -447,12 +466,12 @@ impl TryFrom<tangram_http::sse::Event> for ServerMessage {
 		let message = match event.event.as_deref() {
 			Some("error") => {
 				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					serde_json::from_str(&event.data)
+					deser_json::from_str(&event.data)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
 				return Err(error.try_into()?);
 			},
-			Some("notification") => serde_json::from_str(&event.data).map(Self::Notification),
-			Some("response") => serde_json::from_str(&event.data).map(Self::Response),
+			Some("notification") => deser_json::from_str(&event.data).map(Self::Notification),
+			Some("response") => deser_json::from_str(&event.data).map(Self::Response),
 			_ => return Err(tg::error!("invalid stdio read message")),
 		}
 		.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;

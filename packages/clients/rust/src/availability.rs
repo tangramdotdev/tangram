@@ -1,34 +1,25 @@
 use crate::prelude::*;
 
-#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
+#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Availability {
 	#[tangram_serialize(id = 0)]
-	Object(
-		#[serde_as(deserialize_as = "crate::object::availability::AvailabilityArg")]
-		tg::object::Availability,
-	),
+	Object(tg::object::Availability),
 
 	#[tangram_serialize(id = 1)]
-	Process(
-		#[serde_as(deserialize_as = "crate::process::availability::AvailabilityArg")]
-		tg::process::Availability,
-	),
+	Process(tg::process::Availability),
 }
 
 #[cfg(test)]

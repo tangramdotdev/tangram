@@ -35,10 +35,10 @@ impl Encoding {
 
 	pub fn serialize<T>(self, value: &T) -> Result<Vec<u8>>
 	where
-		T: serde::Serialize + tangram_serialize::Serialize,
+		T: deser::Serialize + tangram_serialize::Serialize,
 	{
 		let bytes = match self {
-			Self::Json => serde_json::to_vec(value)?,
+			Self::Json => deser_json::to_string(value)?.into_bytes(),
 			Self::Tangram => tangram_serialize::to_vec(value)?,
 		};
 		Ok(bytes)
@@ -46,10 +46,10 @@ impl Encoding {
 
 	pub fn deserialize<T>(self, bytes: &[u8]) -> Result<T>
 	where
-		T: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+		T: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	{
 		let value = match self {
-			Self::Json => serde_json::from_slice(bytes)?,
+			Self::Json => deser_json::from_slice(bytes)?,
 			Self::Tangram => tangram_serialize::from_slice(bytes)?,
 		};
 		Ok(value)

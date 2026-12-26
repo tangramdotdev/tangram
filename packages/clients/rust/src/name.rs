@@ -9,46 +9,34 @@ use {crate::prelude::*, std::path::PathBuf};
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Name {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub custom: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Name", deny_unknown_fields)]
-pub(crate) struct NameArg {
-	#[serde(default)]
-	custom: Option<String>,
-
-	#[serde(default)]
-	id: Option<tg::object::Id>,
-
-	#[serde(default)]
-	path: Option<PathBuf>,
-
-	#[serde(default)]
-	tag: Option<tg::Specifier>,
-}
-
-crate::request::deserialize_as!(NameArg, Name);
 
 impl Name {
 	pub fn inherit(&mut self, parent: &Self) {

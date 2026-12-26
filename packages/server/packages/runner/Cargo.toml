@@ -20,6 +20,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser-json = { workspace = true }
 bytes = { workspace = true }
 crossterm = { workspace = true }
 dashmap = { workspace = true }

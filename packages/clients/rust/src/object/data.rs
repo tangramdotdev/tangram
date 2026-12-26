@@ -10,9 +10,12 @@ mod tests;
 	derive_more::IsVariant,
 	derive_more::TryInto,
 	derive_more::TryUnwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Object {
 	Blob(tg::blob::Data),
@@ -23,29 +26,6 @@ pub enum Object {
 	Command(tg::command::Data),
 	Error(tg::error::Data),
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Object",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum ObjectArg {
-	Blob(#[serde_as(deserialize_as = "crate::blob::data::BlobArg")] tg::blob::Data),
-	Directory(
-		#[serde_as(deserialize_as = "crate::directory::data::DirectoryArg")] tg::directory::Data,
-	),
-	File(tg::file::Data),
-	Symlink(tg::symlink::Data),
-	Graph(#[serde_as(deserialize_as = "crate::graph::data::GraphArg")] tg::graph::Data),
-	Command(#[serde_as(deserialize_as = "crate::command::data::CommandArg")] tg::command::Data),
-	Error(#[serde_as(deserialize_as = "crate::error::data::ErrorArg")] tg::error::Data),
-}
-
-crate::request::deserialize_as!(ObjectArg, Object);
 
 impl Object {
 	#[must_use]

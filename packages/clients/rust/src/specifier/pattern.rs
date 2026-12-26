@@ -9,9 +9,12 @@ use crate::prelude::*;
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Pattern {
 	pub parent: Option<tg::Specifier>,
 	pub component: Component,
@@ -26,9 +29,12 @@ pub struct Pattern {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub struct Component(String);
 
 impl Pattern {

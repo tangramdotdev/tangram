@@ -110,9 +110,9 @@ impl Component {
 		reader: impl AsyncRead + AsyncSeek + Send + 'static,
 		sender: async_channel::Sender<tg::Result<tg::read::Event>>,
 	) -> tg::Result<()> {
-		let position = arg.position.unwrap_or(std::io::SeekFrom::Start(0));
+		let position = arg.options.position.unwrap_or(std::io::SeekFrom::Start(0));
 		let default_size = session.server.config.read.default_size;
-		let size = arg.size.unwrap_or(default_size).to_usize().unwrap();
+		let size = arg.options.size.unwrap_or(default_size).to_usize().unwrap();
 		let mut length = 0;
 		let mut buffer = vec![0u8; size];
 		let mut reader = pin!(reader);
@@ -137,14 +137,14 @@ impl Component {
 				}
 			}
 			buffer.truncate(n);
-			if let Some(l) = arg.length {
+			if let Some(l) = arg.options.length {
 				buffer.truncate(l.saturating_sub(length).to_usize().unwrap());
 			}
 			let data = tg::read::Chunk {
 				position,
 				bytes: buffer.clone().into(),
 			};
-			if data.bytes.is_empty() || arg.length.is_some_and(|l| l <= length) {
+			if data.bytes.is_empty() || arg.options.length.is_some_and(|l| l <= length) {
 				break;
 			}
 			length += data.bytes.len().to_u64().unwrap();
@@ -215,7 +215,7 @@ impl Component {
 			Err(error) => {
 				let mut trailers = http::HeaderMap::new();
 				trailers.insert("x-tg-event", http::HeaderValue::from_static("error"));
-				let json = serde_json::to_string(&error.to_data_or_id()).unwrap();
+				let json = deser_json::to_string(&error.to_data_or_id()).unwrap();
 				trailers.insert("x-tg-data", http::HeaderValue::from_str(&json).unwrap());
 				Ok(hyper::body::Frame::trailers(trailers))
 			},

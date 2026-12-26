@@ -17,25 +17,28 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub cache_location: Option<tg::location::Arg>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub cached: Option<bool>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub checksum: Option<tg::Checksum>,
@@ -43,104 +46,120 @@ pub struct Arg {
 	#[tangram_serialize(id = 3)]
 	pub command: tg::Either<CommandArg, tg::node::Arg<tg::command::Id>>,
 
-	#[serde_as(deserialize_as = "Option<crate::process::debug::DebugArg>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub debug: Option<tg::process::Debug>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde_as(deserialize_as = "crate::name::NameArg")]
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 16, skip_serializing_if = "is_default")]
 	pub name: tg::Name,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::process::Id>,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "is_false")]
 	pub public: bool,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "is_false")]
 	pub retry: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 9, skip_serializing_if = "Option::is_none")]
 	pub sandbox: Option<tg::Either<tg::sandbox::create::Arg, tg::sandbox::Id>>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 10, skip_serializing_if = "Option::is_none")]
 	pub scheduler: Option<tg::scheduler::Id>,
 
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 11, skip_serializing_if = "is_default")]
 	pub stderr: tg::process::Stdio,
 
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 12, skip_serializing_if = "is_default")]
 	pub stdin: tg::process::Stdio,
 
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 13, skip_serializing_if = "is_default")]
 	pub stdout: tg::process::Stdio,
 
-	#[serde_as(deserialize_as = "Option<tg::Either<_, crate::process::tty::TtyArg>>")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 14, skip_serializing_if = "Option::is_none")]
 	pub tty: Option<tg::Either<bool, tg::process::Tty>>,
 
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 15, skip_serializing_if = "is_false")]
 	pub wait: bool,
 }
 
-#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 pub struct CommandArg {
 	/// Paths for the objects referenced by this command, excluding each target.
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "BTreeMap::is_empty")]
 	pub ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
 
-	#[serde_as(deserialize_as = "Vec<crate::command::data::ValueArg>")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub args: Vec<tg::command::data::Value>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub cwd: Option<PathBuf>,
 
-	#[serde_as(deserialize_as = "BTreeMap<_, crate::command::data::ValueArg>")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "BTreeMap::is_empty")]
 	pub env: BTreeMap<String, tg::command::data::Value>,
 
-	#[serde_as(deserialize_as = "crate::command::data::ExecutableArg")]
 	#[tangram_serialize(id = 3)]
 	pub executable: tg::command::data::Executable,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub host: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub stdin: Option<tg::blob::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub user: Option<String>,
@@ -149,28 +168,35 @@ pub struct CommandArg {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Output {
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub command: Option<tg::command::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub lease: Option<tg::process::Lease>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub outcome: Option<tg::process::outcome::Data>,
@@ -886,7 +912,7 @@ impl<O: 'static> tg::Process<O> {
 		};
 		let has_outcome = outcome_bytes.is_some();
 		if let Some(bytes) = outcome_bytes {
-			let data = serde_json::from_slice::<tg::process::outcome::Data>(&bytes)
+			let data = deser_json::from_slice::<tg::process::outcome::Data>(&bytes)
 				.map_err(|error| tg::error!(!error, "failed to parse the outcome xattr"))?;
 			outcome.checksum = data.checksum;
 			outcome.error = data.error;
@@ -909,7 +935,7 @@ impl<O: 'static> tg::Process<O> {
 
 			if let Some(bytes) = error_bytes {
 				let error = if let Ok(error) =
-					serde_json::from_slice::<tg::Either<tg::error::Data, tg::error::Id>>(&bytes)
+					deser_json::from_slice::<tg::Either<tg::error::Data, tg::error::Id>>(&bytes)
 				{
 					match error {
 						tg::Either::Left(data) => tg::Error::try_from(data).map_err(|error| {

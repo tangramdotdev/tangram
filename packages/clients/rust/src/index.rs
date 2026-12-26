@@ -5,22 +5,33 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
 	/// Also wait for the capture queue to be empty, and for the index updates that the captures produce.
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub capture: bool,
 
 	/// Also wait for the writes in the database to reach this region's index, which reads the database index queue from the primary.
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub database: bool,
 
 	/// The update queues to wait for after the writes. Omit to wait for every queue or pass an empty set to wait only for writes.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub updates: Option<BTreeSet<Update>>,
 
 	/// Also do everything that `capture` does, and aggregate usage for every hour before the server's current hour.
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub usage: bool,
 }
@@ -35,9 +46,12 @@ pub struct Arg {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Update {

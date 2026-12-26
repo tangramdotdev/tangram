@@ -10,9 +10,12 @@ use {crate::tg, std::time::Duration};
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum TimeToLive {
 	#[default]
 	Default,

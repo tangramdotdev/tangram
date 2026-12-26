@@ -11,11 +11,15 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Serialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(deserialize_as = deser::adapters::FromInto<Input<T>>)]
 pub struct Arg<T = tg::Id> {
 	/// The path from the root, excluding the target.
+	#[deser(skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
@@ -25,7 +29,8 @@ pub struct Arg<T = tg::Id> {
 }
 
 // IDs and selectors are scalars or tagged variants, so they are distinct from the argument record.
-#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
+#[derive(deser::Deserialize, serde::Deserialize, tangram_serialize::Deserialize)]
+#[deser(untagged)]
 #[serde(untagged)]
 #[tangram_serialize(untagged)]
 enum Input<T> {
@@ -33,9 +38,11 @@ enum Input<T> {
 	WithAncestors(Fields<T>),
 }
 
-#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
+#[derive(deser::Deserialize, serde::Deserialize, tangram_serialize::Deserialize)]
+#[deser(deny_unknown_fields)]
 #[serde(deny_unknown_fields)]
 struct Fields<T> {
+	#[deser(default)]
 	#[serde(default)]
 	#[tangram_serialize(default, id = 1)]
 	ancestors: Vec<tg::Id>,
@@ -44,12 +51,23 @@ struct Fields<T> {
 	node: T,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Ancestors {
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub create: bool,
 
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	pub pull: AncestorsPull,
 }
@@ -66,6 +84,8 @@ pub struct Ancestors {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -73,6 +93,7 @@ pub struct Ancestors {
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum AncestorsPull {
 	#[tangram_serialize(id = 0)]
@@ -120,16 +141,6 @@ impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arg<T> {
 	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
 		let input = <Input<T> as serde::Deserialize>::deserialize(deserializer)?;
 		Ok(input.into())
-	}
-}
-
-impl<'de, T, A: serde_with::DeserializeAs<'de, T>> serde_with::DeserializeAs<'de, Arg<T>>
-	for Arg<A>
-{
-	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Arg<T>, D::Error> {
-		use serde_with::de::DeserializeAsWrap;
-		let arg = <Arg<DeserializeAsWrap<T, A>> as serde::Deserialize>::deserialize(deserializer)?;
-		Ok(arg.map(DeserializeAsWrap::into_inner))
 	}
 }
 

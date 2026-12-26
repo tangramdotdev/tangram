@@ -5,13 +5,22 @@ use {
 	tangram_util::serde::is_default,
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
 	/// The ancestors in order from the root, excluding the target.
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 }
@@ -25,48 +34,39 @@ pub struct Options {
 	Clone,
 	Debug,
 	Default,
-	PartialEq,
-	PartialOrd,
 	Eq,
 	Hash,
+	PartialEq,
+	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Metadata {
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_default")]
 	pub node: Node,
 
+	#[deser(default, skip_serializing_if = is_default)]
 	#[serde(default, skip_serializing_if = "is_default")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_default")]
 	pub subtree: Subtree,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Metadata", deny_unknown_fields)]
-pub(crate) struct MetadataArg {
-	#[serde_as(deserialize_as = "crate::object::metadata::NodeArg")]
-	#[serde(default)]
-	node: Node,
-
-	#[serde_as(deserialize_as = "crate::object::metadata::SubtreeArg")]
-	#[serde(default)]
-	subtree: Subtree,
-}
-
-crate::request::deserialize_as!(MetadataArg, Metadata);
-
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	PartialEq,
-	PartialOrd,
 	Eq,
 	Hash,
+	PartialEq,
+	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -83,71 +83,47 @@ pub struct Node {
 	pub solved: bool,
 }
 
-#[derive(serde::Deserialize)]
-#[serde(remote = "Node", deny_unknown_fields)]
-pub(crate) struct NodeArg {
-	size: u64,
-	solvable: bool,
-	solved: bool,
-}
-
-crate::request::deserialize_as!(NodeArg, Node);
-
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	PartialEq,
-	PartialOrd,
 	Eq,
 	Hash,
+	PartialEq,
+	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Subtree {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub count: Option<u64>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub depth: Option<u64>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub size: Option<u64>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub solvable: Option<bool>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub solved: Option<bool>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Subtree", deny_unknown_fields)]
-pub(crate) struct SubtreeArg {
-	#[serde(default)]
-	count: Option<u64>,
-
-	#[serde(default)]
-	depth: Option<u64>,
-
-	#[serde(default)]
-	size: Option<u64>,
-
-	#[serde(default)]
-	solvable: Option<bool>,
-
-	#[serde(default)]
-	solved: Option<bool>,
-}
-
-crate::request::deserialize_as!(SubtreeArg, Subtree);
 
 impl Metadata {
 	pub fn merge(&mut self, other: &Self) {

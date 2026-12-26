@@ -13,6 +13,8 @@ use {
 	Clone,
 	Debug,
 	Default,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -20,93 +22,67 @@ use {
 )]
 pub struct Error {
 	/// The error code.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub code: Option<tg::error::Code>,
 
 	/// Diagnostics associated with the error.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub diagnostics: Option<Vec<tg::diagnostic::Data>>,
 
 	/// The error kind, inherited from the source when unspecified.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub kind: Option<tg::error::Kind>,
 
 	/// The location where the error occurred.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub location: Option<Location>,
 
 	/// The error's message.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub message: Option<String>,
 
 	/// The error's source.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub source: Option<tg::Named<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
 
 	/// A stack trace associated with the error.
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub stack: Option<Vec<Location>>,
 
 	/// Values associated with the error.
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "BTreeMap::is_empty")]
 	pub values: BTreeMap<String, String>,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Error", deny_unknown_fields)]
-pub(crate) struct ErrorArg {
-	#[serde(default)]
-	code: Option<tg::error::Code>,
-
-	#[serde_as(deserialize_as = "Option<Vec<crate::diagnostic::data::DiagnosticArg>>")]
-	#[serde(default)]
-	diagnostics: Option<Vec<tg::diagnostic::Data>>,
-
-	#[serde(default)]
-	kind: Option<tg::error::Kind>,
-
-	#[serde_as(deserialize_as = "Option<crate::error::data::LocationArg>")]
-	#[serde(default)]
-	location: Option<Location>,
-
-	#[serde(default)]
-	message: Option<String>,
-
-	#[serde_as(
-		deserialize_as = "Option<crate::named::NamedArg<tg::Either<Box<crate::error::data::ErrorArg>, _>>>"
-	)]
-	#[serde(default)]
-	source: Option<tg::Named<tg::Either<Box<tg::error::Data>, tg::error::Id>>>,
-
-	#[serde_as(deserialize_as = "Option<Vec<crate::error::data::LocationArg>>")]
-	#[serde(default)]
-	stack: Option<Vec<Location>>,
-
-	#[serde(default)]
-	values: BTreeMap<String, String>,
-}
-
-crate::request::deserialize_as!(ErrorArg, Error);
-
 /// An error location.
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Location {
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub symbol: Option<String>,
@@ -116,32 +92,19 @@ pub struct Location {
 	pub range: tg::Range,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Location", deny_unknown_fields)]
-pub(crate) struct LocationArg {
-	#[serde(default)]
-	symbol: Option<String>,
-
-	#[serde_as(deserialize_as = "crate::error::data::FileArg")]
-	file: File,
-
-	#[serde_as(deserialize_as = "crate::range::RangeArg")]
-	range: tg::Range,
-}
-
-crate::request::deserialize_as!(LocationArg, Location);
-
 /// An error location's source.
 #[derive(
 	Clone,
 	Debug,
 	derive_more::TryUnwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 #[try_unwrap(ref)]
 pub enum File {
@@ -150,22 +113,6 @@ pub enum File {
 	#[tangram_serialize(id = 1)]
 	Module(tg::module::Data),
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "File",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum FileArg {
-	Internal(PathBuf),
-	Module(#[serde_as(deserialize_as = "crate::module::data::ModuleArg")] tg::module::Data),
-}
-
-crate::request::deserialize_as!(FileArg, File);
 
 impl Error {
 	pub fn serialize(&self) -> tg::Result<Bytes> {
@@ -186,7 +133,7 @@ impl Error {
 		let error = match format {
 			0 => tangram_serialize::from_slice(&bytes[1..])
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => deser_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
 			_ => Err(tg::error!("invalid format")),
 		}?;

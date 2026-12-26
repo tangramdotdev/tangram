@@ -65,9 +65,9 @@ impl<B> Body<B> {
 
 	pub fn with_arg<T>(body: B, arg: &T) -> Result<Self>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let bytes = serde_json::to_vec(arg)?;
+		let bytes = deser_json::to_string(arg)?.into_bytes();
 		Self::with_bytes(body, &bytes)
 	}
 

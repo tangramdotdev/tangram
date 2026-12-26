@@ -27,11 +27,14 @@ pub struct Config {
 	derive_more::IsVariant,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
@@ -52,6 +55,8 @@ pub enum Event<T> {
 	Clone,
 	Debug,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -74,11 +79,14 @@ pub struct Indicator {
 	Clone,
 	Debug,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum IndicatorFormat {
 	#[tangram_serialize(id = 0)]
@@ -90,6 +98,8 @@ pub enum IndicatorFormat {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -107,11 +117,14 @@ pub struct Log {
 	Debug,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Level {
@@ -210,14 +223,14 @@ impl std::fmt::Display for Indicator {
 
 impl<T> TryFrom<Event<T>> for tangram_http::sse::Event
 where
-	T: serde::Serialize,
+	T: deser::Serialize,
 {
 	type Error = tg::Error;
 
 	fn try_from(value: Event<T>) -> Result<Self, Self::Error> {
 		let event = match value {
 			Event::Diagnostic(data) => {
-				let data = serde_json::to_string(&data)
+				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 				tangram_http::sse::Event {
 					event: Some("diagnostic".to_owned()),
@@ -226,7 +239,7 @@ where
 				}
 			},
 			Event::Indicators(data) => {
-				let data = serde_json::to_string(&data)
+				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 				tangram_http::sse::Event {
 					event: Some("indicators".to_owned()),
@@ -235,7 +248,7 @@ where
 				}
 			},
 			Event::Resolved(data) => {
-				let data = serde_json::to_string(&data)
+				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 				tangram_http::sse::Event {
 					event: Some("resolved".to_owned()),
@@ -244,7 +257,7 @@ where
 				}
 			},
 			Event::Log(data) => {
-				let data = serde_json::to_string(&data)
+				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 				tangram_http::sse::Event {
 					event: Some("log".to_owned()),
@@ -253,7 +266,7 @@ where
 				}
 			},
 			Event::Output(data) => {
-				let data = serde_json::to_string(&data)
+				let data = deser_json::to_string(&data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
 				tangram_http::sse::Event {
 					event: Some("output".to_owned()),
@@ -268,34 +281,34 @@ where
 
 impl<T> TryFrom<tangram_http::sse::Event> for Event<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
 		match value.event.as_deref() {
 			Some("diagnostic") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Diagnostic(data))
 			},
 			Some("indicators") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Indicators(data))
 			},
 			Some("resolved") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Resolved(data))
 			},
 			Some("log") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Log(data))
 			},
 			Some("output") => {
-				let data = serde_json::from_str(&value.data)
+				let data = deser_json::from_str(&value.data)
 					.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 				Ok(Self::Output(data))
 			},

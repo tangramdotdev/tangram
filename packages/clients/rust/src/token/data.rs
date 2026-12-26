@@ -1,6 +1,8 @@
 use crate::prelude::*;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Data {
 	pub created_at: i64,
 

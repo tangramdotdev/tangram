@@ -6,15 +6,25 @@ use {
 	tangram_util::serde::{is_default, is_false},
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Arg {
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub cached: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
 	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
 	pub time_to_live: tg::remote::cache::TimeToLive,
 }
@@ -22,6 +32,8 @@ pub struct Arg {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -31,23 +43,11 @@ pub struct Output {
 	#[tangram_serialize(id = 0)]
 	pub data: tg::sandbox::Data,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::Location>,
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Output", deny_unknown_fields)]
-pub(crate) struct OutputArg {
-	#[serde_as(deserialize_as = "crate::sandbox::DataArg")]
-	data: tg::sandbox::Data,
-
-	#[serde(default)]
-	location: Option<tg::Location>,
-}
-
-crate::request::deserialize_as!(OutputArg, Output);
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

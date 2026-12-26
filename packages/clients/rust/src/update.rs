@@ -1,5 +1,6 @@
 /// An explicit change to an optional value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+#[deser(as = deser::adapters::FromInto<Option<T>>)]
 pub enum Update<T> {
 	Clear,
 	Set(T),
@@ -20,6 +21,12 @@ impl<T> Update<T> {
 			Self::Clear => None,
 			Self::Set(value) => Some(value),
 		}
+	}
+}
+
+impl<T> From<Update<T>> for Option<T> {
+	fn from(value: Update<T>) -> Self {
+		value.into_option()
 	}
 }
 
@@ -69,12 +76,15 @@ mod tests {
 		#[derive(
 			Debug,
 			PartialEq,
+			deser::Deserialize,
+			deser::Serialize,
 			serde::Deserialize,
 			serde::Serialize,
 			tangram_serialize::Deserialize,
 			tangram_serialize::Serialize,
 		)]
 		struct Field {
+			#[deser(default, skip_serializing_if = Option::is_none, deserialize_as = deser::adapters::FromInto<Update<u64>>)]
 			#[serde(
 				default,
 				skip_serializing_if = "Option::is_none",

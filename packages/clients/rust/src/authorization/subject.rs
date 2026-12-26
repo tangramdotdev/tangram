@@ -10,11 +10,14 @@ use crate::prelude::*;
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub enum Subject {
 	#[display("{_0}")]
@@ -55,9 +58,12 @@ pub enum Subject {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {
 	#[display("{_0}")]
 	Specifier(tg::Specifier),

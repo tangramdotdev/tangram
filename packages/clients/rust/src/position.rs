@@ -7,6 +7,8 @@ use lsp_types as lsp;
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -18,15 +20,6 @@ pub struct Position {
 	#[tangram_serialize(id = 1)]
 	pub character: u32,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Position", deny_unknown_fields)]
-pub(crate) struct PositionArg {
-	line: u32,
-	character: u32,
-}
-
-crate::request::deserialize_as!(PositionArg, Position);
 
 /// The encoding used for character offsets in positions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

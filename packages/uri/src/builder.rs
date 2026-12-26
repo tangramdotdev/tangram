@@ -92,7 +92,7 @@ pub struct Error;
 pub enum QueryParamsError {
 	#[display("query params exceed the length threshold")]
 	TooLarge,
-	Serialize(serde_qs::Error),
+	Serialize(deser::Error),
 }
 
 impl Builder {
@@ -143,29 +143,27 @@ impl Builder {
 
 	pub fn query_params<T>(mut self, value: &T) -> Result<Self, QueryParamsError>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let query = serde_qs::to_string(value)?;
+		let query = crate::query::to_string(value)?;
 		self = self.query_params_inner(query)?;
 		Ok(self)
 	}
 
 	pub fn query_params_unbounded<T>(mut self, value: &T) -> Result<Self, QueryParamsError>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let query = serde_qs::to_string(value)?;
+		let query = crate::query::to_string(value)?;
 		self.query = (!query.is_empty()).then_some(query);
 		Ok(self)
 	}
 
 	pub fn query_params_strict<T>(mut self, value: &T) -> Result<Self, QueryParamsError>
 	where
-		T: serde::Serialize,
+		T: deser::Serialize,
 	{
-		let query = serde_qs::Config::new()
-			.use_form_encoding(true)
-			.serialize_string(value)?;
+		let query = crate::query::to_string(value)?;
 		self = self.query_params_inner(query)?;
 		Ok(self)
 	}

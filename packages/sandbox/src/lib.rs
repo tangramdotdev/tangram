@@ -264,7 +264,9 @@ pub struct Output {
 	pub usage: Option<tg::sandbox::Usage>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
 pub struct Command {
 	pub args: Vec<String>,
 	pub cwd: PathBuf,
@@ -275,7 +277,17 @@ pub struct Command {
 	pub stdout: Stdio,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Resources {
 	pub cgroup_readonly: bool,
 	pub filesystem_project_id: Option<u32>,
@@ -289,7 +301,18 @@ pub struct Resources {
 }
 
 /// The identities that a sandbox maps into its user namespace.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
+#[deser(rename_all = "snake_case", tag = "kind")]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Ids {
 	/// Map the ranges to the sandbox identities from zero and the runner's identities after them, and show the runner's files to the workload through ID-mapped mounts, which requires `CAP_SYS_ADMIN` in the filesystem's user namespace. The workload runs as root for a runner that is root and as the runner's user otherwise.
@@ -303,27 +326,65 @@ pub enum Ids {
 	Single,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct IdMaps {
 	pub gid: IdMap,
 	pub uid: IdMap,
 }
 
 /// A range of `count` host identities from `host`, and the helper that installs it for a runner that is not root.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct IdMap {
 	pub count: u32,
 	pub helper: PathBuf,
 	pub host: u32,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Copy,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
+#[deser(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum SeccompPolicy {
 	Default,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct CloudHypervisor {
 	pub cloud_hypervisor_path: Option<PathBuf>,
 	pub dax: Option<u64>,
@@ -344,12 +405,15 @@ pub struct CloudHypervisor {
 	Clone,
 	Debug,
 	Default,
-	derive_more::IsVariant,
 	Eq,
 	PartialEq,
-	serde::Serialize,
+	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
+	serde::Serialize,
 )]
+#[deser(rename_all = "snake_case", tag = "kind")]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Network {
 	Bridge(Bridge),
@@ -360,8 +424,19 @@ pub enum Network {
 	Host,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	Eq,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	serde::Deserialize,
+	serde::Serialize,
+)]
 pub struct Bridge {
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub ports: Vec<tg::sandbox::Port>,
 }
@@ -382,8 +457,10 @@ impl Network {
 	Debug,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
+	serde::Serialize,
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]

@@ -9,11 +9,14 @@
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Storage {
@@ -32,11 +35,14 @@ pub enum Storage {
 	Eq,
 	Hash,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::FromInto<Vec<Storage>>)]
 #[serde(from = "Vec<Storage>", into = "Vec<Storage>")]
 #[tangram_serialize(into = "Vec<Storage>", try_from = "Vec<Storage>")]
 pub struct Set(u8);

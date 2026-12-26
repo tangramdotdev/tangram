@@ -13,24 +13,36 @@ use {
 	Default,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(deserialize_as = deser::adapters::TryFromInto<Input<T>>)]
 pub struct Resource<T: Default + PartialEq> {
 	/// The upper bound on consumption, where none means no limit.
+	#[deser(skip_serializing_if = Option::is_none)]
 	#[serde(skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "Option::is_none")]
 	pub max: Option<T>,
 
 	/// The amount that is reserved.
+	#[deser(skip_serializing_if = is_default)]
 	#[serde(skip_serializing_if = "is_default")]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "is_default")]
 	pub min: T,
 }
 
-/// Reject unknown resource bounds in requests and configuration files.
-pub struct ResourceArg;
+/// A Serde adapter for configuration files that reject unknown resource bounds.
+pub struct StrictResource;
+
+#[derive(deser::Deserialize)]
+#[deser(untagged)]
+enum Input<T> {
+	Amount(T),
+	Bounds { max: Option<T>, min: Option<T> },
+}
 
 impl<T: Copy + Default + PartialOrd> Resource<T> {
 	#[must_use]
@@ -62,6 +74,21 @@ impl<T: Copy + Default + PartialOrd> Resource<T> {
 	}
 }
 
+impl<T: Copy + Default + PartialOrd> TryFrom<Input<T>> for Resource<T> {
+	type Error = tg::Error;
+	fn try_from(value: Input<T>) -> tg::Result<Self> {
+		let resource = match value {
+			Input::Amount(max) => Self::from(max),
+			Input::Bounds { max, min } => Self {
+				max,
+				min: min.unwrap_or_default(),
+			},
+		};
+		resource.validate()?;
+		Ok(resource)
+	}
+}
+
 impl<T: Copy + Default + PartialEq> From<T> for Resource<T> {
 	fn from(max: T) -> Self {
 		Self {
@@ -80,7 +107,7 @@ where
 	}
 }
 
-impl<'de, T> serde_with::DeserializeAs<'de, Resource<T>> for ResourceArg
+impl<'de, T> serde_with::DeserializeAs<'de, Resource<T>> for StrictResource
 where
 	T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
 {
@@ -204,9 +231,14 @@ mod tests {
 			storage: Some(Resource::new(1_073_741_824, 10_737_418_240)),
 			..Default::default()
 		};
-		let config = serde_qs::Config::new().use_form_encoding(true);
-		let query = config.serialize_string(&arg).unwrap();
-		let decoded: crate::sandbox::create::Arg = config.deserialize_str(&query).unwrap();
+		let query = tangram_uri::query::to_string(&arg).unwrap();
+		assert!(
+			tangram_http::request::query::<crate::sandbox::create::Arg>(&format!(
+				"{query}&memory[other]=1"
+			))
+			.is_err()
+		);
+		let decoded: crate::sandbox::create::Arg = tangram_http::request::query(&query).unwrap();
 		assert_eq!(decoded.cpu, arg.cpu);
 		assert_eq!(decoded.memory, arg.memory);
 		assert_eq!(decoded.storage, arg.storage);
@@ -214,9 +246,8 @@ mod tests {
 
 	#[test]
 	fn scalar_query_values_preserve_precision() {
-		let config = serde_qs::Config::new().use_form_encoding(true);
 		let query = "cpu=0.25&memory=18446744073709551615";
-		let arg: crate::sandbox::create::Arg = config.deserialize_str(query).unwrap();
+		let arg: crate::sandbox::create::Arg = tangram_http::request::query(query).unwrap();
 		assert_eq!(arg.cpu.unwrap().max.unwrap().millis(), 250);
 		assert_eq!(arg.memory, Some(Resource::from(u64::MAX)));
 	}

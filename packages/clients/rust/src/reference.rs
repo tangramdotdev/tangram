@@ -14,11 +14,14 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Reference {
 	node: Node,
@@ -59,39 +62,52 @@ pub enum Node {
 	Ord,
 	PartialEq,
 	PartialOrd,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 )]
 pub struct Options {
 	/// The path from the root to the starting object, excluding that object.
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
+	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
 	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[serde(default, skip_serializing_if = "is_false")]
 	pub follow: bool,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub get: Option<PathBuf>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub id: Option<tg::object::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source: Option<PathBuf>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub store: Option<tg::artifact::Id>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub tag: Option<tg::Specifier>,
 }
@@ -185,7 +201,7 @@ impl Reference {
 			.map_err(|error| tg::error!(!error, "failed to parse the reference node"))?;
 		let options = uri
 			.query_raw()
-			.map(serde_qs::from_str::<Options>)
+			.map(deser_urlencoded::from_str::<Options>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the query params"))?
 			.unwrap_or_default();
@@ -380,17 +396,14 @@ mod tests {
 	#[test]
 	fn get_and_resolve_preserve_reference_options() {
 		let query = "follow=true&get=src&name=main&path=lib&source=source&tag=foo";
-		let options = serde_qs::from_str::<tg::reference::Options>(query).unwrap();
-		let expected = serde_json::to_value(&options).unwrap();
-		let get = tg::get::Arg::with_reference_options(options.clone());
-		let resolve = tg::resolve::Arg::with_reference_options(options.clone());
-		assert_eq!(serde_json::to_value(get).unwrap(), expected);
-		assert_eq!(serde_json::to_value(resolve).unwrap(), expected);
-
-		let get = serde_qs::from_str::<tg::get::Arg>(query).unwrap();
-		let resolve = serde_qs::from_str::<tg::resolve::Arg>(query).unwrap();
-		assert_eq!(get.reference_options(), options);
-		assert_eq!(resolve.reference_options(), options);
+		let options = tangram_http::request::query::<tg::reference::Options>(query).unwrap();
+		let get = tangram_http::request::query::<tg::get::Arg>(query).unwrap();
+		let resolve = tangram_http::request::query::<tg::resolve::Arg>(query).unwrap();
+		assert_eq!(get.resolve.options, options);
+		assert_eq!(resolve.options, options);
+		let expected = deser_json::to_string(&options).unwrap();
+		assert_eq!(deser_json::to_string(&get).unwrap(), expected);
+		assert_eq!(deser_json::to_string(&resolve).unwrap(), expected);
 	}
 
 	// Only dot, dot-dot, ./, ../, and / prefixes parse as paths, while other dot-prefixed strings parse as specifiers and round-trip.

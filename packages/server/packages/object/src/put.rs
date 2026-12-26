@@ -275,9 +275,11 @@ impl Component {
 			.map(|content_type| (content_type.type_(), content_type.subtype()))
 		{
 			Some((mime::APPLICATION, mime::JSON)) => {
-				let data = serde_json::from_slice::<tg::object::Data>(&body).map_err(|error| {
-					tg::error!(argument, !error, "failed to deserialize the request")
-				})?;
+				let data = tangram_http::request::json()
+					.from_slice::<tg::object::Data>(&body)
+					.map_err(|error| {
+						tg::error!(argument, !error, "failed to deserialize the request")
+					})?;
 				if data.kind() != id.kind() {
 					return Err(tg::error!(
 						argument,

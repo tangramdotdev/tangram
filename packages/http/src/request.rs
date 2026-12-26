@@ -9,31 +9,53 @@ use {
 
 pub mod builder;
 
+struct IndexedQuery;
+
+#[must_use]
+pub fn json() -> &'static deser_json::DeserializerConfig {
+	static CONFIG: std::sync::LazyLock<deser_json::DeserializerConfig> =
+		std::sync::LazyLock::new(|| {
+			deser_json::DeserializerConfig::builder()
+				.context(deser::Context::with(deser::de::UnknownFields::Error))
+				.build()
+		});
+	&CONFIG
+}
+
+pub fn query<T: deser::de::DeserializeOwned>(query: &str) -> Result<T, deser::Error> {
+	deser_urlencoded::Deserializer::from_str(query).deserialize_with(|driver| {
+		driver.set_context(deser::Context::with(deser::de::UnknownFields::Error));
+		if query.contains('[') || query.contains("%5B") || query.contains("%5b") {
+			driver.push_layer(IndexedQuery);
+		}
+	})
+}
+
 pub trait Ext: Sized {
 	/// Read the arg from the query or a framed body and return the remaining request.
 	fn arg<T>(
 		self,
 	) -> impl Future<Output = Result<(Option<T>, http::Request<body::Boxed>), Error>> + Send
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn arg_with_tangram<T>(
 		self,
 	) -> impl Future<Output = Result<(Option<T>, http::Request<body::Boxed>), Error>> + Send
 	where
-		T: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>;
+		T: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>;
 
 	fn arg_with<T, F>(
 		self,
 		deserialize: F,
 	) -> impl Future<Output = Result<(Option<T>, http::Request<body::Boxed>), Error>> + Send
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 		F: FnOnce(body::encoding::Encoding, &[u8]) -> Result<T, Error> + Send;
 
 	fn query_params<T>(&self) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn parse_header<T, E>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
 	where
@@ -42,7 +64,7 @@ pub trait Ext: Sized {
 
 	fn header_json<T>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn token(&self, name: Option<&str>) -> Option<&str>;
 
@@ -52,11 +74,11 @@ pub trait Ext: Sized {
 
 	fn json<T>(self) -> impl Future<Output = Result<T, Error>> + Send
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn json_or_default<T>(self) -> impl Future<Output = Result<T, Error>> + Send
 	where
-		T: serde::de::DeserializeOwned + Default;
+		T: deser::de::DeserializeOwned + Default;
 
 	fn reader(self) -> impl AsyncBufRead + Send + 'static;
 
@@ -72,21 +94,21 @@ where
 {
 	async fn arg<T>(self) -> Result<(Option<T>, http::Request<body::Boxed>), Error>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		self.arg_with(|encoding, bytes| {
 			encoding.require_json()?;
-			Ok(serde_json::from_slice(bytes)?)
+			Ok(json().from_slice(bytes)?)
 		})
 		.await
 	}
 
 	async fn arg_with_tangram<T>(self) -> Result<(Option<T>, http::Request<body::Boxed>), Error>
 	where
-		T: serde::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+		T: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	{
 		self.arg_with(|encoding, bytes| match encoding {
-			body::encoding::Encoding::Json => Ok(serde_json::from_slice(bytes)?),
+			body::encoding::Encoding::Json => Ok(json().from_slice(bytes)?),
 			body::encoding::Encoding::Tangram => {
 				let context = tangram_serialize::Context::builder()
 					.deny_unknown_fields(true)
@@ -102,7 +124,7 @@ where
 		deserialize: F,
 	) -> Result<(Option<T>, http::Request<body::Boxed>), Error>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 		F: FnOnce(body::encoding::Encoding, &[u8]) -> Result<T, Error> + Send,
 	{
 		if !body::arg::get_header(self.headers())? {
@@ -148,14 +170,11 @@ where
 
 	fn query_params<T>(&self) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
-		self.uri().query().map(|query| {
-			serde_qs::Config::new()
-				.use_form_encoding(true)
-				.deserialize_str(query)
-				.map_err(Into::into)
-		})
+		self.uri()
+			.query()
+			.map(|query| self::query(query).map_err(Into::into))
 	}
 
 	fn parse_header<T, E>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
@@ -172,11 +191,11 @@ where
 
 	fn header_json<T>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		self.headers().get(key).map(|value| {
 			let value = value.to_str()?;
-			let value = serde_json::from_str(value)?;
+			let value = json().from_str(value)?;
 			Ok(value)
 		})
 	}
@@ -226,22 +245,22 @@ where
 
 	async fn json<T>(self) -> Result<T, Error>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		let bytes = self.bytes().await?;
-		let json = serde_json::from_slice(&bytes)?;
+		let json = json().from_slice(&bytes)?;
 		Ok(json)
 	}
 
 	async fn json_or_default<T>(self) -> Result<T, Error>
 	where
-		T: serde::de::DeserializeOwned + Default,
+		T: deser::de::DeserializeOwned + Default,
 	{
 		let bytes = self.bytes().await?;
 		if bytes.is_empty() {
 			return Ok(T::default());
 		}
-		let json = serde_json::from_slice(&bytes)?;
+		let json = json().from_slice(&bytes)?;
 		Ok(json)
 	}
 
@@ -259,5 +278,21 @@ where
 
 	fn boxed_body(self) -> http::Request<body::Boxed> {
 		self.map(body::Boxed::new)
+	}
+}
+
+// Indexed arrays already contain a sequence. Treating its key as repeated would add another level around untagged elements.
+impl deser::de::Layer for IndexedQuery {
+	fn event<'de>(
+		&mut self,
+		event: deser::de::LayerEvent<'_, 'de>,
+		next: &mut deser::de::Next<'_, 'de>,
+	) -> Result<(), deser::Error> {
+		let deser::Event::MapStart(shape) = event.event() else {
+			return next.emit(event);
+		};
+		let mut shape = *shape;
+		shape.set_multimap(false);
+		next.emit(deser::de::LayerEvent::new(deser::Event::MapStart(shape)))
 	}
 }

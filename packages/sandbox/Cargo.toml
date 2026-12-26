@@ -20,6 +20,8 @@ foundationdb = []
 vsock = ["dep:tokio-vsock"]
 
 [dependencies]
+deser-json = { workspace = true }
+deser = { workspace = true }
 bytes = { workspace = true }
 dashmap = { workspace = true }
 derive_more = { workspace = true }
@@ -50,6 +52,7 @@ tower = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+deser-serde = { workspace = true }
 env_logger = { workspace = true }
 include_dir = { workspace = true }
 log = { workspace = true }

@@ -11,11 +11,14 @@ use crate::prelude::*;
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub enum Principal {
 	#[display("anonymous")]
@@ -55,9 +58,12 @@ pub enum Principal {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 #[repr(u8)]
@@ -82,9 +88,12 @@ pub enum Kind {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {
 	#[display("{_0}")]
 	Principal(Principal),

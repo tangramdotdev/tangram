@@ -3,74 +3,110 @@ use {crate::prelude::*, serde_json::json};
 #[test]
 fn unknown_fields_in_requests_and_responses() {
 	let json = json!({"future": true});
-	assert!(serde_json::from_value::<tg::process::put::Output>(json.clone()).is_ok());
-	assert!(serde_json::from_value::<tg::process::get::Arg>(json).is_err());
+	assert!(response::<tg::process::put::Output>(&json).is_ok());
+	assert!(decode::<tg::process::get::Arg>(&json).is_err());
 }
 
 #[test]
 fn nested_query_fields() {
-	let config = serde_qs::Config::new().use_form_encoding(true);
 	let query = "checkin%5Bdeterministic%5D=true";
-	let arg = config.deserialize_str::<tg::get::Arg>(query).unwrap();
-	assert!(arg.checkin.deterministic);
+	let arg = tangram_http::request::query::<tg::get::Arg>(query).unwrap();
+	assert!(arg.resolve.checkin.deterministic);
 	for query in ["typo=true", "checkin%5Btypo%5D=true"] {
-		assert!(config.deserialize_str::<tg::get::Arg>(query).is_err());
+		assert!(tangram_http::request::query::<tg::get::Arg>(query).is_err());
 	}
 	let query = "memory%5Bmax%5D=4&memory%5Btypo%5D=1";
-	assert!(
-		config
-			.deserialize_str::<tg::sandbox::create::Arg>(query)
-			.is_err()
-	);
+	assert!(tangram_http::request::query::<tg::sandbox::create::Arg>(query).is_err());
+}
+
+#[test]
+fn indexed_sync_roots() {
+	let nonce = tg::Nonce::new();
+	let id = tg::file::Id::new(b"file");
+	for key in ["roots[0][node]", "roots%5B0%5D%5Bnode%5D"] {
+		let query = format!("nonce={nonce}&{key}={id}");
+		let arg = tangram_http::request::query::<tg::sync::Arg>(&query).unwrap();
+		assert_eq!(arg.roots[0].node.to_string(), id.to_string());
+		let invalid = format!("{query}&roots[0][typo]=1");
+		assert!(tangram_http::request::query::<tg::sync::Arg>(&invalid).is_err());
+	}
+}
+
+#[test]
+fn attach_request_rejects_unknown_fields() {
+	let mut event = tangram_http::sse::Event {
+		data: json!({"id":1,"arg":{"kind":"detach"}}).to_string(),
+		event: Some("request".into()),
+		..Default::default()
+	};
+	tg::process::attach::ClientMessage::try_from(event.clone()).unwrap();
+	event.data = json!({"id":1,"arg":{"kind":"detach"},"future":1}).to_string();
+	assert!(tg::process::attach::ClientMessage::try_from(event).is_err());
+}
+
+#[test]
+fn flattened_fields() {
+	let arg = tangram_http::request::query::<tg::get::Arg>("cached=true&metadata=true").unwrap();
+	assert!(arg.resolve.cached && arg.metadata);
+	let json = deser_json::to_string(&arg).unwrap();
+	let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+	assert_eq!(value, json!({"cached":true,"metadata":true}));
+	let blob = tg::blob::Id::new(b"hello");
+	let arg =
+		decode::<tg::read::Arg>(&json!({"blob":blob, "length":7, "position":"end.-2"})).unwrap();
+	assert_eq!(arg.options.length, Some(7));
+	assert_eq!(arg.options.position, Some(std::io::SeekFrom::End(-2)));
+	assert!(decode::<tg::read::Arg>(&json!({"blob":blob, "lenght":7})).is_err());
 }
 
 #[test]
 fn nested_spawn_fields() {
 	let input = json!({"command":{"executable":{"path":"echo"}},"sandbox":{"memory":{"max":4}}});
-	let config = serde_qs::Config::new().use_form_encoding(true);
-	serde_json::from_value::<tg::process::spawn::Arg>(input.clone()).unwrap();
+	decode::<tg::process::spawn::Arg>(&input).unwrap();
 	for path in ["/command/executable", "/sandbox", "/sandbox/memory"] {
 		let mut invalid = input.clone();
 		invalid.pointer_mut(path).unwrap()["future"] = json!(1);
 		assert!(
-			serde_json::from_value::<tg::process::spawn::Arg>(invalid).is_err(),
+			decode::<tg::process::spawn::Arg>(&invalid).is_err(),
 			"{path}"
 		);
 	}
 	let query = "command%5Bexecutable%5D%5Bpath%5D=echo";
-	config
-		.deserialize_str::<tg::process::spawn::Arg>(query)
-		.unwrap();
+	tangram_http::request::query::<tg::process::spawn::Arg>(query).unwrap();
 	let query = format!("{query}&command%5Bexecutable%5D%5Bfuture%5D=1");
-	assert!(
-		config
-			.deserialize_str::<tg::process::spawn::Arg>(&query)
-			.is_err()
-	);
+	assert!(tangram_http::request::query::<tg::process::spawn::Arg>(&query).is_err());
 }
 
 #[test]
 fn tagged_variants() {
 	for kind in ["bridge", "host", "default"] {
 		let input = json!({"network":{"kind":kind}});
-		serde_json::from_value::<tg::sandbox::create::Arg>(input).unwrap();
+		decode::<tg::sandbox::create::Arg>(&input).unwrap();
 		let network = json!({"kind":kind,"future":1});
-		serde_json::from_value::<tg::sandbox::Network>(network.clone()).unwrap();
+		response::<tg::sandbox::Network>(&network).unwrap();
 		let input = json!({"network":network});
 		assert!(
-			serde_json::from_value::<tg::sandbox::create::Arg>(input).is_err(),
+			decode::<tg::sandbox::create::Arg>(&input).is_err(),
 			"{kind}"
 		);
 	}
 	let input = json!({"status":{"kind":"any","future":1}});
-	assert!(serde_json::from_value::<tg::process::list::Arg>(input).is_err());
+	assert!(decode::<tg::process::list::Arg>(&input).is_err());
 }
 
 #[test]
 fn request_defaults_match_response_defaults() {
-	let arg: tg::get::Arg = serde_json::from_value(json!({"checkin":{}})).unwrap();
-	let options: tg::checkin::Options = serde_json::from_value(json!({})).unwrap();
-	assert_eq!(arg.checkin, options);
-	let overcommit = tg::runner::OvercommitArg::deserialize(json!({})).unwrap();
+	let arg: tg::get::Arg = decode(&json!({"checkin":{}})).unwrap();
+	let options: tg::checkin::Options = decode(&json!({})).unwrap();
+	assert_eq!(arg.resolve.checkin, options);
+	let overcommit = decode::<tg::runner::Overcommit>(&json!({})).unwrap();
 	assert_eq!(overcommit, tg::runner::Overcommit::default());
+}
+
+fn decode<T: deser::de::DeserializeOwned>(value: &serde_json::Value) -> Result<T, deser::Error> {
+	tangram_http::request::json().from_str(&value.to_string())
+}
+
+fn response<T: deser::de::DeserializeOwned>(value: &serde_json::Value) -> Result<T, deser::Error> {
+	deser_json::from_str(&value.to_string())
 }

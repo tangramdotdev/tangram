@@ -884,7 +884,7 @@ fn init_arg(command: &tangram_sandbox::run::Command) -> tg::Result<tangram_sandb
 }
 
 fn read_config(contents: &[u8]) -> tg::Result<tangram_sandbox::run::Arg> {
-	serde_json::from_slice(contents)
+	deser_json::from_slice(contents)
 		.map_err(|error| tg::error!(!error, "failed to parse the sandbox launch configuration"))
 }
 

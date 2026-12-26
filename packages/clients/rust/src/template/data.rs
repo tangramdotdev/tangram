@@ -7,6 +7,8 @@ use {
 	Clone,
 	Debug,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -17,16 +19,6 @@ pub struct Template {
 	pub components: Vec<Component>,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Template", deny_unknown_fields)]
-pub(crate) struct TemplateArg {
-	#[serde_as(deserialize_as = "Vec<crate::template::data::ComponentArg>")]
-	components: Vec<Component>,
-}
-
-crate::request::deserialize_as!(TemplateArg, Template);
-
 #[derive(
 	Clone,
 	Debug,
@@ -35,6 +27,8 @@ crate::request::deserialize_as!(TemplateArg, Template);
 	derive_more::IsVariant,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -42,6 +36,7 @@ crate::request::deserialize_as!(TemplateArg, Template);
 )]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 #[serde(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Component {
 	#[tangram_serialize(id = 0)]
@@ -53,27 +48,6 @@ pub enum Component {
 	#[tangram_serialize(id = 3)]
 	Secret(tg::Secret),
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Component",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum ComponentArg {
-	String(String),
-	Artifact(tg::artifact::Id),
-	Placeholder(
-		#[serde_as(deserialize_as = "crate::placeholder::data::PlaceholderArg")]
-		tg::placeholder::Data,
-	),
-	Secret(#[serde_as(deserialize_as = "crate::secret::handle::SecretArg")] tg::Secret),
-}
-
-crate::request::deserialize_as!(ComponentArg, Component);
 
 impl Template {
 	#[must_use]

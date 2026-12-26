@@ -3,7 +3,10 @@ use {
 	tangram_client::prelude::*,
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
+)]
+#[deser(default, deny_unknown_fields)]
 #[serde(default, deny_unknown_fields)]
 pub struct Command {
 	pub args: Vec<String>,

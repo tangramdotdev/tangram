@@ -31,11 +31,14 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.process-stdio";
 	Eq,
 	PartialEq,
 	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub enum Stdio {
 	Blob(tg::blob::Id),
@@ -51,18 +54,21 @@ pub enum Stdio {
 	Clone,
 	Copy,
 	Debug,
-	derive_more::Display,
-	derive_more::FromStr,
 	Eq,
 	Hash,
 	Ord,
 	PartialEq,
 	PartialOrd,
+	derive_more::Display,
+	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Stream {
@@ -80,12 +86,15 @@ pub enum Stream {
 #[derive(
 	Clone,
 	Debug,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Chunk {
+	#[deser(as = deser::adapters::Base64)]
 	#[serde_as(as = "BytesBase64")]
 	#[tangram_serialize(id = 0)]
 	pub bytes: Bytes,
@@ -99,29 +108,11 @@ pub struct Chunk {
 	#[tangram_serialize(id = 3)]
 	pub stream_position: u64,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
 	pub timestamp: Option<i64>,
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Chunk", deny_unknown_fields)]
-pub(crate) struct ChunkArg {
-	#[serde_as(deserialize_as = "BytesBase64")]
-	bytes: Bytes,
-
-	combined_position: u64,
-
-	stream: Stream,
-
-	stream_position: u64,
-
-	#[serde(default)]
-	timestamp: Option<i64>,
-}
-
-crate::request::deserialize_as!(ChunkArg, Chunk);
 
 #[derive(
 	Clone,
@@ -129,6 +120,8 @@ crate::request::deserialize_as!(ChunkArg, Chunk);
 	Default,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
@@ -140,15 +133,6 @@ pub struct End {
 	#[tangram_serialize(id = 1)]
 	pub stream_positions: BTreeMap<Stream, u64>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "End", deny_unknown_fields)]
-pub(crate) struct EndArg {
-	combined_position: u64,
-	stream_positions: BTreeMap<Stream, u64>,
-}
-
-crate::request::deserialize_as!(EndArg, End);
 
 impl std::fmt::Display for Stdio {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

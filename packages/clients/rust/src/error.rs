@@ -19,11 +19,14 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 	Debug,
 	derive_more::Display,
 	derive_more::FromStr,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Code {
@@ -50,11 +53,14 @@ pub enum Code {
 	Debug,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
 	#[tangram_serialize(id = 0)]
@@ -224,7 +230,7 @@ impl TryFrom<Error> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Error) -> Result<Self, Self::Error> {
-		let json = serde_json::to_string(&value.to_data_or_id()).unwrap();
+		let json = deser_json::to_string(&value.to_data_or_id()).unwrap();
 		let event = tangram_http::sse::Event {
 			event: Some("error".to_owned()),
 			data: json,
@@ -241,7 +247,7 @@ impl TryFrom<tangram_http::sse::Event> for Error {
 		if value.event.as_ref().is_none_or(|event| event != "error") {
 			return Err(tg::error!("invalid event"));
 		}
-		let data: Data = serde_json::from_str(&value.data)
+		let data: Data = deser_json::from_str(&value.data)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
 		let object = Object::try_from_data(data)?;
 		Ok(Error::with_object(object))

@@ -4,14 +4,17 @@ use {crate::prelude::*, std::net::Ipv4Addr};
 	Clone,
 	Debug,
 	Default,
-	derive_more::IsVariant,
 	Eq,
 	PartialEq,
+	derive_more::IsVariant,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(rename_all = "snake_case", tag = "kind")]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Network {
 	#[tangram_serialize(id = 0)]
@@ -25,50 +28,25 @@ pub enum Network {
 	Host,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Network",
-	deny_unknown_fields,
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum NetworkArg {
-	Bridge(#[serde_as(deserialize_as = "crate::sandbox::BridgeArg")] Bridge),
-
-	// Empty records make Serde check for extra fields on internally tagged unit variants.
-	Default {},
-
-	Host {},
-}
-
-crate::request::deserialize_as!(NetworkArg, Network);
-
 #[derive(
 	Clone,
 	Debug,
 	Default,
 	Eq,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde::Deserialize,
 	serde::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Bridge {
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
 	pub ports: Vec<Port>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Bridge", deny_unknown_fields)]
-pub(crate) struct BridgeArg {
-	#[serde(default)]
-	ports: Vec<Port>,
-}
-
-crate::request::deserialize_as!(BridgeArg, Bridge);
 
 #[derive(
 	Clone,
@@ -77,11 +55,14 @@ crate::request::deserialize_as!(BridgeArg, Bridge);
 	Eq,
 	Hash,
 	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
 	serde_with::DeserializeFromStr,
 	serde_with::SerializeDisplay,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Port {
 	pub host_ip: Option<Ipv4Addr>,
