@@ -37,10 +37,10 @@ mod tests {
 				1,
 			),
 		] {
-			let json = tangram_util::json::to_value(&availability).unwrap();
-			assert_eq!(json, serde_json::json!({"kind": kind, "value": {}}));
+			let json = deser_value::to_value(&availability).unwrap();
+			assert_eq!(json, deser_value::value!({"kind": kind, "value": {}}));
 			assert_eq!(
-				tangram_util::json::from_value::<tg::Availability>(json).unwrap(),
+				deser_value::from_value::<tg::Availability>(&json).unwrap(),
 				availability
 			);
 			let bytes = tangram_serialize::to_vec(&availability).unwrap();

@@ -172,9 +172,9 @@ mod tests {
 			referent: tg::Referent::with_node(source),
 		};
 		let data = module.to_data();
-		let json = tangram_util::json::to_value(&data).unwrap();
-		assert!(json["referent"].is_string());
-		let parsed: tg::module::Data = tangram_util::json::from_value(json).unwrap();
+		let json = deser_value::to_value(&data).unwrap();
+		assert!(json["referent"].is_str());
+		let parsed: tg::module::Data = deser_value::from_value(&json).unwrap();
 		let handle = tg::Module::try_from_data(parsed).unwrap();
 		assert_eq!(handle.children()[0].state().ancestors(), ancestors);
 		let stored = data.clone().without_location();

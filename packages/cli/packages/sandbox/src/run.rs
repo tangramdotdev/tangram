@@ -889,11 +889,11 @@ fn read_config(contents: &[u8]) -> tg::Result<tangram_sandbox::run::Arg> {
 }
 
 fn parse_platform(value: &str) -> tg::Result<tangram_sandbox::Platform> {
-	tangram_util::json::from_value(serde_json::Value::String(value.to_owned()))
+	deser::de::deserialize_value(|driver| driver.emit(value))
 		.map_err(|error| tg::error!(!error, "invalid gvisor platform"))
 }
 
 fn parse_seccomp(value: &str) -> tg::Result<tangram_sandbox::SeccompPolicy> {
-	tangram_util::json::from_value(serde_json::Value::String(value.to_owned()))
+	deser::de::deserialize_value(|driver| driver.emit(value))
 		.map_err(|error| tg::error!(!error, "invalid seccomp policy"))
 }

@@ -1849,14 +1849,14 @@ mod tests {
 
 	#[test]
 	fn resolves_secrets() {
-		let source: Secrets = tangram_util::json::from_value(serde_json::json!({
+		let source: Secrets = deser_value::from_value(&deser_value::value!({
 			"keys": [
 				{ "id": "a", "path": "/tmp/a" },
 				{ "algorithm": "aes_256_gcm", "id": "b", "path": "/tmp/b" },
 			]
 		}))
 		.unwrap();
-		let serialized = tangram_util::json::to_value(&source).unwrap();
+		let serialized = deser_value::to_value(&source).unwrap();
 		assert_eq!(serialized["keys"][0].get("algorithm"), None);
 		assert_eq!(serialized["keys"][1]["algorithm"], "aes_256_gcm");
 		let target = resolve_secrets(source).unwrap();
@@ -1868,7 +1868,7 @@ mod tests {
 		assert_eq!(target.keys[1].id, "b");
 		assert_eq!(target.keys[1].path, Path::new("/tmp/b"));
 		assert!(
-			tangram_util::json::from_value::<Secrets>(serde_json::json!({
+			deser_value::from_value::<Secrets>(&deser_value::value!({
 				"keys": [{ "algorithm": "unknown", "id": "c", "path": "/tmp/c" }]
 			}))
 			.is_err()
@@ -1879,20 +1879,20 @@ mod tests {
 	fn resolves_anonymous_ownership() {
 		assert!(server::Authentication::default().anonymous_ownership());
 		for (config, expected) in [
-			(serde_json::json!({}), true),
-			(serde_json::json!({ "users": false }), true),
-			(serde_json::json!({ "users": true }), false),
+			(deser_value::value!({}), true),
+			(deser_value::value!({ "users": false }), true),
+			(deser_value::value!({ "users": true }), false),
 			(
-				serde_json::json!({ "users": { "providers": { "insecure": true } } }),
+				deser_value::value!({ "users": { "providers": { "insecure": true } } }),
 				false,
 			),
-			(serde_json::json!({ "anonymous_ownership": false }), false),
+			(deser_value::value!({ "anonymous_ownership": false }), false),
 			(
-				serde_json::json!({ "anonymous_ownership": true, "users": true }),
+				deser_value::value!({ "anonymous_ownership": true, "users": true }),
 				true,
 			),
 		] {
-			let source = tangram_util::json::from_value(config).unwrap();
+			let source = deser_value::from_value(&config).unwrap();
 			let target = resolve_authentication(source).unwrap();
 			assert_eq!(target.anonymous_ownership(), expected);
 		}
@@ -1900,7 +1900,7 @@ mod tests {
 
 	#[test]
 	fn resolves_authentication_cache() {
-		let source: Authentication = tangram_util::json::from_value(serde_json::json!({
+		let source: Authentication = deser_value::from_value(&deser_value::value!({
 			"cache": { "capacity": 42, "time_to_live": 1.5 }
 		}))
 		.unwrap();
@@ -1914,7 +1914,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_object_cache_and_scylla_capacity() {
-		let source: Object = tangram_util::json::from_value(serde_json::json!({
+		let source: Object = deser_value::from_value(&deser_value::value!({
 			"cache": {
 				"batch_size": 128,
 				"capacity": {
@@ -1941,7 +1941,7 @@ mod tests {
 		assert_eq!(cache.partition_total, 16);
 		assert_eq!(cache.poll_interval, Duration::from_secs(5));
 
-		let source: ScyllaCache = tangram_util::json::from_value(serde_json::json!({
+		let source: ScyllaCache = deser_value::from_value(&deser_value::value!({
 			"addr": "127.0.0.1:9042",
 			"capacity": {
 				"kind": "prometheus",
@@ -1971,7 +1971,7 @@ mod tests {
 
 	#[test]
 	fn parses_capacity_threshold_variants() {
-		let source: CapacityThreshold = tangram_util::json::from_value(serde_json::json!({
+		let source: CapacityThreshold = deser_value::from_value(&deser_value::value!({
 			"kind": "ratio",
 			"start_above": 0.9,
 			"stop_at": 0.8,
@@ -1986,7 +1986,7 @@ mod tests {
 		assert!((threshold.start_above - 0.9).abs() < f64::EPSILON);
 		assert!((threshold.stop_at - 0.8).abs() < f64::EPSILON);
 
-		let source: CapacityThreshold = tangram_util::json::from_value(serde_json::json!({
+		let source: CapacityThreshold = deser_value::from_value(&deser_value::value!({
 			"kind": "bytes",
 			"start_below": 100,
 			"stop_at": 200,
@@ -2001,18 +2001,18 @@ mod tests {
 		assert_eq!(threshold.start_below, 100);
 		assert_eq!(threshold.stop_at, 200);
 
-		let source = serde_json::json!({
+		let source = deser_value::value!({
 			"kind": "ratio",
 			"start_above": 0.9,
 			"start_below": 0.1,
 			"stop_at": 0.8,
 		});
-		assert!(tangram_util::json::from_value::<CapacityThreshold>(source).is_err());
+		assert!(deser_value::from_value::<CapacityThreshold>(&source).is_err());
 	}
 
 	#[test]
 	fn parses_and_resolves_an_s3_archive() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"archive": {
 				"kind": "s3",
 				"access_key": "access",
@@ -2051,7 +2051,7 @@ mod tests {
 	#[test]
 	fn resolves_s3_archive_path_style() {
 		for path_style in [false, true] {
-			let source: S3Archive = tangram_util::json::from_value(serde_json::json!({
+			let source: S3Archive = deser_value::from_value(&deser_value::value!({
 				"access_key": "access",
 				"bucket": "bucket",
 				"endpoint": "https://objects.example.com",
@@ -2068,7 +2068,7 @@ mod tests {
 
 	#[test]
 	fn rejects_an_incomplete_s3_archive() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"archive": {
 				"kind": "s3",
 			},
@@ -2081,7 +2081,7 @@ mod tests {
 
 	#[test]
 	fn rejects_an_s3_archive_without_an_explicit_express_setting() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"archive": {
 				"kind": "s3",
 				"access_key": "access",
@@ -2103,7 +2103,7 @@ mod tests {
 		assert!(defaults.version_check.enabled);
 		assert!(defaults.remotes.entries.is_none());
 
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"checkpoints": true,
 			"clock": { "start": "2026-01-01T00:00:00Z" },
 			"error": { "internal_locations": true },
@@ -2140,7 +2140,7 @@ mod tests {
 
 	#[test]
 	fn resolves_nested_limits_and_timeouts() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"process": {
 				"children": { "default_page_size": 12 },
 				"log": { "default_read_size": 8192, "ttl": 90 },
@@ -2202,7 +2202,7 @@ mod tests {
 
 	#[test]
 	fn parses_primary_region() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"regions": { "primary": "ash0" },
 			"region": "ewr0",
 		}))
@@ -2215,7 +2215,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_verification() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"index": { "kind": "lmdb" },
 			"node": { "write_retry": { "max_retries": 7 } },
 			"verification": {
@@ -2271,7 +2271,7 @@ mod tests {
 
 	#[test]
 	fn resolves_request_concurrency() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": {
 				"request": {
 					"concurrency": 3,
@@ -2295,18 +2295,17 @@ mod tests {
 	fn parses_and_resolves_verification_permission_search_booleans() {
 		let resolve = |searches| {
 			let source =
-				tangram_util::json::from_value(serde_json::json!({ "searches": searches }))
-					.unwrap();
+				deser_value::from_value(&deser_value::value!({ "searches": searches })).unwrap();
 			resolve_verification_permissions(&source).searches
 		};
 		let disabled = server::PermissionSearchPhases::disabled();
-		let off = resolve(serde_json::json!(false));
+		let off = resolve(deser_value::value!(false));
 		assert_eq!(off.named, disabled);
 		assert_eq!(off.unnamed, disabled);
-		let on = resolve(serde_json::json!(true));
+		let on = resolve(deser_value::value!(true));
 		assert_eq!(on.named, server::PermissionSearchPhases::named());
 		assert_eq!(on.unnamed, server::PermissionSearchPhases::unnamed());
-		let defaults = resolve(serde_json::json!({"named":true, "unnamed": false}));
+		let defaults = resolve(deser_value::value!({"named":true, "unnamed": false}));
 		assert_eq!(defaults, server::PermissionSearchSettings::default());
 		for phase in [defaults.named.initial, defaults.named.final_] {
 			assert_eq!(phase.ancestor.max_depth, 32);
@@ -2317,7 +2316,7 @@ mod tests {
 			assert_eq!(phase.subtree.max_objects, 0);
 		}
 		let custom = resolve(
-			serde_json::json!({"named":{"initial":false,"final":{"ancestor":{"max_nodes":5},"descendant":false,"subtree":false}}}),
+			deser_value::value!({"named":{"initial":false,"final":{"ancestor":{"max_nodes":5},"descendant":false,"subtree":false}}}),
 		);
 		assert_eq!(custom.named.initial, disabled.initial);
 		assert_eq!(custom.named.final_.ancestor.max_nodes, 5);
@@ -2326,7 +2325,7 @@ mod tests {
 
 	#[test]
 	fn parses_postgres_read_and_write_connections() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"database": {
 				"kind": "postgres",
 				"read": {
@@ -2353,7 +2352,7 @@ mod tests {
 
 	#[test]
 	fn parses_bool_or_configs() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"checkout": { "enabled": false },
 			"indexer": {
 				"log_cache": false,
@@ -2373,8 +2372,8 @@ mod tests {
 	#[test]
 	fn selects_a_single_runner_backend() {
 		for platform in ["kvm", "systrap"] {
-			let source = tangram_util::json::from_value(
-				serde_json::json!({ "backend": { "kind": "gvisor", "platform": platform } }),
+			let source = deser_value::from_value(
+				&deser_value::value!({ "backend": { "kind": "gvisor", "platform": platform } }),
 			)
 			.unwrap();
 			let target = resolve_runner(source).unwrap();
@@ -2385,8 +2384,8 @@ mod tests {
 			assert_eq!(config.platform.name(), platform);
 		}
 		assert!(
-			tangram_util::json::from_value::<Runner>(
-				serde_json::json!({ "backend": { "kind": "gvisor", "platform": "unknown" } })
+			deser_value::from_value::<Runner>(
+				&deser_value::value!({ "backend": { "kind": "gvisor", "platform": "unknown" } })
 			)
 			.is_err()
 		);
@@ -2396,7 +2395,7 @@ mod tests {
 	fn runner_backend_settings_apply_only_to_supported_backends() {
 		// Verify the host seccomp settings.
 		for kind in ["builtin", "bubblewrap"] {
-			let source: Runner = tangram_util::json::from_value(serde_json::json!({
+			let source: Runner = deser_value::from_value(&deser_value::value!({
 				"backend": { "kind": kind, "max_open_files": 512, "seccomp": "default" }
 			}))
 			.unwrap();
@@ -2410,7 +2409,7 @@ mod tests {
 		}
 
 		// Verify the gVisor resource settings.
-		let source: Runner = tangram_util::json::from_value(serde_json::json!({
+		let source: Runner = deser_value::from_value(&deser_value::value!({
 			"backend": { "kind": "gvisor", "max_open_files": 256, "harden": true }
 		}))
 		.unwrap();
@@ -2423,7 +2422,7 @@ mod tests {
 		// Reject seccomp settings for unsupported backends.
 		for kind in ["gvisor", "seatbelt", "cloud-hypervisor"] {
 			assert!(
-				tangram_util::json::from_value::<Runner>(serde_json::json!({
+				deser_value::from_value::<Runner>(&deser_value::value!({
 					"backend": { "kind": kind, "seccomp": "default" }
 				}))
 				.is_err()
@@ -2433,14 +2432,14 @@ mod tests {
 		// Reject subordinate identity maps for external runtimes.
 		for kind in ["bubblewrap", "gvisor"] {
 			assert!(
-				tangram_util::json::from_value::<Runner>(serde_json::json!({
+				deser_value::from_value::<Runner>(&deser_value::value!({
 					"backend": { "kind": kind, "uid_map": { "host": 100_000 } }
 				}))
 				.is_err()
 			);
 		}
 		assert!(
-			tangram_util::json::from_value::<Runner>(serde_json::json!({
+			deser_value::from_value::<Runner>(&deser_value::value!({
 				"resources": { "seccomp": "default" }
 			}))
 			.is_err()
@@ -2450,7 +2449,7 @@ mod tests {
 	#[test]
 	fn parses_and_resolves_runner_resources() {
 		// Resolve the runner configuration.
-		let source: Runner = tangram_util::json::from_value(serde_json::json!({
+		let source: Runner = deser_value::from_value(&deser_value::value!({
 			"backend": {
 				"kind": "builtin",
 				"gid_map": { "host": 200_000 },
@@ -2493,7 +2492,7 @@ mod tests {
 
 	#[test]
 	fn resolves_runner_resources_as_optional() {
-		let source: Runner = tangram_util::json::from_value(serde_json::json!({
+		let source: Runner = deser_value::from_value(&deser_value::value!({
 			"resources": {},
 		}))
 		.unwrap();
@@ -2512,7 +2511,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_spawn_create_delay() {
-		let source: Spawn = tangram_util::json::from_value(serde_json::json!({
+		let source: Spawn = deser_value::from_value(&deser_value::value!({
 			"create_delay": 0.25,
 		}))
 		.unwrap();
@@ -2527,7 +2526,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_http_coalescing_target_size() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"http": { "coalescing_target_size": 32768 },
 		}))
 		.unwrap();
@@ -2538,7 +2537,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_http_coalescing_target_size() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"http": { "coalescing_target_size": 0 },
 		}))
 		.unwrap();
@@ -2552,7 +2551,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_queue_configuration() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"database": {
 				"kind": "sqlite",
 				"index_queue": { "wakeup_interval": 0.1 },
@@ -2678,7 +2677,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_indexer_groups() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": {
 				"enqueue": {
 					"retry": {
@@ -2801,7 +2800,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_indexer_cleaning() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": {
 				"cleaning": {
 					"batch_size": 11,
@@ -2835,7 +2834,7 @@ mod tests {
 		assert!((capacity.start_below - 0.15).abs() < f64::EPSILON);
 		assert!((capacity.stop_at - 0.25).abs() < f64::EPSILON);
 
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": {
 				"cleaning": {
 					"capacity": {
@@ -2858,7 +2857,7 @@ mod tests {
 		assert_eq!(capacity.start_above, 1000);
 		assert_eq!(capacity.stop_at, 900);
 
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": { "cleaning": false },
 		}))
 		.unwrap();
@@ -2868,11 +2867,11 @@ mod tests {
 
 	#[test]
 	fn resolves_indexer_database_index_queue() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({})).unwrap();
+		let source: Config = deser_value::from_value(&deser_value::value!({})).unwrap();
 		let target = resolve_server_config(&source).unwrap();
 		assert!(target.indexer.database_index_queue.enabled);
 
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"indexer": { "database_index_queue": false },
 		}))
 		.unwrap();

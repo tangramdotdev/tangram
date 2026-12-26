@@ -2,8 +2,7 @@ use {super::*, deser::Deserialize, futures::StreamExt as _};
 
 #[derive(Deserialize)]
 struct Case {
-	#[deser(as = Vec<deser_serde::Serde>)]
-	events: Vec<serde_json::Value>,
+	events: Vec<deser_value::Value>,
 	input: String,
 }
 
@@ -19,7 +18,7 @@ async fn shared_decoding_cases() {
 			let events = decode(reader)
 				.map(|event| {
 					let event = event.unwrap();
-					let mut value = serde_json::json!({"data": event.data});
+					let mut value = deser_value::value!({"data": event.data});
 					if let Some(name) = event.event {
 						value["event"] = name.into();
 					}

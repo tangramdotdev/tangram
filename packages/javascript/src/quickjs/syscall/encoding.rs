@@ -40,17 +40,8 @@ pub fn json_decode(value: String) -> Result<Deser<deser::de::Recording>> {
 	Result(result.map(Deser))
 }
 
-// Keep JSON object keys sorted at every level.
-pub fn json_encode(
-	value: Deser<deser::adapters::As<serde_json::Value, deser_serde::Serde>>,
-) -> Result<String> {
-	let Deser(value) = value;
-	let result = (|| {
-		let string = deser_json::to_string(&value)
-			.map_err(|error| tg::error!(!error, "failed to encode the value"))?;
-		Ok(string)
-	})();
-	Result(result)
+pub fn json_encode(value: Deser<deser_value::Value>) -> Result<String> {
+	Result(crate::encoding::json_encode(value.0))
 }
 
 pub fn toml_decode(value: String) -> Result<Deser<deser::de::Recording>> {

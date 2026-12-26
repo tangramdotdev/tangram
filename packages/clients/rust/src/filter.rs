@@ -10,24 +10,24 @@ pub enum Filter<T> {
 
 #[cfg(test)]
 mod tests {
-	use {super::Filter, crate::prelude::*, serde_json::json};
+	use {super::Filter, crate::prelude::*, deser_value::value};
 
 	#[test]
 	fn runner_owner() {
 		for (owner, expected) in [
-			(None, json!({})),
-			(Some(Filter::Any), json!({"owner": {"kind": "any"}})),
+			(None, value!({})),
+			(Some(Filter::Any), value!({"owner": {"kind": "any"}})),
 			(
 				Some(Filter::Exact("any".parse().unwrap())),
-				json!({"owner": "any"}),
+				value!({"owner": "any"}),
 			),
 		] {
 			let arg = tg::runner::list::Arg {
 				owner,
 				..Default::default()
 			};
-			assert_eq!(tangram_util::json::to_value(&arg).unwrap(), expected);
-			let decoded: tg::runner::list::Arg = tangram_util::json::from_value(expected).unwrap();
+			assert_eq!(deser_value::to_value(&arg).unwrap(), expected);
+			let decoded: tg::runner::list::Arg = deser_value::from_value(&expected).unwrap();
 			assert_eq!(decoded.owner, arg.owner);
 		}
 	}

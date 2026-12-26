@@ -3078,13 +3078,13 @@ mod tests {
 		)
 		.unwrap();
 		layout.save(&path).unwrap();
-		let config: serde_json::Value =
-			serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+		let config: deser_value::Value =
+			deser_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
 		assert_eq!(config["viewer"]["log_page_size"], 1024);
 		assert_eq!(config["roles"][0], "api");
 		assert_eq!(
 			config["viewer"]["layout"],
-			serde_json::json!({"data":false,"log":false,"rotated":true,"tree":0.4})
+			deser_value::value!({"data":false,"log":false,"rotated":true,"tree":0.4})
 		);
 		std::fs::write(&path, "{").unwrap();
 		assert!(layout.save(&path).is_err());
@@ -3156,13 +3156,13 @@ mod tests {
 
 	#[test]
 	fn merges_nested_server_settings() {
-		let system: Config = tangram_util::json::from_value(serde_json::json!({
+		let system: Config = deser_value::from_value(&deser_value::value!({
 			"remotes": { "entries": { "origin": { "url": "https://example.com" } } },
 			"runner": { "stdio": { "buffer_size": 4096, "drained_ttl": 2 } },
 			"version_check": { "enabled": false },
 		}))
 		.unwrap();
-		let user: Config = tangram_util::json::from_value(serde_json::json!({
+		let user: Config = deser_value::from_value(&deser_value::value!({
 			"remotes": { "cache": { "ttl": 5 } },
 			"runner": { "stdio": { "drained_ttl": 3 } },
 			"version_check": { "interval": 30 },
@@ -3266,7 +3266,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_client_http_coalescing_target_size() {
-		let source: Config = tangram_util::json::from_value(serde_json::json!({
+		let source: Config = deser_value::from_value(&deser_value::value!({
 			"client": {
 				"http": { "coalescing_target_size": 32768 },
 			},
@@ -3280,7 +3280,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_client_http_keep_alive_interval() {
-		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
+		let source: ClientHttp = deser_value::from_value(&deser_value::value!({
 			"keep_alive_interval": 0,
 		}))
 		.unwrap();
@@ -3294,7 +3294,7 @@ mod tests {
 
 	#[test]
 	fn rejects_zero_client_http_coalescing_target_size() {
-		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
+		let source: ClientHttp = deser_value::from_value(&deser_value::value!({
 			"coalescing_target_size": 0,
 		}))
 		.unwrap();
@@ -3308,7 +3308,7 @@ mod tests {
 
 	#[test]
 	fn parses_and_resolves_client_http2() {
-		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
+		let source: ClientHttp = deser_value::from_value(&deser_value::value!({
 			"http2": { "connection_window_size": 4_194_304, "stream_window_size": 1_048_576 },
 		}))
 		.unwrap();
@@ -3321,7 +3321,7 @@ mod tests {
 
 	#[test]
 	fn rejects_invalid_client_http2() {
-		let source: ClientHttp = tangram_util::json::from_value(serde_json::json!({
+		let source: ClientHttp = deser_value::from_value(&deser_value::value!({
 			"http2": { "connection_window_size": 1_048_576, "stream_window_size": 1_048_576 },
 		}))
 		.unwrap();
@@ -3340,16 +3340,16 @@ mod tests {
 			),
 			("ttl", "runner_ttl", "process_permission_ttl"),
 		] {
-			let value = serde_json::json!({
+			let value = deser_value::value!({
 				"sandbox": {name: 1.5, permission_name: 2},
 				"scheduler": {runner_name: 30},
 				"watch": {name: 5},
 			});
-			let config: Config = tangram_util::json::from_value(value).unwrap();
-			let value = tangram_util::json::to_value(&config).unwrap();
+			let config: Config = deser_value::from_value(&value).unwrap();
+			let value = deser_value::to_value(&config).unwrap();
 			assert_eq!(
 				value,
-				serde_json::json!({
+				deser_value::value!({
 					"sandbox": {"time_to_live": 1.5, "process_permission_time_to_live": 2.0},
 					"scheduler": {"runner_time_to_live": 30.0},
 					"watch": {"time_to_live": 5.0},
@@ -3361,11 +3361,11 @@ mod tests {
 	#[test]
 	fn rejects_duplicate_time_to_live_aliases() {
 		for value in [
-			serde_json::json!({"runner": {"stdio": {"drained_time_to_live": 1, "drained_ttl": 2}}}),
-			serde_json::json!({"sandbox": {"time_to_live": 1, "ttl": 2}}),
-			serde_json::json!({"scheduler": {"runner_time_to_live": 1, "runner_ttl": 2}}),
+			deser_value::value!({"runner": {"stdio": {"drained_time_to_live": 1, "drained_ttl": 2}}}),
+			deser_value::value!({"sandbox": {"time_to_live": 1, "ttl": 2}}),
+			deser_value::value!({"scheduler": {"runner_time_to_live": 1, "runner_ttl": 2}}),
 		] {
-			assert!(tangram_util::json::from_value::<Config>(value).is_err());
+			assert!(deser_value::from_value::<Config>(&value).is_err());
 		}
 	}
 }

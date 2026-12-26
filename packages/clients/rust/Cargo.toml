@@ -21,6 +21,7 @@ doctest = false
 workspace = true
 
 [dev-dependencies]
+deser-value = { workspace = true }
 insta = { workspace = true }
 
 [dependencies]

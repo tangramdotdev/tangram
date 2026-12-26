@@ -143,9 +143,9 @@ mod tests {
 	fn node_arg_accepts_bare_and_hinted_ids() {
 		let id = tg::Id::from(tg::blob::Id::new(b"blob"));
 		let bare = tg::node::Arg::with_node(id.clone());
-		let json = tangram_util::json::to_value(&id).unwrap();
+		let json = deser_value::to_value(&id).unwrap();
 		assert_eq!(
-			tangram_util::json::from_value::<tg::node::Arg>(json).unwrap(),
+			deser_value::from_value::<tg::node::Arg>(&json).unwrap(),
 			bare
 		);
 		let bytes = tangram_serialize::to_vec(&id).unwrap();
@@ -156,9 +156,9 @@ mod tests {
 
 		let ancestor = tg::file::Id::new(b"parent").into();
 		let arg = tg::node::Arg::new(id, vec![ancestor]);
-		let json = tangram_util::json::to_value(&arg).unwrap();
+		let json = deser_value::to_value(&arg).unwrap();
 		assert_eq!(
-			tangram_util::json::from_value::<tg::node::Arg>(json).unwrap(),
+			deser_value::from_value::<tg::node::Arg>(&json).unwrap(),
 			arg
 		);
 		let bytes = tangram_serialize::to_vec(&arg).unwrap();

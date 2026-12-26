@@ -27,14 +27,14 @@ async fn control_early_finish() -> tg::Result<()> {
 	] {
 		// Start a server with checkpoints, and build a process that finishes.
 		let mut config = Config::new();
-		config.merge(serde_json::json!({ "checkpoints": true }));
+		config.merge(deser_value::value!({ "checkpoints": true }));
 		let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 		let package = package(source)?;
 		let submitted = server
 			.watch_checkpoint(
 				None,
 				"process.control.finish.submitted",
-				serde_json::json!({}),
+				deser_value::value!({}),
 			)
 			.await?;
 		let parent = build(&server, &package).await?;
@@ -51,10 +51,10 @@ async fn control_early_finish() -> tg::Result<()> {
 
 		// Start a process whose control stream sends its finish before the header is returned.
 		let header_watch = server
-			.watch_checkpoint(None, "process.control.header", serde_json::json!({}))
+			.watch_checkpoint(None, "process.control.header", deser_value::value!({}))
 			.await?;
 		let finish_watch = server
-			.watch_checkpoint(None, "process.control.finish", serde_json::json!({}))
+			.watch_checkpoint(None, "process.control.finish", deser_value::value!({}))
 			.await?;
 		let mut finished = finished_data(finished, &parent);
 		finished.id = tg::process::Id::new();
@@ -107,7 +107,11 @@ async fn control_early_finish() -> tg::Result<()> {
 
 		// Reconnect after losing the acknowledged finish, which must not initialize the process again.
 		let started_watch = server
-			.watch_checkpoint(None, "process.control.index.started", serde_json::json!({}))
+			.watch_checkpoint(
+				None,
+				"process.control.index.started",
+				deser_value::value!({}),
+			)
 			.await?;
 		let resume = tg::process::control::Mode::Resume {
 			lease: LEASE.parse()?,
@@ -135,8 +139,8 @@ async fn control_early_finish() -> tg::Result<()> {
 		assert!(process.status.is_finished());
 		assert_eq!(process.output, finished.output);
 		assert_eq!(
-			tangram_util::json::to_value(&process.error).unwrap(),
-			tangram_util::json::to_value(&finished.error).unwrap()
+			deser_value::to_value(&process.error).unwrap(),
+			deser_value::to_value(&finished.error).unwrap()
 		);
 
 		server.stop().await?;

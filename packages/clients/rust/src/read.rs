@@ -201,14 +201,14 @@ mod tests {
 		let query = format!("blob={blob}&length=12&position=start.3&size=4");
 		let arg = tangram_http::request::query::<tg::read::Arg>(&query).unwrap();
 		assert_eq!(arg.options.position, Some(SeekFrom::Start(3)));
-		let expected = serde_json::json!({
+		let expected = deser_value::value!({
 			"blob": { "node": blob.to_string() },
 			"length": 12,
 			"position": "start.3",
 			"size": 4,
 		});
 		assert_eq!(
-			serde_json::from_str::<serde_json::Value>(&deser_json::to_string(&arg).unwrap())
+			deser_json::from_str::<deser_value::Value>(&deser_json::to_string(&arg).unwrap())
 				.unwrap(),
 			expected
 		);

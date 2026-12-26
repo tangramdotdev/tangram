@@ -126,9 +126,9 @@ mod tests {
 	#[test]
 	fn scheduler_resource_bounds_reject_unknown_fields() {
 		for field in ["cpu", "memory", "storage"] {
-			let value = serde_json::json!({(field): {"max": 4, "other": 1}});
+			let value = deser_value::value!({(field): {"max": 4, "other": 1}});
 			let error = tangram_http::request::json()
-				.from_str::<SchedulerDefaults>(&value.to_string())
+				.from_str::<SchedulerDefaults>(&deser_json::to_string(&value).unwrap())
 				.unwrap_err();
 			assert!(error.to_string().contains("other"));
 		}

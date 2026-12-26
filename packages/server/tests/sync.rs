@@ -8,7 +8,7 @@ use {
 #[tokio::test]
 async fn sync_nonces_can_be_reused_after_restart() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
 	let mut server = Server::start(config).await?;
 
 	// Reuse the nonce after restarting the server.
@@ -29,7 +29,7 @@ async fn sync_nonces_can_be_reused_after_restart() -> tg::Result<()> {
 #[tokio::test]
 async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -139,7 +139,7 @@ async fn sync_requires_exactly_one_end_of_roots_before_the_put_end() -> tg::Resu
 	use tg::sync::{Message, PutMessage};
 
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -197,7 +197,7 @@ async fn initial_roots_complete_independently_after_end_roots() -> tg::Result<()
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -298,7 +298,7 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -378,7 +378,7 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 	use tg::sync::{GetMessage, Message, PutMessage};
 
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": "root" } },
 		"sync": { "get": { "queue": { "object_concurrency": 1 } } }
 	}));
@@ -473,7 +473,7 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -568,7 +568,7 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 async fn put_root_principal_and_availability() -> tg::Result<()> {
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -670,7 +670,7 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 	use tg::sync::Root;
 	let config = || {
 		let mut config = Config::new();
-		config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" } } }));
+		config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
 		config
 	};
 	let context = tg::Context::new(Some("root".to_owned()));
@@ -709,13 +709,13 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		} else {
 			Vec::new()
 		};
-		let mut data: tg::process::Data = tangram_util::json::from_value(serde_json::json!({
+		let mut data: tg::process::Data = deser_value::from_value(&deser_value::value!({
 			"command": tg::command::Id::new(b"unused").to_string(),
 			"created_at": 0,
 			"finished_at": 0,
 			"host": "test",
 			"id": id.to_string(),
-			"log": tangram_util::json::to_value(&log).unwrap(),
+			"log": deser_value::to_value(&log).unwrap(),
 			"status": "finished"
 		}))
 		.unwrap();

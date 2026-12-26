@@ -369,13 +369,13 @@ mod tests {
 	fn routing_does_not_change_the_referrer() {
 		let lock = |query: &str| {
 			let dependency = format!("1?path=child.tg.ts{query}");
-			let value = serde_json::json!({
+			let value = deser_value::value!({
 				"nodes": [
 					{"kind": "file", "dependencies": {"./child.tg.ts": dependency}},
 					{"kind": "file", "dependencies": {"dep/^1": "?tag=dep/1.0.0"}}
 				]
 			});
-			tangram_util::json::from_value::<tg::graph::data::Leaf>(value).unwrap()
+			deser_value::from_value::<tg::graph::data::Leaf>(&value).unwrap()
 		};
 		let old = lock("");
 		let id = tg::directory::Id::new(b"root");

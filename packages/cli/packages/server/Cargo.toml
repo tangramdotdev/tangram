@@ -34,7 +34,7 @@ doctest = false
 workspace = true
 
 [dev-dependencies]
-serde_json = { workspace = true }
+deser-value = { workspace = true }
 tangram_sandbox = { workspace = true }
 
 [dependencies]
@@ -42,7 +42,6 @@ deser = { workspace = true }
 derive_more = { workspace = true }
 usage-rs = { workspace = true }
 futures = { workspace = true }
-serde_json = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_client = { workspace = true }
 tangram_messenger = { workspace = true }

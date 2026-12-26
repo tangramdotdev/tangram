@@ -104,7 +104,7 @@ async fn start_requires_a_successful_response_before_resume() {
 			events,
 			Config::default(),
 		);
-		let value = serde_json::json!({
+		let value = deser_value::value!({
 			"command": tg::command::Id::new(b"command").to_string(),
 			"created_at": 0,
 			"host": "test",
@@ -114,7 +114,7 @@ async fn start_requires_a_successful_response_before_resume() {
 		let lease = tg::process::Lease::new();
 		let start = StartClientRequestArg {
 			boot: 0,
-			data: tangram_util::json::from_value(value).unwrap(),
+			data: deser_value::from_value(&value).unwrap(),
 			lease,
 			name: tg::Name::default(),
 			sequence: 0,
@@ -170,7 +170,7 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 	let mut connection =
 		Connection::with_input(ReceiverStream::new(receiver).boxed(), Config::default());
 	let sender = connection.sender();
-	let value = serde_json::json!({
+	let value = deser_value::value!({
 		"command": tg::command::Id::new(b"command").to_string(),
 		"created_at": 0,
 		"host": "test",
@@ -179,7 +179,7 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 	});
 	let start = StartClientRequestArg {
 		boot: 0,
-		data: tangram_util::json::from_value(value).unwrap(),
+		data: deser_value::from_value(&value).unwrap(),
 		lease: tg::process::Lease::new(),
 		name: tg::Name::default(),
 		sequence: 0,
@@ -239,7 +239,7 @@ fn attach(state: &mut State) -> Option<tg::process::Lease> {
 }
 
 fn request(id: &str) -> ClientMessage {
-	let value = serde_json::json!({
+	let value = deser_value::value!({
 		"command": tg::command::Id::new(b"command").to_string(),
 		"created_at": 0,
 		"host": "test",
@@ -248,7 +248,7 @@ fn request(id: &str) -> ClientMessage {
 	});
 	let finish = FinishClientRequestArg {
 		children: Vec::new(),
-		data: tangram_util::json::from_value(value).unwrap(),
+		data: deser_value::from_value(&value).unwrap(),
 		sequence: 0,
 	};
 	ClientMessage::Request(ClientRequest {

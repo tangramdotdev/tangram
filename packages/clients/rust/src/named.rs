@@ -52,15 +52,15 @@ mod tests {
 
 	#[test]
 	fn named_error_source_roundtrip() {
-		let value = serde_json::json!({
+		let value = deser_value::value!({
 			"source": {
 				"name": { "custom": "compile", "path": "src/main.ts" },
 				"node": { "message": "failed" }
 			}
 		});
-		let error: tg::error::Data = tangram_util::json::from_value(value.clone()).unwrap();
+		let error: tg::error::Data = deser_value::from_value(&value).unwrap();
 		let bytes = tangram_serialize::to_vec(&error).unwrap();
 		let error: tg::error::Data = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(tangram_util::json::to_value(&error).unwrap(), value);
+		assert_eq!(deser_value::to_value(&error).unwrap(), value);
 	}
 }

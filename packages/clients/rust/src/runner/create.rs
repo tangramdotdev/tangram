@@ -82,7 +82,7 @@ mod tests {
 		assert!(debug.contains(&output.token.data.id.to_string()));
 		assert!(!debug.contains(&output.token.string));
 		assert_eq!(
-			tangram_util::json::to_value(&output).unwrap()["token"]["string"],
+			deser_value::to_value(&output).unwrap()["token"]["string"],
 			output.token.string
 		);
 	}

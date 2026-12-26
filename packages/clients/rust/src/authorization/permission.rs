@@ -818,17 +818,14 @@ mod tests {
 			(Set::User(user::Set::READ), "user", 6),
 		] {
 			for permissions in [permissions.empty_like(), permissions] {
-				let json = tangram_util::json::to_value(&permissions).unwrap();
+				let json = deser_value::to_value(&permissions).unwrap();
 				assert_eq!(json["kind"], kind);
-				assert!(json["value"].is_array());
+				assert!(json["value"].is_seq());
 				assert_eq!(
-					json["value"].as_array().unwrap().is_empty(),
+					json["value"].as_seq().unwrap().is_empty(),
 					permissions.is_empty()
 				);
-				assert_eq!(
-					tangram_util::json::from_value::<Set>(json).unwrap(),
-					permissions
-				);
+				assert_eq!(deser_value::from_value::<Set>(&json).unwrap(), permissions);
 				let bytes = tangram_serialize::to_vec(&permissions).unwrap();
 				assert_eq!(&bytes[..2], &[11, variant]);
 				if permissions.is_empty() {

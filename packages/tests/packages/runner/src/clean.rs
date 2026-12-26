@@ -158,7 +158,7 @@ async fn clean_scylla() {
 	let stdout = String::from_utf8_lossy(&output.stdout);
 	let keyspaces = stdout
 		.lines()
-		.filter_map(|line| serde_json::from_str::<serde_json::Value>(line.trim()).ok())
+		.filter_map(|line| deser_json::from_str::<deser_value::Value>(line.trim()).ok())
 		.filter_map(|value| value.get("keyspace_name")?.as_str().map(ToOwned::to_owned))
 		.filter(|name| name.starts_with("cache_"));
 	for keyspace in keyspaces {

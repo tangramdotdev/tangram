@@ -101,10 +101,10 @@ fn dependency_paths_round_trip_without_changing_object_identity() {
 		[tg::Id::from(parent.clone())]
 	);
 	assert_eq!(dependency.options.ancestors, [tg::Id::from(parent)]);
-	let json = tangram_util::json::to_value(&dependency).unwrap();
-	assert!(json.is_string());
+	let json = deser_value::to_value(&dependency).unwrap();
+	assert!(json.is_str());
 	assert_eq!(
-		tangram_util::json::from_value::<Dependency>(json).unwrap(),
+		deser_value::from_value::<Dependency>(&json).unwrap(),
 		dependency
 	);
 

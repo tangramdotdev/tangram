@@ -1110,9 +1110,9 @@ mod tests {
 				command: Command::default(),
 				options: Options::default(),
 			};
-			let value = tangram_util::json::to_value(&arg).unwrap();
-			let decoded: Arg = tangram_util::json::from_value(value.clone()).unwrap();
-			assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), value);
+			let value = deser_value::to_value(&arg).unwrap();
+			let decoded: Arg = deser_value::from_value(&value).unwrap();
+			assert_eq!(deser_value::to_value(&decoded).unwrap(), value);
 		}
 	}
 

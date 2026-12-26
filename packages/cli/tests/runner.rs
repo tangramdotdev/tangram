@@ -31,7 +31,7 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	// Start a scheduler and a runner, whose directory supports sandbox storage accounting.
 	let root_token = "root";
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": root_token } },
 		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
@@ -41,8 +41,8 @@ async fn destroy_sandbox_requires_ownership() -> tg::Result<()> {
 	let created = remote.create_runner(root_token, None).await?;
 	let created_token = created.token.string.clone();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
-		"remotes": { "entries": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
+	config.merge(deser_value::value!({
+		"remotes": { "entries": { "default": { "token": &created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));
 	let directory = tangram_tests_util::Temp::with_parent(&quota.mount_path())
@@ -107,7 +107,7 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 
 	// Start a scheduler and a runner.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": ROOT_TOKEN } },
 		"roles": ["api", "indexer", "scheduler"],
 	}));
@@ -115,15 +115,15 @@ async fn reports_require_the_boot() -> tg::Result<()> {
 	let created = remote.create_runner(ROOT_TOKEN, None).await?;
 	let created_token = created.token.string.clone();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
-		"remotes": { "entries": { "default": { "token": created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
+	config.merge(deser_value::value!({
+		"remotes": { "entries": { "default": { "token": &created_token, "trusted": true, "url": remote.client()?.url().to_string() } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": created_token },
 	}));
 	let runner = Server::start(tangram, config).await?;
 
 	// Spawn a process that keeps running in a new sandbox on the runner.
-	let contents = serde_json::to_string("#!/bin/sh\nwhile :; do :; done\n").unwrap();
+	let contents = deser_json::to_string("#!/bin/sh\nwhile :; do :; done\n").unwrap();
 	let command = executable_command(&remote, &contents).await?;
 	let output = remote
 		.spawn(ROOT_TOKEN, ["--cached=false", "--sandbox", &command])
@@ -251,7 +251,7 @@ async fn sandbox_control_requires_proof() -> tg::Result<()> {
 	// Start a server with users and a root token.
 	let root_token = "root";
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": {
 			"root": { "token": root_token },
 			"users": { "providers": { "insecure": true } },
@@ -309,7 +309,7 @@ async fn a_runner_control_stream_that_ends_with_an_end_message_removes_the_runne
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
 	let watch = server
-		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, serde_json::json!({}))
+		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, deser_value::value!({}))
 		.await?;
 
 	// End the control stream with an end message, and wait for the server to handle its end.
@@ -351,7 +351,7 @@ async fn a_runner_control_stream_that_ends_without_an_end_message_keeps_the_runn
 	let (server, runner, sandbox, sender) = start_runner_with_sandbox().await?;
 	let token = Some(ROOT_TOKEN);
 	let watch = server
-		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, serde_json::json!({}))
+		.watch_checkpoint(token, RUNNER_CONTROL_ENDED, deser_value::value!({}))
 		.await?;
 
 	// End the control stream cleanly without an end message, and wait for the server to handle its end.
@@ -502,7 +502,7 @@ async fn sandbox_status(
 			["sandbox", "get", sandbox.to_string().as_str()],
 		)
 		.await?;
-	let output = serde_json::from_str::<serde_json::Value>(&output)
+	let output = deser_json::from_str::<deser_value::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
 	let status = output["status"]
 		.as_str()
@@ -622,7 +622,7 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 		.trim()
 		.to_owned();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"clock": { "start": now },
 		"authentication": { "root": { "token": ROOT_TOKEN } },
@@ -672,11 +672,11 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 }
 
 /// Get a sandbox's data.
-async fn sandbox_data(server: &Server, sandbox: &str) -> tg::Result<serde_json::Value> {
+async fn sandbox_data(server: &Server, sandbox: &str) -> tg::Result<deser_value::Value> {
 	let output = server
 		.tg(Some(ROOT_TOKEN), ["sandbox", "get", sandbox])
 		.await?;
-	let data = serde_json::from_str::<serde_json::Value>(&output)
+	let data = deser_json::from_str::<deser_value::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))?;
 
 	Ok(data)
@@ -732,7 +732,7 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
+		deser_value::value!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
 	);
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let session = server
@@ -821,7 +821,7 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
+		deser_value::value!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
 	);
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let session = server

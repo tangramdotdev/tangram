@@ -289,8 +289,8 @@ mod tests {
 			"nice",
 			"rlimit_nofile",
 		] {
-			let value = serde_json::json!({ (option): 0 });
-			assert!(tangram_util::json::from_value::<Arg>(value).is_err());
+			let value = deser_value::value!({ (option): 0 });
+			assert!(deser_value::from_value::<Arg>(&value).is_err());
 		}
 	}
 }

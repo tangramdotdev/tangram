@@ -50,7 +50,7 @@ async fn process_location_survives_partial_and_finished_updates() {
 
 		process.location = None;
 		process.data = Some(
-			tangram_util::json::from_value(serde_json::json!({
+			deser_value::from_value(&deser_value::value!({
 				"command": command.to_string(),
 				"created_at": 1,
 				"finished_at": 2,
@@ -108,7 +108,7 @@ async fn sandbox_location_survives_partial_and_destroyed_updates() {
 
 		sandbox.location = None;
 		sandbox.data = Some(
-			tangram_util::json::from_value(serde_json::json!({
+			deser_value::from_value(&deser_value::value!({
 				"data": { "id": id.to_string(), "status": "destroyed", "time_to_live": null },
 			}))
 			.unwrap(),

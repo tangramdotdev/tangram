@@ -19,18 +19,17 @@ workspace = true
 [features]
 cli = ["dep:tangram_util", "instance"]
 database = ["dep:futures", "dep:regex", "dep:tokio"]
-instance = ["database", "dep:deser-serde", "dep:tangram_client", "dep:tangram_uri"]
+instance = ["database", "dep:tangram_client", "dep:tangram_uri"]
 server = ["dep:tangram_cli_core", "dep:tangram_cli_server", "dep:tangram_server", "instance"]
 
 [dependencies]
+deser-value = { workspace = true }
 deser-json = { workspace = true }
 deser = { workspace = true }
 futures = { workspace = true, optional = true }
 libc = { workspace = true }
 rand = { workspace = true }
 regex = { workspace = true, optional = true }
-deser-serde = { workspace = true, optional = true }
-serde_json = { workspace = true }
 tangram_cli_core = { workspace = true, optional = true }
 tangram_cli_server = { workspace = true, optional = true }
 tangram_client = { workspace = true, optional = true }

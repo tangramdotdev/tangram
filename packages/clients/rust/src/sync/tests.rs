@@ -1,4 +1,4 @@
-use {super::*, serde_json::json};
+use {super::*, deser_value::value};
 
 #[test]
 fn json_preserves_binary_node_data() {
@@ -21,9 +21,9 @@ fn json_preserves_binary_node_data() {
 		Message::Put(PutMessage::Node(PutNodeMessage::Process(process))),
 	];
 	for message in messages {
-		let json = tangram_util::json::to_value(&message).unwrap();
+		let json = deser_value::to_value(&message).unwrap();
 		assert_eq!(json["value"]["value"]["value"]["bytes"], "AP+AAQ==");
-		let decoded: Message = tangram_util::json::from_value(json).unwrap();
+		let decoded: Message = deser_value::from_value(&json).unwrap();
 		assert_eq!(
 			tangram_serialize::to_vec(&decoded).unwrap(),
 			tangram_serialize::to_vec(&message).unwrap(),
@@ -45,13 +45,13 @@ fn process_children_distinguish_unknown_from_empty() {
 			id: tg::process::Id::new(),
 			metadata: None,
 		};
-		let json = tangram_util::json::to_value(&message).unwrap();
+		let json = deser_value::to_value(&message).unwrap();
 		assert_eq!(json.get("children").is_some(), message.children.is_some());
-		let decoded: PutNodeProcessMessage = tangram_util::json::from_value(json.clone()).unwrap();
-		assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+		let decoded: PutNodeProcessMessage = deser_value::from_value(&json).unwrap();
+		assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&message).unwrap();
 		let decoded: PutNodeProcessMessage = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+		assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 	}
 }
 
@@ -59,19 +59,19 @@ fn process_children_distinguish_unknown_from_empty() {
 fn json_preserves_defaults_and_variants() {
 	let id = tg::blob::Id::new(b"test");
 	let messages = [
-		json!({ "kind": "end" }),
-		json!({ "kind": "get", "value": { "kind": "end" } }),
-		json!({ "kind": "put", "value": { "kind": "end" } }),
-		json!({ "kind": "put", "value": { "kind": "end_roots" } }),
-		json!({ "kind": "get", "value": { "kind": "node", "value": { "selector": id.to_string() } } }),
-		json!({ "kind": "put", "value": { "kind": "progress", "value": {} } }),
+		value!({ "kind": "end" }),
+		value!({ "kind": "get", "value": { "kind": "end" } }),
+		value!({ "kind": "put", "value": { "kind": "end" } }),
+		value!({ "kind": "put", "value": { "kind": "end_roots" } }),
+		value!({ "kind": "get", "value": { "kind": "node", "value": { "selector": id.to_string() } } }),
+		value!({ "kind": "put", "value": { "kind": "progress", "value": {} } }),
 	];
 	for json in messages {
-		let message: Message = tangram_util::json::from_value(json.clone()).unwrap();
-		assert_eq!(tangram_util::json::to_value(&message).unwrap(), json);
+		let message: Message = deser_value::from_value(&json).unwrap();
+		assert_eq!(deser_value::to_value(&message).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&message).unwrap();
 		let decoded: Message = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+		assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 	}
 }
 
@@ -96,17 +96,17 @@ fn sse_preserves_messages_and_errors() {
 
 #[test]
 fn sync_requires_a_nonce_on_the_wire() {
-	assert!(tangram_util::json::from_value::<Arg>(json!({})).is_err());
+	assert!(deser_value::from_value::<Arg>(&value!({})).is_err());
 	let arg = Arg::default();
-	let value = tangram_util::json::to_value(&arg).unwrap();
+	let value = deser_value::to_value(&arg).unwrap();
 	assert_eq!(value["nonce"], arg.nonce.to_string());
 }
 
 #[test]
 fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 	let id = tg::blob::Id::new(b"example");
-	let mut arg: Arg = tangram_util::json::from_value(
-		json!({"nonce": tg::Nonce::new().to_string(), "get": "foo,bar", "put": id.to_string()}),
+	let mut arg: Arg = deser_value::from_value(
+		&value!({"nonce": tg::Nonce::new().to_string(), "get": "foo,bar", "put": id.to_string()}),
 	)
 	.unwrap();
 	assert_eq!(arg.get.len(), 2);
@@ -127,8 +127,8 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 		.node
 		.ancestors
 		.push(tg::file::Id::new(b"file").into());
-	let value = tangram_util::json::to_value(&arg).unwrap();
-	let decoded: Arg = tangram_util::json::from_value(value).unwrap();
+	let value = deser_value::to_value(&arg).unwrap();
+	let decoded: Arg = deser_value::from_value(&value).unwrap();
 	assert_eq!(arg.nonce, decoded.nonce);
 	assert_eq!(decoded.put[0].availability, arg.put[0].availability);
 	assert_eq!(decoded.put[0].principal, Some(tg::Principal::Root));
@@ -141,8 +141,8 @@ fn get_and_put_accept_bare_roots_and_preserve_explicit_goals() {
 #[test]
 fn process_roots_default_to_the_node_and_preserve_mixed_goals() {
 	let id = tg::process::Id::new();
-	let mut arg: Arg = tangram_util::json::from_value(
-		json!({"nonce": tg::Nonce::new().to_string(), "get":id.to_string(),"put":id.to_string()}),
+	let mut arg: Arg = deser_value::from_value(
+		&value!({"nonce": tg::Nonce::new().to_string(), "get":id.to_string(),"put":id.to_string()}),
 	)
 	.unwrap();
 	let default = tg::Availability::Process(tg::process::Availability::default());
@@ -158,8 +158,8 @@ fn process_roots_default_to_the_node_and_preserve_mixed_goals() {
 	let decoded: Arg = tangram_serialize::from_slice(&bytes).unwrap();
 	assert_eq!(decoded.get[0].availability, arg.get[0].availability);
 	assert_eq!(decoded.put[0].availability, default);
-	let json = tangram_util::json::to_value(&arg).unwrap();
-	let decoded: Arg = tangram_util::json::from_value(json).unwrap();
+	let json = deser_value::to_value(&arg).unwrap();
+	let decoded: Arg = deser_value::from_value(&json).unwrap();
 	assert_eq!(decoded.get[0].availability, arg.get[0].availability);
 	assert_eq!(decoded.put[0].availability, default);
 }

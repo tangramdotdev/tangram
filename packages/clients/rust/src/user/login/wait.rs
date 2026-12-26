@@ -78,7 +78,7 @@ mod tests {
 		assert!(debug.contains(&output.user.id.to_string()));
 		assert!(!debug.contains(&output.token));
 		assert_eq!(
-			tangram_util::json::to_value(&output).unwrap()["token"],
+			deser_value::to_value(&output).unwrap()["token"],
 			output.token
 		);
 	}

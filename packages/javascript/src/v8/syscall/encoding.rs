@@ -55,16 +55,13 @@ pub fn json_decode(
 	Ok(Deser(value))
 }
 
-// Keep JSON object keys sorted at every level.
 pub fn json_encode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Deser<deser::adapters::As<serde_json::Value, deser_serde::Serde>>,),
+	args: (Deser<deser_value::Value>,),
 ) -> tg::Result<String> {
 	let (Deser(value),) = args;
-	let json = deser_json::to_string(&value)
-		.map_err(|error| tg::error!(!error, "failed to encode the value"))?;
-	Ok(json)
+	crate::encoding::json_encode(value)
 }
 
 pub fn toml_decode(

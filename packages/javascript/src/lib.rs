@@ -1,5 +1,7 @@
 use {std::path::PathBuf, tangram_client::prelude::*};
 
+#[cfg(any(feature = "quickjs", feature = "v8"))]
+mod encoding;
 mod host;
 mod http2;
 #[cfg(any(feature = "quickjs", feature = "v8"))]

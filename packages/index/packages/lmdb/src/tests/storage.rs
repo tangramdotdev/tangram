@@ -238,7 +238,7 @@ async fn cleans_command_cache_key_without_command_objects() {
 	let mut process = process_arg(id.clone(), Vec::new(), command.clone());
 	process.command = Some(Vec::new());
 	process.data = Some(
-		tangram_util::json::from_value(serde_json::json!({
+		deser_value::from_value(&deser_value::value!({
 			"cacheable": true,
 			"command": command.to_string(),
 			"created_at": 0,

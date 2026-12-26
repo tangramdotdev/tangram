@@ -89,7 +89,7 @@ tangram_server_whoami = { workspace = true }
 tangram_server_write = { workspace = true }
 
 [dev-dependencies]
+deser-value = { workspace = true }
 libc = { workspace = true }
-serde_json = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["server"] }
 tokio = { workspace = true }

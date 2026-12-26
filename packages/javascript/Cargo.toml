@@ -28,6 +28,7 @@ serde_json = { workspace = true }
 v8 = { workspace = true, optional = true }
 
 [dependencies]
+deser-value = { workspace = true }
 deser-toml = { workspace = true }
 deser-yaml = { workspace = true }
 deser-serde = { workspace = true }

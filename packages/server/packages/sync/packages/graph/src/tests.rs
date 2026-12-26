@@ -151,8 +151,7 @@ fn process_facts_match_recomputation_in_every_arrival_order() {
 	let log = tg::blob::Id::new(b"log");
 	let output = tg::blob::Id::new(b"output");
 	let command_data = tg::object::Data::Command(
-		tangram_util::json::from_value(serde_json::json!({"executable": {}, "host": "test"}))
-			.unwrap(),
+		deser_value::from_value(&deser_value::value!({"executable": {}, "host": "test"})).unwrap(),
 	);
 	let error_data = tg::object::Data::Error(tg::error::Data::default());
 	let mut parent_data = process_data(&parent, &command);
@@ -198,16 +197,13 @@ fn process_facts_match_recomputation_in_every_arrival_order() {
 				);
 				assert_eq!(node.local_storage(), storage);
 				assert_eq!(
-					tangram_util::json::to_value(&graph.get_process_local_availability(id))
-						.unwrap(),
-					tangram_util::json::to_value(
-						&Graph::compute_process_availability_from_permissions(
-							storage,
-							Some(tg::authorization::permission::Set::Process(
-								tg::authorization::permission::process::Set::all()
-							))
-						)
-					)
+					deser_value::to_value(&graph.get_process_local_availability(id)).unwrap(),
+					deser_value::to_value(&Graph::compute_process_availability_from_permissions(
+						storage,
+						Some(tg::authorization::permission::Set::Process(
+							tg::authorization::permission::process::Set::all()
+						))
+					))
 					.unwrap()
 				);
 			}
@@ -396,8 +392,7 @@ fn process_metadata_and_availability_settle_without_finalization() {
 		None
 	);
 	let command_data = tg::object::Data::Command(
-		tangram_util::json::from_value(serde_json::json!({"executable": {}, "host": "test"}))
-			.unwrap(),
+		deser_value::from_value(&deser_value::value!({"executable": {}, "host": "test"})).unwrap(),
 	);
 	update_object_data(&mut graph, &command.clone().into(), &command_data);
 	let availability = graph.get_process_local_availability(&child);
@@ -569,12 +564,12 @@ fn control_responses_preserve_storage_and_permissions_on_the_wire() {
 		}),
 	];
 	for output in outputs {
-		let json = tangram_util::json::to_value(&output).unwrap();
-		let decoded: Output = tangram_util::json::from_value(json.clone()).unwrap();
-		assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+		let json = deser_value::to_value(&output).unwrap();
+		let decoded: Output = deser_value::from_value(&json).unwrap();
+		assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 		let bytes = tangram_serialize::to_vec(&output).unwrap();
 		let decoded: Output = tangram_serialize::from_slice(&bytes).unwrap();
-		assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+		assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 	}
 }
 
@@ -902,12 +897,12 @@ fn control_requests_preserve_storage_variants_on_the_wire() {
 					storage,
 				};
 				request.validate().unwrap();
-				let json = tangram_util::json::to_value(&request).unwrap();
-				let decoded: VerifyArg = tangram_util::json::from_value(json.clone()).unwrap();
-				assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+				let json = deser_value::to_value(&request).unwrap();
+				let decoded: VerifyArg = deser_value::from_value(&json).unwrap();
+				assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 				let bytes = tangram_serialize::to_vec(&request).unwrap();
 				let decoded: VerifyArg = tangram_serialize::from_slice(&bytes).unwrap();
-				assert_eq!(tangram_util::json::to_value(&decoded).unwrap(), json);
+				assert_eq!(deser_value::to_value(&decoded).unwrap(), json);
 			}
 		}
 	}
@@ -1216,7 +1211,7 @@ fn process_child(id: &tg::process::Id) -> tg::process::data::Child {
 }
 
 fn process_data(id: &tg::process::Id, command: &tg::command::Id) -> tg::process::Data {
-	tangram_util::json::from_value(serde_json::json!({
+	deser_value::from_value(&deser_value::value!({
 		"command": command.to_string(),
 		"created_at": 0,
 		"host": "test",

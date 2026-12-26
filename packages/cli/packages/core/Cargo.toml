@@ -68,6 +68,3 @@ webbrowser = { workspace = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 waitpid-any = { workspace = true }
-
-[dev-dependencies]
-serde_json = { workspace = true }

@@ -26,17 +26,17 @@ fn watch_serialization() {
 			watch,
 			..Default::default()
 		};
-		let value = tangram_util::json::to_value(&options).unwrap();
+		let value = deser_value::to_value(&options).unwrap();
 		assert_eq!(
 			value.get("watch"),
-			watch.map(serde_json::Value::Bool).as_ref()
+			watch.map(deser_value::Value::from).as_ref()
 		);
-		let options: Options = tangram_util::json::from_value(value).unwrap();
+		let options: Options = deser_value::from_value(&value).unwrap();
 		assert_eq!(options.watch, watch);
 	}
 	for (value, watch) in [("false", false), ("true", true)] {
-		let value = serde_json::json!({"watch": value});
-		let options: Options = tangram_util::json::from_value(value).unwrap();
+		let value = deser_value::value!({"watch": value});
+		let options: Options = deser_value::from_value(&value).unwrap();
 		assert_eq!(options.watch, Some(watch));
 	}
 }

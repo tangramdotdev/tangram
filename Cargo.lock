@@ -9016,6 +9016,8 @@ dependencies = [
  "data-encoding",
  "derive_more",
  "deser",
+ "deser-json",
+ "deser-value",
  "http",
  "reqwest",
  "serde",
@@ -9124,10 +9126,10 @@ name = "tangram_cli"
 version = "0.0.0"
 dependencies = [
  "deser-json",
+ "deser-value",
  "foundationdb",
  "futures",
  "rustls",
- "serde_json",
  "tangram_cli_archive",
  "tangram_cli_availability",
  "tangram_cli_builtin",
@@ -9412,7 +9414,6 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "owo-colors 4.4.2",
- "serde_json",
  "syntect",
  "tangram_billing_stripe",
  "tangram_client",
@@ -9809,10 +9810,10 @@ dependencies = [
 name = "tangram_cli_sandbox"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "deser-json",
  "futures",
  "humantime",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_reference",
  "tangram_client",
@@ -9820,7 +9821,6 @@ dependencies = [
  "tangram_http",
  "tangram_sandbox",
  "tangram_uri",
- "tangram_util",
  "usage-rs",
 ]
 
@@ -9841,8 +9841,8 @@ version = "0.0.0"
 dependencies = [
  "derive_more",
  "deser",
+ "deser-value",
  "futures",
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_messenger",
@@ -9929,7 +9929,7 @@ version = "0.0.0"
 dependencies = [
  "deser",
  "deser-json",
- "serde_json",
+ "deser-value",
  "tangram_cli_checkin",
  "tangram_cli_core",
  "tangram_client",
@@ -10061,6 +10061,7 @@ dependencies = [
  "deser-serde",
  "deser-toml",
  "deser-urlencoded",
+ "deser-value",
  "deser-yaml",
  "fastcdc",
  "futures",
@@ -10290,8 +10291,8 @@ dependencies = [
  "derive_more",
  "deser",
  "deser-json",
- "deser-serde",
  "deser-urlencoded",
+ "deser-value",
  "flate2",
  "futures",
  "h2",
@@ -10303,7 +10304,6 @@ dependencies = [
  "num",
  "opentelemetry",
  "pin-project",
- "serde_json",
  "tangram_futures",
  "tangram_serialize",
  "tangram_uri",
@@ -10335,12 +10335,12 @@ dependencies = [
  "derive_more",
  "deser",
  "deser-json",
+ "deser-value",
  "foundationdb-tuple",
  "futures",
  "jiff 1.1.1",
  "num-derive 0.5.1",
  "num-traits",
- "serde_json",
  "tangram_client",
  "tangram_serialize",
  "tangram_util",
@@ -10352,6 +10352,7 @@ name = "tangram_index_fdb"
 version = "0.0.0"
 dependencies = [
  "async-channel",
+ "deser-value",
  "foundationdb",
  "foundationdb-tuple",
  "futures",
@@ -10361,7 +10362,6 @@ dependencies = [
  "num-traits",
  "opentelemetry",
  "rand 0.10.5",
- "serde_json",
  "tangram_client",
  "tangram_index",
  "tangram_serialize",
@@ -10377,6 +10377,7 @@ name = "tangram_index_lmdb"
 version = "0.0.0"
 dependencies = [
  "crossbeam-channel",
+ "deser-value",
  "foundationdb-tuple",
  "futures",
  "heed",
@@ -10385,7 +10386,6 @@ dependencies = [
  "num-derive 0.5.1",
  "num-traits",
  "rand 0.10.5",
- "serde_json",
  "tangram_client",
  "tangram_index",
  "tangram_serialize",
@@ -10409,6 +10409,7 @@ dependencies = [
  "deser-json",
  "deser-serde",
  "deser-toml",
+ "deser-value",
  "deser-yaml",
  "fnv",
  "futures",
@@ -10563,6 +10564,7 @@ dependencies = [
  "deser",
  "deser-json",
  "deser-serde",
+ "deser-value",
  "env_logger 0.11.13",
  "futures",
  "http",
@@ -10643,9 +10645,9 @@ dependencies = [
 name = "tangram_server"
 version = "0.0.0"
 dependencies = [
+ "deser-value",
  "futures",
  "libc",
- "serde_json",
  "tangram_client",
  "tangram_server_authentication",
  "tangram_server_authorization",
@@ -11845,11 +11847,11 @@ name = "tangram_server_sync_graph"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser-value",
  "fnv",
  "indexmap",
  "num",
  "petgraph",
- "serde_json",
  "smallvec",
  "tangram_cache",
  "tangram_client",
@@ -12056,9 +12058,9 @@ dependencies = [
  "crossterm",
  "deser",
  "deser-json",
+ "deser-value",
  "libc",
  "regex",
- "serde_json",
  "tangram_tests_util",
  "tokio",
 ]
@@ -12078,12 +12080,11 @@ version = "0.0.0"
 dependencies = [
  "deser",
  "deser-json",
- "deser-serde",
+ "deser-value",
  "futures",
  "libc",
  "rand 0.10.5",
  "regex",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_server",
  "tangram_client",

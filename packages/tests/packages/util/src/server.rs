@@ -119,9 +119,8 @@ async fn start(config: &Config, path: &Path) -> tg::Result<tangram_server::Owned
 
 /// Resolve the server configuration the way `tangram serve` does.
 fn server_config(config: &Config, path: &Path) -> tg::Result<tangram_server::Config> {
-	let cli =
-		tangram_util::json::from_value::<tangram_cli_core::config::Config>(config.value().clone())
-			.map_err(|error| tg::error!(!error, "invalid server configuration"))?;
+	let cli = deser_value::from_value::<tangram_cli_core::config::Config>(config.value())
+		.map_err(|error| tg::error!(!error, "invalid server configuration"))?;
 	let mut config = tangram_cli_server::config::resolve_server_config(&cli)?;
 	config.directory = Some(path.to_owned());
 	config.version = Some(tangram_cli_core::version(None));

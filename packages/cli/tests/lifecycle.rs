@@ -26,11 +26,11 @@ async fn a_spawn_reports_the_sandbox_launch_failure() -> tg::Result<()> {
 	std::fs::copy(original, &tangram)
 		.map_err(|error| tg::error!(!error, "failed to copy the binary"))?;
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "runner": { "sandbox_pool_size": 0 } }));
+	config.merge(deser_value::value!({ "runner": { "sandbox_pool_size": 0 } }));
 	let server = Server::start(&tangram, config).await?;
 
 	// Create a command.
-	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
+	let contents = deser_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
 		.tg(None, ["put", &format!("tg.blob({contents})")])
 		.await?;

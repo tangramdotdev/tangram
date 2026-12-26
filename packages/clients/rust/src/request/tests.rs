@@ -1,8 +1,8 @@
-use {crate::prelude::*, serde_json::json};
+use {crate::prelude::*, deser_value::value};
 
 #[test]
 fn unknown_fields_in_requests_and_responses() {
-	let json = json!({"future": true});
+	let json = value!({"future": true});
 	assert!(response::<tg::process::put::Output>(&json).is_ok());
 	assert!(decode::<tg::process::get::Arg>(&json).is_err());
 }
@@ -35,12 +35,13 @@ fn indexed_sync_roots() {
 #[test]
 fn attach_request_rejects_unknown_fields() {
 	let mut event = tangram_http::sse::Event {
-		data: json!({"id":1,"arg":{"kind":"detach"}}).to_string(),
+		data: deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"}})).unwrap(),
 		event: Some("request".into()),
 		..Default::default()
 	};
 	tg::process::attach::ClientMessage::try_from(event.clone()).unwrap();
-	event.data = json!({"id":1,"arg":{"kind":"detach"},"future":1}).to_string();
+	event.data =
+		deser_json::to_string(&value!({"id":1,"arg":{"kind":"detach"},"future":1})).unwrap();
 	assert!(tg::process::attach::ClientMessage::try_from(event).is_err());
 }
 
@@ -49,28 +50,31 @@ fn flattened_fields() {
 	let arg = tangram_http::request::query::<tg::get::Arg>("cached=true&metadata=true").unwrap();
 	assert!(arg.resolve.cached && arg.metadata);
 	let json = deser_json::to_string(&arg).unwrap();
-	let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-	assert_eq!(value, json!({"cached":true,"metadata":true}));
+	let value: deser_value::Value = deser_json::from_str(&json).unwrap();
+	assert_eq!(value, value!({"cached":true,"metadata":true}));
 	let blob = tg::blob::Id::new(b"hello");
-	let arg =
-		decode::<tg::read::Arg>(&json!({"blob":blob.to_string(), "length":7, "position":"end.-2"}))
-			.unwrap();
+	let arg = decode::<tg::read::Arg>(
+		&value!({"blob":blob.to_string(), "length":7, "position":"end.-2"}),
+	)
+	.unwrap();
 	assert_eq!(arg.options.length, Some(7));
 	assert_eq!(arg.options.position, Some(std::io::SeekFrom::End(-2)));
-	assert!(decode::<tg::read::Arg>(&json!({"blob":blob.to_string(), "lenght":7})).is_err());
+	assert!(decode::<tg::read::Arg>(&value!({"blob":blob.to_string(), "lenght":7})).is_err());
 }
 
 #[test]
 fn nested_spawn_fields() {
-	let input = json!({"command":{"executable":{"path":"echo"}},"sandbox":{"memory":{"max":4}}});
+	let input = value!({"command":{"executable":{"path":"echo"}},"sandbox":{"memory":{"max":4}}});
 	decode::<tg::process::spawn::Arg>(&input).unwrap();
-	for path in ["/command/executable", "/sandbox", "/sandbox/memory"] {
+	let paths: &[fn(&mut deser_value::Value) -> &mut deser_value::Value] = &[
+		|value| &mut value["command"]["executable"],
+		|value| &mut value["sandbox"],
+		|value| &mut value["sandbox"]["memory"],
+	];
+	for path in paths {
 		let mut invalid = input.clone();
-		invalid.pointer_mut(path).unwrap()["future"] = json!(1);
-		assert!(
-			decode::<tg::process::spawn::Arg>(&invalid).is_err(),
-			"{path}"
-		);
+		path(&mut invalid)["future"] = value!(1);
+		assert!(decode::<tg::process::spawn::Arg>(&invalid).is_err());
 	}
 	let query = "command%5Bexecutable%5D%5Bpath%5D=echo";
 	tangram_http::request::query::<tg::process::spawn::Arg>(query).unwrap();
@@ -81,33 +85,33 @@ fn nested_spawn_fields() {
 #[test]
 fn tagged_variants() {
 	for kind in ["bridge", "host", "default"] {
-		let input = json!({"network":{"kind":kind}});
+		let input = value!({"network":{"kind":kind}});
 		decode::<tg::sandbox::create::Arg>(&input).unwrap();
-		let network = json!({"kind":kind,"future":1});
+		let network = value!({"kind":kind,"future":1});
 		response::<tg::sandbox::Network>(&network).unwrap();
-		let input = json!({"network":network});
+		let input = value!({"network":network});
 		assert!(
 			decode::<tg::sandbox::create::Arg>(&input).is_err(),
 			"{kind}"
 		);
 	}
-	let input = json!({"status":{"kind":"any","future":1}});
+	let input = value!({"status":{"kind":"any","future":1}});
 	assert!(decode::<tg::process::list::Arg>(&input).is_err());
 }
 
 #[test]
 fn request_defaults_match_response_defaults() {
-	let arg: tg::get::Arg = decode(&json!({"checkin":{}})).unwrap();
-	let options: tg::checkin::Options = decode(&json!({})).unwrap();
+	let arg: tg::get::Arg = decode(&value!({"checkin":{}})).unwrap();
+	let options: tg::checkin::Options = decode(&value!({})).unwrap();
 	assert_eq!(arg.resolve.checkin, options);
-	let overcommit = decode::<tg::runner::Overcommit>(&json!({})).unwrap();
+	let overcommit = decode::<tg::runner::Overcommit>(&value!({})).unwrap();
 	assert_eq!(overcommit, tg::runner::Overcommit::default());
 }
 
-fn decode<T: deser::de::DeserializeOwned>(value: &serde_json::Value) -> Result<T, deser::Error> {
-	tangram_http::request::json().from_str(&value.to_string())
+fn decode<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<T, deser::Error> {
+	tangram_http::request::json().from_str(&deser_json::to_string(value)?)
 }
 
-fn response<T: deser::de::DeserializeOwned>(value: &serde_json::Value) -> Result<T, deser::Error> {
-	deser_json::from_str(&value.to_string())
+fn response<T: deser::de::DeserializeOwned>(value: &deser_value::Value) -> Result<T, deser::Error> {
+	deser_json::from_str(&deser_json::to_string(value)?)
 }
