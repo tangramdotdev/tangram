@@ -34,8 +34,7 @@ failure (tg --token $bob.token get $executable_id | complete) 'Bob must not have
 let config = $local.config | merge deep {
 	verification: {
 		permissions: {
-			final: false
-			initial: false
+			searches: false
 		}
 	}
 }

@@ -457,9 +457,7 @@ impl Component {
 		children: &[tg::process::data::Child],
 		permissions: tg::authorization::permission::process::Set,
 	) {
-		if !session.server.config.verification.permissions.processes
-			&& !session.server.config.verification.permissions.objects
-		{
+		if !session.server.config.verification.permissions.unnamed {
 			return;
 		}
 		let permissions = permissions

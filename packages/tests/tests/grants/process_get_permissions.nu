@@ -51,7 +51,7 @@ let searches = {
 	descendant: { max_depth: 0, max_edges: 0, max_nodes: 0 }
 	subtree: { max_depth: 0, max_objects: 0, max_processes: 0 }
 }
-$config | upsert verification.permissions { initial: $searches, final: $searches } | to json | save --force $local.config_path
+$config | upsert verification.permissions { searches: { unnamed: { initial: $searches, final: $searches } } } | to json | save --force $local.config_path
 let local = server start $local
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 for flags in [[false false] [true false] [false true] [true true]] {

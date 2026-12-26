@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Availability is masked by the authenticated principal's permissions.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

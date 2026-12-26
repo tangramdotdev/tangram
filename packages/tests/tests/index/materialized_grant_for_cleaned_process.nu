@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A non-expiring materialized grant must not survive after a supporting explicit grant is revoked while the process is absent from the index.
 
-let local = server spawn --now '2026-01-01T00:00:00Z' --config { authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
+let local = server spawn --now '2026-01-01T00:00:00Z' --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { root: { token: (random chars) }, users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

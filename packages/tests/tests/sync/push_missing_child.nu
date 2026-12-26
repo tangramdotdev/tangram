@@ -10,7 +10,7 @@ def test [hold_verification: bool ...args] {
 	let local = server spawn --name local --config {
 		checkpoints: true,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-		verification: { permissions: { initial: false, final: false } },
+		verification: { permissions: { searches: false } },
 	}
 
 	# Hold the remote's index writes.

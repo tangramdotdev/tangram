@@ -5,8 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config {
 	verification: {
 		permissions: {
-			final: false
-			initial: false
+			searches: false
 		}
 	}
 	vfs: false

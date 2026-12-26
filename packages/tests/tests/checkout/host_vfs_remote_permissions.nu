@@ -5,7 +5,7 @@ use ../../util/vfs.nu
 vfs skip_unless_supported
 let remote = server spawn --name remote --config {
 	authentication: { users: { providers: { insecure: true } } }
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {

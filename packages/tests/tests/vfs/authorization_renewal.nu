@@ -11,8 +11,7 @@ for io in $transports {
 	let local = server spawn --name local --now 2026-01-01T00:00:00Z --config {
 		verification: {
 			permissions: {
-				final: false
-				initial: false
+				searches: false
 			}
 		}
 		object: { permission_ttl: 5 }

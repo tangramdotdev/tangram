@@ -7,7 +7,7 @@ if $nu.os-info.name != 'linux' {
 }
 
 let local = server spawn --busybox --config {
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 	vfs: true,
 }
 

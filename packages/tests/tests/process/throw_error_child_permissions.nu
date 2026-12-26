@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Wrapping a failed child retains its error permissions along with the parent module permissions.
 
 let server = server spawn --config {
-	verification: { permissions: { final: false, initial: false } }
+	verification: { permissions: { searches: false } }
 }
 let path = artifact {
 	tangram.ts: '

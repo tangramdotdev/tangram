@@ -111,7 +111,9 @@ merge! {
 	super::Billing { stripe: section }
 	super::Secrets { keys }
 	super::Verification { permissions: section, search_delay }
-	super::VerificationPermissions { cache: section, final_, initial, max_ancestor_hints, objects, processes }
+	super::VerificationPermissions { cache: section, max_ancestor_hints, searches: section, unnamed }
+	super::PermissionSearchSettings { named: section, unnamed: section }
+	super::PermissionSearchPhases { final_, initial }
 	super::Checkin { blob: section, checkout: section, copy, hash, solve: section }
 	super::CheckinBlob { concurrency }
 	super::CheckinCheckout { batch_size, concurrency }
@@ -497,5 +499,14 @@ fn merge_section<T: Merge>(base: Option<T>, config: Option<T>) -> Option<T> {
 	match (base, config) {
 		(Some(base), Some(config)) => Some(base.merge(config)),
 		(base, config) => config.or(base),
+	}
+}
+
+impl<T: Merge> Merge for super::BoolOr<T> {
+	fn merge(self, config: Self) -> Self {
+		match (self, config) {
+			(Self::Value(base), Self::Value(value)) => Self::Value(base.merge(value)),
+			(_, config) => config,
+		}
 	}
 }

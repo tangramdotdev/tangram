@@ -5,13 +5,17 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	verification: {
 		permissions: {
-			initial: {
-				ancestor: { max_edges: 0, max_nodes: 0 }
-				descendant: { max_edges: 0, max_nodes: 0 }
-			}
-			final: {
-				ancestor: { max_edges: 0, max_nodes: 0 }
-				descendant: { max_edges: 0, max_nodes: 0 }
+			searches: {
+				unnamed: {
+					initial: {
+						ancestor: { max_edges: 0, max_nodes: 0 }
+						descendant: { max_edges: 0, max_nodes: 0 }
+					}
+					final: {
+						ancestor: { max_edges: 0, max_nodes: 0 }
+						descendant: { max_edges: 0, max_nodes: 0 }
+					}
+				}
 			}
 		}
 	}

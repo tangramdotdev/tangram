@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A public build's children are public too: a child of a public build is reused by a different owner whose build depends on the same child.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

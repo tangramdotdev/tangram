@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process spawned for an organization records the organization as its owner, and members of the organization see it when listing by owner, while outsiders do not.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json

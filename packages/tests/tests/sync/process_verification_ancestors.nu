@@ -3,7 +3,7 @@ use ../../util/test.nu *
 let token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $token }, users: { providers: { insecure: true } } }
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json

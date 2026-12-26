@@ -6,10 +6,14 @@ let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	verification: {
 		permissions: {
-			final: {
-				ancestor: { max_depth: 0, max_edges: 0, max_nodes: 0 }
-				descendant: { max_depth: 0, max_edges: 0, max_nodes: 0 }
-				subtree: { max_objects: 0 }
+			searches: {
+				named: {
+					final: {
+						ancestor: { max_depth: 0, max_edges: 0, max_nodes: 0 }
+						descendant: { max_depth: 0, max_edges: 0, max_nodes: 0 }
+						subtree: { max_objects: 0 }
+					}
+				}
 			}
 		}
 	}

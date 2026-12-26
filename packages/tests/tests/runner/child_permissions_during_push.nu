@@ -15,14 +15,14 @@ let remote = server spawn --cloud --name remote --config {
 		lmdb: { object_concurrency: 4, object_max_batch: 1 },
 		scylla: { object_concurrency: 4, object_max_batch: 1 },
 	} } },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 	vfs: true,
 }
 let alice = tg --url $remote.url login --raw --name alice | from json

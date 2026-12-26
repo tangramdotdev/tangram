@@ -4,6 +4,7 @@ use ../../util/module.nu *
 # A reader can resolve imports through successive dependencies.
 
 let local = server spawn --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { users: { providers: { insecure: true } } }
 }
 

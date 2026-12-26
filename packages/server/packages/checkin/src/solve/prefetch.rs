@@ -1,4 +1,5 @@
 use {
+	super::Candidate,
 	crate::{Component, Graph, ObjectOptions},
 	dashmap::{DashMap, DashSet},
 	std::sync::Arc,
@@ -19,11 +20,11 @@ type ObjectTasks = tangram_futures::task::Map<
 
 type PrefetchedObjects = Arc<DashSet<tg::object::Id, tg::id::BuildHasher>>;
 
-type Tags = Arc<DashMap<tg::specifier::Pattern, tg::list::Output, fnv::FnvBuildHasher>>;
+type Tags = Arc<DashMap<tg::specifier::Pattern, im::Vector<Candidate>, fnv::FnvBuildHasher>>;
 
 type TagTasks = tangram_futures::task::Map<
 	tg::specifier::Pattern,
-	tg::Result<tg::list::Output>,
+	tg::Result<im::Vector<Candidate>>,
 	(),
 	fnv::FnvBuildHasher,
 >;
@@ -441,12 +442,12 @@ impl Component {
 		}
 	}
 
-	pub(super) async fn checkin_solve_list_tag_items(
+	pub(super) async fn checkin_solve_get_tag_candidates(
 		&self,
 		session: &Session,
 		prefetch: &Prefetch,
 		pattern: &tg::specifier::Pattern,
-	) -> tg::Result<tg::list::Output> {
+	) -> tg::Result<im::Vector<Candidate>> {
 		// Return a cached result if one is available.
 		if let Some(output) = prefetch.tags.get(pattern).map(|value| value.clone()) {
 			return Ok(output);
@@ -465,7 +466,7 @@ impl Component {
 		session: &Session,
 		prefetch: &Prefetch,
 		pattern: &tg::specifier::Pattern,
-	) -> tangram_futures::task::Shared<tg::Result<tg::list::Output>, ()> {
+	) -> tangram_futures::task::Shared<tg::Result<im::Vector<Candidate>>, ()> {
 		prefetch.tag_tasks.get_or_spawn(pattern.clone(), {
 			let component = self.clone();
 			let session = session.clone();
@@ -498,41 +499,58 @@ impl Component {
 		session: &Session,
 		prefetch: &Prefetch,
 		pattern: &tg::specifier::Pattern,
-	) -> tg::Result<tg::list::Output> {
+	) -> tg::Result<im::Vector<Candidate>> {
 		// List tags.
-		let output = if prefetch.arg.options.deterministic {
-			tg::list::Output {
-				cursor: None,
-				items: Vec::new(),
-			}
-		} else {
-			session
-				.server
-				.components
-				.get
-				.match_tags_for_resolve(
-					session,
-					pattern,
-					None,
-					false,
-					None,
-					prefetch.arg.options.tag_time_to_live,
-				)
-				.await
-				.map_err(|error| tg::error!(!error, %pattern, "failed to list the items"))?
-		};
+		if prefetch.arg.options.deterministic {
+			return Ok(im::Vector::new());
+		}
+		let output = session
+			.server
+			.components
+			.get
+			.match_tags_for_resolve(
+				session,
+				pattern,
+				None,
+				false,
+				None,
+				prefetch.arg.options.tag_time_to_live,
+			)
+			.await
+			.map_err(|error| tg::error!(!error, %pattern, "failed to list the items"))?;
+		let mut candidates = output
+			.items
+			.into_iter()
+			.filter_map(|item| {
+				let id = tg::tag::Id::try_from(item.id).ok()?;
+				let object = item.target?.left()?;
+				let pending_tag = match item.location {
+					None | Some(tg::Location::Local(tg::location::Local { region: None })) => {
+						Some(id)
+					},
+					_ => None,
+				};
+				Some(Candidate {
+					index: None,
+					object,
+					tag: item.specifier,
+					pending_tag,
+				})
+			})
+			.collect::<im::Vector<_>>();
 
-		// Prefetch the first candidate's object.
-		if let Some(target) = output.items.first().and_then(tg::list::Item::target)
-			&& let Some(id) = target.as_ref().left()
-		{
-			let options = ObjectOptions::default();
-			self.checkin_solve_get_or_spawn_object_task(session, prefetch, id, options);
+		// Verify the tag before fetching its target by ID.
+		if let Some(candidate) = candidates.front_mut() {
+			candidate.cache_tag_permissions(session).await?;
+			self.checkin_solve_get_or_spawn_object_task(
+				session,
+				prefetch,
+				&candidate.object,
+				ObjectOptions::default(),
+			);
 		}
 
-		// Cache the result so prefetch tasks find a cache hit.
-		prefetch.tags.insert(pattern.clone(), output.clone());
-
-		Ok(output)
+		prefetch.tags.insert(pattern.clone(), candidates.clone());
+		Ok(candidates)
 	}
 }

@@ -70,6 +70,21 @@ struct Candidate {
 	index: Option<usize>,
 	object: tg::object::Id,
 	tag: tg::Specifier,
+	pending_tag: Option<tg::tag::Id>,
+}
+
+impl Candidate {
+	async fn cache_tag_permissions(&mut self, session: &Session) -> tg::Result<()> {
+		if let Some(id) = self.pending_tag.take() {
+			session
+				.server
+				.components
+				.get
+				.cache_tag_target_permissions(session, &id, &self.object.clone().into())
+				.await?;
+		}
+		Ok(())
+	}
 }
 
 #[derive(Clone, Debug)]
@@ -646,7 +661,7 @@ impl Component {
 		// If there are no candidates left and tags have not been listed yet, then list them.
 		if checkpoint.candidates.as_ref().unwrap().is_empty() && !checkpoint.listed {
 			let candidates = self
-				.checkin_solve_get_tag_candidates(session, state, pattern)
+				.checkin_solve_get_tag_candidates(session, &state.prefetch, pattern)
 				.await
 				.map_err(|error| tg::error!(!error, %pattern, "failed to list tags"))?;
 			checkpoint.candidates.replace(candidates);
@@ -654,7 +669,7 @@ impl Component {
 		}
 
 		// Get the next candidate.
-		let Some(candidate) = checkpoint.candidates.as_mut().unwrap().pop_front() else {
+		let Some(mut candidate) = checkpoint.candidates.as_mut().unwrap().pop_front() else {
 			if state.arg.options.unsolved_dependencies {
 				let solution = Solution {
 					referent: None,
@@ -669,6 +684,9 @@ impl Component {
 				"no matching tags were found",
 			));
 		};
+
+		// Backtracking can select a tag whose target was never prefetched.
+		candidate.cache_tag_permissions(session).await?;
 
 		// Create the traversal options.
 		let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
@@ -783,38 +801,9 @@ impl Component {
 			index,
 			object: object.clone(),
 			tag,
+			pending_tag: None,
 		};
 		Some(candidate)
-	}
-
-	async fn checkin_solve_get_tag_candidates(
-		&self,
-		session: &Session,
-		state: &State<'_>,
-		pattern: &tg::specifier::Pattern,
-	) -> tg::Result<im::Vector<Candidate>> {
-		let output = self
-			.checkin_solve_list_tag_items(session, &state.prefetch, pattern)
-			.await?;
-
-		let candidates = output
-			.items
-			.into_iter()
-			.filter_map(|item| {
-				if item.kind() != tg::id::Kind::Tag {
-					return None;
-				}
-				let tag = item.specifier;
-				let target = item.target?;
-				let object = target.left()?;
-
-				let index = None;
-				let candidate = Candidate { index, object, tag };
-				Some(candidate)
-			})
-			.collect();
-
-		Ok(candidates)
 	}
 
 	async fn checkin_solve_collect_directory_entries(

@@ -235,6 +235,21 @@ impl Component {
 			return Ok(None);
 		}
 
+		// Cache the creator's permission before either return path, including the read after boot.
+		// Anonymous clients share a principal and must not receive control through this cache.
+		let permission = match &session.context.principal {
+			tg::Principal::User(_) | tg::Principal::Process(_) | tg::Principal::Sandbox(_) => {
+				tg::authorization::permission::sandbox::Permission::Parent
+			},
+			_ => tg::authorization::permission::sandbox::Permission::Node,
+		};
+		session
+			.cache_permissions(cache::Arg::new(
+				id.clone(),
+				[tg::authorization::Permission::Sandbox(permission)],
+			))
+			.await;
+
 		// Wait for the sandbox to start if requested.
 		if let Some(wakeups) = &mut wakeups {
 			self.wait_for_sandbox_boot(session, &id, 0, wakeups).await?;
@@ -253,13 +268,6 @@ impl Component {
 			};
 			return Ok(Some(output));
 		}
-
-		let permission = tg::authorization::Permission::Sandbox(
-			tg::authorization::permission::sandbox::Permission::Node,
-		);
-		session
-			.cache_permissions(cache::Arg::new(id.clone(), [permission]))
-			.await;
 
 		let location = tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),

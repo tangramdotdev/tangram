@@ -3,6 +3,7 @@ use ../../util/test.nu *
 # Checkouts preserve dependency names across a restart without transferring access.
 let root_token = random chars
 let local = server spawn --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 	vfs: false
 }

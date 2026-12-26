@@ -345,11 +345,21 @@ pub struct Verification {
 #[derive(Clone, Debug, PartialEq)]
 pub struct VerificationPermissions {
 	pub cache: PermissionCache,
+	pub max_ancestor_hints: usize,
+	pub searches: PermissionSearchSettings,
+	pub unnamed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermissionSearchSettings {
+	pub named: PermissionSearchPhases,
+	pub unnamed: PermissionSearchPhases,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermissionSearchPhases {
 	pub final_: PermissionSearches,
 	pub initial: PermissionSearches,
-	pub max_ancestor_hints: usize,
-	pub objects: bool,
-	pub processes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1283,16 +1293,91 @@ impl Default for TokenStrings {
 impl VerificationPermissions {
 	#[must_use]
 	pub fn requires_permission(&self, permission: tg::authorization::Permission) -> bool {
-		match permission {
-			tg::authorization::Permission::Object(_) => self.objects,
-			tg::authorization::Permission::Process(
-				tg::authorization::permission::process::Permission::Node
-				| tg::authorization::permission::process::Permission::Subtree,
-			) => self.processes,
-			tg::authorization::Permission::Process(_) if permission.is_read_like() => {
-				self.processes || self.objects
+		self.unnamed || !permission.is_read_like() || !Self::is_unnamed(permission.kind())
+	}
+
+	#[must_use]
+	pub fn is_unnamed(kind: tg::authorization::ResourceKind) -> bool {
+		use tg::authorization::ResourceKind;
+		matches!(
+			kind,
+			ResourceKind::Object | ResourceKind::Process | ResourceKind::Sandbox
+		)
+	}
+}
+
+impl PermissionSearchSettings {
+	#[must_use]
+	pub fn for_kind(&self, kind: tg::authorization::ResourceKind) -> &PermissionSearchPhases {
+		if VerificationPermissions::is_unnamed(kind) {
+			&self.unnamed
+		} else {
+			&self.named
+		}
+	}
+}
+
+impl Default for PermissionSearchSettings {
+	fn default() -> Self {
+		Self {
+			named: PermissionSearchPhases::named(),
+			unnamed: PermissionSearchPhases::disabled(),
+		}
+	}
+}
+
+impl PermissionSearchPhases {
+	#[must_use]
+	pub fn named() -> Self {
+		let searches = PermissionSearches {
+			ancestor: PermissionSearch {
+				max_depth: 32,
+				max_edges: 4096,
+				max_nodes: 1024,
+				page_size: 64,
 			},
-			_ => true,
+			..PermissionSearches::disabled()
+		};
+		Self {
+			initial: searches.clone(),
+			final_: searches,
+		}
+	}
+
+	#[must_use]
+	pub fn unnamed() -> Self {
+		Self {
+			initial: permission_initial_default(),
+			final_: PermissionSearches::default(),
+		}
+	}
+
+	#[must_use]
+	pub fn disabled() -> Self {
+		Self {
+			initial: PermissionSearches::disabled(),
+			final_: PermissionSearches::disabled(),
+		}
+	}
+}
+
+impl PermissionSearches {
+	#[must_use]
+	pub fn disabled() -> Self {
+		let search = PermissionSearch {
+			max_depth: 0,
+			max_edges: 0,
+			max_nodes: 0,
+			..PermissionSearch::default()
+		};
+		Self {
+			ancestor: search.clone(),
+			descendant: search,
+			subtree: PermissionSubtree {
+				max_depth: 0,
+				max_objects: 0,
+				max_processes: 0,
+			},
 		}
 	}
 }
@@ -1319,11 +1404,9 @@ impl Default for VerificationPermissions {
 	fn default() -> Self {
 		Self {
 			cache: PermissionCache::default(),
-			final_: PermissionSearches::default(),
-			initial: permission_initial_default(),
 			max_ancestor_hints: 64,
-			objects: true,
-			processes: true,
+			searches: PermissionSearchSettings::default(),
+			unnamed: true,
 		}
 	}
 }

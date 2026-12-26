@@ -6,6 +6,7 @@ let root_token = random chars
 
 # Spawn the remote. It holds no runner role, so the build can only complete by way of the runner.
 let remote = server spawn --name remote --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -17,6 +18,7 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 
 # Spawn the runner with checkpoints enabled.
 let runner = server spawn --name runner --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true,
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
@@ -26,6 +28,7 @@ let runner = server spawn --name runner --config {
 # Create user credentials and spawn the local server.
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 

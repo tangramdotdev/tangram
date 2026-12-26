@@ -613,23 +613,38 @@ pub struct VerificationPermissions {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cache: Option<PermissionCache>,
 
+	/// Limit the number of ancestor IDs in a hinted path.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub max_ancestor_hints: Option<usize>,
+
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub searches: Option<BoolOr<PermissionSearchSettings>>,
+
+	/// Require permission to read objects, processes, and sandboxes by ID. Control always requires permission.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub unnamed: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionSearchSettings {
+	/// Users, groups, organizations, tags, and secrets. Defaults to ancestor searches.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub named: Option<BoolOr<PermissionSearchPhases>>,
+
+	/// Objects, processes, and sandboxes. Searches are disabled by default.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub unnamed: Option<BoolOr<PermissionSearchPhases>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionSearchPhases {
 	#[serde(default, rename = "final", skip_serializing_if = "Option::is_none")]
 	pub final_: Option<BoolOr<PermissionSearches>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub initial: Option<BoolOr<PermissionSearches>>,
-
-	/// Limit the number of ancestor IDs in a hinted path.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub max_ancestor_hints: Option<usize>,
-
-	/// Require permission to read objects by ID.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub objects: Option<bool>,
-
-	/// Require permission to read processes by ID. Process control always requires permission.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub processes: Option<bool>,
 }
 
 #[serde_as]
@@ -663,13 +678,13 @@ pub struct PermissionCache {
 #[serde(deny_unknown_fields)]
 pub struct PermissionSearches {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub ancestor: Option<PermissionSearch>,
+	pub ancestor: Option<BoolOr<PermissionSearch>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub descendant: Option<PermissionSearch>,
+	pub descendant: Option<BoolOr<PermissionSearch>>,
 
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub subtree: Option<PermissionSubtree>,
+	pub subtree: Option<BoolOr<PermissionSubtree>>,
 }
 
 #[serde_as]

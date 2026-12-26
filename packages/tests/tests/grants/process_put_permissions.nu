@@ -17,6 +17,7 @@ def put-process [socket: string, token: string, id: string, command: string, out
 
 let root = random chars
 let local = server spawn --now '2026-01-01T00:00:00Z' --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { root: { token: $root }, users: { providers: { insecure: true } } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
@@ -43,7 +44,7 @@ let searches = {
 	descendant: { max_depth: 0, max_edges: 0, max_nodes: 0 }
 	subtree: { max_depth: 0, max_objects: 0, max_processes: 0 }
 }
-$config | upsert verification.permissions { initial: $searches, final: $searches } | to json | save --force $local.config_path
+$config | upsert verification.permissions { searches: { unnamed: { initial: $searches, final: $searches } } } | to json | save --force $local.config_path
 let local = server start $local
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let subtree_process = "pcs_00081061050r3gg28a1c60t3gf20"

@@ -9,7 +9,7 @@ let search = {
 }
 let local = server spawn --config {
 	authentication: { anonymous_ownership: true, users: { providers: { insecure: true } } },
-	verification: { permissions: { initial: $search, final: $search } },
+	verification: { permissions: { searches: { unnamed: { initial: $search, final: $search } } } },
 }
 
 let path = artifact {

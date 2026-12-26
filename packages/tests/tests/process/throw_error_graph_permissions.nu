@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Graph-backed module referents retain their permissions across static and repeated dynamic imports.
 
 let server = server spawn --config {
-	verification: { permissions: { final: false, initial: false } }
+	verification: { permissions: { searches: false } }
 }
 let path = artifact {
 	tangram.ts: '

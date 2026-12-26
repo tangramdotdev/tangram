@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A principal without a grant cannot signal another principal's private process; the process is masked as not found rather than reporting that it exists.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

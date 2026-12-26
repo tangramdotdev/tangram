@@ -11,8 +11,7 @@ for io in $transports {
 	let local = server spawn --name local --config {
 		verification: {
 			permissions: {
-				final: false
-				initial: false
+				searches: false
 			}
 		}
 		vfs: { io: $io, kind: fuse, passthrough: disabled }

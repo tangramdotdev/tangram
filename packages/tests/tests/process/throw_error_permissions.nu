@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # A thrown JavaScript error should be indexed without a permission search.
 
 let server = server spawn --config {
-	verification: { permissions: { final: false, initial: false } }
+	verification: { permissions: { searches: false } }
 }
 let path = artifact {
 	tangram.ts: '

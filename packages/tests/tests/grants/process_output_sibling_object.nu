@@ -3,6 +3,7 @@ use ../../util/test.nu *
 # A child can name a sibling's output without gaining access to it.
 
 let local = server spawn --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { users: { providers: { insecure: true } } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	scheduler: { durable: true },

@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # --public reconciles a partial existing grant: if the process already has some public read permissions but not all, --public adds the missing ones without error.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json

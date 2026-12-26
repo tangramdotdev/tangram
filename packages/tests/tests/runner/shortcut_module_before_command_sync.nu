@@ -20,7 +20,7 @@ let remote = server spawn --name remote --config {
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
 	scheduler: { durable: true },
-	verification: { permissions: { initial: $searches, final: $searches } },
+	verification: { permissions: { searches: { unnamed: { initial: $searches, final: $searches } } } },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let alice = tg --url $remote.url login --raw --name alice | from json
@@ -30,7 +30,7 @@ let runner = server spawn --name runner --config {
 	checkpoints: true,
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
-	verification: { permissions: { initial: $searches, final: $searches } },
+	verification: { permissions: { searches: { unnamed: { initial: $searches, final: $searches } } } },
 	runner: { capacity: { cpus: 2 }, id: $created.data.id, remote: default, token: $created.token.string },
 }
 

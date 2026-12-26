@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let token = random chars
 let local = server spawn --config {
 	authentication: { root: { token: $token }, users: { providers: { insecure: true } } }
-	verification: { permissions: { initial: false, final: false } }
+	verification: { permissions: { searches: false } }
 }
 let root = tg --token $token put 'tg.directory({ "dir": tg.directory({ "file": tg.file("hinted") }) })' | referent node
 let dir = tg --token $token object children $root | from json | first | referent node

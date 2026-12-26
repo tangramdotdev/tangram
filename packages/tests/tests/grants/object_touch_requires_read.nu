@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Touching an object must require read access: a principal that cannot read an object must not be able to touch it. An unreadable object should be masked as not found, otherwise touch is an existence oracle and lets any principal keep arbitrary objects alive against garbage collection.
 
-let local = server spawn --config { authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let eve = tg login --raw --name eve | from json
 

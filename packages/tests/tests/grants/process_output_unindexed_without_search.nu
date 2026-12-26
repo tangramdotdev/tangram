@@ -4,7 +4,7 @@ use ../../util/test.nu *
 let local = server spawn --config {
 	checkpoints: true,
 	runner: { process_state_ttl: 0 },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 	vfs: false,
 }
 let path = artifact {
