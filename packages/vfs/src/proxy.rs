@@ -89,6 +89,12 @@ mod tests {
 			Ok(Response::Read {
 				bytes: bytes.clone(),
 			}),
+			Ok(Response::ReadLink {
+				target: bytes.clone(),
+			}),
+			Ok(Response::GetXattr {
+				value: Some(bytes.clone()),
+			}),
 			Ok(Response::Unit),
 			Err(libc::ENOENT),
 		];
@@ -96,6 +102,8 @@ mod tests {
 		let decoded = decode(&encoded).unwrap();
 		let [
 			Ok(Response::Read { bytes: actual }),
+			Ok(Response::ReadLink { target }),
+			Ok(Response::GetXattr { value: Some(value) }),
 			Ok(Response::Unit),
 			Err(error),
 		] = decoded.as_slice()
@@ -103,6 +111,8 @@ mod tests {
 			panic!("unexpected responses");
 		};
 		assert_eq!(actual, &bytes);
+		assert_eq!(target, &bytes);
+		assert_eq!(value, &bytes);
 		assert_eq!(error.raw_os_error(), Some(libc::ENOENT));
 	}
 }

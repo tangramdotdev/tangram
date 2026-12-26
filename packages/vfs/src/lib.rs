@@ -1,4 +1,10 @@
-use {bytes::Bytes, futures::Future, std::io::Error, std::os::fd::OwnedFd};
+use {
+	bytes::Bytes,
+	deser::adapters::{BytesFallback, IntSeq},
+	futures::Future,
+	std::io::Error,
+	std::os::fd::OwnedFd,
+};
 
 #[doc(hidden)]
 pub mod cache;
@@ -87,6 +93,7 @@ pub enum Response {
 		attrs: Attrs,
 	},
 	GetXattr {
+		#[deser(as = Option<BytesFallback<IntSeq>>)]
 		value: Option<Bytes>,
 	},
 	ListXattrs {
@@ -112,6 +119,7 @@ pub enum Response {
 		immutable: bool,
 	},
 	Read {
+		#[deser(as = BytesFallback<IntSeq>)]
 		bytes: Bytes,
 	},
 	ReadDir {
@@ -121,6 +129,7 @@ pub enum Response {
 		entries: Vec<(String, u64, Attrs)>,
 	},
 	ReadLink {
+		#[deser(as = BytesFallback<IntSeq>)]
 		target: Bytes,
 	},
 	Unit,
