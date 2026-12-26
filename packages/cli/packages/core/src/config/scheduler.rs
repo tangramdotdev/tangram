@@ -85,18 +85,22 @@ pub struct SchedulerOffers {
 	pub timeout: Option<Duration>,
 }
 
+#[serde_as]
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SchedulerDefaults {
 	/// The CPU bounds for a sandbox that omits them, where an omitted maximum means no limit.
+	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub cpu: Option<tg::sandbox::Cpu>,
 
 	/// The memory bounds for a sandbox that omits them, where an omitted maximum means no limit.
+	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub memory: Option<tg::sandbox::Resource<u64>>,
 
 	/// The storage bounds for a sandbox that omits them, where an omitted maximum means no limit.
+	#[serde_as(deserialize_as = "Option<tg::sandbox::StrictResource>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub storage: Option<tg::sandbox::Resource<u64>>,
 }
@@ -134,4 +138,18 @@ pub struct SchedulerRequest {
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub timeout: Option<Duration>,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::SchedulerDefaults;
+
+	#[test]
+	fn scheduler_resource_bounds_reject_unknown_fields() {
+		for field in ["cpu", "memory", "storage"] {
+			let value = serde_json::json!({(field): {"max": 4, "other": 1}});
+			let error = serde_json::from_value::<SchedulerDefaults>(value).unwrap_err();
+			assert!(error.to_string().contains("other"));
+		}
+	}
 }

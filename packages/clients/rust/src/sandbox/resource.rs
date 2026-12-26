@@ -1,4 +1,9 @@
-use {crate::prelude::*, tangram_util::serde::is_default};
+use {
+	crate::prelude::*,
+	serde::de::{Error as _, IntoDeserializer as _},
+	serde_untagged::UntaggedEnumVisitor,
+	tangram_util::serde::is_default,
+};
 
 /// A resource reservation and an optional upper bound on consumption.
 #[derive(
@@ -23,6 +28,9 @@ pub struct Resource<T: Default + PartialEq> {
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "is_default")]
 	pub min: T,
 }
+
+/// A Serde adapter for configuration files that reject unknown resource bounds.
+pub struct StrictResource;
 
 impl<T: Copy + Default + PartialOrd> Resource<T> {
 	#[must_use]
@@ -68,70 +76,18 @@ where
 	T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
 {
 	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		struct Visitor<T>(std::marker::PhantomData<T>);
+		deserialize_resource(deserializer, false)
+	}
+}
 
-		impl<'de, T> serde::de::Visitor<'de> for Visitor<T>
-		where
-			T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
-		{
-			type Value = Resource<T>;
-
-			fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-				formatter.write_str("a resource amount or min/max bounds")
-			}
-
-			fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Self::Value, E> {
-				let max = T::deserialize(serde::de::value::U64Deserializer::<E>::new(value))?;
-				let resource = Resource::from(max);
-				resource.validate().map_err(E::custom)?;
-				Ok(resource)
-			}
-
-			fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Self::Value, E> {
-				let value = u64::try_from(value).map_err(E::custom)?;
-				self.visit_u64(value)
-			}
-
-			fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<Self::Value, E> {
-				let max = T::deserialize(serde::de::value::F64Deserializer::<E>::new(value))?;
-				let resource = Resource::from(max);
-				resource.validate().map_err(E::custom)?;
-				Ok(resource)
-			}
-
-			fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-				if let Ok(value) = value.parse::<u64>() {
-					return self.visit_u64(value);
-				}
-				let value = value.parse::<f64>().map_err(E::custom)?;
-				self.visit_f64(value)
-			}
-
-			fn visit_map<A: serde::de::MapAccess<'de>>(
-				self,
-				mut map: A,
-			) -> Result<Self::Value, A::Error> {
-				let mut max = None;
-				let mut min = None;
-				let mut seen = std::collections::BTreeSet::new();
-				while let Some(key) = map.next_key::<String>()? {
-					if !seen.insert(key.clone()) {
-						return Err(serde::de::Error::custom("a resource bound is duplicated"));
-					}
-					match key.as_str() {
-						"max" => max = map.next_value::<Option<T>>()?,
-						"min" => min = map.next_value::<Option<T>>()?,
-						_ => return Err(serde::de::Error::unknown_field(&key, &["min", "max"])),
-					}
-				}
-				let min = min.unwrap_or_default();
-				let resource = Resource { max, min };
-				resource.validate().map_err(serde::de::Error::custom)?;
-				Ok(resource)
-			}
-		}
-
-		deserializer.deserialize_any(Visitor(std::marker::PhantomData))
+impl<'de, T> serde_with::DeserializeAs<'de, Resource<T>> for StrictResource
+where
+	T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
+{
+	fn deserialize_as<D: serde::Deserializer<'de>>(
+		deserializer: D,
+	) -> Result<Resource<T>, D::Error> {
+		deserialize_resource(deserializer, true)
 	}
 }
 
@@ -163,6 +119,57 @@ impl Resource<u64> {
 		u128::from(requested.min) * u128::from(overcommit)
 			+ u128::from(requested.accounted_max().saturating_sub(requested.min))
 	}
+}
+
+fn deserialize_resource<'de, T, D>(deserializer: D, strict: bool) -> Result<Resource<T>, D::Error>
+where
+	D: serde::Deserializer<'de>,
+	T: Copy + Default + PartialOrd + serde::Deserialize<'de>,
+{
+	#[derive(serde::Deserialize)]
+	struct Bounds<T> {
+		max: Option<T>,
+		min: Option<T>,
+	}
+
+	#[derive(serde::Deserialize)]
+	#[serde(deny_unknown_fields)]
+	struct StrictBounds<T> {
+		max: Option<T>,
+		min: Option<T>,
+	}
+
+	let resource = UntaggedEnumVisitor::new()
+		.expecting("a resource amount or min/max bounds")
+		.u64(|value| T::deserialize(value.into_deserializer()).map(Resource::from))
+		.i64(|value| {
+			let value = u64::try_from(value).map_err(serde::de::Error::custom)?;
+			T::deserialize(value.into_deserializer()).map(Resource::from)
+		})
+		.f64(|value| T::deserialize(value.into_deserializer()).map(Resource::from))
+		.string(|value| {
+			let max = if let Ok(value) = value.parse::<u64>() {
+				T::deserialize(value.into_deserializer())?
+			} else {
+				let value = value.parse::<f64>().map_err(serde::de::Error::custom)?;
+				T::deserialize(value.into_deserializer())?
+			};
+			Ok(Resource::from(max))
+		})
+		.map(|map| {
+			let (max, min) = if strict {
+				let StrictBounds { max, min } = map.deserialize::<StrictBounds<T>>()?;
+				(max, min)
+			} else {
+				let Bounds { max, min } = map.deserialize::<Bounds<T>>()?;
+				(max, min)
+			};
+			let min = min.unwrap_or_default();
+			Ok(Resource { max, min })
+		})
+		.deserialize(deserializer)?;
+	resource.validate().map_err(D::Error::custom)?;
+	Ok(resource)
 }
 
 #[cfg(test)]
@@ -199,6 +206,7 @@ mod tests {
 		};
 		let config = serde_qs::Config::new().use_form_encoding(true);
 		let query = config.serialize_string(&arg).unwrap();
+		let query = format!("{query}&memory%5Bother%5D=1");
 		let decoded: crate::sandbox::create::Arg = config.deserialize_str(&query).unwrap();
 		assert_eq!(decoded.cpu, arg.cpu);
 		assert_eq!(decoded.memory, arg.memory);
@@ -206,8 +214,24 @@ mod tests {
 	}
 
 	#[test]
-	fn rejects_invalid_bounds_and_unknown_fields() {
-		for json in [r#"{"min":5,"max":4}"#, r#"{"max":4,"other":1}"#] {
+	fn scalar_query_values_preserve_precision() {
+		let config = serde_qs::Config::new().use_form_encoding(true);
+		let query = "cpu=0.25&memory=18446744073709551615";
+		let arg: crate::sandbox::create::Arg = config.deserialize_str(query).unwrap();
+		assert_eq!(arg.cpu.unwrap().max.unwrap().millis(), 250);
+		assert_eq!(arg.memory, Some(Resource::from(u64::MAX)));
+	}
+
+	#[test]
+	fn ignores_unknown_fields() {
+		let json = r#"{"other":{"nested":true},"max":4}"#;
+		let resource = serde_json::from_str::<Resource<u64>>(json).unwrap();
+		assert_eq!(resource, Resource::new(0, 4));
+	}
+
+	#[test]
+	fn rejects_invalid_and_duplicate_bounds() {
+		for json in [r#"{"min":5,"max":4}"#, r#"{"max":null,"max":4}"#] {
 			assert!(serde_json::from_str::<Resource<u64>>(json).is_err());
 		}
 	}
