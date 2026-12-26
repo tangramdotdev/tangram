@@ -104,6 +104,34 @@ fn child_handles_preserve_the_spawn_name_and_cache_hit() {
 }
 
 #[test]
+fn put_roundtrips_nested_values() {
+	let mut data = serde_json::to_value(process_data()).unwrap();
+	data["output"] = serde_json::json!({
+		"kind": "mutation",
+		"value": {
+			"kind": "set",
+			"value": [null, true, 1.5, "string", {
+				"kind": "map",
+				"value": {"bytes": {"kind": "bytes", "value": "AP8="}}
+			}]
+		}
+	});
+	let arg = serde_json::json!({"data": data});
+	let request: tg::process::put::Arg = serde_json::from_value(arg).unwrap();
+	let response: Data = serde_json::from_value(data.clone()).unwrap();
+	assert_eq!(request.data.output, response.output);
+	assert_eq!(
+		serde_json::to_value(&response.output).unwrap(),
+		data["output"]
+	);
+
+	data["output"]["value"]["value"][4]["value"]["bytes"]["extra"] = true.into();
+	serde_json::from_value::<Data>(data.clone()).unwrap();
+	let arg = serde_json::json!({"data": data});
+	assert!(serde_json::from_value::<tg::process::put::Arg>(arg).is_err());
+}
+
+#[test]
 fn put_rejects_unknown_fields_in_shared_records() {
 	let mut data = serde_json::to_value(process_data()).unwrap();
 	data["output"] = serde_json::json!([{"kind":"map","value":{"x":{"kind":"placeholder","value":{"name":"input"}}}}]);
