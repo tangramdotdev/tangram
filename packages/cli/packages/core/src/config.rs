@@ -1416,9 +1416,6 @@ pub struct Pagination {
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct Progress {
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub channel_capacity: Option<usize>,
-
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub interval: Option<Duration>,

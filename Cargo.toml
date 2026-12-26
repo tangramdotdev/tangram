@@ -234,7 +234,6 @@ unused_async_trait_impl = "allow"
 aes-gcm = "0.11"
 anstream = "1"
 astral-tokio-tar = "0.7"
-async-broadcast = "0.7"
 async-channel = "2"
 async-compression = { version = "0.4", features = ["all"] }
 async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "nkeys", "nuid"] }

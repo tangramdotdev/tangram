@@ -51,7 +51,7 @@ pub enum Argument {
 #[derive(Clone, derive_more::Debug, usage::Args)]
 pub struct Args {
 	/// The path to the config file.
-	#[usage(env = "TANGRAM_CONFIG", long, short)]
+	#[usage(long, short)]
 	pub config: Option<PathBuf>,
 
 	/// Override the `directory` key in the config.
@@ -72,7 +72,7 @@ pub struct Args {
 	pub token: Option<String>,
 
 	/// Override the tracing filter.
-	#[usage(env = "TANGRAM_TRACING", long)]
+	#[usage(long)]
 	pub tracing: Option<String>,
 
 	/// Override the HTTP listener URL in the config.
@@ -162,7 +162,12 @@ pub fn version(commit: Option<&str>) -> String {
 }
 
 impl Args {
+	/// Fill the args that were not given from the environment.
 	pub fn apply_env(&mut self) -> tg::Result<()> {
+		self.config = self
+			.config
+			.take()
+			.or_else(|| std::env::var_os("TANGRAM_CONFIG").map(PathBuf::from));
 		if self.directory.is_none() && self.url.is_none() {
 			if let Ok(url) = std::env::var("TANGRAM_URL") {
 				self.url = Some(
@@ -179,6 +184,10 @@ impl Args {
 			.directory
 			.take()
 			.or_else(|| std::env::var_os("TANGRAM_DIRECTORY").map(PathBuf::from));
+		self.tracing = self
+			.tracing
+			.take()
+			.or_else(|| std::env::var("TANGRAM_TRACING").ok());
 		Ok(())
 	}
 }

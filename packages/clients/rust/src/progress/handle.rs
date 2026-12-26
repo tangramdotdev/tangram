@@ -7,16 +7,20 @@ use {
 		time::Duration,
 	},
 	tangram_futures::stream::Ext as _,
+	tokio::sync::watch,
 	tokio_stream::wrappers::IntervalStream,
 };
 
+#[cfg(test)]
+mod tests;
+
+/// The events that every stream receives in order, which are all of the events except the indicators.
+type Events<T> = Vec<tg::Result<tg::progress::Event<T>>>;
+
 #[derive(Clone, Debug)]
 pub struct Handle<T> {
-	#[allow(dead_code)]
-	inactive_receiver: async_broadcast::InactiveReceiver<tg::Result<tg::progress::Event<T>>>,
+	events: watch::Sender<Events<T>>,
 	indicators: Arc<RwLock<IndexMap<String, Indicator>>>,
-	last: Arc<RwLock<Option<tg::Result<tg::progress::Event<T>>>>>,
-	sender: async_broadcast::Sender<tg::Result<tg::progress::Event<T>>>,
 }
 
 #[derive(Debug)]
@@ -30,26 +34,17 @@ struct Indicator {
 
 impl<T> Handle<T>
 where
-	T: Clone + Send,
+	T: Clone + Send + Sync,
 {
 	#[must_use]
-	pub fn new(capacity: usize) -> Self {
-		let (mut sender, receiver) = async_broadcast::broadcast(capacity);
-		sender.set_overflow(true);
-		let inactive_receiver = receiver.deactivate();
+	pub fn new() -> Self {
+		let events = watch::Sender::new(Vec::new());
 		let indicators = Arc::new(RwLock::new(IndexMap::new()));
-		let last = Arc::new(RwLock::new(None));
-		Self {
-			inactive_receiver,
-			indicators,
-			last,
-			sender,
-		}
+		Self { events, indicators }
 	}
 
 	pub fn diagnostic(&self, diagnostic: tg::diagnostic::Data) {
-		let event = tg::progress::Event::Diagnostic(diagnostic);
-		self.sender.try_broadcast(Ok(event)).ok();
+		self.send(Ok(tg::progress::Event::Diagnostic(diagnostic)));
 	}
 
 	pub fn spinner(&self, name: &str, title: &str) {
@@ -115,28 +110,23 @@ where
 	}
 
 	pub fn log(&self, level: Option<tg::progress::Level>, message: String) {
-		let event = tg::progress::Event::Log(tg::progress::Log { level, message });
-		self.sender.try_broadcast(Ok(event)).ok();
+		let log = tg::progress::Log { level, message };
+		self.send(Ok(tg::progress::Event::Log(log)));
 	}
 
 	pub fn output(&self, output: T) {
-		let event = tg::progress::Event::Output(output);
-		let result = Ok(event);
-		*self.last.write().unwrap() = Some(result.clone());
-		self.sender.try_broadcast(result).ok();
+		self.send(Ok(tg::progress::Event::Output(output)));
 	}
 
 	pub fn error(&self, error: tg::Error) {
-		let result = Err(error);
-		*self.last.write().unwrap() = Some(result.clone());
-		self.sender.try_broadcast(result).ok();
+		self.send(Err(error));
 	}
 
 	pub fn forward<U>(&self, event: tg::Result<tg::progress::Event<U>>) -> Option<U> {
 		let event = match event {
 			Ok(event) => event,
 			Err(error) => {
-				self.sender.try_broadcast(Err(error)).ok();
+				self.error(error);
 				return None;
 			},
 		};
@@ -161,9 +151,7 @@ where
 					.collect();
 			},
 			tg::progress::Event::Resolved(edge) => {
-				self.sender
-					.try_broadcast(Ok(tg::progress::Event::Resolved(edge)))
-					.ok();
+				self.send(Ok(tg::progress::Event::Resolved(edge)));
 			},
 			tg::progress::Event::Log(event) => {
 				self.log(event.level, event.message);
@@ -176,22 +164,32 @@ where
 		None
 	}
 
+	/// Create a stream of every event from the first one through the output or error, with the current indicators at each interval.
 	pub fn stream(
 		&self,
 		interval: Duration,
 	) -> impl Stream<Item = tg::Result<tg::progress::Event<T>>> + Send + use<T> {
-		let receiver = self.sender.new_receiver();
-		let last = self.last.read().unwrap().clone();
-		if let Some(result) = last {
-			return stream::once(future::ready(result)).left_stream();
-		}
+		// Read the events from the start, and then wait for more.
+		let state = (self.events.subscribe(), 0);
+		let events = stream::unfold(state, |(mut receiver, index)| async move {
+			let event = receiver
+				.wait_for(|events| events.len() > index)
+				.await
+				.ok()?[index]
+				.clone();
+			Some((event, (receiver, index + 1)))
+		});
+
+		// Sample the indicators.
 		let indicators = self.indicators.clone();
 		let interval = tokio::time::interval(interval);
 		let updates = IntervalStream::new(interval)
 			.skip(1)
 			.map(move |_| Ok(Self::get_indicators_event(&indicators)));
+
+		// Merge the events and the changed indicators, and end after the output or error.
 		let previous_indicators = Arc::new(RwLock::new(None));
-		stream::select(receiver, updates)
+		stream::select(events, updates)
 			.filter(move |result| {
 				future::ready(match result {
 					Ok(tg::progress::Event::Indicators(current_indicators)) => {
@@ -209,13 +207,23 @@ where
 					_ => true,
 				})
 			})
-			.take_while_inclusive(|result| {
-				future::ready(!matches!(
-					result,
-					Ok(tg::progress::Event::Output(_)) | Err(_)
-				))
-			})
-			.right_stream()
+			.take_while_inclusive(|event| future::ready(!Self::is_terminal(event)))
+	}
+
+	fn send(&self, event: tg::Result<tg::progress::Event<T>>) {
+		// Append the event unless the output or error was already sent.
+		self.events.send_if_modified(|events| {
+			if events.last().is_some_and(Self::is_terminal) {
+				return false;
+			}
+			events.push(event);
+
+			true
+		});
+	}
+
+	fn is_terminal(event: &tg::Result<tg::progress::Event<T>>) -> bool {
+		matches!(event, Ok(tg::progress::Event::Output(_)) | Err(_))
 	}
 
 	fn get_indicators_event(
@@ -247,5 +255,14 @@ where
 			})
 			.collect();
 		tg::progress::Event::Indicators(indicators)
+	}
+}
+
+impl<T> Default for Handle<T>
+where
+	T: Clone + Send + Sync,
+{
+	fn default() -> Self {
+		Self::new()
 	}
 }

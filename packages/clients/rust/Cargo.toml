@@ -30,7 +30,6 @@ deser-json = { workspace = true }
 deser-serde = { workspace = true }
 deser-toml = { workspace = true }
 deser-yaml = { workspace = true }
-async-broadcast = { workspace = true }
 async-channel = { workspace = true }
 aws-lc-rs = { workspace = true }
 blake3 = { workspace = true }

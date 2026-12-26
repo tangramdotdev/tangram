@@ -835,7 +835,6 @@ pub struct Pagination {
 
 #[derive(Clone, Debug)]
 pub struct Progress {
-	pub channel_capacity: usize,
 	pub interval: Duration,
 }
 
@@ -1926,7 +1925,6 @@ impl Default for Pagination {
 impl Default for Progress {
 	fn default() -> Self {
 		Self {
-			channel_capacity: tg::progress::DEFAULT_CHANNEL_CAPACITY,
 			interval: Duration::from_millis(100),
 		}
 	}

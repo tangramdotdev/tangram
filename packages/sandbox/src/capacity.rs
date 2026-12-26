@@ -33,6 +33,13 @@ pub fn detect(path: &Path) -> tg::Result<(u64, u64)> {
 				.trim()
 				.parse::<u64>()
 				.map_err(|error| tg::error!(!error, "invalid ancestor resource usage"))?;
+
+			// Count the page cache as available, as `MemAvailable` does, because the kernel reclaims it before it enforces the limit.
+			let statistics =
+				std::fs::read_to_string(ancestor.join("memory.stat")).map_err(|error| {
+					tg::error!(!error, "failed to read the ancestor memory statistics")
+				})?;
+			let used = used.saturating_sub(page_cache(&statistics)?);
 			*available = (*available).min(limit.saturating_sub(used));
 		}
 	}
@@ -43,6 +50,23 @@ pub fn detect(path: &Path) -> tg::Result<(u64, u64)> {
 		.checked_mul(statistics.f_frsize)
 		.ok_or_else(|| tg::error!("the disk capacity overflowed"))?;
 	Ok((memory, storage))
+}
+
+/// Get the bytes of the page cache on the file lists of `memory.stat`, which exclude shared memory.
+fn page_cache(statistics: &str) -> tg::Result<u64> {
+	let mut total = 0u64;
+	for name in ["active_file", "inactive_file"] {
+		let value = statistics
+			.lines()
+			.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+			.ok_or_else(|| tg::error!(%name, "the memory statistic is missing"))?
+			.trim()
+			.parse::<u64>()
+			.map_err(|error| tg::error!(!error, %name, "invalid memory statistic"))?;
+		total = total.saturating_add(value);
+	}
+
+	Ok(total)
 }
 
 fn field(contents: &str, name: &str) -> tg::Result<u64> {
@@ -57,4 +81,15 @@ fn field(contents: &str, name: &str) -> tg::Result<u64> {
 	value
 		.checked_mul(1024)
 		.ok_or_else(|| tg::error!("the memory capacity overflowed"))
+}
+
+#[cfg(test)]
+mod tests {
+	// The page cache is the sum of the active and inactive file lists.
+	#[test]
+	fn page_cache() {
+		let statistics = "anon 1\nfile 90\nshmem 20\ninactive_file 30\nactive_file 40\n";
+		assert_eq!(super::page_cache(statistics).unwrap(), 70);
+		assert!(super::page_cache("anon 1\n").is_err());
+	}
 }

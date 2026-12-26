@@ -252,7 +252,7 @@ merge! {
 		window,
 	}
 	super::Pagination { default_limit, max_limit }
-	super::Progress { channel_capacity, interval }
+	super::Progress { interval }
 	super::Read { default_size }
 	super::Reconnect { backoff, jitter, max_delay, max_retries }
 	super::Retry { backoff, jitter, max_delay, max_retries }

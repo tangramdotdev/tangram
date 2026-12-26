@@ -90,7 +90,7 @@ impl Component {
 		let mut permissions = tg::authorization::permission::object::Set::NODE;
 		permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(permissions);
-		// Pass along the sync while the process objects are still arriving.
+		// Pass along the sync until the process's permissions and the storage of its objects are proven.
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
 		let principal = tg::Principal::Process(id.clone());
 		let args = objects.iter().map(|object| {
@@ -107,8 +107,9 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))?;
 		for (object, output) in std::iter::zip(objects, outputs) {
-			let arg = if session.context.principal != principal && !output.storage.contains(storage)
-			{
+			let proven =
+				output.permissions.contains(permissions) && output.storage.contains(storage);
+			let arg = if session.context.principal != principal && !proven {
 				cache::Arg::from_verification(object.clone(), &output)
 			} else {
 				cache::Arg::new(object.clone(), output.permissions.iter())

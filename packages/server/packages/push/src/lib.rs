@@ -256,8 +256,7 @@ impl Component {
 		};
 
 		// Create the progress handle and add the indicators.
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 		for name in [
 			"groups",
 			"objects",

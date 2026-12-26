@@ -88,15 +88,12 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 		.as_ref()
 		.and_then(|config| config.progress)
 		.unwrap_or_default();
-	let channel_capacity = progress_config
-		.channel_capacity
-		.unwrap_or(tg::progress::DEFAULT_CHANNEL_CAPACITY);
 	let interval = progress_config
 		.interval
 		.unwrap_or_else(|| tg::progress::Config::default().interval);
 
 	// Create the progress handle.
-	let progress = tg::progress::Handle::<()>::new(channel_capacity);
+	let progress = tg::progress::Handle::<()>::new();
 
 	// Spawn the blocking task to clean the directory.
 	let progress_ = progress.clone();

@@ -63,8 +63,7 @@ impl Component {
 			return Err(tg::error!("expected the path to be set"));
 		}
 
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 		let task = Task::spawn({
 			let component = self.clone();
 			let session = session.clone();
