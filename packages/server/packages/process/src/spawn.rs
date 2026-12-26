@@ -209,8 +209,7 @@ impl Component {
 		BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::process::spawn::Output>>>>,
 	> {
 		// Create the progress.
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 
 		// Spawn the task.
 		let task = Task::spawn({

@@ -125,8 +125,7 @@ impl Component {
 		session: &Session,
 		arg: tg::index::Arg,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>> {
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 		let task = Task::spawn({
 			let progress = progress.clone();
 			let component = self.clone();

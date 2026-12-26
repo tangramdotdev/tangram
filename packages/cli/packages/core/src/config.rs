@@ -1478,9 +1478,6 @@ pub struct Pagination {
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Progress {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub channel_capacity: Option<usize>,
-
 	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub interval: Option<Duration>,

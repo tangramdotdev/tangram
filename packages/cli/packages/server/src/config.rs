@@ -1355,9 +1355,6 @@ fn resolve_pagination(source: Pagination) -> server::Pagination {
 
 pub(crate) fn resolve_progress(source: Progress) -> server::Progress {
 	let mut target = server::Progress::default();
-	if let Some(value) = source.channel_capacity {
-		target.channel_capacity = value;
-	}
 	if let Some(value) = source.interval {
 		target.interval = value;
 	}

@@ -29,8 +29,7 @@ impl Component {
 			return Err(tg::error!("cannot clean in multi-server mode"));
 		}
 
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 
 		let task = Task::spawn({
 			let component = self.clone();

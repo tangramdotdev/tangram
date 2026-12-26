@@ -291,7 +291,6 @@ impl Config {
 				"process sync channel capacity",
 				self.process.sync_channel_capacity,
 			),
-			("progress channel capacity", self.progress.channel_capacity),
 			("node index batch size", self.node.index_batch_size),
 			(
 				"runner control channel capacity",

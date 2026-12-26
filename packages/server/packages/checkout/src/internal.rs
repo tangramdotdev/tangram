@@ -85,8 +85,7 @@ impl Component {
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}
 
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 		let task = Task::spawn({
 			let component = self.clone();
 			let session = session.clone();
@@ -680,8 +679,7 @@ impl Component {
 			let task = component.tasks.get_or_spawn_with_context(
 				item.id.clone(),
 				|| {
-					let capacity = session.server.config.progress.channel_capacity;
-					let progress = tg::progress::Handle::new(capacity);
+					let progress = tg::progress::Handle::new();
 					progress.start(
 						"artifacts".to_owned(),
 						"artifacts".to_owned(),
@@ -766,8 +764,7 @@ impl Component {
 			let task = component.graph_tasks.get_or_spawn_with_context(
 				graph_id.clone(),
 				|| {
-					let capacity = session.server.config.progress.channel_capacity;
-					let progress = tg::progress::Handle::new(capacity);
+					let progress = tg::progress::Handle::new();
 					progress.start(
 						"artifacts".to_owned(),
 						"artifacts".to_owned(),

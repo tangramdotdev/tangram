@@ -132,8 +132,7 @@ impl Component {
 			.try_checkin_store_path(session, &filesystem, &arg.path, arg.options.public)
 			.await?
 		{
-			let capacity = session.server.config.progress.channel_capacity;
-			let progress = tg::progress::Handle::new(capacity);
+			let progress = tg::progress::Handle::new();
 			progress.output(output);
 			return Ok(progress
 				.stream(session.server.config.progress.interval)
@@ -165,10 +164,9 @@ impl Component {
 			root: root.clone(),
 			updates: arg.updates.clone(),
 		};
-		let capacity = session.server.config.progress.channel_capacity;
 		let root_task = self.tasks.get_or_spawn_with_context(
 			key,
-			|| tg::progress::Handle::new(capacity),
+			tg::progress::Handle::new,
 			|progress, _stop| {
 				let component = self.clone();
 				let session = session.clone();
@@ -218,8 +216,7 @@ impl Component {
 		let root_progress = root_task.context().clone();
 
 		// Create the progress.
-		let capacity = session.server.config.progress.channel_capacity;
-		let progress = tg::progress::Handle::new(capacity);
+		let progress = tg::progress::Handle::new();
 
 		// Spawn the task.
 		let now = session.server.clock.unix_timestamp();
