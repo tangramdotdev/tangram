@@ -1,4 +1,4 @@
-use {crate::prelude::*, deser_value::value};
+use {crate::prelude::*, deser_value::value, tangram_http::request::Ext as _};
 
 #[test]
 fn unknown_fields_in_requests_and_responses() {
@@ -10,13 +10,13 @@ fn unknown_fields_in_requests_and_responses() {
 #[test]
 fn nested_query_fields() {
 	let query = "checkin%5Bdeterministic%5D=true";
-	let arg = tangram_http::request::query::<tg::get::Arg>(query).unwrap();
+	let arg = tangram_uri::query::from_str_strict::<tg::get::Arg>(query).unwrap();
 	assert!(arg.resolve.checkin.deterministic);
 	for query in ["typo=true", "checkin%5Btypo%5D=true"] {
-		assert!(tangram_http::request::query::<tg::get::Arg>(query).is_err());
+		assert!(tangram_uri::query::from_str_strict::<tg::get::Arg>(query).is_err());
 	}
 	let query = "memory%5Bmax%5D=4&memory%5Btypo%5D=1";
-	assert!(tangram_http::request::query::<tg::sandbox::create::Arg>(query).is_err());
+	assert!(tangram_uri::query::from_str_strict::<tg::sandbox::create::Arg>(query).is_err());
 }
 
 #[test]
@@ -25,10 +25,17 @@ fn indexed_sync_roots() {
 	let id = tg::file::Id::new(b"file");
 	for key in ["roots[0][node]", "roots%5B0%5D%5Bnode%5D"] {
 		let query = format!("nonce={nonce}&{key}={id}");
-		let arg = tangram_http::request::query::<tg::sync::Arg>(&query).unwrap();
+		let arg = tangram_uri::query::from_str_strict::<tg::sync::Arg>(&query).unwrap();
 		assert_eq!(arg.roots[0].node.to_string(), id.to_string());
-		let invalid = format!("{query}&roots[0][typo]=1");
-		assert!(tangram_http::request::query::<tg::sync::Arg>(&invalid).is_err());
+		let nested = format!("{query}&roots[0][typo]=1");
+		assert!(tangram_uri::query::from_str_strict::<tg::sync::Arg>(&nested).is_err());
+		let invalid = format!("{query}&typo=1");
+		let arg = tangram_uri::query::from_str::<tg::sync::Arg>(&invalid).unwrap();
+		assert_eq!(arg.roots[0].node.to_string(), id.to_string());
+		let request = http::Request::get(format!("/sync?{invalid}"))
+			.body(tangram_http::body::Boxed::empty())
+			.unwrap();
+		assert!(request.query_params::<tg::sync::Arg>().unwrap().is_err());
 	}
 }
 
@@ -83,7 +90,8 @@ async fn sse_unknown_fields_follow_the_receiver() {
 
 #[test]
 fn flattened_fields() {
-	let arg = tangram_http::request::query::<tg::get::Arg>("cached=true&metadata=true").unwrap();
+	let arg =
+		tangram_uri::query::from_str_strict::<tg::get::Arg>("cached=true&metadata=true").unwrap();
 	assert!(arg.resolve.cached && arg.metadata);
 	let json = deser_json::to_string(&arg).unwrap();
 	let value: deser_value::Value = deser_json::from_str(&json).unwrap();
@@ -113,9 +121,9 @@ fn nested_spawn_fields() {
 		assert!(decode::<tg::process::spawn::Arg>(&invalid).is_err());
 	}
 	let query = "command%5Bexecutable%5D%5Bpath%5D=echo";
-	tangram_http::request::query::<tg::process::spawn::Arg>(query).unwrap();
+	tangram_uri::query::from_str_strict::<tg::process::spawn::Arg>(query).unwrap();
 	let query = format!("{query}&command%5Bexecutable%5D%5Bfuture%5D=1");
-	assert!(tangram_http::request::query::<tg::process::spawn::Arg>(&query).is_err());
+	assert!(tangram_uri::query::from_str_strict::<tg::process::spawn::Arg>(&query).is_err());
 }
 
 #[test]

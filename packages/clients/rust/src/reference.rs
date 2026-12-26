@@ -184,7 +184,7 @@ impl Reference {
 			.map_err(|error| tg::error!(!error, "failed to parse the reference node"))?;
 		let options = uri
 			.query_raw()
-			.map(deser_urlencoded::from_str::<Options>)
+			.map(tangram_uri::query::from_str::<Options>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the query params"))?
 			.unwrap_or_default();
@@ -379,9 +379,9 @@ mod tests {
 	#[test]
 	fn get_and_resolve_preserve_reference_options() {
 		let query = "follow=true&get=src&name=main&path=lib&source=source&tag=foo";
-		let options = tangram_http::request::query::<tg::reference::Options>(query).unwrap();
-		let get = tangram_http::request::query::<tg::get::Arg>(query).unwrap();
-		let resolve = tangram_http::request::query::<tg::resolve::Arg>(query).unwrap();
+		let options = tangram_uri::query::from_str_strict::<tg::reference::Options>(query).unwrap();
+		let get = tangram_uri::query::from_str_strict::<tg::get::Arg>(query).unwrap();
+		let resolve = tangram_uri::query::from_str_strict::<tg::resolve::Arg>(query).unwrap();
 		assert_eq!(get.resolve.options, options);
 		assert_eq!(resolve.options, options);
 		let expected = deser_json::to_string(&options).unwrap();

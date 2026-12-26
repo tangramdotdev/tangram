@@ -199,7 +199,7 @@ mod tests {
 	fn read_range() {
 		let blob = tg::blob::Id::new(b"blob");
 		let query = format!("blob={blob}&length=12&position=start.3&size=4");
-		let arg = tangram_http::request::query::<tg::read::Arg>(&query).unwrap();
+		let arg = tangram_uri::query::from_str_strict::<tg::read::Arg>(&query).unwrap();
 		assert_eq!(arg.options.position, Some(SeekFrom::Start(3)));
 		let expected = deser_value::value!({
 			"blob": { "node": blob.to_string() },

@@ -29,7 +29,6 @@ deser = { workspace = true }
 deser-json = { workspace = true }
 deser-serde = { workspace = true }
 deser-toml = { workspace = true }
-deser-urlencoded = { workspace = true }
 deser-yaml = { workspace = true }
 async-broadcast = { workspace = true }
 async-channel = { workspace = true }

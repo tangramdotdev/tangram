@@ -165,12 +165,13 @@ mod tests {
 		};
 		let query = tangram_uri::query::to_string(&arg).unwrap();
 		assert!(
-			tangram_http::request::query::<crate::sandbox::create::Arg>(&format!(
+			tangram_uri::query::from_str_strict::<crate::sandbox::create::Arg>(&format!(
 				"{query}&memory[other]=1"
 			))
 			.is_err()
 		);
-		let decoded: crate::sandbox::create::Arg = tangram_http::request::query(&query).unwrap();
+		let decoded: crate::sandbox::create::Arg =
+			tangram_uri::query::from_str_strict(&query).unwrap();
 		assert_eq!(decoded.cpu, arg.cpu);
 		assert_eq!(decoded.memory, arg.memory);
 		assert_eq!(decoded.storage, arg.storage);
@@ -179,7 +180,7 @@ mod tests {
 	#[test]
 	fn scalar_query_values_preserve_precision() {
 		let query = "cpu=0.25&memory=18446744073709551615";
-		let arg: crate::sandbox::create::Arg = tangram_http::request::query(query).unwrap();
+		let arg: crate::sandbox::create::Arg = tangram_uri::query::from_str_strict(query).unwrap();
 		assert_eq!(arg.cpu.unwrap().max.unwrap().millis(), 250);
 		assert_eq!(arg.memory, Some(Resource::from(u64::MAX)));
 	}

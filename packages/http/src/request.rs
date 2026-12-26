@@ -9,8 +9,6 @@ use {
 
 pub mod builder;
 
-struct IndexedQuery;
-
 #[must_use]
 pub fn json() -> &'static deser_json::DeserializerConfig {
 	static CONFIG: std::sync::LazyLock<deser_json::DeserializerConfig> =
@@ -20,15 +18,6 @@ pub fn json() -> &'static deser_json::DeserializerConfig {
 				.build()
 		});
 	&CONFIG
-}
-
-pub fn query<T: deser::de::DeserializeOwned>(query: &str) -> Result<T, deser::Error> {
-	deser_urlencoded::Deserializer::from_str(query).deserialize_with(|driver| {
-		driver.set_context(deser::Context::with(deser::de::UnknownFields::Error));
-		if query.contains('[') || query.contains("%5B") || query.contains("%5b") {
-			driver.push_layer(IndexedQuery);
-		}
-	})
 }
 
 pub trait Ext: Sized {
@@ -174,7 +163,7 @@ where
 	{
 		self.uri()
 			.query()
-			.map(|query| self::query(query).map_err(Into::into))
+			.map(|query| tangram_uri::query::from_str_strict(query).map_err(Into::into))
 	}
 
 	fn parse_header<T, E>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
@@ -278,21 +267,5 @@ where
 
 	fn boxed_body(self) -> http::Request<body::Boxed> {
 		self.map(body::Boxed::new)
-	}
-}
-
-// Indexed arrays already contain a sequence. Treating its key as repeated would add another level around untagged elements.
-impl deser::de::Layer for IndexedQuery {
-	fn event<'de>(
-		&mut self,
-		event: deser::de::LayerEvent<'_, 'de>,
-		next: &mut deser::de::Next<'_, 'de>,
-	) -> Result<(), deser::Error> {
-		let deser::Event::MapStart(shape) = event.event() else {
-			return next.emit(event);
-		};
-		let mut shape = *shape;
-		shape.set_multimap(false);
-		next.emit(deser::de::LayerEvent::new(deser::Event::MapStart(shape)))
 	}
 }

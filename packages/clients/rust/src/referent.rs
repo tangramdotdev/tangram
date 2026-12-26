@@ -238,7 +238,7 @@ where
 			.map_err(|_| tg::error!("failed to parse the node"))?;
 		let options = uri
 			.query_raw()
-			.map(deser_urlencoded::from_str::<Options>)
+			.map(tangram_uri::query::from_str::<Options>)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the query params"))?
 			.unwrap_or_default();

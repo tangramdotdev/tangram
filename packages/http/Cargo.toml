@@ -20,7 +20,6 @@ workspace = true
 [dependencies]
 deser = { workspace = true }
 deser-json = { workspace = true }
-deser-urlencoded = { workspace = true }
 opentelemetry = { workspace = true }
 bytes = { workspace = true }
 derive_more = { workspace = true }

@@ -135,9 +135,9 @@ impl Module {
 		let query = uri
 			.query_raw()
 			.ok_or_else(|| tg::error!("expected the query to be set"))?;
-		let options = deser_urlencoded::from_str(query)
+		let options = tangram_uri::query::from_str(query)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the referent options"))?;
-		let Query { kind } = deser_urlencoded::from_str(query)
+		let Query { kind } = tangram_uri::query::from_str(query)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the module options"))?;
 		Ok(Self {
 			kind,
