@@ -18,6 +18,6 @@ snapshot $stderr '
 	-> the syscall failed
 	   name = encoding_json_decode
 	-> failed to decode the string as json
-	-> key must be a string at line 1 column 3
+	-> Syntax: expected map key at line 1 column 3
 
 '

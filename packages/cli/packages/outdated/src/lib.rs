@@ -24,7 +24,7 @@ pub struct Args {
 
 tangram_cli_core::columns!(compatible, current, latest, referrer);
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, deser::Serialize)]
 struct Entry {
 	compatible: Option<tg::Specifier>,
 	current: tg::Specifier,
@@ -123,7 +123,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		)
 	});
 
-	cli.print_table(output.as_slice(), args.print, |items| Ok(render(items)))
+	cli.print_table(&output, args.print, |items| Ok(render(items)))
 		.await?;
 
 	Ok(())

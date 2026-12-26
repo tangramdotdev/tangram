@@ -17,6 +17,10 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
+deser-json = { workspace = true }
+deser-serde = { workspace = true }
+serde_json = { workspace = true }
 bytes = { workspace = true }
 data-encoding = { workspace = true }
 data-encoding-macro = { workspace = true }
@@ -27,9 +31,6 @@ im = { workspace = true }
 libc = { workspace = true }
 num = { workspace = true }
 rustix = { workspace = true }
-serde = { workspace = true }
-serde-untagged = { workspace = true }
-serde_with = { workspace = true }
 tangram_either = { workspace = true }
 tangram_futures = { workspace = true }
 tokio = { workspace = true }

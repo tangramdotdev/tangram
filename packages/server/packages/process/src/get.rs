@@ -1024,8 +1024,8 @@ impl Component {
 		{
 			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::JSON)) => {
 				let content_type = mime::APPLICATION_JSON;
-				let body = serde_json::to_vec(&output).unwrap();
-				(Some(content_type), BoxBody::with_bytes(body))
+				let body = BoxBody::with_json(&output).unwrap();
+				(Some(content_type), body)
 			},
 			Some((type_, subtype)) => {
 				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
@@ -1039,13 +1039,13 @@ impl Component {
 		if let Some(metadata) = &output.metadata {
 			response = response.header(
 				tg::process::get::METADATA_HEADER,
-				serde_json::to_string(metadata).unwrap(),
+				deser_json::to_string(metadata).unwrap(),
 			);
 		}
 		if let Some(availability) = &output.availability {
 			response = response.header(
 				tg::process::get::AVAILABILITY_HEADER,
-				serde_json::to_string(availability).unwrap(),
+				deser_json::to_string(availability).unwrap(),
 			);
 		}
 		let response = response.body(body).unwrap();

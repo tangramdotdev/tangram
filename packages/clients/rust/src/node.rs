@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 #[derive(
@@ -11,12 +11,14 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(deserialize_as = deser::adapters::FromInto<Input<T>>)]
 pub struct Arg<T = tg::Id> {
 	/// The path from the root, excluding the target.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
 	pub ancestors: Vec<tg::Id>,
 
@@ -25,18 +27,18 @@ pub struct Arg<T = tg::Id> {
 }
 
 // IDs and selectors are scalars or tagged variants, so they are distinct from the argument record.
-#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
-#[serde(untagged)]
+#[derive(deser::Deserialize, tangram_serialize::Deserialize)]
+#[deser(untagged)]
 #[tangram_serialize(untagged)]
 enum Input<T> {
 	Bare(T),
 	WithAncestors(Fields<T>),
 }
 
-#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize, tangram_serialize::Deserialize)]
+#[deser(deny_unknown_fields)]
 struct Fields<T> {
-	#[serde(default)]
+	#[deser(default)]
 	#[tangram_serialize(default, id = 1)]
 	ancestors: Vec<tg::Id>,
 
@@ -44,13 +46,12 @@ struct Fields<T> {
 	node: T,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Ancestors {
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub create: bool,
 
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	pub pull: AncestorsPull,
 }
 
@@ -66,14 +67,14 @@ pub struct Ancestors {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum AncestorsPull {
 	#[tangram_serialize(id = 0)]
 	Always,
@@ -116,23 +117,6 @@ impl<T> From<tg::Referent<T>> for Arg<T> {
 	}
 }
 
-impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arg<T> {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		let input = <Input<T> as serde::Deserialize>::deserialize(deserializer)?;
-		Ok(input.into())
-	}
-}
-
-impl<'de, T, A: serde_with::DeserializeAs<'de, T>> serde_with::DeserializeAs<'de, Arg<T>>
-	for Arg<A>
-{
-	fn deserialize_as<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Arg<T>, D::Error> {
-		use serde_with::de::DeserializeAsWrap;
-		let arg = <Arg<DeserializeAsWrap<T, A>> as serde::Deserialize>::deserialize(deserializer)?;
-		Ok(arg.map(DeserializeAsWrap::into_inner))
-	}
-}
-
 impl<'de, T: tangram_serialize::Deserialize<'de>> tangram_serialize::Deserialize<'de> for Arg<T> {
 	fn deserialize(
 		deserializer: &mut tangram_serialize::Deserializer<'de>,
@@ -159,8 +143,11 @@ mod tests {
 	fn node_arg_accepts_bare_and_hinted_ids() {
 		let id = tg::Id::from(tg::blob::Id::new(b"blob"));
 		let bare = tg::node::Arg::with_node(id.clone());
-		let json = serde_json::to_value(&id).unwrap();
-		assert_eq!(serde_json::from_value::<tg::node::Arg>(json).unwrap(), bare);
+		let json = deser_value::to_value(&id).unwrap();
+		assert_eq!(
+			deser_value::from_value::<tg::node::Arg>(&json).unwrap(),
+			bare
+		);
 		let bytes = tangram_serialize::to_vec(&id).unwrap();
 		assert_eq!(
 			tangram_serialize::from_slice::<tg::node::Arg>(&bytes).unwrap(),
@@ -169,8 +156,11 @@ mod tests {
 
 		let ancestor = tg::file::Id::new(b"parent").into();
 		let arg = tg::node::Arg::new(id, vec![ancestor]);
-		let json = serde_json::to_value(&arg).unwrap();
-		assert_eq!(serde_json::from_value::<tg::node::Arg>(json).unwrap(), arg);
+		let json = deser_value::to_value(&arg).unwrap();
+		assert_eq!(
+			deser_value::from_value::<tg::node::Arg>(&json).unwrap(),
+			arg
+		);
 		let bytes = tangram_serialize::to_vec(&arg).unwrap();
 		assert_eq!(
 			tangram_serialize::from_slice::<tg::node::Arg>(&bytes).unwrap(),

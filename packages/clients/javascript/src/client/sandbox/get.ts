@@ -39,7 +39,7 @@ export async function tryGetSandbox(
 		response.close();
 		return null;
 	} else if (response.status < 200 || response.status >= 300) {
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	}
 	let output = await response.json<
 		Omit<tg.Sandbox.Get.Output, "location"> & {

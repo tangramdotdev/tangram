@@ -49,8 +49,8 @@ const VMM_SNAPSHOT_OUTPUT_DIR: &str = "/snapshot";
 
 const VMM_GUEST_CID: u32 = 3;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub struct Arg {
 	pub cloud_hypervisor_path: Option<PathBuf>,
 	pub create_snapshot: Option<PathBuf>,
@@ -69,13 +69,18 @@ pub struct Arg {
 	pub memory: Option<u64>,
 	pub mounts: Vec<tg::sandbox::Mount>,
 	pub network: Option<NetworkKind>,
+	#[deser(as = deser_serde::Serde)]
 	pub network_interface_timeout: Duration,
+	#[deser(as = deser_serde::Serde)]
 	pub network_startup_timeout: Duration,
 	pub path: PathBuf,
 	pub ports: Vec<tg::sandbox::Port>,
+	#[deser(as = deser_serde::Serde)]
 	pub ready_timeout: Duration,
 	pub rootfs_path: PathBuf,
+	#[deser(as = deser_serde::Serde)]
 	pub serial_connect_interval: Duration,
+	#[deser(as = deser_serde::Serde)]
 	pub serial_connect_timeout: Duration,
 	pub snapshot: Option<PathBuf>,
 	pub snapshot_cpu: u64,
@@ -84,7 +89,7 @@ pub struct Arg {
 	pub tangram_path: PathBuf,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub enum NetworkKind {
 	Passt,
 	Tap,
@@ -363,7 +368,7 @@ pub fn run(command: &crate::run::Command, arg: &Arg) -> tg::Result<u8> {
 			network_interface_timeout: arg.network_interface_timeout,
 			uid: user.uid,
 		};
-		let init_config_bytes = serde_json::to_vec(&init_config)
+		let init_config_bytes = tangram_util::json::to_vec(&init_config)
 			.map_err(|error| tg::error!(!error, "failed to serialize the init config"))?;
 		std::fs::write(
 			host_share_init_config_path_from_root(&arg.path),

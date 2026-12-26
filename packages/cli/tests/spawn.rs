@@ -16,7 +16,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	// Create a cloud instance whose servers share the NATS messenger.
 	let tangram = env!("CARGO_BIN_EXE_tangram");
 	let root_token = "root";
-	let config = serde_json::json!({
+	let config = deser_value::value!({
 		"checkpoints": true,
 		"authentication": {
 			"root": { "token": root_token },
@@ -25,7 +25,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		"process": { "status_wakeup_interval": 1 },
 	});
 	let arg = instance::Arg {
-		config: config.as_object().unwrap().clone(),
+		config: config.as_map().unwrap().clone(),
 		..Default::default()
 	};
 	let Some(instance) = Instance::cloud(arg).await? else {
@@ -34,14 +34,14 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 
 	// Start the scheduler server on the messenger directly.
 	let mut config = instance.config(None)?;
-	config.merge(serde_json::json!({ "roles": ["api", "indexer", "scheduler"] }));
+	config.merge(deser_value::value!({ "roles": ["api", "indexer", "scheduler"] }));
 	let remote = Server::start_with_instance(tangram, &instance, config).await?;
 
 	// Start the API server with its messenger connection routed through a proxy that the test can sever.
 	let proxy = Proxy::start("127.0.0.1:4222").await?;
 	let mut config = instance.config(None)?;
-	config.merge(serde_json::json!({
-		"messenger": { "kind": "nats", "url": proxy.url },
+	config.merge(deser_value::value!({
+		"messenger": { "kind": "nats", "url": &proxy.url },
 		"roles": ["api", "indexer"],
 	}));
 	let api = Server::start_with_instance(tangram, &instance, config).await?;
@@ -51,8 +51,8 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 	let runner_token = created.token.string.clone();
 	let remote_url = remote.client()?.url().to_string();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
-		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
+	config.merge(deser_value::value!({
+		"remotes": { "entries": { "default": { "token": &runner_token, "trusted": true, "url": &remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));
@@ -79,21 +79,21 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		.watch_checkpoint(
 			Some(root_token),
 			"process.spawn.connection.wait",
-			serde_json::json!({}),
+			deser_value::value!({}),
 		)
 		.await?;
 	let submitted = remote
 		.watch_checkpoint(
 			Some(root_token),
 			"process.control.index.submitted",
-			serde_json::json!({}),
+			deser_value::value!({}),
 		)
 		.await?;
 	let header = remote
 		.watch_checkpoint(
 			Some(root_token),
 			"process.control.header",
-			serde_json::json!({}),
+			deser_value::value!({}),
 		)
 		.await?;
 
@@ -161,7 +161,7 @@ async fn lost_messenger_connection() -> tg::Result<()> {
 		"the spawn should succeed when the messenger connection drops: {}",
 		String::from_utf8_lossy(&output.stderr),
 	);
-	let output = serde_json::from_slice::<tg::process::spawn::Output>(&output.stdout)
+	let output = deser_json::from_slice::<tg::process::spawn::Output>(&output.stdout)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the spawn output"))?;
 	let process = output
 		.process
@@ -253,7 +253,7 @@ impl Drop for Proxy {
 
 /// Put a command that runs a shell script that exits successfully, and return its ID.
 async fn command(server: &Server, token: Option<&str>) -> tg::Result<tg::command::Id> {
-	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
+	let contents = deser_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
 		.tg(token, ["put", &format!("tg.blob({contents})")])
 		.await?;

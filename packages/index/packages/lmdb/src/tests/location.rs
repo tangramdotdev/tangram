@@ -50,13 +50,13 @@ async fn process_location_survives_partial_and_finished_updates() {
 
 		process.location = None;
 		process.data = Some(
-			serde_json::from_value(serde_json::json!({
-				"command": command,
+			deser_value::from_value(&deser_value::value!({
+				"command": command.to_string(),
 				"created_at": 1,
 				"finished_at": 2,
 				"host": "builtin",
-				"id": process.id,
-				"sandbox": tg::sandbox::Id::new(),
+				"id": process.id.to_string(),
+				"sandbox": tg::sandbox::Id::new().to_string(),
 				"status": "finished",
 			}))
 			.unwrap(),
@@ -108,8 +108,8 @@ async fn sandbox_location_survives_partial_and_destroyed_updates() {
 
 		sandbox.location = None;
 		sandbox.data = Some(
-			serde_json::from_value(serde_json::json!({
-				"data": { "id": id, "status": "destroyed", "time_to_live": null },
+			deser_value::from_value(&deser_value::value!({
+				"data": { "id": id.to_string(), "status": "destroyed", "time_to_live": null },
 			}))
 			.unwrap(),
 		);

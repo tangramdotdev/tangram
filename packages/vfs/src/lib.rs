@@ -1,4 +1,10 @@
-use {bytes::Bytes, futures::Future, std::io::Error, std::os::fd::OwnedFd};
+use {
+	bytes::Bytes,
+	deser::adapters::{BytesFallback, IntSeq},
+	futures::Future,
+	std::io::Error,
+	std::os::fd::OwnedFd,
+};
 
 #[doc(hidden)]
 pub mod cache;
@@ -22,7 +28,7 @@ pub fn readdir_inode(node: u64) -> u64 {
 pub type Result<T> = std::io::Result<T>;
 
 /// A VFS operation. Each entry returned by `ReadDirPlus` owns a lookup reference that the caller must release with `Forget`.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub enum Request {
 	Close {
 		handle: u64,
@@ -81,12 +87,13 @@ pub enum Request {
 	},
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, deser::Deserialize, deser::Serialize)]
 pub enum Response {
 	GetAttr {
 		attrs: Attrs,
 	},
 	GetXattr {
+		#[deser(as = Option<BytesFallback<IntSeq>>)]
 		value: Option<Bytes>,
 	},
 	ListXattrs {
@@ -101,7 +108,7 @@ pub enum Response {
 		id: u64,
 	},
 	Open {
-		#[serde(skip)]
+		#[deser(skip)]
 		backing_fd: Option<OwnedFd>,
 
 		handle: u64,
@@ -112,6 +119,7 @@ pub enum Response {
 		immutable: bool,
 	},
 	Read {
+		#[deser(as = BytesFallback<IntSeq>)]
 		bytes: Bytes,
 	},
 	ReadDir {
@@ -121,19 +129,20 @@ pub enum Response {
 		entries: Vec<(String, u64, Attrs)>,
 	},
 	ReadLink {
+		#[deser(as = BytesFallback<IntSeq>)]
 		target: Bytes,
 	},
 	Unit,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 pub enum EntryKind {
 	File,
 	Directory,
 	Symlink,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Attrs {
 	pub atime: Timestamp,
 	pub cacheable: bool,
@@ -144,14 +153,14 @@ pub struct Attrs {
 	pub uid: u32,
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 pub enum AttrsInner {
 	File { executable: bool, size: u64 },
 	Directory,
 	Symlink { size: u64 },
 }
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Timestamp {
 	pub secs: u64,
 	pub nanos: u32,

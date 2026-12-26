@@ -1,7 +1,4 @@
-use {
-	serde_with::serde_as, std::time::Duration, tangram_util::serde::SeekFromNumberOrString,
-	usage_rs as usage,
-};
+use {std::time::Duration, usage_rs as usage};
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {
@@ -38,13 +35,6 @@ pub struct Timeout {
 	pub no_timeout: bool,
 }
 
-#[serde_as]
-#[derive(serde::Deserialize)]
-struct PositionArg {
-	#[serde_as(as = "SeekFromNumberOrString")]
-	position: std::io::SeekFrom,
-}
-
 impl Timeout {
 	#[must_use]
 	pub fn get(&self) -> Option<Duration> {
@@ -56,9 +46,7 @@ impl Timeout {
 	}
 }
 
-fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, String> {
-	let value = serde_json::json!({ "position": value });
-	let position = serde_json::from_value::<PositionArg>(value)
-		.map_err(|error| format!("failed to parse the position: {error}"))?;
-	Ok(position.position)
+pub fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, String> {
+	tangram_util::io::parse_seek_from(value)
+		.map_err(|error| format!("failed to parse the position: {error}"))
 }

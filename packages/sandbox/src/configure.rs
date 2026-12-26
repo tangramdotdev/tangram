@@ -16,8 +16,8 @@ use {
 	},
 };
 
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub(crate) struct Arg {
 	pub(crate) fds: [i32; 6],
 
@@ -25,10 +25,10 @@ pub(crate) struct Arg {
 
 	pub(crate) hostname: Option<String>,
 
-	#[serde(default)]
+	#[deser(default)]
 	pub(crate) mount_fds: Vec<Option<i32>>,
 
-	#[serde(default)]
+	#[deser(default)]
 	pub(crate) mount_mapping: Option<crate::MountMapping>,
 
 	pub(crate) mounts: Vec<tg::sandbox::Mount>,
@@ -42,8 +42,8 @@ pub(crate) struct Arg {
 	pub(crate) uid: u32,
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub(crate) struct Network {
 	pub(crate) gateway: Ipv4Addr,
 	pub(crate) guest: Ipv4Addr,
@@ -56,7 +56,7 @@ pub fn run() -> tg::Result<ExitCode> {
 	std::io::stdin()
 		.read_to_end(&mut contents)
 		.map_err(|error| tg::error!(!error, "failed to read the sandbox configuration"))?;
-	let mut arg: Arg = serde_json::from_slice(&contents)
+	let mut arg: Arg = deser_json::from_slice(&contents)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox configuration"))?;
 	for fd in arg.fds {
 		crate::linux::validate_descriptor(fd)?;
@@ -178,7 +178,7 @@ pub fn hold(network: i32, user: i32) -> tg::Result<ExitCode> {
 }
 
 pub(crate) async fn command(path: &Path, arg: &Arg, deadline: Instant) -> tg::Result<()> {
-	let contents = serde_json::to_vec(arg)
+	let contents = tangram_util::json::to_vec(arg)
 		.map_err(|error| tg::error!(!error, "failed to serialize the sandbox configuration"))?;
 	let mut command = tokio::process::Command::new(path);
 	command

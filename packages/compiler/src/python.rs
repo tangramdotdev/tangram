@@ -293,7 +293,7 @@ impl crate::backend::Backend for Backend {
 		// The completion's data holds the resolved entry.
 		let entry = arg
 			.data
-			.map(serde_json::from_value)
+			.map(tangram_util::json::from_value)
 			.transpose()
 			.map_err(|error| tg::error!(!error, "invalid python completion data"));
 		let output = entry.map(|entry| crate::completion::ResolveOutput { entry });

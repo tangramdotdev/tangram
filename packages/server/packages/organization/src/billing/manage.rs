@@ -5,9 +5,7 @@ use {
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_http::{
-		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
-	},
+	tangram_http::{body::Boxed as BoxBody, request::Ext as _, response::Ext as _},
 	tangram_server_core::Session,
 };
 
@@ -363,13 +361,13 @@ impl Component {
 		let output = self
 			.manage_organization_billing(session, &organization, arg)
 			.await?;
-		let body = serde_json::to_vec(&output).unwrap();
+		let body = BoxBody::with_json(&output).unwrap();
 		let response = http::Response::builder()
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
 			)
-			.bytes(body)
+			.body(body)
 			.unwrap()
 			.boxed_body();
 

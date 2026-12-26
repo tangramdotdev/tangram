@@ -1462,9 +1462,7 @@ export namespace Process {
 				debug: data.debug ?? null,
 				error:
 					data.error !== undefined && data.error !== null
-						? typeof data.error === "string"
-							? tg.Error.withId(data.error)
-							: tg.Error.fromData(data.error)
+						? tg.Error.fromData(data.error)
 						: null,
 				exit: data.exit ?? null,
 				finishedAt: data.finished_at ?? null,

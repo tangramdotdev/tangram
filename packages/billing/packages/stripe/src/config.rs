@@ -1,9 +1,4 @@
-use {
-	serde_with::{DurationSecondsWithFrac, serde_as},
-	std::time::Duration,
-	tangram_client::prelude::*,
-	tangram_uri::Uri,
-};
+use {std::time::Duration, tangram_client::prelude::*, tangram_uri::Uri};
 
 #[derive(Clone, derive_more::Debug)]
 pub struct Config {
@@ -18,23 +13,22 @@ pub struct Config {
 	pub webhook_tolerance: Duration,
 }
 
-#[serde_as]
-#[derive(Clone, Default, derive_more::Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub struct Options {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[debug(skip)]
 	pub secret_key: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub url: Option<Uri>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[debug(skip)]
 	pub webhook_secret: Option<String>,
 
-	#[serde_as(as = "Option<DurationSecondsWithFrac>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub webhook_tolerance: Option<Duration>,
 }
 

@@ -316,11 +316,10 @@ impl Component {
 			.as_ref()
 			.map(|content_type| (content_type.type_(), content_type.subtype()))
 		{
-			Some((mime::APPLICATION, mime::JSON)) => {
-				serde_json::from_slice(&bytes).map_err(|error| {
+			Some((mime::APPLICATION, mime::JSON)) => tangram_util::json::from_slice_strict(&bytes)
+				.map_err(|error| {
 					tg::error!(argument, !error, "failed to deserialize the request")
-				})?
-			},
+				})?,
 			None | Some((mime::STAR, mime::STAR) | (mime::APPLICATION, mime::OCTET_STREAM)) => {
 				tg::object::batch::Arg::deserialize(bytes).map_err(|error| {
 					tg::error!(argument, !error, "failed to deserialize the request")

@@ -113,7 +113,7 @@ fn the_first_end_to_arrive_is_final() {
 	holder.sequence = 2;
 	let mut other = arg(&id, &sandbox, tg::process::Status::Finished);
 	other.data.as_mut().unwrap().exit = Some(1);
-	let ends = [&holder, &other].map(|end| serde_json::to_value(end.data.as_ref()).unwrap());
+	let ends = [&holder, &other].map(|end| deser_value::to_value(&end.data.as_ref()).unwrap());
 	let args = [started, holder.clone(), other.clone()];
 	for order in crate::tests::permutations(args.len()) {
 		let mut state = State::default();
@@ -121,7 +121,7 @@ fn the_first_end_to_arrive_is_final() {
 			apply(&mut state, index, &args[index], None);
 		}
 		let first = order.iter().copied().find(|index| *index != 0).unwrap();
-		let data = serde_json::to_value(state.data.as_ref()).unwrap();
+		let data = deser_value::to_value(&state.data.as_ref()).unwrap();
 		assert_eq!(
 			data,
 			ends[first - 1],
@@ -540,7 +540,7 @@ fn outcome(
 	state: &State,
 ) -> (
 	Option<Vec<u8>>,
-	Option<serde_json::Value>,
+	Option<deser_value::Value>,
 	Vec<String>,
 	Vec<usize>,
 	Vec<i64>,
@@ -552,7 +552,7 @@ fn outcome(
 	let data = state
 		.data
 		.as_ref()
-		.map(|data| serde_json::to_value(data).unwrap());
+		.map(|data| deser_value::to_value(&data).unwrap());
 	let permissions = state.permissions.iter().cloned().collect();
 	let rejected = state.rejected.iter().copied().collect();
 	let unfinished = state.unfinished.iter().copied().collect();

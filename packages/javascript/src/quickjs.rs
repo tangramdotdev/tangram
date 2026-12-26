@@ -16,7 +16,7 @@ use {
 		task::Poll,
 	},
 	tangram_client::prelude::*,
-	tangram_quickjs::{Deserialize as _, Serde},
+	tangram_quickjs::{Deser, Deserialize as _},
 };
 
 mod error;
@@ -217,7 +217,7 @@ impl Runtime {
 				let arg = qjs::Object::new(ctx.clone())
 					.catch(&ctx)
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
-				arg.set("args", Serde(&state.arg.args))
+				arg.set("args", Deser(&state.arg.args))
 					.catch(&ctx)
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
 				arg.set(
@@ -230,13 +230,13 @@ impl Runtime {
 				)
 				.catch(&ctx)
 				.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
-				arg.set("env", Serde(&state.arg.env))
+				arg.set("env", Deser(&state.arg.env))
 					.catch(&ctx)
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
 				arg.set("export", state.arg.export.as_deref())
 					.catch(&ctx)
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
-				arg.set("module", Serde(&state.arg.module))
+				arg.set("module", Deser(&state.arg.module))
 					.catch(&ctx)
 					.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
 
@@ -304,7 +304,7 @@ impl Runtime {
 				.map_err(|error| self::error::from_catch(&state, &ctx, error))?;
 
 			// Deserialize the resolved value while preserving conversion errors.
-			let value = Serde::<tg::value::Data>::deserialize(&ctx, value)?;
+			let value = Deser::<tg::value::Data>::deserialize(&ctx, value)?;
 			Ok(value)
 		});
 		let future = async {
@@ -358,7 +358,7 @@ impl Runtime {
 			return Err(rejection.error.clone());
 		}
 
-		let Serde(data) = result?;
+		let Deser(data) = result?;
 		tg::Value::try_from(data)
 	}
 

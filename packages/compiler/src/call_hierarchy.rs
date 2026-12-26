@@ -50,8 +50,8 @@ pub struct Item {
 	pub data: Option<ItemData>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "camelCase")]
 pub struct ItemData {
 	pub module: tg::module::Data,
 	pub position: tg::Position,
@@ -260,7 +260,7 @@ impl Compiler {
 		item: lsp::CallHierarchyItem,
 	) -> tg::Result<(tg::module::Data, tg::Position)> {
 		if let Some(data) = item.data
-			&& let Ok(data) = serde_json::from_value::<ItemData>(data)
+			&& let Ok(data) = tangram_util::json::from_value::<ItemData>(data)
 		{
 			return Ok((data.module, data.position));
 		}
@@ -304,7 +304,7 @@ impl Compiler {
 
 		// Create the item.
 		let kind = symbol_kind_for_script_element_kind(&kind);
-		let data = data.map(|data| serde_json::to_value(data).unwrap());
+		let data = data.map(|data| tangram_util::json::to_value(&data).unwrap());
 		let item = lsp::CallHierarchyItem {
 			name,
 			kind,

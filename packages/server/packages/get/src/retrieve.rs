@@ -16,13 +16,9 @@ impl Component {
 		arg: tg::get::Arg,
 	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<Option<tg::get::Output>>>>>
 	{
-		let resolve = tg::resolve::Arg {
-			cached: arg.cached,
-			checkin: arg.checkin.clone(),
-			time_to_live: arg.time_to_live,
-			..tg::resolve::Arg::with_reference_options(reference.options().clone())
-		};
-		let stream = self.try_resolve(session, reference, resolve).await?;
+		let stream = self
+			.try_resolve(session, reference, arg.resolve.clone())
+			.await?;
 		let session = session.clone();
 		let location = reference.options().location.clone();
 		let stream = stream
@@ -63,10 +59,8 @@ impl Component {
 		} = node;
 		let tg::get::Arg {
 			availability,
-			cached,
 			metadata,
-			time_to_live,
-			..
+			resolve,
 		} = arg;
 		if (availability || metadata)
 			&& !matches!(&edge, tg::referent::Node::Id(id) if id.kind().is_object() || id.kind() == tg::id::Kind::Process)
@@ -82,6 +76,8 @@ impl Component {
 			},
 			tg::referent::Node::Id(id) => id,
 		};
+		let cached = resolve.cached;
+		let time_to_live = resolve.time_to_live;
 		let output = match id.kind() {
 			tg::id::Kind::Grant => {
 				let grant = id.try_into()?;

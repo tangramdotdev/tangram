@@ -341,7 +341,7 @@ impl Cell {
 		self
 	}
 
-	pub fn structured(value: &impl serde::Serialize, pretty: bool) -> tg::Result<Self> {
+	pub fn structured(value: &impl deser::Serialize, pretty: bool) -> tg::Result<Self> {
 		let text = super::json(value, pretty)?;
 		Ok(Self::text(text))
 	}

@@ -27,7 +27,7 @@ const ROOTVIEW_MERGED: &str = "/mnt/root/merged";
 #[derive(Clone, Debug, Default)]
 pub struct Arg;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Config {
 	pub command: crate::run::Command,
 
@@ -35,17 +35,18 @@ pub struct Config {
 
 	pub hostname: Option<String>,
 
-	#[serde(default)]
+	#[deser(default)]
 	pub mounts: Vec<MountConfig>,
 
 	pub network: Option<NetworkConfig>,
 
+	#[deser(as = deser_serde::Serde)]
 	pub network_interface_timeout: Duration,
 
 	pub uid: u32,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct MountConfig {
 	pub directory: bool,
 	pub readonly: bool,
@@ -53,7 +54,7 @@ pub struct MountConfig {
 	pub target: PathBuf,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct NetworkConfig {
 	pub dns_servers: Vec<Ipv4Addr>,
 	pub gateway_ip: Ipv4Addr,
@@ -125,7 +126,7 @@ pub fn run(_: &Arg) -> tg::Result<ExitCode> {
 		.map_err(|error| tg::error!(!error, "failed to read the init config"))?;
 	tracing::trace!("read {} bytes from {HOST_INIT_CONFIG_PATH}", bytes.len());
 
-	let config: Config = serde_json::from_slice(&bytes)
+	let config: Config = deser_json::from_slice(&bytes)
 		.map_err(|error| tg::error!(!error, "failed to parse the init config"))?;
 	tracing::trace!("parsed config: uid={} gid={}", config.uid, config.gid);
 

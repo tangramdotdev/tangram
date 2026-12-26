@@ -1,31 +1,26 @@
-use {
-	super::super::Stream, crate::prelude::*, serde_with::serde_as,
-	tangram_util::serde::CommaSeparatedString,
-};
+use {super::super::Stream, crate::prelude::*};
 
-#[serde_as]
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
 	/// The ID of the `Open` request whose read this write carries.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	#[serde_as(as = "CommaSeparatedString")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
+	#[deser(as = deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Vec::is_empty")]
 	pub streams: Vec<Stream>,
 }

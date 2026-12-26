@@ -37,7 +37,7 @@ impl Database {
 					kind: kind.clone(),
 					kind_modifiers: None,
 				};
-				let data = serde_json::to_value(details).map_err(|error| {
+				let data = tangram_util::json::to_value(&details).map_err(|error| {
 					tg::error!(!error, "failed to serialize the python completion")
 				})?;
 				let entry = crate::completion::Entry {

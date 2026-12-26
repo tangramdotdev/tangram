@@ -6,8 +6,8 @@ use {
 pub mod remote;
 
 /// The cursor of the list and match endpoints, which continues after the key of the last item.
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(tag = "version")]
+#[derive(deser::Deserialize, deser::Serialize)]
+#[deser(tag = "version")]
 pub enum Cursor {
 	V0 { after: Vec<u8> },
 }

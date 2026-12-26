@@ -1,27 +1,26 @@
 use {
-	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
-	std::collections::BTreeSet,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	crate::prelude::*, futures::Stream, std::collections::BTreeSet,
+	tangram_http::request::builder::Ext as _,
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.index";
+
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	/// Also wait for the capture queue to be empty, and for the index updates that the captures produce.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	pub capture: bool,
 
 	/// Also wait for the writes in the database to reach this region's index, which reads the database index queue from the primary.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	pub database: bool,
 
 	/// The update queues to wait for after the writes. Omit to wait for every queue or pass an empty set to wait only for writes.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub updates: Option<BTreeSet<Update>>,
 
 	/// Also do everything that `capture` does, and aggregate usage for every hour before the server's current hour.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	pub usage: bool,
 }
 
@@ -35,9 +34,10 @@ pub struct Arg {
 	PartialOrd,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Update {
@@ -67,7 +67,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -80,39 +80,9 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

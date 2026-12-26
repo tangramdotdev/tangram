@@ -10,7 +10,7 @@ use {
 };
 
 /// A spawn into an existing sandbox, which this scheduler holds from its write of the process's queued record until the sandbox's runner accepts the process, and which this scheduler's saved queue keeps, so that a restarted scheduler offers it again.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub(super) struct Spawn {
 	/// The spawn, which carries the boot that it is for.
 	pub(super) arg: tg::sandbox::control::SpawnProcessServerRequestArg,
@@ -205,7 +205,7 @@ impl Scheduler {
 		// Create the entry, which stores the spawn without the process's token, which a restarted scheduler creates again.
 		let mut stored = spawn.clone();
 		stored.arg.process.token = None;
-		let request = serde_json::to_vec(&stored)
+		let request = tangram_util::json::to_vec(&stored)
 			.map_err(|error| tg::error!(!error, "failed to serialize the spawn"))?;
 		let entry = tangram_index::scheduler::process::put::Arg {
 			process: id,
@@ -343,7 +343,7 @@ async fn get_spawns(server: &Server, scheduler: &tg::scheduler::Id) -> tg::Resul
 		.map_err(|error| tg::error!(!error, "failed to get the scheduler's processes"))?;
 	let mut spawns = Vec::with_capacity(entries.len());
 	for entry in entries {
-		let mut spawn = serde_json::from_slice::<Spawn>(&entry.request).map_err(
+		let mut spawn = deser_json::from_slice::<Spawn>(&entry.request).map_err(
 			|error| tg::error!(!error, process = %entry.id, "failed to deserialize the spawn"),
 		)?;
 		let token = server

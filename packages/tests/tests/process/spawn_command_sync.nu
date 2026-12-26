@@ -89,7 +89,7 @@ for location in [remote 'local(east)'] {
 		} | to json --raw
 		let spawn = job spawn {
 			let job_id = job id
-			let output = http post --raw --max-time 30sec --unix-socket $socket --headers { 'Content-Type': 'application/json', Authorization: $'Bearer ($root_token)' } 'http://localhost/processes/spawn' $arg
+			let output = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream', 'Content-Type': 'application/json', Authorization: $'Bearer ($root_token)' } 'http://localhost/processes/spawn' $arg
 			$output | job send --tag $job_id 0
 		}
 		success (tg --url $remote.url --token $root_token checkpoint wait --timeout 30s sync.get.store.object $store_watch | complete) "the push should reach the held command object"

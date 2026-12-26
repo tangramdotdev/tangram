@@ -3,18 +3,14 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "crate::module::import::ImportArg")]
 	pub import: tg::module::Import,
 
-	#[serde_as(deserialize_as = "Option<crate::module::data::ModuleArg>")]
 	pub referrer: Option<tg::module::Data>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub module: tg::module::Data,
 }
@@ -42,13 +38,7 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let output = response
 			.json()

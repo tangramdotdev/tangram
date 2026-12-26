@@ -8,8 +8,8 @@ use {crate::prelude::*, jiff::civil, std::str::FromStr as _};
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -21,7 +21,7 @@ pub enum Account {
 	User(tg::user::Id),
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Aggregate {
 	/// Object-hours.
 	pub object_count: u64,
@@ -47,23 +47,22 @@ pub struct Aggregate {
 	pub sandbox_storage_reservation: u128,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub day: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub hour: Option<String>,
 
 	/// Select a server and optional region. An unspecified region includes all of the server's regions.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub month: Option<String>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub week: Option<String>,
 }
 
@@ -76,10 +75,10 @@ pub enum Period {
 }
 
 #[derive(
-	Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+	Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize,
 )]
 #[repr(u8)]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum PeriodKind {
 	Hour = 0,
 	Day = 1,
@@ -87,18 +86,20 @@ pub enum PeriodKind {
 	Month = 3,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Range {
 	/// The exclusive end of the period.
+	#[deser(as = deser_serde::Serde)]
 	pub end: jiff::Timestamp,
 
 	pub kind: PeriodKind,
 
 	/// The inclusive start of the period.
+	#[deser(as = deser_serde::Serde)]
 	pub start: jiff::Timestamp,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub account: tg::Id,
 

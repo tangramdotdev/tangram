@@ -25,7 +25,7 @@ impl Component {
 	) -> tg::Result<tg::Checksum> {
 		let mut writer = tg::checksum::Writer::new(algorithm);
 		let mut reader = blob
-			.read_with_instance(session)
+			.read_with_instance(session, tg::read::Options::default())
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read the blob"))?;
 		tokio::io::copy(&mut reader, &mut writer)
@@ -105,7 +105,7 @@ impl Component {
 					.await
 					.map_err(|error| tg::error!(!error, "failed to get file length"))?;
 				let mut reader = file
-					.read_with_instance(session)
+					.read_with_instance(session, tg::read::Options::default())
 					.await
 					.map_err(|error| tg::error!(!error, "failed to read the file"))?;
 				writer

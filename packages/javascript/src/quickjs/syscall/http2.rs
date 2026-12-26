@@ -2,16 +2,16 @@ use {
 	super::{Arg, Result},
 	crate::quickjs::{StateHandle, types::Uint8Array},
 	rquickjs as qjs,
-	tangram_quickjs::Serde,
+	tangram_quickjs::Deser,
 };
 
 pub async fn connect(
 	ctx: qjs::Ctx<'_>,
 	authority: String,
-	options: Serde<crate::http2::ConnectOptions>,
+	options: Deser<crate::http2::ConnectOptions>,
 ) -> Result<usize> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(options) = options;
+	let Deser(options) = options;
 	Result(state.http2.connect(authority, options).await)
 }
 
@@ -38,26 +38,26 @@ pub async fn session_destroy(
 pub async fn session_read(
 	ctx: qjs::Ctx<'_>,
 	session: usize,
-) -> Result<Option<Serde<crate::http2::SessionEvent>>> {
+) -> Result<Option<Deser<crate::http2::SessionEvent>>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
 	Result(
 		state
 			.http2
 			.session_read(session)
 			.await
-			.map(|event| event.map(Serde)),
+			.map(|event| event.map(Deser)),
 	)
 }
 
 pub async fn session_request(
 	ctx: qjs::Ctx<'_>,
 	session: usize,
-	headers: Serde<Vec<(String, String)>>,
-	options: Serde<crate::http2::RequestOptions>,
+	headers: Deser<Vec<(String, String)>>,
+	options: Deser<crate::http2::RequestOptions>,
 ) -> Result<usize> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(headers) = headers;
-	let Serde(options) = options;
+	let Deser(headers) = headers;
+	let Deser(options) = options;
 	Result(state.http2.session_request(session, headers, options).await)
 }
 
@@ -79,14 +79,14 @@ pub async fn stream_end(
 pub async fn stream_read(
 	ctx: qjs::Ctx<'_>,
 	stream: usize,
-) -> Result<Option<Serde<crate::http2::StreamEvent>>> {
+) -> Result<Option<Deser<crate::http2::StreamEvent>>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
 	Result(
 		state
 			.http2
 			.stream_read(stream)
 			.await
-			.map(|event| event.map(Serde)),
+			.map(|event| event.map(Deser)),
 	)
 }
 

@@ -25,7 +25,7 @@ mod tests;
 #[derive(Clone)]
 pub(crate) struct ClientMessage(pub(crate) tg::runner::control::ClientMessage);
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
 pub(crate) struct ServerMessage {
 	connection: u64,
 	message: tg::runner::control::ServerMessage,
@@ -956,9 +956,9 @@ impl Component {
 			})?;
 		let tangram_content_type = tg::runner::control::TANGRAM_CONTENT_TYPE;
 		let output_encoding =
-			tangram_client::frame::Encoding::from_accept(accept.as_ref(), tangram_content_type)
+			tangram_http::frame::Encoding::from_accept(accept.as_ref(), tangram_content_type)
 				.map_err(|error| tg::error!(argument, !error, "invalid accept type"))?;
-		let input_encoding = tangram_client::frame::Encoding::from_content_type(
+		let input_encoding = tangram_http::frame::Encoding::from_content_type(
 			content_type
 				.as_ref()
 				.ok_or_else(|| tg::error!(argument, "missing the content type"))?,
@@ -1081,13 +1081,13 @@ impl tangram_messenger::Payload for ClientMessage {
 		Self: Sized,
 	{
 		let message =
-			serde_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
+			deser_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
 		Ok(Self(message))
 	}
 
 	fn serialize(&self) -> Result<bytes::Bytes, tangram_messenger::Error> {
 		let message =
-			serde_json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
+			tangram_util::json::to_vec(&self.0).map_err(tangram_messenger::Error::serialization)?;
 		Ok(message.into())
 	}
 }
@@ -1098,12 +1098,13 @@ impl tangram_messenger::Payload for ServerMessage {
 		Self: Sized,
 	{
 		let message =
-			serde_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
+			deser_json::from_slice(&bytes).map_err(tangram_messenger::Error::deserialization)?;
 		Ok(message)
 	}
 
 	fn serialize(&self) -> Result<bytes::Bytes, tangram_messenger::Error> {
-		let message = serde_json::to_vec(self).map_err(tangram_messenger::Error::serialization)?;
+		let message =
+			tangram_util::json::to_vec(self).map_err(tangram_messenger::Error::serialization)?;
 		Ok(message.into())
 	}
 }

@@ -26,7 +26,7 @@ let path = artifact { tangram.ts: 'export default () => "done";' }
 let removed = checkpoint watch runner.process.state.removed --url $runner.url
 let reader = job spawn {
 	let job_id = job id
-	http get --raw --max-time 30sec --unix-socket $runner_socket $'http://localhost/sandboxes/($sandbox)/processes?size=1&length=2'
+	http get --raw --headers { Accept: 'text/event-stream' } --max-time 30sec --unix-socket $runner_socket $'http://localhost/sandboxes/($sandbox)/processes?size=1&length=2'
 	| lines
 	| where { ($in starts-with 'data: ') or $in == 'event: end' }
 	| each { $in | job send --tag $job_id 0 }
@@ -52,11 +52,11 @@ checkpoint unwatch $removed
 assert equal ($processes | sort) ([$first $second] | sort) 'the individual runner process state should retire'
 tg --url $local_owner.url index
 for socket in [$runner_socket $local_owner_socket $local_client_socket] {
-	let listing = http get --raw --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?timeout=0&size=1'
+	let listing = http get --raw --headers { Accept: 'text/event-stream' } --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?timeout=0&size=1'
 	let chunks = $listing | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json }
 	assert equal ($chunks | get data | flatten) [$first $second]
 	assert equal ($chunks | get position) [0 1]
-	let tail = http get --raw --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?timeout=0&position=end.-1&length=1'
+	let tail = http get --raw --headers { Accept: 'text/event-stream' } --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?timeout=0&position=end.-1&length=1'
 	let chunk = $tail | lines | where { $in starts-with 'data: ' } | first | str substring 6.. | from json
 	assert equal $chunk { data: [$second], position: 1 }
 }
@@ -64,13 +64,13 @@ tg --url $local_owner.url sandbox destroy $sandbox
 timeout 10s tg --url $local_owner.url sandbox wait $sandbox | ignore
 tg --url $local_owner.url index
 for socket in [$runner_socket $local_owner_socket $local_client_socket] {
-	let listing = http get --raw --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?size=1'
+	let listing = http get --raw --headers { Accept: 'text/event-stream' } --max-time 10sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes?size=1'
 	let chunks = $listing | lines | where { $in starts-with 'data: ' } | each { str substring 6.. | from json }
 	assert equal ($chunks | get data | flatten) [$first $second]
 	assert equal ($chunks | get position) [0 1]
 }
 let runner = server restart $runner
-let listing = http get --raw --max-time 10sec --unix-socket $local_owner_socket $'http://localhost/sandboxes/($sandbox)/processes'
+let listing = http get --raw --headers { Accept: 'text/event-stream' } --max-time 10sec --unix-socket $local_owner_socket $'http://localhost/sandboxes/($sandbox)/processes'
 assert ($listing | str contains $first)
 assert ($listing | str contains $second)
 assert ($listing | str contains 'event: end')

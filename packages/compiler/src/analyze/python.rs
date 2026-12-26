@@ -260,8 +260,8 @@ mod tests {
 		};
 		let analysis = crate::Compiler::analyze(&module, "pass").unwrap();
 		for import in analysis.imports {
-			let encoded = serde_json::to_string(&import.reference).unwrap();
-			let decoded: tg::Reference = serde_json::from_str(&encoded).unwrap();
+			let encoded = deser_json::to_string(&import.reference).unwrap();
+			let decoded: tg::Reference = deser_json::from_str(&encoded).unwrap();
 			assert_eq!(decoded, import.reference);
 		}
 	}

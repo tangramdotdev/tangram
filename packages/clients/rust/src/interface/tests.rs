@@ -183,8 +183,8 @@ fn literals_keep_their_json_type() {
 		("1.5", Literal::Number(1.5)),
 		(r#""loud""#, Literal::String("loud".to_owned())),
 	] {
-		assert_eq!(serde_json::from_str::<Literal>(json).unwrap(), literal);
-		assert_eq!(serde_json::to_string(&literal).unwrap(), json);
+		assert_eq!(deser_json::from_str::<Literal>(json).unwrap(), literal);
+		assert_eq!(deser_json::to_string(&literal).unwrap(), json);
 	}
 }
 

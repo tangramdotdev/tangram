@@ -10,7 +10,7 @@ use {
 async fn shortcut_start_requires_proof() -> tg::Result<()> {
 	// Start a server with users.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "users": { "providers": { "insecure": true } } },
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
@@ -168,7 +168,7 @@ async fn finished_parent_child() -> tg::Result<()> {
 	// Start a server with users and a root token.
 	let root_token = "root".to_owned();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": {
 			"root": { "token": root_token },
 			"users": { "providers": { "insecure": true } },
@@ -242,7 +242,7 @@ async fn shortcut_start_requires_parent_creator() -> tg::Result<()> {
 	// Start a server with users and a root token.
 	let root_token = "root".to_owned();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": {
 			"root": { "token": root_token },
 			"users": { "providers": { "insecure": true } },

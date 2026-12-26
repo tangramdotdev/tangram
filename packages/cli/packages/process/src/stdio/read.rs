@@ -1,7 +1,6 @@
 use {
-	futures::TryStreamExt as _, serde_with::serde_as, std::time::Duration, tangram_cli_core::Cli,
-	tangram_client::prelude::*, tangram_util::serde::SeekFromNumberOrString,
-	tokio::io::AsyncWriteExt as _, usage_rs as usage,
+	futures::TryStreamExt as _, std::time::Duration, tangram_cli_core::Cli,
+	tangram_client::prelude::*, tokio::io::AsyncWriteExt as _, usage_rs as usage,
 };
 
 /// Read a process's stdio.
@@ -13,7 +12,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
-	#[usage(long, value_parser = parse_seek_from)]
+	#[usage(long, value_parser = tangram_cli_core::print::stream::parse_seek_from)]
 	pub position: Option<std::io::SeekFrom>,
 
 	pub reference: tg::Reference,
@@ -40,13 +39,6 @@ pub struct Timeout {
 
 	#[usage(long = "no-timeout", overrides = "--timeout")]
 	pub no_timeout: bool,
-}
-
-#[serde_as]
-#[derive(serde::Deserialize)]
-struct PositionArg {
-	#[serde_as(as = "SeekFromNumberOrString")]
-	position: std::io::SeekFrom,
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
@@ -122,11 +114,4 @@ impl Timeout {
 			self.timeout.or(Some(Duration::ZERO))
 		}
 	}
-}
-
-fn parse_seek_from(value: &str) -> Result<std::io::SeekFrom, String> {
-	let value = serde_json::json!({ "position": value });
-	let position = serde_json::from_value::<PositionArg>(value)
-		.map_err(|error| format!("failed to parse the position: {error}"))?;
-	Ok(position.position)
 }

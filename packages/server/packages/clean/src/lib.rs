@@ -219,32 +219,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the clean task"))?;
 
-		let (content_type, body) = match accept
-			.as_ref()
-			.map(|accept| (accept.type_(), accept.subtype()))
-		{
-			None | Some((mime::STAR, mime::STAR) | (mime::TEXT, mime::EVENT_STREAM)) => {
-				let content_type = mime::TEXT_EVENT_STREAM;
-				let stream = stream.map(|result| match result {
-					Ok(event) => event.try_into(),
-					Err(error) => error.try_into(),
-				});
-				(Some(content_type), BoxBody::with_sse_stream(stream))
-			},
-
-			Some((type_, subtype)) => {
-				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));
-			},
-		};
-
-		// Create the response.
-		let mut response = http::Response::builder();
-		if let Some(content_type) = content_type {
-			response = response.header(http::header::CONTENT_TYPE, content_type.to_string());
-		}
-		let response = response.body(body).unwrap();
-
-		Ok(response)
+		session.stream_response(accept.as_ref(), tg::clean::TANGRAM_CONTENT_TYPE, stream)
 	}
 
 	pub(crate) async fn request(

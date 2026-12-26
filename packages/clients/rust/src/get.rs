@@ -1,122 +1,79 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
-	std::path::PathBuf,
+	futures::Stream,
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
-#[serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Arg {
-	/// The path from the root to the starting object, excluding that object.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub ancestors: Vec<tg::Id>,
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.get";
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
+pub struct Arg {
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub availability: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
-	pub cached: bool,
-
-	#[serde_as(deserialize_as = "crate::checkin::OptionsArg")]
-	#[serde(default, skip_serializing_if = "is_default")]
-	pub checkin: tg::checkin::Options,
-
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
-	pub follow: bool,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub get: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub id: Option<tg::object::Id>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub location: Option<tg::location::Arg>,
-
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub name: Option<String>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub path: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub source: Option<PathBuf>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub store: Option<tg::artifact::Id>,
-
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub tag: Option<tg::Specifier>,
-
-	#[serde(alias = "ttl", default, skip_serializing_if = "is_default")]
-	pub time_to_live: tg::remote::cache::TimeToLive,
+	#[deser(flatten)]
+	pub resolve: tg::resolve::Arg,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[deser(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Output {
+	#[tangram_serialize(id = 0)]
 	Grant(tg::grant::get::Output),
+
+	#[tangram_serialize(id = 1)]
 	Group(tg::group::get::Output),
+
+	#[tangram_serialize(id = 2)]
 	Object(tg::object::get::Output),
+
+	#[tangram_serialize(id = 3)]
 	Organization(tg::organization::get::Output),
+
+	#[tangram_serialize(id = 4)]
 	Pointer(tg::graph::data::Pointer),
+
+	#[tangram_serialize(id = 5)]
 	Process(tg::process::get::Output),
+
+	#[tangram_serialize(id = 6)]
 	Remote(tg::remote::get::Output),
+
+	#[tangram_serialize(id = 7)]
 	Runner(tg::runner::get::Output),
+
+	#[tangram_serialize(id = 8)]
 	Sandbox(tg::sandbox::get::Output),
+
+	#[tangram_serialize(id = 9)]
 	Secret(tg::secret::get::Output),
+
+	#[tangram_serialize(id = 10)]
 	Tag(tg::tag::get::Output),
+
+	#[tangram_serialize(id = 11)]
 	Token(tg::token::get::Output),
+
+	#[tangram_serialize(id = 12)]
 	User(tg::user::get::Output),
+
+	#[tangram_serialize(id = 13)]
 	Watch(tg::watch::get::Output),
-}
-
-impl Arg {
-	#[must_use]
-	pub fn with_reference_options(options: tg::reference::Options) -> Self {
-		Self {
-			ancestors: options.ancestors,
-			follow: options.follow,
-			get: options.get,
-			id: options.id,
-			location: options.location,
-			name: options.name,
-			path: options.path,
-			source: options.source,
-			store: options.store,
-			tag: options.tag,
-			..Self::default()
-		}
-	}
-
-	#[must_use]
-	pub fn reference_options(&self) -> tg::reference::Options {
-		tg::reference::Options {
-			ancestors: self.ancestors.clone(),
-			follow: self.follow,
-			get: self.get.clone(),
-			id: self.id.clone(),
-			location: self.location.clone(),
-			name: self.name.clone(),
-			path: self.path.clone(),
-			source: self.source.clone(),
-			store: self.store.clone(),
-			tag: self.tag.clone(),
-		}
-	}
 }
 
 impl tg::Reference {
@@ -158,42 +115,40 @@ impl tg::Session {
 	pub async fn try_get(
 		&self,
 		reference: &tg::Reference,
-		arg: tg::get::Arg,
+		mut arg: tg::get::Arg,
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::get::Output>>>>
 		+ Send
 		+ 'static
 		+ use<>,
 	> {
-		let arg = Arg {
-			availability: arg.availability,
-			cached: arg.cached,
-			checkin: arg.checkin,
-			metadata: arg.metadata,
-			time_to_live: arg.time_to_live,
-			..Arg::with_reference_options(reference.options().clone())
-		};
+		arg.resolve.options = reference.options().clone();
 		let path = format!("/get/{}", reference.node());
-		self.request_reference(&path, &arg).await
+		self.request_reference(&path, &arg, TANGRAM_CONTENT_TYPE)
+			.await
 	}
 
 	pub(crate) async fn request_reference<T, A>(
 		&self,
 		path: &str,
 		arg: &A,
+		tangram_content_type: &'static str,
 	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<Option<T>>>> + Send + 'static + use<T, A>,
 	>
 	where
-		T: serde::de::DeserializeOwned + Send + 'static,
-		A: serde::Serialize,
+		T: deser::de::DeserializeOwned
+			+ for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ 'static,
+		A: deser::Serialize,
 	{
 		let method = http::Method::GET;
 		let uri = Uri::builder().path_raw(path).build().unwrap();
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, tangram_content_type)
 			.arg(arg, tangram_http::body::Empty::new())
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
@@ -202,39 +157,9 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = self.response_stream(response, tangram_content_type)?;
 		Ok(stream)
 	}
 }

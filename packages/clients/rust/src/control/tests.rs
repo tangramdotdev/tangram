@@ -51,13 +51,13 @@ fn a_response_round_trips_in_both_formats() {
 		assert_eq!(decoded.id, response.id);
 		assert_eq!(decoded.output, response.output);
 		assert_eq!(decoded.retry, response.retry);
-		let json = serde_json::to_string(&response).unwrap();
-		let decoded: Response<u64, Retry> = serde_json::from_str(&json).unwrap();
+		let json = deser_json::to_string(&response).unwrap();
+		let decoded: Response<u64, Retry> = deser_json::from_str(&json).unwrap();
 		assert_eq!(decoded.id, response.id);
 		assert_eq!(decoded.output, response.output);
 		assert_eq!(decoded.retry, response.retry);
 	}
-	let json = serde_json::to_string(&Response::<u64, Retry>::with_retry(
+	let json = deser_json::to_string(&Response::<u64, Retry>::with_retry(
 		"b".to_owned(),
 		Retry::NotHolder,
 	))

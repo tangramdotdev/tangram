@@ -46,8 +46,8 @@ async fn attach_cached() -> tg::Result<()> {
 	let data = remote.get::<tg::process::Data>(None, process).await?;
 	let command = match data.command {
 		tg::Either::Left(command) => {
-			let command = serde_json::to_value(command)
-				.and_then(serde_json::from_value)
+			let command = deser_value::to_value(&command)
+				.and_then(|value| deser_value::from_value(&value))
 				.map_err(|error| tg::error!(!error, "failed to convert the command"))?;
 			tg::Either::Left(command)
 		},
@@ -57,7 +57,7 @@ async fn attach_cached() -> tg::Result<()> {
 	// Spawn the cached process through a local server that uses the remote.
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
+		deser_value::value!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
 	);
 	let local = Server::start(tangram, config).await?;
 	let mut spawn = spawn_arg(command);
@@ -90,8 +90,8 @@ async fn attach_cached() -> tg::Result<()> {
 		.ok_or_else(|| tg::error!("expected the outcome"))?;
 	assert_eq!(outcome.exit, 0);
 	assert_eq!(
-		serde_json::to_value(&outcome.output).unwrap(),
-		serde_json::json!("cached output")
+		deser_value::to_value(&outcome.output).unwrap(),
+		deser_value::value!("cached output")
 	);
 
 	// The cached process's log is readable through the local server.
@@ -111,18 +111,18 @@ async fn attach_remote() -> tg::Result<()> {
 	// Start a remote with checkpoints and a local server that uses it.
 	let tangram = env!("CARGO_BIN_EXE_tangram");
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "checkpoints": true }));
+	config.merge(deser_value::value!({ "checkpoints": true }));
 	let remote = Server::start(tangram, config).await?;
 	let mut config = Config::new();
 	config.merge(
-		serde_json::json!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
+		deser_value::value!({ "remotes": { "entries": { "default": { "url": remote.client()?.url().to_string() } } } }),
 	);
 	let local = Server::start(tangram, config).await?;
 	let package = package("export default async () => { await tg.sleep(60); };")?;
 
 	// A confirmed detach does not cancel the process when the connection closes.
 	let (id, lease) = build(&remote, &package, &[]).await?;
-	let params = serde_json::json!({ "process": id.to_string() });
+	let params = deser_value::value!({ "process": id.to_string() });
 	let release = remote
 		.watch_checkpoint(None, "process.wait.release", params)
 		.await?;
@@ -178,42 +178,42 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	// Start a scheduler without a runner, a separate runner, and a local server that routes runs through the scheduler.
 	let tangram = env!("CARGO_BIN_EXE_tangram");
 	let root_token = "root";
-	let store = serde_json::json!({ "object_max_batch": 1 });
+	let store = deser_value::value!({ "object_max_batch": 1 });
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
 		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
-		"sync": { "get": { "store": { "lmdb": store, "memory": store, "scylla": store } } },
+		"sync": { "get": { "store": { "lmdb": store.clone(), "memory": store.clone(), "scylla": store } } },
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let remote_url = remote.client()?.url().to_string();
 	let created = remote.create_runner(root_token, None).await?;
 	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
-		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
+		"remotes": { "entries": { "default": { "token": &runner_token, "trusted": true, "url": &remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
 	}));
 	let runner = Server::start(tangram, config).await?;
 	let alice = remote.login("alice").await?;
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
-		"remotes": { "entries": { "default": { "token": alice.token, "url": remote_url } } },
+		"remotes": { "entries": { "default": { "token": alice.token, "url": &remote_url } } },
 	}));
 	let local = Server::start(tangram, config).await?;
 
 	// Store an executable command only on the local server, and hold its push and its run.
 	let (command, blob) = command(&local, None).await?;
 	let run = runner
-		.watch_checkpoint(None, "runner.process.run", serde_json::json!({}))
+		.watch_checkpoint(None, "runner.process.run", deser_value::value!({}))
 		.await?;
-	let params = serde_json::json!({ "id": blob });
+	let params = deser_value::value!({ "id": blob });
 	let store = remote
 		.watch_checkpoint(Some(root_token), "sync.get.store.object", params)
 		.await?;
@@ -288,7 +288,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 #[tokio::test]
 async fn nonce() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
 	}));
@@ -299,7 +299,7 @@ async fn nonce() -> tg::Result<()> {
 	let nonce = tg::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
-		.watch_checkpoint(None, heartbeat, serde_json::json!({}))
+		.watch_checkpoint(None, heartbeat, deser_value::value!({}))
 		.await?;
 	let wait = tokio::spawn(wait_by_nonce(server.client()?, None, nonce));
 	server.wait_checkpoint(None, heartbeat, watch).await?;
@@ -333,7 +333,7 @@ async fn nonce() -> tg::Result<()> {
 async fn nonce_principal() -> tg::Result<()> {
 	let root_token = "root";
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
 		"process": { "attach": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } } },
@@ -347,7 +347,7 @@ async fn nonce_principal() -> tg::Result<()> {
 	let nonce = tg::Nonce::new();
 	let heartbeat = "process.attach.service.heartbeat.request";
 	let watch = server
-		.watch_checkpoint(Some(root_token), heartbeat, serde_json::json!({}))
+		.watch_checkpoint(Some(root_token), heartbeat, deser_value::value!({}))
 		.await?;
 	let wait = tokio::spawn(wait_by_nonce(
 		server.client()?,
@@ -386,23 +386,25 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let remote_root = "remote";
 	let runner_root = "runner";
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": remote_root }, "users": { "providers": { "insecure": true } } },
 		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
+		"verification": { "permissions": { "searches": { "unnamed": true } } },
 	}));
 	let remote = Server::start(tangram, config).await?;
 	let remote_url = remote.client()?.url().to_string();
 	let created = remote.create_runner(remote_root, None).await?;
 	let runner_token = created.token.string.clone();
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": runner_root }, "users": { "providers": { "insecure": true } } },
-		"remotes": { "entries": { "default": { "token": runner_token, "trusted": true, "url": remote_url } } },
+		"remotes": { "entries": { "default": { "token": &runner_token, "trusted": true, "url": &remote_url } } },
 		"roles": ["api", "indexer", "runner"],
 		"runner": { "id": created.data.id.to_string(), "remote": "default", "token": runner_token },
+		"verification": { "permissions": { "searches": { "unnamed": true } } },
 	}));
 	let runner = Server::start(tangram, config).await?;
 	let alice = runner.login("alice").await?;
@@ -416,7 +418,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 
 	// Store an executable that waits for input and ignores TERM.
 	let script = "#!/bin/sh\ntrap \"\" TERM\nprintf \"ready\\n\"\nread line\nprintf \"%s\\n\" \"$line\"\nread line || true\n";
-	let contents = serde_json::to_string(script).unwrap();
+	let contents = deser_json::to_string(script).unwrap();
 	let value = format!(r#"tg.file({{ "contents": tg.blob({contents}), "executable": true }})"#);
 	let file = remote.tg(Some(remote_root), ["put", &value]).await?;
 	let file = node(&file).to_owned();
@@ -425,9 +427,9 @@ async fn attach_control_authorization() -> tg::Result<()> {
 		// Spawn the process on the scheduler, and wait for the runner to record it.
 		let inserted = "runner.process.state.inserted";
 		let watch = runner
-			.watch_checkpoint(Some(runner_root), inserted, serde_json::json!({}))
+			.watch_checkpoint(Some(runner_root), inserted, deser_value::value!({}))
 			.await?;
-		let arg = serde_json::from_value::<tg::process::spawn::Arg>(serde_json::json!({
+		let arg = deser_value::from_value::<tg::process::spawn::Arg>(&deser_value::value!({
 			"command": { "executable": { "artifact": file } },
 			"sandbox": {},
 			"stderr": "pipe",
@@ -812,7 +814,7 @@ async fn wait_by_nonce(
 
 /// Store an executable command that exits successfully, and return it and its blob.
 async fn command(server: &Server, token: Option<&str>) -> tg::Result<(tg::command::Id, String)> {
-	let contents = serde_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
+	let contents = deser_json::to_string("#!/bin/sh\nexit 0\n").unwrap();
 	let blob = server
 		.tg(token, ["put", &format!("tg.blob({contents})")])
 		.await?;
@@ -853,7 +855,7 @@ async fn build(
 	command.extend(args);
 	command.push(path);
 	let output = server.tg(None, command).await?;
-	let output = serde_json::from_str::<tg::process::spawn::Output>(&output)
+	let output = deser_json::from_str::<tg::process::spawn::Output>(&output)
 		.map_err(|error| tg::error!(!error, %output, "failed to deserialize the build output"))?;
 	let process = output
 		.process
@@ -867,7 +869,7 @@ async fn build(
 
 async fn status(server: &Server, id: &tg::process::Id) -> tg::Result<String> {
 	let output = server.tg(None, ["process", "get", &id.to_string()]).await?;
-	let output = serde_json::from_str::<serde_json::Value>(&output)
+	let output = deser_json::from_str::<deser_value::Value>(&output)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
 	let status = output["status"].as_str().unwrap_or_default().to_owned();
 	Ok(status)

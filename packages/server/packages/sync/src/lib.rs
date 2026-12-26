@@ -701,7 +701,7 @@ impl Component {
 			.transpose()
 			.map_err(|error| tg::error!(argument, !error, "failed to parse the content type"))?
 			.ok_or_else(|| tg::error!(argument, "missing the content type"))?;
-		let input_encoding = tangram_client::frame::Encoding::from_content_type(
+		let input_encoding = tangram_http::frame::Encoding::from_content_type(
 			&content_type,
 			tg::sync::CONTENT_TYPE,
 		)?;
@@ -721,7 +721,7 @@ impl Component {
 
 		// Select the response encoding.
 		let output_encoding =
-			tangram_client::frame::Encoding::from_accept(accept.as_ref(), tg::sync::CONTENT_TYPE)?;
+			tangram_http::frame::Encoding::from_accept(accept.as_ref(), tg::sync::CONTENT_TYPE)?;
 
 		// Decode the request body.
 		let max_frame_size = session.server.config.sync.max_frame_size;

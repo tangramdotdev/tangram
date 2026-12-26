@@ -22,4 +22,4 @@ success $output
 assert equal ($output.stderr | lines | length) 1 "get should print one referent info message"
 assert ($output.stderr | str contains "info dir_") "the referent should contain the directory id"
 assert ($output.stderr | str contains "location=local") "the referent should contain the location"
-assert ($output.stderr | str contains $"path=($pkg)") "the referent should contain the absolute path"
+assert ($output.stderr | url decode | str contains $"path=($pkg)") "the referent should contain the absolute path"

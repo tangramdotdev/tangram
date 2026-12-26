@@ -248,7 +248,9 @@ impl Blob {
 		I: tg::Instance,
 	{
 		let mut bytes = Vec::new();
-		let reader = self.read_with_instance(instance).await?;
+		let reader = self
+			.read_with_instance(instance, tg::read::Options::default())
+			.await?;
 		pin!(reader)
 			.read_to_end(&mut bytes)
 			.await

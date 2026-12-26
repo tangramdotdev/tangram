@@ -1,6 +1,6 @@
 use {
 	super::storage::Set, std::collections::BTreeSet, tangram_client::prelude::*,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 #[cfg(test)]
@@ -514,9 +514,9 @@ impl Arg {
 		if let (Some(data), Some(existing)) = (&self.data, existing_data) {
 			let data = data.clone().without_location();
 			let existing = existing.clone().without_location();
-			let data = serde_json::to_value(data)
+			let data = deser_value::to_value(&data)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
-			let existing = serde_json::to_value(existing)
+			let existing = deser_value::to_value(&existing)
 				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))?;
 			if data != existing {
 				return Ok(Err(
@@ -535,16 +535,12 @@ impl Arg {
 		let Some(children) = &self.children else {
 			return Ok(Ok(()));
 		};
-		let normalize = |children: &[tg::process::data::Child]| {
-			let children = children
-				.iter()
-				.cloned()
-				.map(tg::process::data::Child::without_location)
-				.collect::<Vec<_>>();
-			serde_json::to_value(children)
-				.map_err(|error| tg::error!(!error, "failed to serialize the process contents"))
-		};
-		if normalize(children)? != normalize(existing)? {
+		let normalize = |child: &tg::process::data::Child| child.clone().without_location();
+		if !children
+			.iter()
+			.map(normalize)
+			.eq(existing.iter().map(normalize))
+		{
 			return Ok(Err(tg::error!(
 				"cannot replace the existing process children"
 			)));

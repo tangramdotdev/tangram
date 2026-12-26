@@ -10,11 +10,12 @@ use crate::prelude::*;
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub enum Member {
 	#[display("{_0}")]

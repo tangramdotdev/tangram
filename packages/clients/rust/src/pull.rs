@@ -1,62 +1,63 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_default, is_false},
+	futures::Stream,
+	tangram_http::request::builder::Ext as _,
+	tangram_util::deser::{is_default, is_false},
 };
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.pull";
+
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "is_default")]
+	#[deser(default, skip_serializing_if = is_default)]
 	pub ancestors: tg::node::AncestorsPull,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub destination: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub eager: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub force: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub group_children: bool,
 
 	pub nodes: Vec<tg::node::Arg>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub organization_children: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_children: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_command_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_error_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_log_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub process_output_objects: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub sandbox_processes: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	/// The source location. An absent source selects the default remote.
 	pub source: Option<tg::Location>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub tag_targets: bool,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub user_children: bool,
 }
 
@@ -126,7 +127,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -139,48 +140,9 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		// Read the header before consuming the progress stream.
-		let mut reader = response.reader();
-		let header = tangram_http::body::header::get(
-			&mut reader,
-			self.client().http.max_header_length,
-			tangram_http::body::encoding::Encoding::Json,
-		)
-		.await
-		.map_err(|error| tg::error!(!error, "failed to deserialize the header"))?;
-
-		let stream = tangram_http::sse::decode(reader)
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
-		Ok((header, stream))
+		self.response_stream_with_header(response, TANGRAM_CONTENT_TYPE)
+			.await
 	}
 }

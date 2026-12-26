@@ -21,10 +21,10 @@ use {
 	derive_more::IsVariant,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 )]
-#[serde(rename_all = "snake_case", tag = "kind")]
+#[deser(rename_all = "snake_case", tag = "kind")]
 #[unwrap(ref)]
 pub enum Artifact {
 	Directory(Directory),
@@ -32,23 +32,23 @@ pub enum Artifact {
 	Symlink(Symlink),
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize)]
 pub struct Directory {
 	pub entries: BTreeMap<Cow<'static, str>, Artifact>,
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize)]
 pub struct File {
 	pub contents: Cow<'static, str>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub executable: bool,
 
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	pub xattrs: BTreeMap<Cow<'static, str>, Cow<'static, str>>,
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, deser::Deserialize, deser::Serialize)]
 pub struct Symlink {
 	pub path: Cow<'static, str>,
 }

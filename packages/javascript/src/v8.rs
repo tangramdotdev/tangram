@@ -20,7 +20,7 @@ use {
 		task::Poll,
 	},
 	tangram_client::prelude::*,
-	tangram_v8::{Deserialize as _, Serde, Serialize as _},
+	tangram_v8::{Deser, Deserialize as _, Serialize as _},
 };
 
 mod error;
@@ -244,7 +244,7 @@ impl Runtime {
 
 		// Set args.
 		let key = v8::String::new_external_onebyte_static(scope, b"args").unwrap();
-		let value = Serde(&state.arg.args).serialize(scope)?;
+		let value = Deser(&state.arg.args).serialize(scope)?;
 		arg.set(scope, key.into(), value);
 
 		// Set cwd.
@@ -254,22 +254,22 @@ impl Runtime {
 			.cwd
 			.to_str()
 			.ok_or_else(|| tg::error!("invalid cwd"))?;
-		let value = Serde(value).serialize(scope)?;
+		let value = Deser(value).serialize(scope)?;
 		arg.set(scope, key.into(), value);
 
 		// Set env.
 		let key = v8::String::new_external_onebyte_static(scope, b"env").unwrap();
-		let value = Serde(&state.arg.env).serialize(scope)?;
+		let value = Deser(&state.arg.env).serialize(scope)?;
 		arg.set(scope, key.into(), value);
 
 		// Set the export.
 		let key = v8::String::new_external_onebyte_static(scope, b"export").unwrap();
-		let value = Serde(&state.arg.export).serialize(scope)?;
+		let value = Deser(&state.arg.export).serialize(scope)?;
 		arg.set(scope, key.into(), value);
 
 		// Set the module.
 		let key = v8::String::new_external_onebyte_static(scope, b"module").unwrap();
-		let value = Serde(&state.arg.module).serialize(scope)?;
+		let value = Deser(&state.arg.module).serialize(scope)?;
 		arg.set(scope, key.into(), value);
 
 		// Get the init function.
@@ -457,14 +457,14 @@ impl Runtime {
 		let value = v8::Local::new(scope, value.clone());
 		match v8::Local::<v8::Promise>::try_from(value) {
 			Err(_) => {
-				let value = <Serde<tg::value::Data>>::deserialize(scope, value)
+				let value = <Deser<tg::value::Data>>::deserialize(scope, value)
 					.and_then(|value| tg::Value::try_from_data(value.0));
 				Some(value)
 			},
 			Ok(promise) => match promise.state() {
 				v8::PromiseState::Fulfilled => {
 					let value = promise.result(scope);
-					let value = <Serde<tg::value::Data>>::deserialize(scope, value)
+					let value = <Deser<tg::value::Data>>::deserialize(scope, value)
 						.and_then(|value| tg::Value::try_from_data(value.0));
 					Some(value)
 				},

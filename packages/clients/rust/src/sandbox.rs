@@ -16,12 +16,8 @@ pub use self::{
 	mount::Mount,
 	network::{Bridge, Network, Port, Protocol as PortProtocol, Range as PortRange},
 	outcome::Outcome,
-	resource::{Resource, ResourceArg},
+	resource::Resource,
 	status::Status,
-};
-pub(crate) use self::{
-	data::{DataArg, ResourceUsageArg, UsageArg},
-	network::{BridgeArg, NetworkArg},
 };
 
 pub mod control;

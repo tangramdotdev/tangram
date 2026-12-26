@@ -39,7 +39,7 @@ for authority in [remote local] {
 	let arg = { command: { executable: { artifact: $file } }, sandbox: {}, stdin: pipe, stdout: pipe, stderr: pipe } | to json --raw
 	let spawn = job spawn {
 		let job_id = job id
-		let events = http post --raw --max-time 30sec --unix-socket $remote_socket --headers { Authorization: $'Bearer ($remote_root)', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
+		let events = http post --raw --max-time 30sec --unix-socket $remote_socket --headers { Accept: 'text/event-stream', Authorization: $'Bearer ($remote_root)', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
 		let output = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 		$output | job send --tag $job_id 0
 	}

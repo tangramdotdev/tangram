@@ -7,7 +7,7 @@ use {
 };
 
 /// An inline snapshot that did not match, recorded by the test library.
-#[derive(serde::Deserialize)]
+#[derive(deser::Deserialize)]
 struct Entry {
 	length: usize,
 	new: String,
@@ -23,7 +23,7 @@ pub fn accept(tests: &[Test]) -> Result<()> {
 		}
 		let inline = test.path.with_extension("inline");
 		if let Ok(contents) = std::fs::read_to_string(&inline) {
-			let entries = serde_json::from_str::<Vec<Entry>>(&contents)?;
+			let entries = deser_json::from_str::<Vec<Entry>>(&contents)?;
 			apply(&test.path, &entries)?;
 			std::fs::remove_file(&inline)?;
 		}
@@ -82,7 +82,7 @@ pub fn review(tests: &[Test]) -> Result<()> {
 		let inline = test.path.with_extension("inline");
 		let has_inline = inline.exists();
 		if let Ok(contents) = std::fs::read_to_string(&inline) {
-			let entries = serde_json::from_str::<Vec<Entry>>(&contents)?;
+			let entries = deser_json::from_str::<Vec<Entry>>(&contents)?;
 			clear();
 			eprintln!("\x1b[33mchanged\x1b[0m {}", test.path.display());
 			for entry in &entries {

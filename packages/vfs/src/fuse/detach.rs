@@ -7,7 +7,7 @@ const BUFFER_RANGES: [std::ops::Range<usize>; 2] = [
 	(128_usize << 30)..(192_usize << 30),
 ];
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 pub struct Detached {
 	pub(super) address: usize,
 	pub(super) backings: PassthroughBackings,

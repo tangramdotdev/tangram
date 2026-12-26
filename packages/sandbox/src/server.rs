@@ -321,13 +321,10 @@ impl Server {
 		.await;
 		response.unwrap_or_else(|error| {
 			tracing::error!(error = %error.trace());
-			let bytes = error
-				.state()
-				.object()
-				.and_then(|object| serde_json::to_string(&object.unwrap_error_ref().to_data()).ok())
-				.unwrap_or_default();
+			let bytes = tangram_util::json::to_vec(&error.to_data_or_id()).unwrap_or_default();
 			http::Response::builder()
 				.status(http::StatusCode::INTERNAL_SERVER_ERROR)
+				.header(http::header::CONTENT_TYPE, "application/json")
 				.bytes(bytes)
 				.unwrap()
 				.boxed_body()

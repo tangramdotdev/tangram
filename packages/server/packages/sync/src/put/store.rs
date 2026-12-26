@@ -648,7 +648,7 @@ impl Component {
 
 			// Send the process.
 			if send {
-				let bytes = serde_json::to_string(&output.data)
+				let bytes = tangram_util::json::to_vec(&output.data)
 					.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
 				let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Process(
 					tg::sync::PutNodeProcessMessage {

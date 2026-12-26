@@ -53,6 +53,6 @@ let arg = {
 	stdout: log,
 	stderr: log,
 } | to json --raw
-let events = http post --raw --max-time 30sec --unix-socket $socket --headers { 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
+let events = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
 assert ($events | str contains "no runners available")
 assert not ($events | str contains "cannot run process with host")

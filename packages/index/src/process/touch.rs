@@ -1,4 +1,4 @@
-use {tangram_client::prelude::*, tangram_util::serde::is_default};
+use {tangram_client::prelude::*, tangram_util::deser::is_default};
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Arg {

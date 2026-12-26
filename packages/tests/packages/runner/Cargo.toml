@@ -18,11 +18,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+deser-value = { workspace = true }
 clap = { workspace = true }
 crossterm = { workspace = true }
 libc = { workspace = true }
 regex = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
+deser = { workspace = true }
+deser-json = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["instance"] }
 tokio = { workspace = true }

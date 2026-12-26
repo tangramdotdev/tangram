@@ -53,7 +53,7 @@ for mode in [none stdin executable both] {
   tg --token $root grant $reader.user.id object_subtree $stdin_id
  }
  tg --token $root index --database
- let headers = { Authorization: $'Bearer ($reader.token)', 'Content-Type': 'application/json' }
+ let headers = { Accept: 'text/event-stream', Authorization: $'Bearer ($reader.token)', 'Content-Type': 'application/json' }
 	let arg = {
 		command: {
 			executable: { artifact: $executable_id }

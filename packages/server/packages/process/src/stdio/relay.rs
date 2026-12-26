@@ -21,7 +21,7 @@ pub(crate) fn ack_subject(process: &tg::process::Id, id: &str) -> String {
 }
 
 pub(crate) fn abort(error: &tg::Error) -> Bytes {
-	serde_json::to_vec(&error.to_data_or_id()).map_or_default(Bytes::from)
+	deser_json::to_string(&error.to_data_or_id()).map_or_default(Bytes::from)
 }
 
 /// Determine whether a relay error ends a relay that the relay's peer can reopen, which a closed, failed, reset, or timed out relay does.
@@ -38,7 +38,7 @@ pub(crate) fn is_retry(error: &relay::Error) -> bool {
 pub(crate) fn error(error: relay::Error) -> tg::Error {
 	match error {
 		relay::Error::Aborted(payload) => {
-			serde_json::from_slice::<tg::Either<tg::error::Data, tg::error::Id>>(&payload)
+			deser_json::from_slice::<tg::Either<tg::error::Data, tg::error::Id>>(&payload)
 				.ok()
 				.and_then(|error| error.try_into().ok())
 				.unwrap_or_else(|| tg::error!("the stdio relay was aborted"))

@@ -28,7 +28,7 @@ tg --url $runner.url checkpoint wait --timeout 10s runner.sandbox.control.connec
 let socket = $runner.url | str replace 'http+unix://' '' | url decode | path expand
 let status = job spawn {
 	let job_id = job id
-	http get --max-time 30sec --raw --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?location=remote'
+	http get --max-time 30sec --raw --headers { Accept: 'text/event-stream' } --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?location=remote'
 	| lines
 	| where { $in in ['data: "started"' 'data: "destroyed"' 'event: end'] }
 	| each { $in | job send --tag $job_id 0 }

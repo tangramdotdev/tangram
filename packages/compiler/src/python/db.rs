@@ -957,7 +957,7 @@ impl Database {
 	}
 
 	fn resolve(&self, file: File, request: resolve::Request) -> resolve::Output {
-		let key = serde_json::to_string(&request).unwrap();
+		let key = deser_json::to_string(&request).unwrap();
 		let output = self.resolve_inner(request.clone());
 		let resolution = Resolution {
 			output: output.clone(),

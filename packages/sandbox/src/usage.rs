@@ -17,7 +17,7 @@ pub(crate) struct Accounting {
 	task: Option<tokio::task::JoinHandle<tg::Result<Accumulator>>>,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Snapshot {
 	pub(crate) cpu: u64,
 	pub(crate) memory: u64,
@@ -25,14 +25,16 @@ pub(crate) struct Snapshot {
 }
 
 /// The last sample of a running sandbox, including its unfinished CPU window.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Checkpoint {
 	consumption: u128,
 	cpu: u128,
 	cpu_duration: u128,
+	#[deser(as = deser_serde::Serde)]
 	elapsed: Duration,
 	memory: u128,
 	previous: Snapshot,
+	#[deser(as = deser_serde::Serde)]
 	sampled_at: std::time::SystemTime,
 	storage: u128,
 }

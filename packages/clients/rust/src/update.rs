@@ -1,5 +1,6 @@
 /// An explicit change to an optional value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+#[deser(as = deser::adapters::FromInto<Option<T>>)]
 pub enum Update<T> {
 	Clear,
 	Set(T),
@@ -23,21 +24,15 @@ impl<T> Update<T> {
 	}
 }
 
+impl<T> From<Update<T>> for Option<T> {
+	fn from(value: Update<T>) -> Self {
+		value.into_option()
+	}
+}
+
 impl<T> From<Option<T>> for Update<T> {
 	fn from(value: Option<T>) -> Self {
 		value.map_or(Self::Clear, Self::Set)
-	}
-}
-
-impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Update<T> {
-	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-		<Option<T> as serde::Deserialize>::deserialize(deserializer).map(Self::from)
-	}
-}
-
-impl<T: serde::Serialize> serde::Serialize for Update<T> {
-	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		serde::Serialize::serialize(&self.as_ref().into_option(), serializer)
 	}
 }
 
@@ -69,17 +64,13 @@ mod tests {
 		#[derive(
 			Debug,
 			PartialEq,
-			serde::Deserialize,
-			serde::Serialize,
+			deser::Deserialize,
+			deser::Serialize,
 			tangram_serialize::Deserialize,
 			tangram_serialize::Serialize,
 		)]
 		struct Field {
-			#[serde(
-				default,
-				skip_serializing_if = "Option::is_none",
-				with = "serde_with::rust::unwrap_or_skip"
-			)]
+			#[deser(default, skip_serializing_if = Option::is_none, deserialize_as = deser::adapters::FromInto<Update<u64>>)]
 			#[tangram_serialize(
 				default,
 				id = 0,
@@ -101,8 +92,8 @@ mod tests {
 			(Some(Update::Set(42)), r#"{"value":42}"#),
 		] {
 			let field = Field { value };
-			assert_eq!(serde_json::to_string(&field).unwrap(), json);
-			assert_eq!(serde_json::from_str::<Field>(json).unwrap(), field);
+			assert_eq!(deser_json::to_string(&field).unwrap(), json);
+			assert_eq!(deser_json::from_str::<Field>(json).unwrap(), field);
 			let bytes = tangram_serialize::to_vec(&field).unwrap();
 			assert_eq!(
 				tangram_serialize::from_slice::<Field>(&bytes).unwrap(),

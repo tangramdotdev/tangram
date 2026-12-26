@@ -10,10 +10,10 @@ mod tests;
 	derive_more::IsVariant,
 	derive_more::TryInto,
 	derive_more::TryUnwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Object {
 	Blob(tg::blob::Data),
 	Directory(tg::directory::Data),
@@ -24,28 +24,34 @@ pub enum Object {
 	Error(tg::error::Data),
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Object",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum ObjectArg {
-	Blob(#[serde_as(deserialize_as = "crate::blob::data::BlobArg")] tg::blob::Data),
-	Directory(
-		#[serde_as(deserialize_as = "crate::directory::data::DirectoryArg")] tg::directory::Data,
-	),
-	File(tg::file::Data),
-	Symlink(tg::symlink::Data),
-	Graph(#[serde_as(deserialize_as = "crate::graph::data::GraphArg")] tg::graph::Data),
-	Command(#[serde_as(deserialize_as = "crate::command::data::CommandArg")] tg::command::Data),
-	Error(#[serde_as(deserialize_as = "crate::error::data::ErrorArg")] tg::error::Data),
+pub(crate) fn serialize<T: tangram_serialize::Serialize>(value: &T) -> tg::Result<Bytes> {
+	let mut bytes = vec![0];
+	tangram_serialize::to_writer(&mut bytes, value)
+		.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
+	Ok(bytes.into())
 }
 
-crate::request::deserialize_as!(ObjectArg, Object);
+pub(crate) fn serialize_json<T: deser::Serialize>(value: &T) -> tg::Result<Bytes> {
+	let bytes = tangram_util::json::to_vec(value)
+		.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
+	Ok(bytes.into())
+}
+
+pub(crate) fn deserialize<'a, T>(bytes: impl Into<tg::bytes::Cow<'a>>) -> tg::Result<T>
+where
+	T: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+{
+	let bytes = bytes.into();
+	let bytes = bytes.as_ref();
+	match bytes {
+		[] => Err(tg::error!("missing format byte")),
+		[0, data @ ..] => tangram_serialize::from_slice(data)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
+		[b'{', ..] => deser_json::from_slice(bytes)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
+		_ => Err(tg::error!("invalid format")),
+	}
+}
 
 impl Object {
 	#[must_use]

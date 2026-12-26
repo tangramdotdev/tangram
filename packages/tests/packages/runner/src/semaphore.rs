@@ -97,7 +97,7 @@ pub fn cleanup(path: &Path) -> Result<()> {
 		let Ok(contents) = std::fs::read(&config) else {
 			continue;
 		};
-		let Ok(config) = serde_json::from_slice::<serde_json::Value>(&contents) else {
+		let Ok(config) = deser_json::from_slice::<deser_value::Value>(&contents) else {
 			continue;
 		};
 		for key in ["cache", "index"] {

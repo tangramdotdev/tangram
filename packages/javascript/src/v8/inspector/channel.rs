@@ -20,24 +20,24 @@ impl Channel {
 	pub(super) fn take_response(&self, id: i32) -> Option<protocol::Response> {
 		let mut messages = self.messages.borrow_mut();
 		let index = messages.iter().position(|message| {
-			serde_json::from_str::<protocol::BaseMessage>(message)
+			deser_json::from_str::<protocol::BaseMessage>(message)
 				.ok()
 				.and_then(|message| message.id)
 				== Some(id)
 		})?;
 		let message = messages.remove(index)?;
-		serde_json::from_str(&message).ok()
+		deser_json::from_str(&message).ok()
 	}
 
 	pub(super) fn take_context_id(&self) -> Option<u64> {
 		let messages = self.messages.borrow();
 		messages.iter().find_map(|message| {
-			let base = serde_json::from_str::<protocol::BaseMessage>(message).ok()?;
+			let base = deser_json::from_str::<protocol::BaseMessage>(message).ok()?;
 			if base.method.as_deref() != Some("Runtime.executionContextCreated") {
 				return None;
 			}
 			let notification =
-				serde_json::from_str::<protocol::ExecutionContextCreatedNotification>(message)
+				deser_json::from_str::<protocol::ExecutionContextCreatedNotification>(message)
 					.ok()?;
 			Some(notification.params.context.id)
 		})
@@ -59,13 +59,13 @@ impl Channel {
 	}
 
 	fn is_snapshot_script_parsed(message: &str) -> bool {
-		let Ok(base) = serde_json::from_str::<protocol::BaseMessage>(message) else {
+		let Ok(base) = deser_json::from_str::<protocol::BaseMessage>(message) else {
 			return false;
 		};
 		if base.method.as_deref() != Some("Debugger.scriptParsed") {
 			return false;
 		}
-		let Ok(notification) = serde_json::from_str::<protocol::ScriptParsedNotification>(message)
+		let Ok(notification) = deser_json::from_str::<protocol::ScriptParsedNotification>(message)
 		else {
 			return false;
 		};
@@ -73,13 +73,15 @@ impl Channel {
 	}
 
 	fn hide_generated_script_url(message: &mut String) {
-		let Ok(base) = serde_json::from_str::<protocol::BaseMessage>(message) else {
+		let Ok(base) = deser_json::from_str::<protocol::BaseMessage>(message) else {
 			return;
 		};
 		if base.method.as_deref() != Some("Debugger.scriptParsed") {
 			return;
 		}
-		let Ok(mut value) = serde_json::from_str::<serde_json::Value>(message) else {
+		let Ok(mut value) = deser_json::from_str::<
+			deser::adapters::As<serde_json::Value, deser_serde::Serde>,
+		>(message) else {
 			return;
 		};
 		let Some(params) = value
@@ -100,7 +102,7 @@ impl Channel {
 			"embedderName".to_owned(),
 			serde_json::Value::String(String::new()),
 		);
-		if let Ok(value) = serde_json::to_string(&value) {
+		if let Ok(value) = deser_json::to_string(&value) {
 			*message = value;
 		}
 	}

@@ -114,8 +114,10 @@ export class Error {
 	}
 
 	/** Create an error from data. */
-	static fromData(data: tg.Error.Data): tg.Error {
-		return tg.Error.withObject(tg.Error.Object.fromData(data));
+	static fromData(data: tg.Error.Data | tg.Error.Id): tg.Error {
+		return typeof data === "string"
+			? tg.Error.withId(data)
+			: tg.Error.withObject(tg.Error.Object.fromData(data));
 	}
 
 	/** Create an error. */

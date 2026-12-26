@@ -7,9 +7,17 @@ use {
 
 #[tokio::test]
 async fn deeply_nested_args_use_the_body() {
-	let mut arg = serde_json::json!("input");
+	#[derive(Debug, PartialEq, deser::Deserialize, deser::Serialize)]
+	#[deser(untagged)]
+	enum Nested {
+		Node { node: Box<Nested> },
+		String(String),
+	}
+	let mut arg = Nested::String("input".into());
 	for _ in 0..8 {
-		arg = serde_json::json!({"node": arg});
+		arg = Nested::Node {
+			node: Box::new(arg),
+		};
 	}
 	let request = http::Request::builder()
 		.uri("/processes/control")
@@ -18,10 +26,7 @@ async fn deeply_nested_args_use_the_body() {
 		.unwrap();
 	assert!(request.headers().contains_key(body::arg::HEADER));
 	assert!(request.uri().query().is_none());
-	let (output, request) = with_max_length(request)
-		.arg::<serde_json::Value>()
-		.await
-		.unwrap();
+	let (output, request) = with_max_length(request).arg::<Nested>().await.unwrap();
 	assert_eq!(output, Some(arg));
 	assert_eq!(request.bytes().await.unwrap(), "payload");
 }
@@ -35,6 +40,7 @@ async fn small_args_use_the_query_string() {
 		.unwrap()
 		.unwrap();
 	assert!(!request.headers().contains_key(body::arg::HEADER));
+	assert_eq!(request.uri().query(), Some("tokens[0]=proof"));
 	assert_eq!(
 		request
 			.query_params::<BTreeMap<String, Vec<String>>>()
@@ -48,6 +54,41 @@ async fn small_args_use_the_query_string() {
 		.unwrap();
 	assert_eq!(output, Some(arg));
 	assert_eq!(request.bytes().await.unwrap(), "payload");
+}
+
+#[tokio::test]
+async fn nested_query_preserves_values() {
+	let arg = BTreeMap::from([(
+		"foo".to_owned(),
+		BTreeMap::from([("bar".to_owned(), vec!["a[b]+c &d".to_owned()])]),
+	)]);
+	let request = http::Request::builder()
+		.uri("/")
+		.arg(&arg, body::Empty::new())
+		.unwrap()
+		.unwrap();
+	assert_eq!(request.uri().query(), Some("foo[bar][0]=a%5Bb%5D%2Bc+%26d"));
+	let decoded = request
+		.query_params::<BTreeMap<String, BTreeMap<String, Vec<String>>>>()
+		.unwrap()
+		.unwrap();
+	assert_eq!(arg, decoded);
+}
+
+#[tokio::test]
+async fn empty_collections_use_the_body() {
+	let arg = BTreeMap::from([("sandboxes".to_owned(), Vec::<String>::new())]);
+	let request = http::Request::builder()
+		.uri("/")
+		.arg(&arg, body::Empty::new())
+		.unwrap()
+		.unwrap();
+	assert!(request.headers().contains_key(body::arg::HEADER));
+	let (output, _) = with_max_length(request)
+		.arg::<BTreeMap<String, Vec<String>>>()
+		.await
+		.unwrap();
+	assert_eq!(output, Some(arg));
 }
 
 #[tokio::test]
@@ -128,7 +169,7 @@ async fn oversized_args_are_rejected_before_reading_the_arg() {
 		.body(body)
 		.unwrap();
 	let result = with_max_length(request)
-		.arg::<serde_json::Value>()
+		.arg::<BTreeMap<String, String>>()
 		.now_or_never()
 		.unwrap();
 	let error = result.err().unwrap();
@@ -177,7 +218,7 @@ async fn missing_args_do_not_read_the_body() {
 
 #[tokio::test]
 async fn empty_args_clear_the_existing_query() {
-	#[derive(serde::Deserialize, serde::Serialize)]
+	#[derive(deser::Deserialize, deser::Serialize)]
 	struct Arg {}
 	let arg = Arg {};
 	for force in [false, true] {
@@ -199,7 +240,7 @@ async fn empty_args_clear_the_existing_query() {
 
 #[tokio::test]
 async fn large_args_deserialize_directly_into_the_requested_type() {
-	#[derive(Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+	#[derive(Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 	struct Arg {
 		padding: String,
 		value: u128,
@@ -208,7 +249,6 @@ async fn large_args_deserialize_directly_into_the_requested_type() {
 		padding: "x".repeat(body::arg::THRESHOLD),
 		value: u128::MAX,
 	};
-	// Query serialization does not support u128, so construct the framed body directly.
 	let body = body::arg::Body::with_arg(body::Empty::new(), &arg).unwrap();
 	let request = http::Request::builder()
 		.uri("/objects/id")
@@ -298,7 +338,7 @@ async fn prefixed_args_follow_the_content_type() {
 
 #[tokio::test]
 async fn json_only_args_reject_native_body_prefixes() {
-	let arg = serde_json::json!({"value": "input"});
+	let arg = BTreeMap::from([("value", "input")]);
 	assert!(
 		http::Request::builder()
 			.uri("/sync")
@@ -315,7 +355,7 @@ async fn json_only_args_reject_native_body_prefixes() {
 		.unwrap();
 	assert!(
 		with_max_length(request)
-			.arg::<serde_json::Value>()
+			.arg::<BTreeMap<String, String>>()
 			.await
 			.is_err()
 	);
@@ -331,8 +371,8 @@ fn with_max_length<B>(mut request: http::Request<B>) -> http::Request<B> {
 #[tokio::test]
 async fn binary_request_args_reject_unknown_nested_fields() {
 	#[derive(
-		serde::Deserialize,
-		serde::Serialize,
+		deser::Deserialize,
+		deser::Serialize,
 		tangram_serialize::Deserialize,
 		tangram_serialize::Serialize,
 	)]
@@ -341,7 +381,7 @@ async fn binary_request_args_reject_unknown_nested_fields() {
 		data: T,
 	}
 
-	#[derive(serde::Deserialize, tangram_serialize::Deserialize)]
+	#[derive(deser::Deserialize, tangram_serialize::Deserialize)]
 	struct Empty {}
 
 	let data = Envelope { data: true };

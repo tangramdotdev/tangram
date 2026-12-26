@@ -3,7 +3,7 @@ pub struct Json<T>(pub T);
 
 impl<T> TryFrom<turso::Value> for Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -11,17 +11,17 @@ where
 		let turso::Value::Text(json) = value else {
 			return Err("expected text for json".into());
 		};
-		let value = serde_json::from_str(&json)?;
+		let value = deser_json::from_str(&json)?;
 		Ok(Self(value))
 	}
 }
 
 impl<T> Json<T>
 where
-	T: serde::Serialize,
+	T: deser::Serialize,
 {
-	pub fn into_turso_value(self) -> Result<turso::Value, serde_json::Error> {
-		let json = serde_json::to_string(&self.0)?;
+	pub fn into_turso_value(self) -> Result<turso::Value, deser::Error> {
+		let json = deser_json::to_string(&self.0)?;
 		Ok(turso::Value::Text(json))
 	}
 }

@@ -34,7 +34,7 @@ impl tg::Session {
 				.bytes()
 				.await
 				.map_err(|error| tg::error!(!error, "failed to collect the response body"))?;
-			let error = serde_json::from_slice(&bytes)
+			let error = deser_json::from_slice(&bytes)
 				.unwrap_or_else(|_| tg::error!("failed to deserialize the error"));
 			return Err(error);
 		}

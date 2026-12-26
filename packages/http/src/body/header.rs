@@ -1,9 +1,9 @@
 use {
 	crate::{Error, Result, body},
+	deser::de::DeserializeOwned,
 	futures::{StreamExt as _, stream},
 	hyper::body::Frame,
 	num::ToPrimitive as _,
-	serde::de::DeserializeOwned,
 	tangram_futures::{read::Ext as _, write::Ext as _},
 	tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _},
 };
@@ -36,7 +36,7 @@ pub fn set<T>(
 	encoding: crate::body::encoding::Encoding,
 ) -> Result<body::Boxed>
 where
-	T: serde::Serialize + tangram_serialize::Serialize,
+	T: deser::Serialize + tangram_serialize::Serialize,
 {
 	let header = encoding.serialize(header)?;
 	let stream = stream::once(async move {

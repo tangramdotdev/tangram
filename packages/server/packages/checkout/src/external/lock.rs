@@ -52,7 +52,8 @@ impl Component {
 
 		// Prepare the lock output before writing the file's xattrs.
 		let output = if state.artifact.is_directory() {
-			let contents = serde_json::to_vec_pretty(&lock)
+			let contents = tangram_util::json::to_string_pretty(&lock)
+				.map(String::into_bytes)
 				.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 			let path = state.path.join(tg::module::LOCKFILE_FILE_NAME);
 			Output::File { contents, path }
@@ -78,7 +79,7 @@ impl Component {
 			};
 			match lock_kind {
 				tg::checkout::Lock::Attr => {
-					let contents = serde_json::to_vec(&lock)
+					let contents = tangram_util::json::to_vec(&lock)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 					Output::Attr {
 						contents,
@@ -95,7 +96,8 @@ impl Component {
 					};
 
 					// Serialize the lock.
-					let contents = serde_json::to_vec_pretty(&lock)
+					let contents = tangram_util::json::to_string_pretty(&lock)
+						.map(String::into_bytes)
 						.map_err(|error| tg::error!(!error, "failed to serialize the lock"))?;
 
 					Output::File { contents, path }

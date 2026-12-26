@@ -41,7 +41,7 @@ let arg = {
 	stdin: 'null'
 	stdout: 'null'
 } | to json --raw
-let response = http post --raw --max-time 30sec --unix-socket $socket --headers { 'Content-Type': application/json, Authorization: $'Bearer ($bob.token)' } 'http://localhost/processes/spawn' $arg
+let response = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream', 'Content-Type': application/json, Authorization: $'Bearer ($bob.token)' } 'http://localhost/processes/spawn' $arg
 assert (not ($response | str contains 'event: error'))
 let spawned = $response | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 let process = $spawned.process | split row '?' | first

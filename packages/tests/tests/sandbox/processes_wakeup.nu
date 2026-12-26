@@ -19,7 +19,7 @@ let watch = tg --url $local_owner.url checkpoint watch sandbox.get.index | from 
 let socket = $local_owner.url | str replace 'http+unix://' '' | url decode | path expand
 let reader = job spawn {
 	let job_id = job id
-	let output = http get --raw --max-time 15sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes'
+	let output = http get --raw --headers { Accept: 'text/event-stream' } --max-time 15sec --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/processes'
 	$output | job send --tag $job_id 0
 }
 tg --url $local_owner.url checkpoint wait --timeout 10s sandbox.get.index $watch | ignore

@@ -1,40 +1,46 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, StreamExt as _, TryStreamExt as _, future, stream::BoxStream},
+	futures::{Stream, StreamExt as _, stream::BoxStream},
 	std::path::PathBuf,
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_false, is_true, return_true},
+	tangram_http::request::builder::Ext as _,
+	tangram_util::deser::{is_false, is_true, return_true},
 };
 
 pub use crate::checkin::Lock;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.checkout";
+
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub dependencies: bool,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub extension: Option<String>,
 
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub force: bool,
 
-	#[serde(
-		default = "tg::checkin::default_lock",
-		skip_serializing_if = "tg::checkin::is_default_lock"
-	)]
+	#[deser(default = tg::checkin::default_lock(), skip_serializing_if = tg::checkin::is_default_lock)]
 	pub lock: Option<Lock>,
 
 	pub nodes: Vec<tg::node::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
+	#[tangram_serialize(id = 0)]
 	pub paths: Vec<PathBuf>,
 }
 
@@ -145,7 +151,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -158,39 +164,9 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

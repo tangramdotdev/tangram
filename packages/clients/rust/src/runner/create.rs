@@ -3,17 +3,16 @@ use {
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 };
 
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub owner: Option<tg::principal::Selector>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::runner::Data,
 
@@ -41,12 +40,7 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			return Err(tg::error!(!error, %status, "the request failed"));
+			return Err(crate::http::response_error(response).await);
 		}
 		let output = response
 			.json()
@@ -83,7 +77,7 @@ mod tests {
 		assert!(debug.contains(&output.token.data.id.to_string()));
 		assert!(!debug.contains(&output.token.string));
 		assert_eq!(
-			serde_json::to_value(&output).unwrap()["token"]["string"],
+			deser_value::to_value(&output).unwrap()["token"]["string"],
 			output.token.string
 		);
 	}

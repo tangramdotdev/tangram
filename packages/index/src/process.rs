@@ -2,7 +2,7 @@ use {
 	futures::FutureExt as _,
 	std::time::Duration,
 	tangram_client::prelude::*,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 pub use tg::process::storage;
@@ -76,34 +76,34 @@ pub struct NodeChildren {
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct Set {
 	/// Whether the complete children list for this node is set.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "is_false")]
 	pub children: bool,
 
 	/// Whether the complete command object list is set, including an empty list.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "is_false")]
 	pub command_objects: bool,
 
 	/// Whether the complete error object list is set, including an empty list.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "is_false")]
 	pub error_objects: bool,
 
 	/// Whether the complete log object list is set, including an empty list.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "is_false")]
 	pub log_objects: bool,
 
 	/// Whether the complete output object list is set, including an empty list.
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "is_false")]
 	pub output_objects: bool,
 }

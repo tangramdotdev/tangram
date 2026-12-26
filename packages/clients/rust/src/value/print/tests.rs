@@ -46,6 +46,7 @@ fn expanded_objects_round_trip() {
 		"tg.template()".to_owned(),
 		r#"tg.file({"executable":true})"#.to_owned(),
 		r#"tg.error("oops")"#.to_owned(),
+		r#"tg.error({"kind":"unauthorized","message":"denied"})"#.to_owned(),
 		r#"tg.blob(tg.bytes("/w=="))"#.to_owned(),
 		r#"tg.blob({"children":[{"length":1,"blob":tg.blob("a")},{"length":1,"blob":tg.blob("b")}]})"#.to_owned(),
 		r#"tg.directory({"children":[{"directory":tg.directory({"a":"x"}),"count":1,"last":"a"}]})"#.to_owned(),
@@ -103,7 +104,7 @@ fn nonempty_referent_options_are_preserved() {
 		("tag", "example".into()),
 	] {
 		let options: tg::referent::Options =
-			serde_json::from_value(serde_json::json!({ (field): value })).unwrap();
+			deser_value::from_value(&deser_value::value!({ (field): value })).unwrap();
 		let expected = print_values(options.clone());
 		let options_field = format!("\"options\":{{\"{field}\":");
 		for output in &expected {

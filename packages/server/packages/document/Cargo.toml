@@ -23,7 +23,6 @@ workspace = true
 futures = { workspace = true }
 http = { workspace = true }
 mime = { workspace = true }
-serde_json = { workspace = true }
 tangram_client = { workspace = true }
 tangram_http = { workspace = true }
 tangram_server_core = { workspace = true }

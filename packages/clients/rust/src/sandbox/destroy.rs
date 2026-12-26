@@ -1,20 +1,14 @@
-use {
-	crate::prelude::*,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-};
+use {crate::prelude::*, tangram_http::request::builder::Ext as _};
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "Option<tg::Either<crate::error::data::ErrorArg, _>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	pub wait: bool,
 }
 
@@ -69,13 +63,7 @@ impl tg::Session {
 			return Ok(Some(false));
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		Ok(Some(true))
 	}

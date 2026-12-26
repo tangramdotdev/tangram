@@ -44,6 +44,8 @@ vsock = ["tangram_cli_core/vsock", "tangram_cli_server/vsock"]
 workspace = true
 
 [dependencies]
+tangram_util = { workspace = true }
+deser-json = { workspace = true }
 usage-rs = { workspace = true }
 foundationdb = { workspace = true, optional = true }
 futures = { workspace = true }
@@ -113,6 +115,6 @@ tangram_fdb = { workspace = true, optional = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+deser-value = { workspace = true }
 tangram_server_authentication_common = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["cli"] }

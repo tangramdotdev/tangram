@@ -1,15 +1,11 @@
-use {
-	bytes::Bytes, serde_with::serde_as, tangram_client::prelude::*,
-	tangram_util::serde::BytesBase64,
-};
+use {bytes::Bytes, tangram_client::prelude::*};
 
 pub mod read;
 pub mod write;
 
-#[serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Chunk {
-	#[serde_as(as = "BytesBase64")]
+	#[deser(as = deser::adapters::Base64)]
 	pub bytes: Bytes,
 
 	pub stream: tg::process::stdio::Stream,

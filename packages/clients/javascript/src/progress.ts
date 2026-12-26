@@ -32,11 +32,7 @@ export namespace Progress {
 		for await (let event of response.sse()) {
 			if (event.event === "error") {
 				let data = JSON.parse(event.data) as tg.Error.Data | tg.Error.Id;
-				if (typeof data === "string") {
-					throw tg.Error.withId(data);
-				} else {
-					throw tg.Error.fromData(data);
-				}
+				throw tg.Error.fromData(data);
 			} else if (event.event === undefined) {
 				let parsed = JSON.parse(event.data) as Event<unknown>;
 				yield parsed.kind === "output"

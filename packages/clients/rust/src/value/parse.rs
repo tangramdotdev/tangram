@@ -641,7 +641,7 @@ fn error_inner(input: &mut Input) -> ModalResult<tg::Object> {
 						.try_unwrap_string_ref()
 						.map_err(|_| tg::error!("expected a string for the kind"))?;
 					kind = Some(
-						serde_json::from_value(serde_json::Value::String(value.clone()))
+						deser::de::deserialize_value(|driver| driver.emit(value.as_str()))
 							.map_err(|error| tg::error!(!error, "failed to parse the kind"))?,
 					);
 				},

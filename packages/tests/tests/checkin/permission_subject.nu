@@ -15,7 +15,7 @@ tg --url $local.url --token $root index
 # Alice requests a private dependency from a source that does not have it.
 tg --url $local.url --token $alice.token remote put default $source.url
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let response = http post --raw --content-type application/json --headers { Authorization: $'Bearer ($alice.token)' } --unix-socket $socket http://localhost/pull { nodes: [$dependency], source: 'remote' } | stream header
+let response = http post --raw --content-type application/json --headers { Accept: 'text/event-stream', Authorization: $'Bearer ($alice.token)' } --unix-socket $socket http://localhost/pull { nodes: [$dependency], source: 'remote' } | stream header
 assert ($response.stream | str contains 'event: error')
 let dependencies = [$dependency] | to json --raw
 let path = artifact (file --xattrs { 'user.tangram.dependencies': $dependencies } 'wrapper')

@@ -9,8 +9,8 @@ use {
 	tangram_server_core::Session,
 };
 
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(tag = "version")]
+#[derive(deser::Deserialize, deser::Serialize)]
+#[deser(tag = "version")]
 enum Cursor {
 	V0 { after: tg::runner::Id },
 }
@@ -217,13 +217,13 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
 		let output = self.list_runners(session, arg).await?;
-		let body = serde_json::to_vec(&output).unwrap();
+		let body = BoxBody::with_json(&output).unwrap();
 		let response = http::Response::builder()
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
 			)
-			.body(BoxBody::with_bytes(body))
+			.body(body)
 			.unwrap()
 			.boxed_body();
 

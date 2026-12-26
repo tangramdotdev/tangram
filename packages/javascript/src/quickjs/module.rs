@@ -3,7 +3,7 @@ use {
 	rquickjs::{self as qjs, IntoJs as _},
 	sourcemap::SourceMap,
 	tangram_client::prelude::*,
-	tangram_quickjs::Serde,
+	tangram_quickjs::Deser,
 };
 
 pub struct Resolver;
@@ -141,7 +141,7 @@ impl qjs::loader::Loader for Loader {
 		let module = qjs::Module::declare(ctx.clone(), name, entry.text.clone())?;
 
 		// Set import.meta.module.
-		let module_value = Serde(&module_data)
+		let module_value = Deser(&module_data)
 			.into_js(ctx)
 			.map_err(|error| qjs::Error::Io(std::io::Error::other(error)))?;
 		let globals = ctx.globals();

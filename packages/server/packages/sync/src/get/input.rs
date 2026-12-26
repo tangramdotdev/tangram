@@ -238,7 +238,7 @@ impl Component {
 						let requested = graph.get_process_requested(&message.id);
 						requested.map_or(state.arg.eager, |requested| requested.eager)
 					};
-					let data: tg::process::Data = serde_json::from_slice(&message.bytes)
+					let data: tg::process::Data = deser_json::from_slice(&message.bytes)
 						.map_err(|error| tg::error!(!error, "failed to deserialize the process"))?;
 					data.validate_id(&message.id)?;
 					let data = data.without_location();

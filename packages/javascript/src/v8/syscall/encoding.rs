@@ -1,4 +1,4 @@
-use {super::State, bytes::Bytes, std::rc::Rc, tangram_client::prelude::*, tangram_v8::Serde};
+use {super::State, bytes::Bytes, std::rc::Rc, tangram_client::prelude::*, tangram_v8::Deser};
 
 pub fn base64_decode(
 	_state: Rc<State>,
@@ -48,42 +48,40 @@ pub fn json_decode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	args: (String,),
-) -> tg::Result<Serde<serde_json::Value>> {
+) -> tg::Result<Deser<deser::de::Recording>> {
 	let (json,) = args;
-	let value = serde_json::from_str(&json)
+	let value = deser_json::from_str(&json)
 		.map_err(|error| tg::error!(!error, "failed to decode the string as json"))?;
-	Ok(Serde(value))
+	Ok(Deser(value))
 }
 
 pub fn json_encode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<serde_json::Value>,),
+	args: (Deser<deser_value::Value>,),
 ) -> tg::Result<String> {
-	let (Serde(value),) = args;
-	let json = serde_json::to_string(&value)
-		.map_err(|error| tg::error!(!error, "failed to encode the value"))?;
-	Ok(json)
+	let (Deser(value),) = args;
+	crate::encoding::json_encode(value)
 }
 
 pub fn toml_decode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	args: (String,),
-) -> tg::Result<Serde<toml::Value>> {
+) -> tg::Result<Deser<deser::de::Recording>> {
 	let (toml,) = args;
-	let value = toml::from_str(&toml)
+	let value = deser_toml::from_str(&toml)
 		.map_err(|error| tg::error!(!error, "failed to decode the string as toml"))?;
-	Ok(Serde(value))
+	Ok(Deser(value))
 }
 
 pub fn toml_encode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<toml::Value>,),
+	args: (Deser<deser::de::Recording>,),
 ) -> tg::Result<String> {
-	let (Serde(value),) = args;
-	let toml = toml::to_string(&value)
+	let (Deser(value),) = args;
+	let toml = deser_toml::to_string(&value)
 		.map_err(|error| tg::error!(!error, "failed to encode the value"))?;
 	Ok(toml)
 }
@@ -113,20 +111,20 @@ pub fn yaml_decode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
 	args: (String,),
-) -> tg::Result<Serde<serde_yaml::Value>> {
+) -> tg::Result<Deser<deser::de::Recording>> {
 	let (yaml,) = args;
-	let value = serde_yaml::from_str(&yaml)
+	let value = deser_yaml::from_str(&yaml)
 		.map_err(|error| tg::error!(!error, "failed to decode the string as yaml"))?;
-	Ok(Serde(value))
+	Ok(Deser(value))
 }
 
 pub fn yaml_encode(
 	_state: Rc<State>,
 	_scope: &mut v8::PinScope<'_, '_>,
-	args: (Serde<serde_yaml::Value>,),
+	args: (Deser<deser::de::Recording>,),
 ) -> tg::Result<String> {
-	let (Serde(value),) = args;
-	let yaml = serde_yaml::to_string(&value)
+	let (Deser(value),) = args;
+	let yaml = deser_yaml::to_string(&value)
 		.map_err(|error| tg::error!(!error, "failed to encode the value"))?;
 	Ok(yaml)
 }

@@ -13,8 +13,8 @@ use {
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -25,15 +25,6 @@ pub struct Module {
 	#[tangram_serialize(id = 1)]
 	pub referent: tg::Referent<Source>,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(remote = "Module", deny_unknown_fields)]
-pub(crate) struct ModuleArg {
-	kind: Kind,
-	referent: tg::Referent<Source>,
-}
-
-crate::request::deserialize_as!(ModuleArg, Module);
 
 #[derive(
 	Clone,
@@ -47,11 +38,12 @@ crate::request::deserialize_as!(ModuleArg, Module);
 	derive_more::IsVariant,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
@@ -63,8 +55,8 @@ pub enum Source {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -76,20 +68,7 @@ pub struct Location {
 	pub range: tg::Range,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Location", deny_unknown_fields)]
-pub(crate) struct LocationArg {
-	#[serde_as(deserialize_as = "crate::module::data::ModuleArg")]
-	module: tg::module::Data,
-
-	#[serde_as(deserialize_as = "crate::range::RangeArg")]
-	range: tg::Range,
-}
-
-crate::request::deserialize_as!(LocationArg, Location);
-
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct Query {
 	kind: Kind,
 }
@@ -142,7 +121,7 @@ impl Module {
 		if !query.is_empty() {
 			query.push('&');
 		}
-		let kind = serde_qs::to_string(&Query { kind: self.kind }).unwrap();
+		let kind = tangram_uri::query::to_string(&Query { kind: self.kind }).unwrap();
 		query.push_str(&kind);
 		builder = builder.query_raw(&query);
 		builder.build().unwrap()
@@ -156,9 +135,9 @@ impl Module {
 		let query = uri
 			.query_raw()
 			.ok_or_else(|| tg::error!("expected the query to be set"))?;
-		let options = serde_qs::from_str(query)
+		let options = tangram_uri::query::from_str(query)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the referent options"))?;
-		let Query { kind } = serde_qs::from_str(query)
+		let Query { kind } = tangram_uri::query::from_str(query)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the module options"))?;
 		Ok(Self {
 			kind,

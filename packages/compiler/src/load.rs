@@ -32,7 +32,7 @@ const KINDS: [tg::module::Kind; 5] = [
 const MARKER: &str = "tangram: ";
 
 /// The source of an export in bindings, recorded so that positions in the bindings can be mapped to the original module.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub(crate) struct Source {
 	/// The name of the export.
 	pub(crate) name: String,
@@ -147,7 +147,7 @@ pub(crate) fn non_value_message(message: String) -> String {
 	let reason = message.split_once("NonValue").and_then(|(_, rest)| {
 		if let Some(rest) = rest.strip_prefix("<\"") {
 			let (reason, _) = rest.split_once("\">")?;
-			serde_json::from_str::<String>(&format!("\"{reason}\"")).ok()
+			deser_json::from_str::<String>(&format!("\"{reason}\"")).ok()
 		} else {
 			let rest = rest.strip_prefix("[Literal[\"")?;
 			let (reason, _) = rest.split_once("\"]]")?;
@@ -168,7 +168,7 @@ pub(crate) fn source(text: &str, offset: usize) -> Option<Source> {
 			.strip_prefix("// ")
 			.or_else(|| line.strip_prefix("# "))?
 			.strip_prefix(MARKER)?;
-		serde_json::from_str(json).ok()
+		deser_json::from_str(json).ok()
 	})
 }
 
@@ -229,7 +229,7 @@ fn typescript_bindings(interface: &tg::Interface, text: &str) -> String {
 		.map(|(index, name)| (name.clone(), format!("$i{index}")))
 		.collect::<BTreeMap<_, _>>();
 	for (name, namespace) in &imports {
-		let quoted = serde_json::to_string(&specifiers[name]).unwrap();
+		let quoted = deser_json::to_string(&specifiers[name]).unwrap();
 		writeln!(output, "import type * as {namespace} from {quoted};").unwrap();
 	}
 
@@ -259,28 +259,28 @@ fn typescript_bindings(interface: &tg::Interface, text: &str) -> String {
 
 	for (index, (name, export)) in interface.exports.iter().enumerate() {
 		// Re-export a namespace or an export from its module, which resolves relative to the module, recording the source of the re-export.
-		let quoted = serde_json::to_string(name).unwrap();
+		let quoted = deser_json::to_string(name).unwrap();
 		if let Some(reexport) = &export.reexport {
 			if let Some(source) = Source::new(name, export, text) {
 				writeln!(
 					output,
 					"// {MARKER}{}",
-					serde_json::to_string(&source).unwrap()
+					deser_json::to_string(&source).unwrap()
 				)
 				.unwrap();
 			}
 			let import = &reexport.import;
-			let specifier = serde_json::to_string(&import.reference.to_string()).unwrap();
+			let specifier = deser_json::to_string(&import.reference.to_string()).unwrap();
 			match &reexport.export {
 				None => write!(output, "export * as {quoted} from {specifier}"),
 				Some(member) => {
-					let member = serde_json::to_string(member).unwrap();
+					let member = deser_json::to_string(member).unwrap();
 					write!(output, "export {{ {member} as {quoted} }} from {specifier}")
 				},
 			}
 			.unwrap();
 			if let Some(kind) = import.kind {
-				let kind = serde_json::to_string(&kind.to_string()).unwrap();
+				let kind = deser_json::to_string(&kind.to_string()).unwrap();
 				write!(output, " with {{ kind: {kind} }}").unwrap();
 			}
 			output.push_str(";\n");
@@ -299,7 +299,7 @@ fn typescript_bindings(interface: &tg::Interface, text: &str) -> String {
 			writeln!(
 				output,
 				"// {MARKER}{}",
-				serde_json::to_string(&source).unwrap()
+				deser_json::to_string(&source).unwrap()
 			)
 			.unwrap();
 		}
@@ -399,12 +399,12 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 	if !imports.is_empty() || !modules.is_empty() {
 		output.push_str("# /// script\n");
 		for (name, module) in &imports {
-			let quoted = serde_json::to_string(&specifiers[name]).unwrap();
+			let quoted = deser_json::to_string(&specifiers[name]).unwrap();
 			writeln!(output, "# [tool.tangram.dependencies.{module}]").unwrap();
 			writeln!(output, "# specifier = {quoted}").unwrap();
 		}
 		for (index, import) in modules.iter().enumerate() {
-			let quoted = serde_json::to_string(&import.reference.to_string()).unwrap();
+			let quoted = deser_json::to_string(&import.reference.to_string()).unwrap();
 			writeln!(
 				output,
 				"# [tool.tangram.dependencies.{prefix}_reexport_{index}]"
@@ -412,7 +412,7 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 			.unwrap();
 			writeln!(output, "# specifier = {quoted}").unwrap();
 			if let Some(kind) = import.kind {
-				let quoted = serde_json::to_string(&kind.to_string()).unwrap();
+				let quoted = deser_json::to_string(&kind.to_string()).unwrap();
 				writeln!(output, "# kind = {quoted}").unwrap();
 			}
 		}
@@ -550,7 +550,7 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 		};
 		let (name, _) = bindings[binding];
 		writeln!(output, "async def {function}(): pass").unwrap();
-		let quoted = serde_json::to_string(name).unwrap();
+		let quoted = deser_json::to_string(name).unwrap();
 		writeln!(output, "{function}.__tangram_export__ = {quoted}").unwrap();
 	}
 
@@ -558,7 +558,7 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 		// Define a function that records the export's name, so that a command built from it targets the export.
 		let function = format!("{prefix}_function_{index}");
 		writeln!(output, "async def {function}(): pass").unwrap();
-		let quoted = serde_json::to_string(name).unwrap();
+		let quoted = deser_json::to_string(name).unwrap();
 		writeln!(output, "{function}.__tangram_export__ = {quoted}").unwrap();
 
 		// Record the source of the export.
@@ -566,20 +566,20 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 			writeln!(
 				output,
 				"# {MARKER}{}",
-				serde_json::to_string(&source).unwrap()
+				deser_json::to_string(&source).unwrap()
 			)
 			.unwrap();
 		}
 
 		// Bind the command, followed by the export's documentation.
-		let quoted_type = serde_json::to_string(&type_).unwrap();
+		let quoted_type = deser_json::to_string(&type_).unwrap();
 		writeln!(
 			output,
 			"{binding} = {typing}.cast({quoted_type}, {client}.command({function}))"
 		)
 		.unwrap();
 		if let Some(documentation) = &export.documentation {
-			writeln!(output, "{}", serde_json::to_string(documentation).unwrap()).unwrap();
+			writeln!(output, "{}", deser_json::to_string(documentation).unwrap()).unwrap();
 		}
 	}
 
@@ -598,7 +598,7 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 				writeln!(
 					output,
 					"# {MARKER}{}",
-					serde_json::to_string(&source).unwrap()
+					deser_json::to_string(&source).unwrap()
 				)
 				.unwrap();
 			}
@@ -640,16 +640,16 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 		// Import each re-export from its module when it is first used at runtime, binding a command for this module's export instead if the module's kind is known only at runtime and Python cannot bind the re-export to it, and keep the re-export as a global.
 		writeln!(output, "    def __getattr__({prefix}_name):").unwrap();
 		for (binding, (dependency, reexport, fallback)) in &reexports {
-			let quoted = serde_json::to_string(binding).unwrap();
+			let quoted = deser_json::to_string(binding).unwrap();
 			writeln!(output, "        if {prefix}_name == {quoted}:").unwrap();
 			writeln!(output, "            global {binding}").unwrap();
 			if let Some(fallback) = fallback {
 				let kinds = self::kinds(reexport)
 					.iter()
-					.map(|kind| serde_json::to_string(&kind.to_string()).unwrap())
+					.map(|kind| deser_json::to_string(&kind.to_string()).unwrap())
 					.collect::<Vec<_>>()
 					.join(", ");
-				let quoted = serde_json::to_string(dependency).unwrap();
+				let quoted = deser_json::to_string(dependency).unwrap();
 				writeln!(output, "            if {kind}({quoted}) in ({kinds}):").unwrap();
 				writeln!(
 					output,
@@ -691,7 +691,7 @@ fn python_bindings(interface: &tg::Interface, text: &str) -> String {
 				.map(|(name, _)| name),
 		)
 		.collect::<BTreeSet<_>>();
-	let names = serde_json::to_string(&names).unwrap();
+	let names = deser_json::to_string(&names).unwrap();
 	writeln!(output, "__all__ = {names}").unwrap();
 
 	output

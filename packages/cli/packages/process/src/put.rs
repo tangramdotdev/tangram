@@ -40,12 +40,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.map_err(|error| tg::error!(!error, "failed to read stdin"))?;
 		data
 	};
-	let data: tg::process::Data = serde_json::from_str(&data)
+	let data: tg::process::Data = deser_json::from_str(&data)
 		.map_err(|error| tg::error!(!error, "failed to deserialize the data"))?;
 	let children = args
 		.children
 		.as_deref()
-		.map(serde_json::from_str)
+		.map(deser_json::from_str)
 		.transpose()
 		.map_err(|error| tg::error!(!error, "failed to deserialize the process children"))?;
 	let id = data.id.clone();

@@ -43,7 +43,7 @@ let arg = {
 } | to json --raw
 let spawn = job spawn {
 	let job_id = job id
-	let events = http post --raw --max-time 30sec --unix-socket $remote_socket --headers { Authorization: $'Bearer ($eve.token)', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
+	let events = http post --raw --max-time 30sec --unix-socket $remote_socket --headers { Accept: 'text/event-stream', Authorization: $'Bearer ($eve.token)', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
 	$events | job send --tag $job_id 0
 }
 tg --url $runner.url --token $runner_root checkpoint wait --timeout 30s runner.process.index.started $indexing | ignore

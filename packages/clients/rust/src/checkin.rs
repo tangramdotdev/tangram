@@ -1,143 +1,106 @@
 use {
 	crate::prelude::*,
-	futures::{Stream, TryStreamExt as _, future},
-	serde_with::{DisplayFromStr, PickFirst, serde_as},
+	futures::Stream,
 	std::{path::PathBuf, pin::pin},
 	tangram_futures::stream::TryExt as _,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{
-		CommaSeparatedString, is_default, is_false, is_true, return_false, return_true,
+	tangram_http::request::builder::Ext as _,
+	tangram_util::deser::{
+		ValueOrString, is_default, is_false, is_true, return_false, return_true,
 	},
 };
 
 #[cfg(test)]
 mod tests;
 
-#[serde_as]
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.checkin";
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde_as(deserialize_as = "crate::checkin::OptionsArg")]
 	pub options: Options,
 
 	pub path: PathBuf,
 
-	#[serde_as(as = "CommaSeparatedString")]
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(as = deser::adapters::Separated<',', deser::adapters::DisplayFromStr>)]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub updates: Vec<tg::specifier::Pattern>,
 }
 
-#[serde_as]
-#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	Eq,
+	Hash,
+	PartialEq,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Options {
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
+	#[tangram_serialize(id = 0)]
 	pub checkout_pointers: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 1)]
 	pub destructive: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 2)]
 	pub deterministic: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
+	#[tangram_serialize(id = 3)]
 	pub ignore: bool,
 
-	#[serde(default = "default_lock", skip_serializing_if = "is_default_lock")]
+	#[deser(default = default_lock(), skip_serializing_if = is_default_lock)]
+	#[tangram_serialize(id = 4)]
 	pub lock: Option<Lock>,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 5)]
 	pub locked: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 6)]
 	pub public: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 7)]
 	pub root: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
+	#[tangram_serialize(id = 8)]
 	pub solve: bool,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true", skip_serializing_if = "is_true")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_true(), skip_serializing_if = is_true)]
+	#[tangram_serialize(id = 9)]
 	pub source_dependencies: bool,
 
-	#[serde(alias = "tag_ttl", default, skip_serializing_if = "is_default")]
+	#[deser(alias = "tag_ttl", default, skip_serializing_if = is_default)]
+	#[tangram_serialize(id = 10)]
 	pub tag_time_to_live: tg::remote::cache::TimeToLive,
 
-	#[serde_as(as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_false", skip_serializing_if = "is_false")]
+	#[deser(as = ValueOrString)]
+	#[deser(default = return_false(), skip_serializing_if = is_false)]
+	#[tangram_serialize(id = 11)]
 	pub unsolved_dependencies: bool,
 
 	/// Whether to watch the source, defaulting to true for non-destructive checkins.
-	#[serde_as(as = "Option<PickFirst<(_, DisplayFromStr)>>")]
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(as = Option<ValueOrString>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(id = 12)]
 	pub watch: Option<bool>,
 }
-
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(remote = "Options", deny_unknown_fields)]
-pub(crate) struct OptionsArg {
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true")]
-	checkout_pointers: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default)]
-	destructive: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default)]
-	deterministic: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true")]
-	ignore: bool,
-
-	#[serde(default = "default_lock")]
-	lock: Option<Lock>,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default)]
-	locked: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default)]
-	public: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default)]
-	root: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true")]
-	solve: bool,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_true")]
-	source_dependencies: bool,
-
-	#[serde(alias = "tag_ttl", default)]
-	tag_time_to_live: tg::remote::cache::TimeToLive,
-
-	#[serde_as(deserialize_as = "PickFirst<(_, DisplayFromStr)>")]
-	#[serde(default = "return_false")]
-	unsolved_dependencies: bool,
-
-	#[serde_as(deserialize_as = "Option<PickFirst<(_, DisplayFromStr)>>")]
-	#[serde(default)]
-	watch: Option<bool>,
-}
-
-crate::request::deserialize_as!(OptionsArg, Options);
 
 #[derive(
 	Clone,
@@ -149,39 +112,69 @@ crate::request::deserialize_as!(OptionsArg, Options);
 	PartialEq,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
 pub enum Lock {
 	#[default]
+	#[tangram_serialize(id = 0)]
 	Auto,
+
+	#[tangram_serialize(id = 1)]
 	Attr,
+
+	#[tangram_serialize(id = 2)]
 	File,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
 pub struct Output {
 	/// The checked-in artifact.
+	#[tangram_serialize(id = 0)]
 	pub artifact: tg::artifact::Id,
 
 	/// The canonical path or store entry from which the artifact was checked in.
+	#[tangram_serialize(id = 1)]
 	pub source: Source,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case", tag = "kind")]
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+#[deser(rename_all = "snake_case", tag = "kind")]
 pub enum Source {
+	#[tangram_serialize(id = 0)]
 	Path {
+		#[tangram_serialize(id = 0)]
 		path: PathBuf,
 	},
+
+	#[tangram_serialize(id = 1)]
 	Store {
 		/// The root of the store entry.
+		#[tangram_serialize(id = 0)]
 		id: tg::artifact::Id,
 
 		/// The path within the entry, omitted for the root itself.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
+		#[deser(default, skip_serializing_if = Option::is_none)]
+		#[tangram_serialize(id = 1)]
 		path: Option<PathBuf>,
 	},
 }
@@ -219,7 +212,7 @@ impl tg::Session {
 		let request = http::request::Builder::default()
 			.method(method)
 			.uri(uri)
-			.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 			.header(
 				http::header::CONTENT_TYPE,
 				mime::APPLICATION_JSON.to_string(),
@@ -232,39 +225,9 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = response
-			.sse()
-			.map_err(|error| tg::error!(!error, "failed to read an event"))
-			.and_then(|event| {
-				future::ready(
-					if event.event.as_deref().is_some_and(|event| event == "error") {
-						match event.try_into() {
-							Ok(error) | Err(error) => Err(error),
-						}
-					} else {
-						event.try_into()
-					},
-				)
-			});
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 		Ok(stream)
 	}
 }

@@ -23,7 +23,7 @@ pub struct Handle<T> {
 	indicators: Arc<RwLock<IndexMap<String, Indicator>>>,
 }
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug)]
 struct Indicator {
 	current: Option<AtomicU64>,
 	format: tg::progress::IndicatorFormat,

@@ -19,7 +19,7 @@ pub struct Args {
 
 tangram_cli_core::columns!(directory, export, inherit);
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct Entry<'a> {
 	directory: &'a str,
 	export: &'a str,

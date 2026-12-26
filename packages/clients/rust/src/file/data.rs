@@ -3,12 +3,12 @@ use {crate::tg, bytes::Bytes, std::collections::BTreeSet};
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(untagged)]
+#[deser(untagged)]
 pub enum File {
 	#[tangram_serialize(id = 0)]
 	Pointer(tg::graph::data::Pointer),
@@ -26,34 +26,15 @@ impl File {
 	}
 
 	pub fn serialize(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		bytes.push(0);
-		tangram_serialize::to_writer(&mut bytes, self)
-			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-		Ok(bytes.into())
+		tg::object::data::serialize(self)
 	}
 
 	pub fn serialize_json(&self) -> tg::Result<Bytes> {
-		let mut bytes = Vec::new();
-		serde_json::to_writer(&mut bytes, self)
-			.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-		Ok(bytes.into())
+		tg::object::data::serialize_json(self)
 	}
 
 	pub fn deserialize<'a>(bytes: impl Into<tg::bytes::Cow<'a>>) -> tg::Result<Self> {
-		let bytes = bytes.into();
-		let bytes = bytes.as_ref();
-		if bytes.is_empty() {
-			return Err(tg::error!("missing format byte"));
-		}
-		let format = bytes[0];
-		match format {
-			0 => tangram_serialize::from_slice(&bytes[1..])
-				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			b'{' => serde_json::from_slice(bytes)
-				.map_err(|error| tg::error!(!error, "failed to deserialize the data")),
-			_ => Err(tg::error!("invalid format")),
-		}
+		tg::object::data::deserialize(bytes)
 	}
 
 	pub fn children(&self, children: &mut BTreeSet<tg::object::Id>) {

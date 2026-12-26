@@ -80,7 +80,7 @@ impl Component {
 		remote: &str,
 		request: &Request,
 	) -> tg::Result<Option<Entry>> {
-		let request = serde_json::to_string(request)
+		let request = deser_json::to_string(request)
 			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache request"))?;
 		let principal = session.context.principal.to_string();
 		let remote = remote.to_owned();
@@ -106,7 +106,7 @@ impl Component {
 		let Some(row) = row else {
 			return Ok(None);
 		};
-		let Ok(response) = serde_json::from_str(&row.response) else {
+		let Ok(response) = deser_json::from_str(&row.response) else {
 			return Ok(None);
 		};
 		let entry = Entry {
@@ -146,9 +146,9 @@ impl Component {
 		response: &Response,
 		timestamp: i64,
 	) -> tg::Result<()> {
-		let request = serde_json::to_string(request)
+		let request = deser_json::to_string(request)
 			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache request"))?;
-		let response = serde_json::to_string(response)
+		let response = deser_json::to_string(response)
 			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache response"))?;
 		let principal = session.context.principal.to_string();
 		let remote = remote.to_owned();

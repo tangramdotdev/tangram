@@ -5,10 +5,10 @@ pub struct Json<T>(pub T);
 
 impl<T> sqlite::types::ToSql for Json<T>
 where
-	T: serde::Serialize,
+	T: deser::Serialize,
 {
 	fn to_sql(&self, assign: sqlite::types::Assign) -> sqlite::Result<()> {
-		let json = serde_json::to_string(&self.0)
+		let json = deser_json::to_string(&self.0)
 			.map_err(|error| sqlite::Error::ToSqlConversionFailure(error.into()))?;
 		assign.assign_transient_text(json)
 	}
@@ -16,11 +16,11 @@ where
 
 impl<T> sqlite::types::FromSql for Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	fn column_result(value: sqlite::types::ValueRef) -> sqlite::types::FromSqlResult<Self> {
 		let json = value.as_str()?;
-		let value = serde_json::from_str(json)
+		let value = deser_json::from_str(json)
 			.map_err(|error| sqlite::types::FromSqlError::Other(error.into()))?;
 		Ok(Self(value))
 	}

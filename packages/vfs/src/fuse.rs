@@ -242,19 +242,19 @@ pub struct State<P> {
 }
 
 /// The workload's UID and GID in the sandbox's user namespace.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Owner {
 	pub gid: u32,
 	pub uid: u32,
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default, deser::Deserialize, deser::Serialize)]
 struct PassthroughBackings {
 	handles: HashMap<u64, u64>,
 	nodes: HashMap<u64, PassthroughBacking>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(deser::Deserialize, deser::Serialize)]
 struct PassthroughBacking {
 	id: u32,
 	references: u64,
@@ -356,7 +356,7 @@ struct AsyncRequestContext {
 	worker_id: usize,
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 struct Features {
 	no_opendir_support: bool,
 	over_io_uring: bool,

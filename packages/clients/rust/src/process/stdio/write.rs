@@ -3,7 +3,7 @@ use {
 	crate::prelude::*,
 	futures::{TryStreamExt as _, stream::BoxStream},
 	std::ops::ControlFlow,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
 
@@ -14,27 +14,20 @@ pub use all::resume;
 
 pub mod stream;
 
-#[serde_with::serde_as]
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Data {
 	#[tangram_serialize(id = 0)]
-	Chunk(#[serde_as(deserialize_as = "crate::process::stdio::ChunkArg")] super::Chunk),
-
+	Chunk(super::Chunk),
 	#[tangram_serialize(id = 1)]
-	End(#[serde_as(deserialize_as = "crate::process::stdio::EndArg")] super::End),
+	End(super::End),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -48,8 +41,8 @@ pub struct Options {
 	Clone,
 	Copy,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -140,7 +133,7 @@ impl tg::Session {
 		let max_frame_size = self.client().sync.max_frame_size;
 		let path = format!("/processes/{process}/stdio/write");
 		let uri = Uri::builder().path(&path).build().unwrap();
-		let body = crate::frame::encode(input, max_frame_size);
+		let body = tangram_http::frame::encode(input, max_frame_size);
 		let affinity = crate::http::Affinity::with_process(process);
 		let request = http::request::Builder::default()
 			.method(http::Method::POST)
@@ -166,21 +159,10 @@ impl tg::Session {
 			return Ok(ControlFlow::Break(None));
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if content_type != Some(super::TANGRAM_CONTENT_TYPE.parse().unwrap()) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = crate::frame::decode(response.into_body(), max_frame_size);
+		let stream =
+			tangram_http::frame::decode(response, super::TANGRAM_CONTENT_TYPE, max_frame_size)?;
 
 		Ok(ControlFlow::Break(Some(stream)))
 	}
@@ -190,14 +172,7 @@ impl TryFrom<Data> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Data) -> tg::Result<Self> {
-		let data = serde_json::to_string(&value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the stdio data"))?;
-		let event = Some("data".to_owned());
-		Ok(Self {
-			data,
-			event,
-			..Self::default()
-		})
+		Ok(Self::with_json(Some("data"), &value)?)
 	}
 }
 
@@ -205,16 +180,11 @@ impl TryFrom<tangram_http::sse::Event> for Data {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("data") => serde_json::from_str(&value.data)
+		match value.name() {
+			Some("data") => value
+				.json()
 				.map_err(|error| tg::error!(!error, "failed to deserialize the stdio data")),
-			Some("error") => {
-				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					serde_json::from_str(&value.data).map_err(|error| {
-						tg::error!(!error, "failed to deserialize the stdio error")
-					})?;
-				Err(error.try_into()?)
-			},
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid stdio message")),
 		}
 	}
@@ -224,14 +194,7 @@ impl TryFrom<Output> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Output) -> tg::Result<Self> {
-		let data = serde_json::to_string(&value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the stdio output"))?;
-		let event = Some("output".to_owned());
-		Ok(Self {
-			data,
-			event,
-			..Self::default()
-		})
+		Ok(Self::with_json(Some("output"), &value)?)
 	}
 }
 
@@ -239,16 +202,11 @@ impl TryFrom<tangram_http::sse::Event> for Output {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
-			Some("output") => serde_json::from_str(&value.data)
+		match value.name() {
+			Some("output") => value
+				.json()
 				.map_err(|error| tg::error!(!error, "failed to deserialize the stdio output")),
-			Some("error") => {
-				let error: tg::Either<tg::error::Data, tg::error::Id> =
-					serde_json::from_str(&value.data).map_err(|error| {
-						tg::error!(!error, "failed to deserialize the stdio error")
-					})?;
-				Err(error.try_into()?)
-			},
+			Some("error") => Err(tg::Error::try_from(value)?),
 			_ => Err(tg::error!("invalid stdio message")),
 		}
 	}

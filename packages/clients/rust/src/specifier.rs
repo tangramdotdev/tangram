@@ -24,11 +24,12 @@ const KEY_DIGITS: u8 = 0x03;
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Specifier(Vec<Component>);
 
@@ -40,11 +41,12 @@ pub struct Specifier(Vec<Component>);
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[tangram_serialize(display, from_str)]
 pub struct Component(String);
 

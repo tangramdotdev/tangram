@@ -4,7 +4,7 @@ pub mod delete;
 pub mod list;
 pub mod put;
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Sandbox {
 	pub account: Option<crate::usage::Account>,
 
@@ -13,7 +13,7 @@ pub struct Sandbox {
 	pub data: Option<tg::sandbox::get::Output>,
 
 	/// The first end of each ended boot. A process write numbered at or above its boot's end is recorded as failed.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	pub ends: BTreeMap<u64, End>,
 
 	pub location: Option<tg::Location>,
@@ -23,41 +23,41 @@ pub struct Sandbox {
 	pub runner: Option<tg::runner::Id>,
 
 	/// The scheduler that first queued the sandbox, which the sandbox belongs to for its whole life.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub scheduler: Option<tg::scheduler::Id>,
 
 	/// The sequence of the holder's write that the data is from, which orders a holder's writes within a boot.
-	#[serde(default)]
+	#[deser(default)]
 	pub sequence: u64,
 
 	pub set: Set,
 
 	/// The storage usage of each boot's stopped directory, which the usage in `data` includes.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	pub stopped_usages: BTreeMap<u64, tg::sandbox::Usage>,
 
 	pub touched_at: i64,
 
 	/// The usage reported for each boot, which sums with the stopped usage to the usage in `data`.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	#[deser(default, skip_serializing_if = BTreeMap::is_empty)]
 	pub usages: BTreeMap<u64, tg::sandbox::Usage>,
 }
 
 /// The first end of a boot, from which the index builds the record of every process that the end fails.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct End {
 	/// The time of the end, which is the time at which a process that the end fails finished.
 	pub at: i64,
 
 	/// The error of the end, which is the error of a process that the end fails.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
 
 	/// The number of the end, which is the number of its holder's end, or zero for the end that the sandbox's scheduler writes for a dead runner.
 	pub sequence: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Set {
 	pub processes: bool,
 }
@@ -126,12 +126,12 @@ pub trait Index {
 
 impl Sandbox {
 	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
-		serde_json::to_vec(self)
+		tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the sandbox"))
 	}
 
 	pub fn deserialize(bytes: &[u8]) -> tg::Result<Self> {
-		serde_json::from_slice(bytes)
+		deser_json::from_slice(bytes)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the sandbox"))
 	}
 }

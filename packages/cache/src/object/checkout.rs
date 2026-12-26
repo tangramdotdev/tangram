@@ -3,8 +3,8 @@ use {bytes::Bytes, std::path::PathBuf, tangram_client::prelude::*};
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -15,7 +15,7 @@ pub struct Pointer {
 	#[tangram_serialize(id = 1)]
 	pub length: u64,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub path: Option<PathBuf>,
 
@@ -42,7 +42,7 @@ impl Pointer {
 		match format {
 			0 => tangram_serialize::from_slice(&bytes[1..])
 				.map_err(|error| tg::error!(!error, "failed to deserialize the checkout pointer")),
-			b'{' => serde_json::from_slice(bytes)
+			b'{' => deser_json::from_slice(bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the checkout pointer")),
 			_ => Err(tg::error!("invalid checkout pointer format")),
 		}

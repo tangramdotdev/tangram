@@ -3,12 +3,12 @@ use {std::collections::BTreeSet, tangram_client::prelude::*};
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Notification {
 	#[tangram_serialize(id = 0)]
 	BorrowableCapacity(BorrowableCapacityNotification),
@@ -20,8 +20,8 @@ pub enum Notification {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -45,8 +45,8 @@ pub struct BorrowableCapacityNotification {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -61,8 +61,8 @@ pub struct HeartbeatAcknowledgement {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -87,12 +87,12 @@ pub struct HeartbeatNotification {
 	Clone,
 	Debug,
 	derive_more::TryUnwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum RequestArg {
 	#[tangram_serialize(id = 1)]
 	AddRunner(AddRunnerRequestArg),
@@ -132,12 +132,12 @@ pub enum RequestArg {
 	Clone,
 	Debug,
 	derive_more::TryUnwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ResponseOutput {
 	#[tangram_serialize(id = 1)]
 	AddRunner(AddRunnerResponseOutput),
@@ -176,8 +176,8 @@ pub enum ResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -186,7 +186,7 @@ pub struct AddRunnerRequestArg {
 	pub capacity: tg::runner::control::Capacity,
 
 	/// Whether this is the first connection of the runner's program since it started, in which case the scheduler ends the boots that the index records on the runner and that the runner does not report, and decides the unanswered offers to the runner from the index.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "std::ops::Not::not")]
 	pub first: bool,
 
@@ -197,7 +197,7 @@ pub struct AddRunnerRequestArg {
 	pub runner: tg::runner::Id,
 
 	/// The boots that the runner holds, which a restarted scheduler treats as placed.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "Vec::is_empty")]
 	pub sandboxes: Vec<tg::runner::control::ArgSandbox>,
 }
@@ -205,14 +205,14 @@ pub struct AddRunnerRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct AddRunnerResponseOutput {
 	/// The reported boots that the runner abandons, because the scheduler ended them when it declared the runner dead, so that the runner writes nothing more for them.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Vec::is_empty")]
 	pub abandon: Vec<tg::runner::control::AbandonBoot>,
 
@@ -230,8 +230,8 @@ pub struct AddRunnerResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -246,8 +246,8 @@ pub struct RemoveRunnerRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -259,8 +259,8 @@ pub struct RemoveRunnerResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -276,14 +276,14 @@ pub struct AddSandboxParentRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct AddSandboxParentResponseOutput {
 	/// The capacity of the sandbox, which is absent if the scheduler does not hold the sandbox's boot.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub capacity: Option<tg::runner::Capacity>,
 }
@@ -291,8 +291,8 @@ pub struct AddSandboxParentResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -304,8 +304,8 @@ pub struct DequeueSandboxRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -318,8 +318,8 @@ pub struct DequeueSandboxResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -344,14 +344,14 @@ pub struct RunnerSandboxCreatedRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct RunnerSandboxCreatedResponseOutput {
 	/// The scheduler's request that the runner send the report again later, because the report came on a connection that a reconnect replaced or the scheduler cannot authorize it yet.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<tg::control::Retry>,
 }
@@ -360,8 +360,8 @@ pub struct RunnerSandboxCreatedResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -373,8 +373,8 @@ pub struct DeleteRunnerRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -383,13 +383,13 @@ pub struct DeleteRunnerResponseOutput {}
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct DestroyRunnerSandboxRequestArg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
 
@@ -403,8 +403,8 @@ pub struct DestroyRunnerSandboxRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -414,8 +414,8 @@ pub struct DestroyRunnerSandboxResponseOutput {}
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -430,14 +430,14 @@ pub struct RunnerBootEndedRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct RunnerBootEndedResponseOutput {
 	/// The scheduler's request that the runner send the report again later, because the scheduler cannot authorize it yet.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<tg::control::Retry>,
 }
@@ -446,8 +446,8 @@ pub struct RunnerBootEndedResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -462,14 +462,14 @@ pub struct FinishRunnerProcessesRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct FinishRunnerProcessesResponseOutput {
 	/// The scheduler's request that the runner send the report again later, because the scheduler cannot authorize it yet.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<tg::control::Retry>,
 }
@@ -478,13 +478,13 @@ pub struct FinishRunnerProcessesResponseOutput {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 pub struct RecordRunnerSandboxDestructionRequestArg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub error: Option<tg::error::Data>,
 
@@ -498,8 +498,8 @@ pub struct RecordRunnerSandboxDestructionRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -509,7 +509,7 @@ pub struct RecordRunnerSandboxDestructionResponseOutput {
 	pub destroyed: bool,
 
 	/// The scheduler's request that the runner send the report again later, because the scheduler cannot authorize it yet.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 1, skip_serializing_if = "Option::is_none")]
 	pub retry: Option<tg::control::Retry>,
 }
@@ -517,8 +517,8 @@ pub struct RecordRunnerSandboxDestructionResponseOutput {
 #[derive(
 	Clone,
 	derive_more::Debug,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
@@ -527,57 +527,57 @@ pub struct EnqueueSandboxRequestArg {
 	pub arg: tg::sandbox::create::Arg,
 
 	/// The boot to start, which is zero when the request creates the sandbox.
-	#[serde(default)]
+	#[deser(default)]
 	#[tangram_serialize(default, id = 1)]
 	pub boot: u64,
 
 	#[tangram_serialize(id = 2)]
 	pub created_at: i64,
 
-	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
+	#[deser(default, skip_serializing_if = tg::Principal::is_root)]
 	#[tangram_serialize(default, id = 3, skip_serializing_if = "tg::Principal::is_root")]
 	pub creator: tg::Principal,
 
-	#[serde(default, skip_serializing_if = "tg::Principal::is_root")]
+	#[deser(default, skip_serializing_if = tg::Principal::is_root)]
 	#[tangram_serialize(default, id = 4, skip_serializing_if = "tg::Principal::is_root")]
 	pub owner: tg::Principal,
 
 	/// The owner and its ancestors, which the enqueuing server reads, so that the scheduler can match the sandbox to the runners of its owner's ancestors.
-	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	#[tangram_serialize(default, id = 12, skip_serializing_if = "Vec::is_empty")]
 	pub owner_ancestors: Vec<tg::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
 	pub parent: Option<tg::sandbox::Id>,
 
 	/// The last allocation, whose storage the runner keeps until it accepts the next boot.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 14, skip_serializing_if = "Option::is_none")]
 	pub previous_allocation: Option<tg::runner::Capacity>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 6, skip_serializing_if = "Option::is_none")]
 	pub process: Option<tg::runner::control::Process>,
 
 	/// Whether the process is public, so that the scheduler writes the public permission with the queued process.
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	#[deser(default, skip_serializing_if = std::ops::Not::not)]
 	#[tangram_serialize(default, id = 13, skip_serializing_if = "std::ops::Not::not")]
 	pub public: bool,
 
 	/// The runner that the sandbox must start on, because its data is on that runner.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 7, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<tg::runner::Id>,
 
 	#[tangram_serialize(id = 8)]
 	pub sandbox: tg::sandbox::Id,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 9, skip_serializing_if = "Option::is_none")]
 	pub scheduler: Option<tg::scheduler::Id>,
 
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 11, skip_serializing_if = "Option::is_none")]
 	#[debug(skip)]
 	pub token: Option<String>,
@@ -589,12 +589,12 @@ pub struct EnqueueSandboxRequestArg {
 	Debug,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum EnqueueSandboxResponseOutput {
 	/// The scheduler accepted the sandbox.
 	#[tangram_serialize(id = 0)]

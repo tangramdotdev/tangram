@@ -6,7 +6,7 @@ use {
 	},
 	rquickjs as qjs,
 	tangram_client::prelude::*,
-	tangram_quickjs::Serde,
+	tangram_quickjs::Deser,
 };
 
 pub fn blob_chunk_lengths(bytes: Uint8Array) -> Vec<usize> {
@@ -23,17 +23,17 @@ pub async fn close(ctx: qjs::Ctx<'_>, fd: i32) -> Result<()> {
 
 pub async fn checksum(
 	bytes: Either<String, Uint8Array>,
-	algorithm: Serde<tg::checksum::Algorithm>,
-) -> Result<Serde<tg::Checksum>> {
+	algorithm: Deser<tg::checksum::Algorithm>,
+) -> Result<Deser<tg::Checksum>> {
 	let bytes = match &bytes {
 		Either::Left(left) => left.as_bytes(),
 		Either::Right(right) => right.0.as_ref(),
 	};
-	let Serde(algorithm) = algorithm;
+	let Deser(algorithm) = algorithm;
 	let mut writer = tg::checksum::Writer::new(algorithm);
 	writer.update(bytes);
 	let checksum = writer.finalize();
-	Result(Ok(Serde(checksum)))
+	Result(Ok(Deser(checksum)))
 }
 
 pub fn current(_ctx: qjs::Ctx<'_>) -> Result<String> {
@@ -51,9 +51,9 @@ pub async fn enable_raw_mode(ctx: qjs::Ctx<'_>, fd: i32) -> Result<()> {
 	Result(state.host.enable_raw_mode(fd).await)
 }
 
-pub async fn exec(ctx: qjs::Ctx<'_>, arg: Serde<crate::host::SpawnArg>) -> Result<()> {
+pub async fn exec(ctx: qjs::Ctx<'_>, arg: Deser<crate::host::SpawnArg>) -> Result<()> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(arg) = arg;
+	let Deser(arg) = arg;
 	Result(state.host.exec(arg).await)
 }
 
@@ -62,8 +62,8 @@ pub async fn exists(ctx: qjs::Ctx<'_>, path: String) -> Result<bool> {
 	Result(state.host.exists(path).await)
 }
 
-pub fn get_tty_size(_ctx: qjs::Ctx<'_>) -> Result<Serde<Option<tg::process::tty::Size>>> {
-	Result(Ok(Serde(crate::host::Host::get_tty_size())))
+pub fn get_tty_size(_ctx: qjs::Ctx<'_>) -> Result<Deser<Option<tg::process::tty::Size>>> {
+	Result(Ok(Deser(crate::host::Host::get_tty_size())))
 }
 
 pub async fn getxattr(ctx: qjs::Ctx<'_>, path: String, name: String) -> Result<Option<Uint8Array>> {
@@ -76,9 +76,9 @@ pub async fn getxattr(ctx: qjs::Ctx<'_>, path: String, name: String) -> Result<O
 	Result(result)
 }
 
-pub async fn listxattr(ctx: qjs::Ctx<'_>, path: String) -> Result<Serde<Vec<String>>> {
+pub async fn listxattr(ctx: qjs::Ctx<'_>, path: String) -> Result<Deser<Vec<String>>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	Result(state.host.listxattr(path).await.map(Serde))
+	Result(state.host.listxattr(path).await.map(Deser))
 }
 
 pub fn is_tty(_ctx: qjs::Ctx<'_>, fd: i32) -> Result<bool> {
@@ -108,17 +108,17 @@ pub async fn listen_signal_read(ctx: qjs::Ctx<'_>, token: usize) -> Result<bool>
 
 pub async fn listen_signal_open(
 	ctx: qjs::Ctx<'_>,
-	kind: Serde<crate::host::SignalKind>,
+	kind: Deser<crate::host::SignalKind>,
 ) -> Result<usize> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(kind) = kind;
+	let Deser(kind) = kind;
 	Result(state.host.listen_signal_open(kind).await)
 }
 
 pub fn magic<'javascript>(
 	ctx: qjs::Ctx<'javascript>,
 	function: qjs::Function<'javascript>,
-) -> Result<Serde<crate::MagicOutput>> {
+) -> Result<Deser<crate::MagicOutput>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
 	let name: Option<String> = function.get("name").ok();
 	let file_name: Option<String> = function.get("fileName").ok();
@@ -147,7 +147,7 @@ pub fn magic<'javascript>(
 		export: name,
 		module,
 	};
-	Result(Ok(Serde(output)))
+	Result(Ok(Deser(output)))
 }
 
 pub async fn mkdtemp(ctx: qjs::Ctx<'_>) -> Result<String> {
@@ -155,21 +155,21 @@ pub async fn mkdtemp(ctx: qjs::Ctx<'_>) -> Result<String> {
 	Result(state.host.mkdtemp().await)
 }
 
-pub fn graph_leaf_counts(leaf: Serde<tg::graph::data::Leaf>) -> Serde<Vec<usize>> {
-	let Serde(leaf) = leaf;
+pub fn graph_leaf_counts(leaf: Deser<tg::graph::data::Leaf>) -> Deser<Vec<usize>> {
+	let Deser(leaf) = leaf;
 	let counts = tg::graph::data::Leaf::counts(&leaf.nodes);
-	Serde(counts)
+	Deser(counts)
 }
 
-pub fn object_id(data: Serde<tg::object::Data>) -> Result<Serde<tg::object::Id>> {
-	let Serde(data) = data;
+pub fn object_id(data: Deser<tg::object::Data>) -> Result<Deser<tg::object::Id>> {
+	let Deser(data) = data;
 	let result = (|| {
 		let bytes = data.serialize()?;
 		data.check_limits(bytes.len())?;
 		let id = tg::object::Id::new(data.kind(), &bytes);
 		Ok(id)
 	})();
-	Result(result.map(Serde))
+	Result(result.map(Deser))
 }
 
 pub fn parallelism(_ctx: qjs::Ctx<'_>) -> Result<usize> {
@@ -182,16 +182,16 @@ pub fn random_bytes(_ctx: qjs::Ctx<'_>, length: usize) -> Result<Uint8Array> {
 	))))
 }
 
-pub fn value_parse(_ctx: qjs::Ctx<'_>, value: String) -> Result<Serde<tg::value::Data>> {
+pub fn value_parse(_ctx: qjs::Ctx<'_>, value: String) -> Result<Deser<tg::value::Data>> {
 	let result = value
 		.parse::<tg::Value>()
-		.map(|value| Serde(value.to_data()))
+		.map(|value| Deser(value.to_data()))
 		.map_err(|error| tg::error!(!error, "failed to parse the value"));
 	Result(result)
 }
 
-pub fn value_stringify(_ctx: qjs::Ctx<'_>, value: Serde<tg::value::Data>) -> Result<String> {
-	let Serde(value) = value;
+pub fn value_stringify(_ctx: qjs::Ctx<'_>, value: Deser<tg::value::Data>) -> Result<String> {
+	let Deser(value) = value;
 	let result = tg::Value::try_from_data(value)
 		.map(|value| value.to_string())
 		.map_err(|error| tg::error!(!error, "failed to convert the value"));
@@ -225,9 +225,9 @@ pub async fn remove(ctx: qjs::Ctx<'_>, path: String) -> Result<()> {
 	Result(state.host.remove(path).await)
 }
 
-pub async fn signal(ctx: qjs::Ctx<'_>, pid: u32, signal: Serde<tg::process::Signal>) -> Result<()> {
+pub async fn signal(ctx: qjs::Ctx<'_>, pid: u32, signal: Deser<tg::process::Signal>) -> Result<()> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(signal) = signal;
+	let Deser(signal) = signal;
 	Result(state.host.signal(pid, signal).await)
 }
 
@@ -239,11 +239,11 @@ pub async fn sleep(ctx: qjs::Ctx<'_>, duration: f64, stopper: Arg<Option<usize>>
 
 pub async fn spawn(
 	ctx: qjs::Ctx<'_>,
-	arg: Serde<crate::host::SpawnArg>,
-) -> Result<Serde<crate::host::SpawnOutput>> {
+	arg: Deser<crate::host::SpawnArg>,
+) -> Result<Deser<crate::host::SpawnOutput>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
-	let Serde(arg) = arg;
-	let result = state.host.spawn(arg).await.map(Serde);
+	let Deser(arg) = arg;
+	let result = state.host.spawn(arg).await.map(Deser);
 	Result(result)
 }
 
@@ -266,10 +266,10 @@ pub async fn wait(
 	ctx: qjs::Ctx<'_>,
 	pid: u32,
 	stopper: Arg<Option<usize>>,
-) -> Result<Serde<crate::host::Outcome>> {
+) -> Result<Deser<crate::host::Outcome>> {
 	let state = ctx.userdata::<StateHandle>().unwrap().clone();
 	let Arg(stopper) = stopper;
-	let result = state.host.wait(pid, stopper).await.map(Serde);
+	let result = state.host.wait(pid, stopper).await.map(Deser);
 	Result(result)
 }
 

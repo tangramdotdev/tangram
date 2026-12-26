@@ -17,6 +17,8 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser-json = { workspace = true }
+deser = { workspace = true }
 bytes = { workspace = true }
 derive_more = { workspace = true }
 fnv = { workspace = true }
@@ -25,8 +27,6 @@ indexmap = { workspace = true }
 itertools = { workspace = true }
 num = { workspace = true }
 rusqlite = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 tangram_database = { workspace = true }
 tangram_database_macro = { path = "../macro" }
 tangram_futures = { workspace = true }

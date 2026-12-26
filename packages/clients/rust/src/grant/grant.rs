@@ -1,17 +1,14 @@
 use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
-#[serde_with::serde_as]
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "is_false")]
+	#[deser(default, skip_serializing_if = is_false)]
 	pub create: bool,
 
-	#[serde_as(deserialize_as = "tg::Either<crate::authorization::permission::SetArg, _>")]
 	pub permissions: tg::Either<tg::authorization::permission::Set, String>,
 
 	pub resource: tg::node::Arg<tg::Selector<tg::Id>>,
@@ -19,7 +16,7 @@ pub struct Arg {
 	pub subject: tg::authorization::subject::Selector,
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Output {
 	pub data: tg::grant::Data,
 }
@@ -42,12 +39,7 @@ impl tg::Session {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			return Err(tg::error!(!error, status = %status, "the request failed"));
+			return Err(crate::http::response_error(response).await);
 		}
 		response
 			.json()

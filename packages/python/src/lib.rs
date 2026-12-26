@@ -55,11 +55,11 @@ pub fn run(arg: Arg) -> tg::Result<Outcome> {
 
 	// Serialize the process context.
 	let context = serde_json::json!({
-		"args": arg.args,
+		"args": tangram_util::json::to_value(&arg.args).map_err(|error| tg::error!(!error, "failed to serialize the args"))?,
 		"cwd": arg.cwd,
-		"env": arg.env,
+		"env": tangram_util::json::to_value(&arg.env).map_err(|error| tg::error!(!error, "failed to serialize the env"))?,
 		"export": arg.export,
-		"module": module,
+		"module": tangram_util::json::to_value(&module).map_err(|error| tg::error!(!error, "failed to serialize the module"))?,
 		"token": arg.token,
 		"url": arg.url,
 	});
@@ -92,14 +92,14 @@ pub fn run(arg: Arg) -> tg::Result<Outcome> {
 	// Deserialize the outcome using the shared Tangram codecs.
 	let output = output
 		.map(|output| {
-			let data = serde_json::from_str(&output)
+			let data = deser_json::from_str(&output)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the output"))?;
 			tg::Value::try_from_data(data)
 		})
 		.transpose()?;
 	let error = error
 		.map(|error| {
-			let data = serde_json::from_str::<tg::error::Data>(&error)
+			let data = deser_json::from_str::<tg::error::Data>(&error)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the error"))?;
 			tg::Error::try_from(data)
 		})
@@ -117,20 +117,20 @@ pub fn run(arg: Arg) -> tg::Result<Outcome> {
 impl Host {
 	#[staticmethod]
 	fn describe(module: &str) -> PyResult<String> {
-		let module = serde_json::from_str::<tg::module::Data>(module)
+		let module = deser_json::from_str::<tg::module::Data>(module)
 			.map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
 		serialize_module(module).map_err(|error| PyRuntimeError::new_err(error.to_string()))
 	}
 
 	fn resolve(&self, python: Python<'_>, request: &str) -> PyResult<String> {
-		let request = serde_json::from_str::<tangram_compiler::python::resolve::Request>(request)
+		let request = deser_json::from_str::<tangram_compiler::python::resolve::Request>(request)
 			.map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
 		let (sender, receiver) = mpsc::channel();
 		self.main_runtime_handle.spawn({
 			let resolver = self.resolver.clone();
 			async move {
 				let result = resolver.resolve(request).await.and_then(|output| {
-					serde_json::to_string(&output).map_err(|error| {
+					deser_json::to_string(&output).map_err(|error| {
 						tg::error!(!error, "failed to serialize the python resolution")
 					})
 				});
@@ -144,7 +144,7 @@ impl Host {
 	}
 
 	fn load(&self, python: Python<'_>, module: &str) -> PyResult<String> {
-		let module = serde_json::from_str::<tg::module::Data>(module)
+		let module = deser_json::from_str::<tg::module::Data>(module)
 			.map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
 		let (sender, receiver) = mpsc::channel();
 		self.main_runtime_handle.spawn({
@@ -163,11 +163,15 @@ impl Host {
 
 	#[staticmethod]
 	fn metadata(filename: &str, text: &str) -> String {
-		let value =
-			match tangram_compiler::analyze::python::metadata::parse(Path::new(filename), text) {
-				Ok(metadata) => serde_json::to_value(metadata).unwrap(),
-				Err(error) => serde_json::json!({"error": error.to_data_or_id().unwrap_left()}),
-			};
+		let value = match tangram_compiler::analyze::python::metadata::parse(
+			Path::new(filename),
+			text,
+		) {
+			Ok(metadata) => tangram_util::json::to_value(&metadata).unwrap(),
+			Err(error) => {
+				serde_json::json!({"error": tangram_util::json::to_value(&error.to_data_or_id().unwrap_left()).unwrap()})
+			},
+		};
 		value.to_string()
 	}
 }
@@ -175,8 +179,8 @@ impl Host {
 fn to_exception(python: Python<'_>, error: &tg::Error) -> PyErr {
 	let result = (|| -> PyResult<_> {
 		let data = match error.to_data_or_id() {
-			tg::Either::Left(data) => serde_json::to_value(data).unwrap(),
-			tg::Either::Right(id) => serde_json::json!(id),
+			tg::Either::Left(data) => tangram_util::json::to_value(&data).unwrap(),
+			tg::Either::Right(id) => serde_json::json!(id.to_string()),
 		};
 		let data = python
 			.import("json")?
@@ -194,7 +198,7 @@ fn to_exception(python: Python<'_>, error: &tg::Error) -> PyErr {
 
 fn serialize_module(module: tg::module::Data) -> tg::Result<String> {
 	let resolved = tangram_compiler::python::resolve::Module::new(module);
-	let output = serde_json::to_string(&resolved)
+	let output = deser_json::to_string(&resolved)
 		.map_err(|error| tg::error!(!error, "failed to serialize the python module"))?;
 	Ok(output)
 }
@@ -219,7 +223,7 @@ async fn load_module(
 		};
 		instance.load_module(arg).await?
 	};
-	let output = serde_json::to_string(&output)
+	let output = deser_json::to_string(&output)
 		.map_err(|error| tg::error!(!error, "failed to serialize the python module load output"))?;
 	Ok(output)
 }

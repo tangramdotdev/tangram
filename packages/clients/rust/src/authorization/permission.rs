@@ -19,11 +19,12 @@ pub mod user;
 	PartialEq,
 	PartialOrd,
 	derive_more::Display,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 #[display(rename_all = "snake_case")]
 #[tangram_serialize(display, from_str)]
 pub enum Permission {
@@ -59,12 +60,12 @@ pub enum Permission {
 	Eq,
 	Hash,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(content = "value", rename_all = "snake_case", tag = "kind")]
+#[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum Set {
 	#[tangram_serialize(id = 0)]
 	Group(group::Set),
@@ -90,27 +91,6 @@ pub enum Set {
 	#[tangram_serialize(id = 6)]
 	User(user::Set),
 }
-
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Set",
-	deny_unknown_fields,
-	content = "value",
-	rename_all = "snake_case",
-	tag = "kind"
-)]
-pub(crate) enum SetArg {
-	Group(group::Set),
-	Object(object::Set),
-	Organization(organization::Set),
-	Process(process::Set),
-	Sandbox(sandbox::Set),
-	Secret(secret::Set),
-	Tag(tag::Set),
-	User(user::Set),
-}
-
-crate::request::deserialize_as!(SetArg, Set);
 
 impl Permission {
 	pub fn parse_for_kind(kind: tg::authorization::ResourceKind, s: &str) -> tg::Result<Self> {
@@ -838,14 +818,14 @@ mod tests {
 			(Set::User(user::Set::READ), "user", 6),
 		] {
 			for permissions in [permissions.empty_like(), permissions] {
-				let json = serde_json::to_value(permissions).unwrap();
+				let json = deser_value::to_value(&permissions).unwrap();
 				assert_eq!(json["kind"], kind);
-				assert!(json["value"].is_array());
+				assert!(json["value"].is_seq());
 				assert_eq!(
-					json["value"].as_array().unwrap().is_empty(),
+					json["value"].as_seq().unwrap().is_empty(),
 					permissions.is_empty()
 				);
-				assert_eq!(serde_json::from_value::<Set>(json).unwrap(), permissions);
+				assert_eq!(deser_value::from_value::<Set>(&json).unwrap(), permissions);
 				let bytes = tangram_serialize::to_vec(&permissions).unwrap();
 				assert_eq!(&bytes[..2], &[11, variant]);
 				if permissions.is_empty() {

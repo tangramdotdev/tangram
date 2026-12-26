@@ -1,6 +1,6 @@
 use {
 	crate::{Config, Temp, database},
-	serde_json::json,
+	deser_value::value,
 	std::{
 		collections::BTreeMap,
 		path::{Path, PathBuf},
@@ -19,7 +19,7 @@ pub struct Instance {
 #[derive(Clone, Debug, Default)]
 pub struct Arg {
 	/// The configuration that every server in the instance merges.
-	pub config: serde_json::Map<String, serde_json::Value>,
+	pub config: deser_value::Map,
 
 	/// The region that the instance treats as its primary region.
 	pub primary_region: Option<String>,
@@ -32,16 +32,16 @@ pub struct Arg {
 }
 
 /// An instance's description, which the integration tests hold as a record.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Data {
 	pub cloud: Option<Cloud>,
-	pub config: serde_json::Value,
+	pub config: deser_value::Value,
 	pub directory: Option<PathBuf>,
 	pub regions: BTreeMap<String, String>,
 }
 
 /// The database pool instances of a cloud instance.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Cloud {
 	pub id: String,
 	pub storages: BTreeMap<String, String>,
@@ -150,7 +150,7 @@ impl Instance {
 
 		// Set the region.
 		if let Some(region) = region {
-			config.merge(json!({ "region": region }));
+			config.merge(value!({ "region": region }));
 		}
 
 		Ok(config)
@@ -159,14 +159,14 @@ impl Instance {
 	/// Complete a server's configuration: give a cloud server its default roles, give a multi-server indexer and scheduler IDs, and listen on the region's URL unless the configuration sets listeners.
 	pub fn server_config(&self, mut config: Config) -> tg::Result<Config> {
 		if self.data.cloud.is_some() && config.value()["roles"].is_null() {
-			config.merge(json!({ "roles": ["api", "indexer", "scheduler"] }));
+			config.merge(value!({ "roles": ["api", "indexer", "scheduler"] }));
 		}
 		assign_ids(&mut config);
 		if let Some(region) = config.value()["region"].as_str()
 			&& config.value()["http"]["listeners"].is_null()
 		{
 			let url = self.url(region)?;
-			config.merge(json!({ "http": { "listeners": [{ "url": url.to_string() }] } }));
+			config.merge(value!({ "http": { "listeners": [{ "url": url.to_string() }] } }));
 		}
 
 		Ok(config)
@@ -230,15 +230,15 @@ impl Data {
 					tg::error!(%primary_region, "the primary region is not in the regions list"),
 				);
 			}
-			config.merge(json!({ "regions": { "primary": primary_region } }));
+			config.merge(value!({ "regions": { "primary": primary_region } }));
 		}
 		if !regions.is_empty() {
 			let regions = regions
 				.iter()
-				.map(|(name, url)| json!({ "name": name, "url": url }))
+				.map(|(name, url)| value!({ "name": name, "url": url }))
 				.collect::<Vec<_>>();
 			let region_secret = format!("{:032x}", rand::random::<u128>());
-			config.merge(json!({ "regions": { "entries": regions, "secret": region_secret } }));
+			config.merge(value!({ "regions": { "entries": regions, "secret": region_secret } }));
 		}
 
 		// Share a token signing secret between the instance's servers, so that each verifies the tokens that the others sign, also after a restart. A server's own configuration can replace it.
@@ -246,11 +246,11 @@ impl Data {
 		std::fs::write(&secret, rand::random::<[u8; 32]>())
 			.map_err(|error| tg::error!(!error, "failed to write the secret"))?;
 
-		let tokens = json!({ "secret": { "algorithm": "blake3", "id": 0, "path": secret } });
-		config.merge(json!({
+		let tokens = value!({ "secret": { "algorithm": "blake3", "id": 0, "path": secret.to_str().unwrap() } });
+		config.merge(value!({
 			"authentication": { "tokens": tokens },
 		}));
-		config.merge(serde_json::Value::Object(arg.config));
+		config.merge(deser_value::Value::from(arg.config));
 		let config = config.value().clone();
 
 		let data = Self {
@@ -282,7 +282,7 @@ impl Cloud {
 			self.id
 		);
 		let mut config = Config::new();
-		config.merge(json!({
+		config.merge(value!({
 			"multi_server": true,
 			"cache": {
 				"addr": "127.0.0.1:9042",
@@ -295,15 +295,15 @@ impl Cloud {
 			"checkout": { "enabled": false },
 			"database": {
 				"kind": "postgres",
-				"read": { "pool": { "max": 1 }, "url": url },
-				"write": { "pool": { "max": 1 }, "url": url },
+				"read": { "pool": { "max": 1 }, "url": &url },
+				"write": { "pool": { "max": 1 }, "url": &url },
 			},
 			"index": {
-				"cluster": cluster,
+				"cluster": cluster.to_str().unwrap(),
 				"instance": storage,
 				"kind": "fdb",
 			},
-			"instance": self.id,
+			"instance": &self.id,
 			"messenger": {
 				"kind": "nats",
 				"url": "nats://127.0.0.1:4222",
@@ -319,26 +319,26 @@ pub(crate) fn assign_ids(config: &mut Config) {
 	let multi_server = config.value()["multi_server"].as_bool().unwrap_or_default();
 	let has_role = |config: &Config, role: &str| {
 		config.value()["roles"]
-			.as_array()
+			.as_seq()
 			.is_none_or(|roles| roles.iter().any(|value| value == role))
 	};
 	if multi_server && has_role(config, "indexer") && config.value()["indexer"]["id"].is_null() {
 		let id = tg::indexer::Id::new();
-		config.merge(json!({ "indexer": { "id": id.to_string() } }));
+		config.merge(value!({ "indexer": { "id": id.to_string() } }));
 	}
 	if multi_server && has_role(config, "scheduler") && config.value()["scheduler"]["id"].is_null()
 	{
 		let id = tg::scheduler::Id::new();
-		config.merge(json!({ "scheduler": { "id": id.to_string() } }));
+		config.merge(value!({ "scheduler": { "id": id.to_string() } }));
 	}
 	if multi_server && config.value()["indexer"]["archive_queue"]["durable"].is_null() {
-		config.merge(json!({ "indexer": { "archive_queue": { "durable": true } } }));
+		config.merge(value!({ "indexer": { "archive_queue": { "durable": true } } }));
 	}
 	if multi_server && config.value()["indexer"]["index_queue"]["durable"].is_null() {
-		config.merge(json!({ "indexer": { "index_queue": { "durable": true } } }));
+		config.merge(value!({ "indexer": { "index_queue": { "durable": true } } }));
 	}
 	if multi_server && config.value()["scheduler"]["durable"].is_null() {
-		config.merge(json!({ "scheduler": { "durable": true } }));
+		config.merge(value!({ "scheduler": { "durable": true } }));
 	}
 }
 

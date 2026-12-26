@@ -1,33 +1,35 @@
 use {
 	crate::prelude::*,
 	futures::{
-		FutureExt as _, StreamExt as _, TryStreamExt as _,
-		future::{self, BoxFuture},
-		stream::BoxStream,
+		FutureExt as _, StreamExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream,
 	},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
+
+pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.sandbox-wait";
 
 #[derive(
 	Clone,
 	Debug,
 	Default,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(deny_unknown_fields)]
 pub struct Arg {
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub enum Event {
+	#[tangram_serialize(id = 0)]
 	End,
+
+	#[tangram_serialize(id = 1)]
 	Outcome(tg::sandbox::outcome::Data),
 }
 
@@ -136,7 +138,7 @@ impl tg::Session {
 			let request = http::request::Builder::default()
 				.method(http::Method::POST)
 				.uri(uri.clone())
-				.header(http::header::ACCEPT, mime::TEXT_EVENT_STREAM.to_string())
+				.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
 				.arg(arg, tangram_http::body::Empty::new())
 				.map_err(|error| tg::error!(!error, "failed to serialize the arg"));
 			async move { self.send_attempt(request?.unwrap()).await }
@@ -149,28 +151,9 @@ impl tg::Session {
 			return Ok(None);
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if !matches!(
-			content_type
-				.as_ref()
-				.map(|content_type| (content_type.type_(), content_type.subtype())),
-			Some((mime::TEXT, mime::EVENT_STREAM)),
-		) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = crate::http::sse_until_lost(response)
-			.and_then(|event| future::ready(event.try_into()))
-			.boxed();
+		let stream = self.response_stream_until_lost(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}
@@ -181,19 +164,8 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
-			Event::End => tangram_http::sse::Event {
-				event: Some("end".to_owned()),
-				..Default::default()
-			},
-			Event::Outcome(outcome) => {
-				let data = serde_json::to_string(&outcome)
-					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event {
-					data,
-					event: Some("outcome".into()),
-					..Default::default()
-				}
-			},
+			Event::End => Self::new(Some("end"), String::new()),
+			Event::Outcome(outcome) => Self::with_json(Some("outcome"), &outcome)?,
 		};
 		Ok(event)
 	}
@@ -203,18 +175,10 @@ impl TryFrom<tangram_http::sse::Event> for Event {
 	type Error = tg::Error;
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
-		match value.event.as_deref() {
+		match value.name() {
 			Some("end") => Ok(Self::End),
-			Some("outcome") => {
-				let data = serde_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Ok(Self::Outcome(data))
-			},
-			Some("error") => {
-				let error = serde_json::from_str(&value.data)
-					.map_err(|error| tg::error!(!error, "failed to deserialize the event"))?;
-				Err(error)
-			},
+			Some("outcome") => Ok(Self::Outcome(value.json()?)),
+			Some("error") => Err(tg::Error::try_from(value)?),
 			value => Err(tg::error!(?value, "invalid event")),
 		}
 	}

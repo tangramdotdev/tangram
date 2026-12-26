@@ -54,33 +54,33 @@ struct Stream {
 	token: usize,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, deser::Deserialize)]
 pub struct ConnectOptions {
-	#[serde(default)]
+	#[deser(default)]
 	connect_timeout: Option<f64>,
 
-	#[serde(default)]
+	#[deser(default)]
 	http2: Option<tangram_http::http2::Config>,
 
-	#[serde(default)]
+	#[deser(default)]
 	port: Option<u16>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, deser::Deserialize)]
 pub struct RequestOptions {
-	#[serde(default)]
+	#[deser(default)]
 	end_stream: bool,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, deser::Serialize)]
+#[deser(tag = "kind", rename_all = "snake_case")]
 pub enum SessionEvent {
 	Close,
 	Error { message: String, retryable: bool },
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, deser::Serialize)]
+#[deser(tag = "kind", rename_all = "snake_case")]
 pub enum StreamEvent {
 	Close,
 	Data { bytes: Bytes },

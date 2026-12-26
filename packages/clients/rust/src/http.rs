@@ -3,7 +3,7 @@ use rustls_platform_verifier::BuilderVerifierExt as _;
 use tangram_http::body::Ext as _;
 use {
 	crate::prelude::*,
-	futures::{StreamExt as _, TryStreamExt as _},
+	futures::stream::BoxStream,
 	std::{
 		ops::ControlFlow,
 		path::Path,
@@ -13,7 +13,9 @@ use {
 		task::{Context, Poll},
 		time::Duration,
 	},
-	tangram_http::{request::Ext as _, response::Ext as _},
+	tangram_http::{
+		body::Boxed, frame::Encoding, request::Ext as _, response::Ext as _, sse::Event,
+	},
 	tangram_uri::Uri,
 	tokio::io::{AsyncRead, AsyncWrite},
 	tower::{Service as _, util::BoxCloneSyncService},
@@ -65,23 +67,14 @@ pub(crate) enum Error {
 	Timeout(tg::Error),
 }
 
-/// Decode the events of a response from a reader that ends when the body fails, because a lost connection ends the stream early, and the caller sends the request again unless the stream reached its end event.
-pub(crate) fn sse_until_lost(
+pub(crate) async fn response_error(
 	response: http::Response<tangram_http::body::Boxed>,
-) -> impl futures::Stream<Item = tg::Result<tangram_http::sse::Event>> + Send + 'static {
-	let body = tangram_http::body::BodyStream::new(response.into_body())
-		.take_while(|result| {
-			if let Err(error) = result {
-				tracing::debug!(%error, "failed to read the response body");
-			}
-			std::future::ready(result.is_ok())
-		})
-		.filter_map(|result| {
-			std::future::ready(result.ok().and_then(|frame| frame.into_data().ok()))
-		})
-		.map(Ok::<_, std::io::Error>);
-	let reader = tokio_util::io::StreamReader::new(body);
-	tangram_http::sse::decode(reader).map_err(|error| tg::error!(!error, "failed to read an event"))
+) -> tg::Error {
+	let status = response.status();
+	match response.json::<tg::Error>().await {
+		Ok(error) => tg::error!(!error, %status, "the request failed"),
+		Err(error) => tg::error!(!error, %status, "failed to deserialize the error response"),
+	}
 }
 
 impl Affinity {
@@ -706,6 +699,62 @@ impl Connection {
 }
 
 impl tg::Session {
+	pub(crate) fn response_stream<T>(
+		&self,
+		response: http::Response<Boxed>,
+		tangram_content_type: &str,
+	) -> tg::Result<BoxStream<'static, tg::Result<T>>>
+	where
+		T: for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ TryFrom<Event, Error = tg::Error>
+			+ 'static,
+	{
+		let encoding = Encoding::from_response(&response, tangram_content_type)?;
+		let stream = encoding.decode_response(response, self.client().sync.max_frame_size);
+		Ok(stream)
+	}
+
+	pub(crate) async fn response_stream_with_header<T, H>(
+		&self,
+		response: http::Response<Boxed>,
+		tangram_content_type: &str,
+	) -> tg::Result<(H, BoxStream<'static, tg::Result<T>>)>
+	where
+		H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
+		T: for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ TryFrom<Event, Error = tg::Error>
+			+ 'static,
+	{
+		let encoding = Encoding::from_response(&response, tangram_content_type)?;
+		encoding
+			.decode_response_with_header(
+				response,
+				self.client().http.max_header_length,
+				self.client().sync.max_frame_size,
+			)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to deserialize the header"))
+	}
+
+	pub(crate) fn response_stream_until_lost<T>(
+		&self,
+		response: http::Response<Boxed>,
+		tangram_content_type: &str,
+	) -> tg::Result<BoxStream<'static, tg::Result<T>>>
+	where
+		T: for<'de> tangram_serialize::Deserialize<'de>
+			+ Send
+			+ TryFrom<Event, Error = tg::Error>
+			+ 'static,
+	{
+		let encoding = Encoding::from_response(&response, tangram_content_type)?;
+		let stream =
+			encoding.decode_response_until_lost(response, self.client().sync.max_frame_size);
+		Ok(stream)
+	}
+
 	pub(crate) fn apply_context_headers<B>(&self, request: &mut http::Request<B>) {
 		let headers = request.headers_mut();
 		if let Some(token) = self.context().token() {

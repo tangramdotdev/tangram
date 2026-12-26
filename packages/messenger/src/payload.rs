@@ -33,16 +33,16 @@ pub struct Json<T>(pub T);
 
 impl<T> Payload for Json<T>
 where
-	T: serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+	T: deser::Serialize + deser::de::DeserializeOwned + Send + Sync + 'static,
 {
 	fn serialize(&self) -> Result<Bytes, Error> {
-		serde_json::to_vec(&self.0)
+		tangram_util::json::to_vec(&self.0)
 			.map(Bytes::from)
 			.map_err(Error::serialization)
 	}
 
 	fn deserialize(bytes: Bytes) -> Result<Self, Error> {
-		serde_json::from_slice(&bytes)
+		deser_json::from_slice(&bytes)
 			.map(Json)
 			.map_err(Error::deserialization)
 	}

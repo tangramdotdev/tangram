@@ -27,8 +27,8 @@ pub struct Resolver {
 /// A file's dependencies on paths with default options, keyed by their normalized paths, with each path's first reference and whether any of its dependencies is resolved.
 type DependencyPaths = BTreeMap<PathBuf, (tg::Reference, bool)>;
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, deser::Deserialize, deser::Serialize)]
+#[deser(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
 	Child {
 		context: Context,
@@ -56,16 +56,16 @@ pub enum Request {
 	},
 }
 
-#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, deser::Deserialize, deser::Serialize)]
+#[deser(rename_all = "snake_case")]
 pub enum Export {
 	Absent,
 	Module,
 	Value,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+#[deser(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Output {
 	Fallback,
 	Missing {
@@ -75,7 +75,7 @@ pub enum Output {
 	Resolved(Resolution),
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Resolution {
 	pub context: Option<Context>,
 	pub root: Option<Target>,
@@ -83,28 +83,28 @@ pub struct Resolution {
 	pub target: Target,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Context {
 	pub parent: Target,
 	pub prefix: PathBuf,
 	pub referrer: tg::module::Data,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Step {
 	pub name: String,
 	pub parent: Target,
 	pub target: Target,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+#[deser(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Target {
 	Module(Module),
 	Namespace(Box<Namespace>),
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Module {
 	pub data: tg::module::Data,
 	pub filename: PathBuf,
@@ -112,7 +112,7 @@ pub struct Module {
 	pub package: bool,
 }
 
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Namespace {
 	pub key: String,
 	pub parent: Target,

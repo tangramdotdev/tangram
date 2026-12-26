@@ -974,10 +974,7 @@ mod tests {
 			let decoded = connection
 				.query_row("select ?1", [&sql_value], |row| row.get::<_, SqlValue>(0))
 				.unwrap();
-			assert_eq!(
-				serde_json::to_value(&decoded.0).unwrap(),
-				serde_json::to_value(&value).unwrap()
-			);
+			assert_eq!(decoded.0, value);
 		}
 	}
 

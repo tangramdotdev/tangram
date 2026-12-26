@@ -44,7 +44,7 @@ export async function tryDestroySandbox(
 		response.close();
 		return false;
 	} else if (response.status < 200 || response.status >= 300) {
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	}
 	response.close();
 	return true;

@@ -121,11 +121,11 @@ impl Contents {
 		};
 		let contents = match item {
 			Item::Group(group) => Contents::new(
-				serde_json::to_string_pretty(&group.data).unwrap(),
+				tangram_util::json::to_string_pretty(&group.data).unwrap(),
 				group.data.table()?,
 			),
 			Item::Organization(org) => Contents::new(
-				serde_json::to_string_pretty(&org.data).unwrap(),
+				tangram_util::json::to_string_pretty(&org.data).unwrap(),
 				org.data.table()?,
 			),
 			Item::Process(process) => {
@@ -139,7 +139,7 @@ impl Contents {
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the process"))?;
 				Contents::new(
-					serde_json::to_string_pretty(&output.data).unwrap(),
+					tangram_util::json::to_string_pretty(&output.data).unwrap(),
 					output.data.table()?,
 				)
 				.with_metadata(output.metadata.as_ref().map(metadata::process))
@@ -147,7 +147,7 @@ impl Contents {
 			Item::Sandbox(sandbox) => {
 				let output = sandbox.load_with_instance(client).await?;
 				Contents::new(
-					serde_json::to_string_pretty(output.as_ref()).unwrap(),
+					tangram_util::json::to_string_pretty(output.as_ref()).unwrap(),
 					output.data.table()?,
 				)
 			},
@@ -162,12 +162,12 @@ impl Contents {
 					.await?
 					.ok_or_else(|| tg::error!("failed to find the tag"))?;
 				Contents::new(
-					serde_json::to_string_pretty(&output.data).unwrap(),
+					tangram_util::json::to_string_pretty(&output.data).unwrap(),
 					output.data.table()?,
 				)
 			},
 			Item::User(user) => Contents::new(
-				serde_json::to_string_pretty(&user.data).unwrap(),
+				tangram_util::json::to_string_pretty(&user.data).unwrap(),
 				user.data.table()?,
 			),
 			Item::Value(tg::Value::Object(object)) => {

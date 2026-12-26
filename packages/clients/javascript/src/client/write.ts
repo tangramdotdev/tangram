@@ -53,7 +53,7 @@ async function writeWithBody(
 		? client.sendWithRetry(request)
 		: client.send(request));
 	if (response.status < 200 || response.status >= 300) {
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	}
 	return await response.json<tg.Write.Output>();
 }

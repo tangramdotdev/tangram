@@ -5,7 +5,7 @@ use {
 	sourcemap::SourceMap,
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_v8::{Deserialize as _, Serde, Serialize as _},
+	tangram_v8::{Deser, Deserialize as _, Serialize as _},
 };
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -94,7 +94,7 @@ pub fn host_import_module_dynamically_callback<'s>(
 				.await
 				.map_err(|error| tg::error!(!error, "the module preload task failed"))??;
 			state.preloaded.borrow_mut().extend(output.modules);
-			Ok(Serde(output.module))
+			Ok(Deser(output.module))
 		}
 	});
 
@@ -108,7 +108,7 @@ pub fn host_import_module_dynamically_callback<'s>(
 
 			// Deserialize the module.
 			let value: v8::Local<v8::Value> = unsafe { std::mem::transmute(args.get(0)) };
-			let Serde(module) = Serde::<tg::module::Data>::deserialize(scope, value).unwrap();
+			let Deser(module) = Deser::<tg::module::Data>::deserialize(scope, value).unwrap();
 
 			// Get the module if it already exists. Otherwise, compile and instantiate it.
 			let v8_module = if let Some(v8_module) = existing_module(scope, &state, &module) {
@@ -437,7 +437,7 @@ pub extern "C" fn host_initialize_import_meta_object_callback(
 	let from_data = v8::Local::<v8::Function>::try_from(from_data).unwrap();
 
 	// Call fromData with the module data.
-	let data = Serde(module).serialize(scope).unwrap();
+	let data = Deser(module).serialize(scope).unwrap();
 	let undefined = v8::undefined(scope);
 	let Some(value) = from_data.call(scope, undefined.into(), &[data]) else {
 		return;

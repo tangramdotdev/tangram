@@ -30,7 +30,7 @@ tg --token $bob.token object get $proven | ignore
 
 def spawn [socket: string, headers: record, command: string] {
 	let arg = { command: $command, sandbox: {}, stderr: 'null', stdin: 'null', stdout: 'null' } | to json --raw
-	let response = http post --raw --max-time 10sec --headers $headers --unix-socket $socket 'http://localhost/processes/spawn' $arg
+	let response = http post --raw --max-time 10sec --headers ($headers | insert Accept 'text/event-stream') --unix-socket $socket 'http://localhost/processes/spawn' $arg
 	let output = $response | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 	assert ($output.process? != null) $'the spawn must be authorized: ($response)'
 }

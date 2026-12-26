@@ -597,10 +597,7 @@ mod tests {
 				postgres::types::IsNull::Yes => SqlValue::from_sql_null(&ty).unwrap(),
 				postgres::types::IsNull::No => SqlValue::from_sql(&ty, &raw).unwrap(),
 			};
-			assert_eq!(
-				serde_json::to_value(&decoded.0).unwrap(),
-				serde_json::to_value(&value).unwrap()
-			);
+			assert_eq!(decoded.0, value);
 		}
 	}
 

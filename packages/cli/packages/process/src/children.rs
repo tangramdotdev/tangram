@@ -20,7 +20,7 @@ pub struct Args {
 	pub reference: tg::Reference,
 }
 
-tangram_cli_core::columns!(id, cached, location, name; aliases: &[("id", "/process/node"), ("name", "/process/name")]);
+tangram_cli_core::columns!(id, cached, location, name; aliases: &[("id", &["process", "node"]), ("name", &["process", "name"])]);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.columns.apply(&mut args.options.print)?;

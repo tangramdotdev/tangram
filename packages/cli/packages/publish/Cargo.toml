@@ -17,11 +17,11 @@ doctest = false
 workspace = true
 
 [dependencies]
+deser = { workspace = true }
 usage-rs = { workspace = true }
 futures = { workspace = true }
 petgraph = { workspace = true }
 radix_trie = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_cli_process = { workspace = true }

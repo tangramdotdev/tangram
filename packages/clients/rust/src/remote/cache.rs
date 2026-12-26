@@ -10,13 +10,21 @@ use {crate::tg, std::time::Duration};
 	Ord,
 	PartialEq,
 	PartialOrd,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum TimeToLive {
 	#[default]
+	#[tangram_serialize(id = 0)]
 	Default,
+
+	#[tangram_serialize(id = 1)]
 	Duration(Duration),
+
+	#[tangram_serialize(id = 2)]
 	Infinite,
 }
 
@@ -62,8 +70,8 @@ mod tests {
 		for value in values {
 			let string = value.to_string();
 			assert_eq!(TimeToLive::from_str(&string).unwrap(), value);
-			let json = serde_json::to_string(&value).unwrap();
-			assert_eq!(serde_json::from_str::<TimeToLive>(&json).unwrap(), value);
+			let json = deser_json::to_string(&value).unwrap();
+			assert_eq!(deser_json::from_str::<TimeToLive>(&json).unwrap(), value);
 		}
 	}
 }

@@ -66,8 +66,8 @@ fn a_recent_proof_verifies_only_within_the_window() {
 fn a_proof_round_trips_through_json_and_tangram() {
 	let runner = tg::runner::Id::new();
 	let (id, proof) = tg::process::Id::with_runner(&runner);
-	let json = serde_json::to_string(&proof).unwrap();
-	let decoded: Proof = serde_json::from_str(&json).unwrap();
+	let json = deser_json::to_string(&proof).unwrap();
+	let decoded: Proof = deser_json::from_str(&json).unwrap();
 	decoded.verify(&id, &runner).unwrap();
 	let bytes = tangram_serialize::to_vec(&proof).unwrap();
 	let decoded: Proof = tangram_serialize::from_slice(&bytes).unwrap();

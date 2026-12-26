@@ -15,12 +15,12 @@ use {super::Kind, crate::prelude::*, bytes::Bytes};
 	derive_more::TryInto,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(into = "tg::Id", try_from = "tg::Id")]
+#[deser(as = deser::adapters::TryFromInto<tg::Id>)]
 #[tangram_serialize(into = "tg::Id", try_from = "tg::Id")]
 #[try_unwrap(ref)]
 #[unwrap(ref)]

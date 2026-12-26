@@ -1,5 +1,5 @@
 use {
-	serde::Serialize,
+	deser::Serialize,
 	std::{cell::RefCell, rc::Rc},
 	tangram_client::prelude::*,
 };
@@ -163,7 +163,7 @@ impl Inspector {
 		let id = self.next_id;
 		self.next_id += 1;
 		let message = protocol::Request { id, method, params };
-		let message = serde_json::to_string(&message)
+		let message = deser_json::to_string(&message)
 			.map_err(|error| tg::error!(!error, "failed to serialize the inspector request"))?;
 		let mut session = self.session.borrow_mut();
 		let Some(session) = session.as_mut() else {

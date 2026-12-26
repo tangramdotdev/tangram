@@ -17,7 +17,7 @@ pub trait Ext: Sized {
 
 	fn header_json<T>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn bytes(self) -> impl Future<Output = Result<Bytes, Error>> + Send;
 
@@ -25,11 +25,11 @@ pub trait Ext: Sized {
 
 	fn json<T>(self) -> impl Future<Output = Result<T, Error>> + Send
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn optional_json<T>(self) -> impl Future<Output = Result<Option<T>, Error>> + Send
 	where
-		T: serde::de::DeserializeOwned;
+		T: deser::de::DeserializeOwned;
 
 	fn reader(self) -> impl AsyncBufRead + Send + 'static;
 
@@ -57,11 +57,11 @@ where
 
 	fn header_json<T>(&self, key: impl http::header::AsHeaderName) -> Option<Result<T, Error>>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		self.headers().get(key).map(|value| {
 			let value = value.to_str()?;
-			let value = serde_json::from_str(value)?;
+			let value = deser_json::from_str(value)?;
 			Ok(value)
 		})
 	}
@@ -83,22 +83,22 @@ where
 
 	async fn json<T>(self) -> Result<T, Error>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		let bytes = self.bytes().await?;
-		let json = serde_json::from_slice(&bytes)?;
+		let json = deser_json::from_slice(&bytes)?;
 		Ok(json)
 	}
 
 	async fn optional_json<T>(self) -> Result<Option<T>, Error>
 	where
-		T: serde::de::DeserializeOwned,
+		T: deser::de::DeserializeOwned,
 	{
 		let bytes = self.bytes().await?;
 		if bytes.is_empty() {
 			return Ok(None);
 		}
-		let json = serde_json::from_slice(&bytes)?;
+		let json = deser_json::from_slice(&bytes)?;
 		Ok(json)
 	}
 

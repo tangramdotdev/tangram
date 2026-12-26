@@ -43,7 +43,7 @@ let socket = $runner.url | str replace 'http+unix://' '' | url decode | path exp
 let stream_job = job spawn {
 	let job_id = job id
 	let query = { location: 'remote(hint)', size: 1 } | url build-query
-	http get --raw --max-time 60sec --unix-socket $socket $'http://localhost/processes/($process)/children?($query)'
+	http get --raw --headers { Accept: 'text/event-stream' } --max-time 60sec --unix-socket $socket $'http://localhost/processes/($process)/children?($query)'
 	| lines
 	| where { ($in starts-with 'data: ') or $in == 'event: end' }
 	| each { $in | job send --tag $job_id 0 }

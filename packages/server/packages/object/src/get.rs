@@ -31,12 +31,12 @@ const SUBTREE: tg::authorization::Permission = tg::authorization::Permission::Ob
 	tg::authorization::permission::object::Permission::Subtree,
 );
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct JsonOutput {
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	availability: Option<tg::object::Availability>,
 	data: tg::object::Data,
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	metadata: Option<tg::object::Metadata>,
 	permissions: tg::authorization::permission::object::Set,
 }
@@ -703,9 +703,9 @@ impl Component {
 					metadata: output.metadata,
 					permissions: output.permissions,
 				};
-				let body = serde_json::to_vec(&output)
+				let body = BoxBody::with_json(&output)
 					.map_err(|error| tg::error!(!error, "failed to serialize the object"))?;
-				(Some(content_type), BoxBody::with_bytes(body))
+				(Some(content_type), body)
 			},
 			Some((type_, subtype)) => {
 				return Err(tg::error!(argument, %type_, %subtype, "invalid accept type"));

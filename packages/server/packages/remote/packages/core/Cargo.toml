@@ -17,5 +17,5 @@ doctest = false
 workspace = true
 
 [dependencies]
-serde = { workspace = true }
+deser = { workspace = true }
 tangram_client = { workspace = true }

@@ -16,12 +16,12 @@ pub mod list;
 	Default,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(default)]
+#[deser(default)]
 pub struct Capacity {
 	#[tangram_serialize(id = 0)]
 	pub cpu: crate::sandbox::Cpu,
@@ -34,40 +34,18 @@ pub struct Capacity {
 	pub storage: crate::sandbox::Resource<u64>,
 }
 
-#[serde_with::serde_as]
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Capacity",
-	deny_unknown_fields,
-	default = "Capacity::default"
-)]
-pub(crate) struct CapacityArg {
-	#[serde_as(deserialize_as = "crate::sandbox::ResourceArg")]
-	cpu: crate::sandbox::Cpu,
-
-	#[serde_as(deserialize_as = "crate::sandbox::ResourceArg")]
-	memory: crate::sandbox::Resource<u64>,
-
-	sandboxes: u64,
-
-	#[serde_as(deserialize_as = "crate::sandbox::ResourceArg")]
-	storage: crate::sandbox::Resource<u64>,
-}
-
-crate::request::deserialize_as!(CapacityArg, Capacity);
-
 #[derive(
 	Clone,
 	Copy,
 	Debug,
 	Eq,
 	PartialEq,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[serde(default)]
+#[deser(default)]
 pub struct Overcommit {
 	#[tangram_serialize(id = 0)]
 	pub cpu: u64,
@@ -78,20 +56,6 @@ pub struct Overcommit {
 	#[tangram_serialize(id = 2)]
 	pub storage: u64,
 }
-
-#[derive(serde::Deserialize)]
-#[serde(
-	remote = "Overcommit",
-	deny_unknown_fields,
-	default = "Overcommit::default"
-)]
-pub struct OvercommitArg {
-	cpu: u64,
-	memory: u64,
-	storage: u64,
-}
-
-crate::request::deserialize_as!(OvercommitArg, Overcommit);
 
 impl Capacity {
 	#[must_use]

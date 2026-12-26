@@ -23,7 +23,7 @@ async fn failed_startup_releases_the_server_directory() -> tg::Result<()> {
 	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 	let url = format!("http://{}", listener.local_addr().unwrap());
 	let mut config = instance.config(None)?;
-	config.merge(serde_json::json!({ "http": { "listeners": [{ "url": url }] } }));
+	config.merge(deser_value::value!({ "http": { "listeners": [{ "url": url }] } }));
 	let Err(error) = Server::start_with_instance(&instance, config).await else {
 		panic!("the server started on an occupied port");
 	};

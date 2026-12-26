@@ -27,12 +27,12 @@ pub mod veth;
 	PartialEq,
 	derive_more::Display,
 	derive_more::FromStr,
-	serde::Deserialize,
-	serde::Serialize,
+	deser::Deserialize,
+	deser::Serialize,
 )]
 #[display(rename_all = "snake_case")]
 #[from_str(rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
+#[deser(rename_all = "snake_case")]
 pub enum Firewall {
 	Iptables,
 

@@ -11,7 +11,7 @@ use {
 #[tokio::test]
 async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Result<()> {
 	let mut config = Config::new();
-	config.merge(serde_json::json!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } } }));
 	let server = Server::start(config).await?;
 	let session = server
 		.client()?
@@ -79,7 +79,7 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> tg::Result<()> {
 	// Keep the requests in order so the last blob can serve as a barrier.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 		"sync": { "get": { "queue": { "object_concurrency": 1 } } }
 	}));
@@ -178,7 +178,7 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Result<()> {
 	// Use a single store worker so different batches cannot complete out of order.
 	let mut config = Config::new();
-	config.merge(serde_json::json!({
+	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
 		"sync": { "put": { "store": { "object_concurrency": 1 } } }
 	}));

@@ -1,9 +1,9 @@
-use serde_json::json;
+use deser_value::value;
 
 /// A server configuration in the format of the CLI's configuration file.
 #[derive(Clone, Debug)]
 pub struct Config {
-	value: serde_json::Value,
+	value: deser_value::Value,
 }
 
 impl Config {
@@ -18,7 +18,7 @@ impl Config {
 	pub fn with_semaphore_namespace(namespace: Option<&str>) -> Self {
 		let cache = semaphore_prefix(namespace);
 		let index = semaphore_prefix(namespace);
-		let value = json!({
+		let value = value!({
 			"version_check": { "enabled": false },
 			"cache": {
 				"kind": "lmdb",
@@ -44,12 +44,12 @@ impl Config {
 	/// Create an empty configuration.
 	#[cfg(feature = "instance")]
 	pub(crate) fn empty() -> Self {
-		let value = json!({});
+		let value = value!({});
 		Self { value }
 	}
 
 	/// Merge a value into the configuration, merging objects recursively and replacing all other values. An object whose `kind` differs from the existing object's replaces it, so that selecting another backend drops the previous backend's settings.
-	pub fn merge(&mut self, value: serde_json::Value) {
+	pub fn merge(&mut self, value: deser_value::Value) {
 		merge(&mut self.value, value);
 	}
 
@@ -72,7 +72,7 @@ impl Config {
 	}
 
 	#[must_use]
-	pub fn value(&self) -> &serde_json::Value {
+	pub fn value(&self) -> &deser_value::Value {
 		&self.value
 	}
 }
@@ -83,30 +83,25 @@ impl Default for Config {
 	}
 }
 
-fn merge(target: &mut serde_json::Value, source: serde_json::Value) {
-	match (target, source) {
-		(serde_json::Value::Object(target), serde_json::Value::Object(source))
-			if !kinds_differ(target, &source) =>
-		{
-			for (key, value) in source {
-				match target.get_mut(&key) {
-					Some(existing) => merge(existing, value),
-					None => {
-						target.insert(key, value);
-					},
-				}
+fn merge(target: &mut deser_value::Value, mut source: deser_value::Value) {
+	if let Some(map) = target.as_map_mut()
+		&& let Some(entries) = source.as_map_mut()
+		&& !kinds_differ(map, entries)
+	{
+		for (key, value) in std::mem::take(entries) {
+			match map.get_mut(&key) {
+				Some(existing) => merge(existing, value),
+				None => {
+					map.insert(key, value);
+				},
 			}
-		},
-		(target, source) => {
-			*target = source;
-		},
+		}
+	} else {
+		*target = source;
 	}
 }
 
-fn kinds_differ(
-	target: &serde_json::Map<String, serde_json::Value>,
-	source: &serde_json::Map<String, serde_json::Value>,
-) -> bool {
+fn kinds_differ(target: &deser_value::Map, source: &deser_value::Map) -> bool {
 	match (target.get("kind"), source.get("kind")) {
 		(Some(target), Some(source)) => target != source,
 		_ => false,

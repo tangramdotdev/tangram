@@ -24,7 +24,7 @@ export async function createToken(
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status < 200 || response.status >= 300)
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	return await response.json<Token.CreateOutput>();
 }
 
@@ -59,7 +59,7 @@ export async function tryGetToken(
 		return null;
 	}
 	if (response.status < 200 || response.status >= 300)
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	return item(await response.json<Item>());
 }
 
@@ -79,7 +79,7 @@ export async function listTokens(
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status < 200 || response.status >= 300)
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	let output = await response.json<{ cursor?: string; items: Array<Item> }>();
 	return { ...output, items: output.items.map(item) };
 }
@@ -98,7 +98,7 @@ export async function tryDeleteToken(
 		response.status !== 404 &&
 		(response.status < 200 || response.status >= 300)
 	)
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	response.close();
 	return response.status !== 404;
 }

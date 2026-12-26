@@ -376,10 +376,7 @@ export let waitUnsandboxed = async (
 						let value = tg.encoding.json.decode(string) as
 							| tg.Error.Data
 							| tg.Error.Id;
-						outcome_.error =
-							typeof value === "string"
-								? tg.Error.withId(value)
-								: tg.Error.fromData(value);
+						outcome_.error = tg.Error.fromData(value);
 					} catch {
 						outcome_.error = tg.Error.withId(string as tg.Error.Id);
 					}

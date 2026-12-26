@@ -330,10 +330,13 @@ mod python_tests {
 		let result = python(text).unwrap().unwrap();
 		assert_eq!(result.get("tag").unwrap(), "less/710");
 		assert_eq!(result.get("name").unwrap(), "less");
+		let builds = result.get("builds").unwrap().as_object().unwrap();
+		assert_eq!(builds.len(), 2);
 		assert_eq!(
-			result.get("builds").unwrap(),
-			&serde_json::json!({ "exports": ["default", "build"], "public": true }),
+			builds["exports"].as_array().unwrap().as_slice(),
+			["default", "build"]
 		);
+		assert_eq!(builds["public"].as_bool(), Some(true));
 	}
 
 	// A metadata assignment without an annotation is parsed.
@@ -356,14 +359,11 @@ mod python_tests {
 	fn test_none_and_number_metadata() {
 		let text = r#"metadata = {"none": None, "int": 42, "float": 1.5, "negative": -3, "negative_float": -2.5}"#;
 		let result = python(text).unwrap().unwrap();
-		assert_eq!(result.get("none").unwrap(), &serde_json::Value::Null);
-		assert_eq!(result.get("int").unwrap(), &serde_json::json!(42));
-		assert_eq!(result.get("float").unwrap(), &serde_json::json!(1.5));
-		assert_eq!(result.get("negative").unwrap(), &serde_json::json!(-3));
-		assert_eq!(
-			result.get("negative_float").unwrap(),
-			&serde_json::json!(-2.5)
-		);
+		assert!(result.get("none").unwrap().is_null());
+		assert_eq!(result["int"], 42);
+		assert_eq!(result["float"], 1.5);
+		assert_eq!(result["negative"], -3);
+		assert_eq!(result["negative_float"], -2.5);
 	}
 
 	// An integer literal that does not fit a JSON number is rejected.

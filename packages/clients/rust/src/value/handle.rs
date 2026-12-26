@@ -18,9 +18,9 @@ use {
 	derive_more::TryInto,
 	derive_more::TryUnwrap,
 	derive_more::Unwrap,
-	serde::Deserialize,
+	deser::Deserialize,
 )]
-#[serde(try_from = "Data")]
+#[deser(deserialize_as = deser::adapters::TryFromInto<Data>)]
 #[try_unwrap(ref)]
 #[unwrap(ref)]
 pub enum Value {

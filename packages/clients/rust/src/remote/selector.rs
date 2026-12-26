@@ -10,9 +10,10 @@ use crate::prelude::*;
 	PartialOrd,
 	derive_more::Display,
 	derive_more::IsVariant,
-	serde_with::DeserializeFromStr,
-	serde_with::SerializeDisplay,
+	deser::Deserialize,
+	deser::Serialize,
 )]
+#[deser(as = deser::adapters::DisplayFromStr)]
 pub enum Selector {
 	#[display("{_0}")]
 	Id(tg::remote::Id),

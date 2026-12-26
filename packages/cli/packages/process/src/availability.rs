@@ -30,21 +30,21 @@ pub struct Options {
 	pub print: tangram_cli_core::print::Options,
 }
 
-#[derive(serde::Serialize)]
+#[derive(deser::Serialize)]
 struct Entry {
-	#[serde(skip_serializing_if = "Option::is_none")]
+	#[deser(skip_serializing_if = Option::is_none)]
 	available: Option<bool>,
 
-	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	command: bool,
 
-	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	error: bool,
 
-	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	log: bool,
 
-	#[serde(skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	output: bool,
 
 	scope: &'static str,

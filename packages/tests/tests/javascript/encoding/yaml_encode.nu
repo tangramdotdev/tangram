@@ -9,4 +9,4 @@ let path = artifact {
 }
 
 let output = tg build $path
-snapshot $output '"name: tangram\nitems:\n- 1\n- 2\n"'
+snapshot $output '"name: tangram\nitems:\n  - 1\n  - 2\n"'
