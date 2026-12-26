@@ -8,6 +8,38 @@ use {
 	},
 };
 
+const CONTENT_TYPE: &str = "application/vnd.tangram.test";
+
+fn response(body: Boxed) -> http::Response<Boxed> {
+	http::Response::builder()
+		.header(http::header::CONTENT_TYPE, CONTENT_TYPE)
+		.body(body)
+		.unwrap()
+}
+
+#[tokio::test]
+async fn binary_decoders_reject_missing_or_unexpected_content_types_before_reading() {
+	for content_type in [
+		None,
+		Some("text/event-stream"),
+		Some("application/vnd.tangram.other"),
+	] {
+		let response = || {
+			let mut builder = http::Response::builder();
+			if let Some(value) = content_type {
+				builder = builder.header(http::header::CONTENT_TYPE, value);
+			}
+			builder.body(Boxed::empty()).unwrap()
+		};
+		assert!(decode::<u64, tg::Error>(response(), CONTENT_TYPE, 1024).is_err());
+		assert!(
+			decode_with_header::<u64, u64, tg::Error>(response(), CONTENT_TYPE, 1024, 1024)
+				.await
+				.is_err()
+		);
+	}
+}
+
 #[tokio::test]
 async fn decode_with_header_preserves_error_trailers() {
 	let stream =
@@ -19,10 +51,11 @@ async fn decode_with_header_preserves_error_trailers() {
 		tangram_http::body::encoding::Encoding::Tangram,
 	)
 	.unwrap();
-	let (header, mut stream) = decode_with_header::<u64, u64, tg::Error>(body, 1_048_576, 1024)
-		.await
-		.unwrap()
-		.unwrap();
+	let (header, mut stream) =
+		decode_with_header::<u64, u64, tg::Error>(response(body), CONTENT_TYPE, 1_048_576, 1024)
+			.await
+			.unwrap()
+			.unwrap();
 
 	assert_eq!(header, 42);
 	assert_eq!(stream.try_next().await.unwrap(), Some(7));
@@ -42,7 +75,7 @@ async fn decode_transport_failure_ends_the_attempt() {
 		let error = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
 		let stream = futures::stream::iter([Ok(Bytes::from(frame)), Ok(tail), Err(error)]);
 		let body = Boxed::with_data_stream(stream);
-		let mut stream = decode::<u64, tg::Error>(body, 1024);
+		let mut stream = decode::<u64, tg::Error>(response(body), CONTENT_TYPE, 1024).unwrap();
 
 		assert_eq!(stream.try_next().await.unwrap(), Some(7));
 		assert_eq!(stream.try_next().await.unwrap(), None);
@@ -54,9 +87,10 @@ async fn decode_with_header_ends_before_the_header() {
 	let error = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
 	let stream = futures::stream::iter([Ok(Bytes::from_static(&[0x10])), Err(error)]);
 	let body = Boxed::with_data_stream(stream);
-	let output = decode_with_header::<u64, u64, tg::Error>(body, 1_048_576, 1024)
-		.await
-		.unwrap();
+	let output =
+		decode_with_header::<u64, u64, tg::Error>(response(body), CONTENT_TYPE, 1_048_576, 1024)
+			.await
+			.unwrap();
 
 	assert!(output.is_none());
 }
@@ -82,7 +116,9 @@ async fn errors_round_trip_through_events_and_trailers() {
 					tg::sync::Message::try_from(event).unwrap_err()
 				},
 				Encoding::Tangram => {
-					let mut messages = decode::<tg::sync::Message, tg::Error>(body, 1024);
+					let mut messages =
+						decode::<tg::sync::Message, tg::Error>(response(body), CONTENT_TYPE, 1024)
+							.unwrap();
 					messages.try_next().await.unwrap_err()
 				},
 			};
@@ -126,7 +162,8 @@ async fn binary_unknown_fields_follow_the_receiver() {
 	let mut input = Encoding::Tangram.decode::<ClientMessage, tg::Error>(request, 1024);
 	let error = input.try_next().await.unwrap_err();
 	assert!(error.to_string().contains("unknown field ID 1"));
-	let mut output = decode::<ServerMessage, tg::Error>(body(), 1024);
+	let mut output =
+		decode::<ServerMessage, tg::Error>(response(body()), CONTENT_TYPE, 1024).unwrap();
 	assert!(
 		matches!(output.try_next().await.unwrap(), Some(ServerMessage::Ack(ack)) if ack.id == 42)
 	);
@@ -161,7 +198,8 @@ async fn a_server_request_accepts_new_binary_fields() {
 	};
 	let messages = futures::stream::iter([Ok::<_, tg::Error>(Message::Request(request))]);
 	let body = encode(messages.boxed(), 1024);
-	let mut stream = decode::<ServerMessage, tg::Error>(body, 1024);
+	let mut stream =
+		decode::<ServerMessage, tg::Error>(response(body), CONTENT_TYPE, 1024).unwrap();
 	assert!(
 		matches!(stream.try_next().await.unwrap(), Some(ServerMessage::Request(request)) if request.id == "request")
 	);

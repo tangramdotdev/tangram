@@ -3,7 +3,7 @@ use {
 	bytes::Bytes,
 	futures::{prelude::*, stream::BoxStream},
 	std::ops::ControlFlow,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
@@ -966,17 +966,10 @@ impl tg::Session {
 			return Err(crate::http::response_error(response).await);
 		}
 
-		// Validate the response content type.
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if content_type != Some(tg::sync::CONTENT_TYPE.parse().unwrap()) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-
 		// Decode the response, which ends early if the connection is lost.
 		let Some((header, stream)) = tangram_http::frame::decode_with_header(
-			response.into_body(),
+			response,
+			tg::sync::CONTENT_TYPE,
 			self.client().http.max_header_length,
 			max_frame_size,
 		)

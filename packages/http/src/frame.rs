@@ -85,13 +85,19 @@ where
 	Boxed::with_sse_stream(stream)
 }
 
-pub fn decode<T, E>(body: Boxed, max_frame_size: u64) -> BoxStream<'static, Result<T, E>>
+pub fn decode<T, E>(
+	response: http::Response<Boxed>,
+	content_type: &str,
+	max_frame_size: u64,
+) -> Result<BoxStream<'static, Result<T, E>>>
 where
 	E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
-	Decoder::new(body, Disconnect::End)
-		.binary(max_frame_size, tangram_serialize::Context::default())
+	validate_content_type(&response, content_type)?;
+	let decoder = Decoder::new(response.into_body(), Disconnect::End);
+	let stream = decoder.binary(max_frame_size, tangram_serialize::Context::default());
+	Ok(stream)
 }
 
 pub fn decode_sse<T, E>(
@@ -106,7 +112,8 @@ where
 
 /// Decode a body's header and messages, returning `None` if the body ended before its header, which happens when the connection is lost.
 pub async fn decode_with_header<T, H, E>(
-	body: Boxed,
+	response: http::Response<Boxed>,
+	content_type: &str,
 	max_header_length: u64,
 	max_frame_size: u64,
 ) -> Result<Option<(H, BoxStream<'static, Result<T, E>>)>>
@@ -115,7 +122,8 @@ where
 	H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
-	let mut decoder = Decoder::new(body, Disconnect::End);
+	validate_content_type(&response, content_type)?;
+	let mut decoder = Decoder::new(response.into_body(), Disconnect::End);
 	let Some(header) = header(
 		&mut decoder.reader,
 		max_header_length,
@@ -372,6 +380,17 @@ impl Decoder {
 			.attach(self.task)
 			.boxed()
 	}
+}
+
+fn validate_content_type(response: &http::Response<Boxed>, expected: &str) -> Result<()> {
+	let content_type = response
+		.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
+		.transpose()?
+		.ok_or("missing content type")?;
+	if content_type != expected.parse::<mime::Mime>()? {
+		return Err(format!("invalid content type: {content_type}, expected {expected}").into());
+	}
+	Ok(())
 }
 
 /// Read a body's header, returning `None` if the body ended before its header, which happens when the connection is lost.

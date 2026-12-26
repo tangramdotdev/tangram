@@ -8,7 +8,7 @@ use {
 	},
 	num::ToPrimitive as _,
 	std::{ops::ControlFlow, time::Duration},
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 	tangram_util::deser::is_false,
 };
@@ -359,13 +359,8 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if content_type != Some(super::TANGRAM_CONTENT_TYPE.parse().unwrap()) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
-		let stream = tangram_http::frame::decode(response.into_body(), max_frame_size);
+		let stream =
+			tangram_http::frame::decode(response, super::TANGRAM_CONTENT_TYPE, max_frame_size)?;
 
 		Ok(ControlFlow::Break(Some(stream)))
 	}

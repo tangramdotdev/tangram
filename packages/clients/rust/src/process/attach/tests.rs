@@ -449,8 +449,8 @@ async fn mock_server(
 							tangram_http::request::Ext::arg_with_tangram::<Arg>(request)
 								.await
 								.unwrap();
-						let body = tangram_http::body::Boxed::new(request.into_body());
-						let input = tangram_http::frame::decode(body, 1024 * 1024).boxed();
+						let input =
+							tangram_http::frame::Encoding::Tangram.decode(request, 1024 * 1024);
 						let (output, receiver) = async_channel::unbounded();
 						let connection = MockConnection {
 							_input: input,

@@ -397,14 +397,9 @@ impl tg::Session {
 				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
 			return Err(error);
 		}
-		let content_type = response
-			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
-			.transpose()?;
-		if content_type != Some(TANGRAM_CONTENT_TYPE.parse().unwrap()) {
-			return Err(tg::error!(?content_type, "invalid content type"));
-		}
 		let Some((header, stream)) = tangram_http::frame::decode_with_header(
-			response.into_body(),
+			response,
+			TANGRAM_CONTENT_TYPE,
 			self.client().http.max_header_length,
 			max_frame_size,
 		)
