@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A user who creates a top-level secret administers it, and another user may neither use nor claim it until granted read.
 
-let local = server spawn --busybox --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 "s3cr3t" | tg --token $alice.token secret create key | ignore

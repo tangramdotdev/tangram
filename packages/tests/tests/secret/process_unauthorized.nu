@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A process whose owner lacks read on a secret fails with a clear error, and succeeds after a grant on the secret's parent group.
 
-let local = server spawn --busybox --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
+let local = server spawn --busybox --config { authentication: { users: { providers: { insecure: true } } } }
 let alice = tg login --raw --name alice | from json
 let bob = tg login --raw --name bob | from json
 tg --token $alice.token group create team
