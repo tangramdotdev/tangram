@@ -20,9 +20,7 @@ export namespace Outcome {
 			checksum: data.checksum ?? null,
 			error:
 				data.error !== undefined && data.error !== null
-					? typeof data.error === "string"
-						? tg.Error.withId(data.error)
-						: tg.Error.fromData(data.error)
+					? tg.Error.fromData(data.error)
 					: null,
 			exit: data.exit,
 		};

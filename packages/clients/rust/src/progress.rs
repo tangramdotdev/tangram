@@ -217,31 +217,11 @@ where
 
 	fn try_from(value: Event<T>) -> Result<Self, Self::Error> {
 		let event = match value {
-			Event::Diagnostic(data) => {
-				let data = deser_json::to_string(&data)
-					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event::new(Some("diagnostic"), data)
-			},
-			Event::Indicators(data) => {
-				let data = deser_json::to_string(&data)
-					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event::new(Some("indicators"), data)
-			},
-			Event::Resolved(data) => {
-				let data = deser_json::to_string(&data)
-					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event::new(Some("resolved"), data)
-			},
-			Event::Log(data) => {
-				let data = deser_json::to_string(&data)
-					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event::new(Some("log"), data)
-			},
-			Event::Output(data) => {
-				let data = deser_json::to_string(&data)
-					.map_err(|error| tg::error!(!error, "failed to serialize the data"))?;
-				tangram_http::sse::Event::new(Some("output"), data)
-			},
+			Event::Diagnostic(data) => Self::with_json(Some("diagnostic"), &data)?,
+			Event::Indicators(data) => Self::with_json(Some("indicators"), &data)?,
+			Event::Resolved(data) => Self::with_json(Some("resolved"), &data)?,
+			Event::Log(data) => Self::with_json(Some("log"), &data)?,
+			Event::Output(data) => Self::with_json(Some("output"), &data)?,
 		};
 		Ok(event)
 	}

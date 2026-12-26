@@ -95,7 +95,11 @@ export class Response {
 						fail(new Error("missing data"));
 					} else {
 						try {
-							fail(tg.Error.fromData(JSON.parse(data) as tg.Error.Data));
+							fail(
+								tg.Error.fromData(
+									JSON.parse(data) as tg.Error.Data | tg.Error.Id,
+								),
+							);
 						} catch (error) {
 							fail(error);
 						}
@@ -219,6 +223,10 @@ export class Response {
 			this.close();
 			throw error;
 		}
+	}
+
+	async error(): Promise<tg.Error> {
+		return tg.Error.fromData(await this.json<tg.Error.Data | tg.Error.Id>());
 	}
 
 	async json<T = unknown>() {

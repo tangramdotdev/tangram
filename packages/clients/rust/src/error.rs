@@ -227,9 +227,7 @@ impl TryFrom<Error> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Error) -> tg::Result<Self> {
-		let data = deser_json::to_string(&value.to_data_or_id())
-			.map_err(|error| tg::error!(!error, "failed to serialize the error"))?;
-		Ok(Self::new(Some("error"), data))
+		Ok(Self::with_json(Some("error"), &value.to_data_or_id())?)
 	}
 }
 
@@ -240,8 +238,7 @@ impl TryFrom<tangram_http::sse::Event> for Error {
 		if event.name() != Some("error") {
 			return Err(tg::error!("invalid event"));
 		}
-		let data = event.json::<tg::Either<Data, Id>>()?;
-		Self::try_from(data)
+		Ok(event.json()?)
 	}
 }
 

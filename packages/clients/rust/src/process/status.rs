@@ -141,13 +141,7 @@ impl tg::Session {
 			return Ok(None);
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let content_type = response
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -171,12 +165,8 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
-			Event::Status(status) => {
-				let data = deser_json::to_string(&status)
-					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event::new(None, data)
-			},
-			Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
+			Event::Status(status) => Self::with_json(None, &status)?,
+			Event::End => Self::new(Some("end"), String::new()),
 		};
 		Ok(event)
 	}

@@ -333,7 +333,7 @@ async function* decodeServerMessages(
 	for await (let event of response.sse()) {
 		try {
 			if (event.event === "error") {
-				throw errorFromData(
+				throw tg.Error.fromData(
 					JSON.parse(event.data) as tg.Error.Data | tg.Error.Id,
 				);
 			}
@@ -381,7 +381,7 @@ async function* decodeServerMessages(
 
 async function responseError(response: Response): Promise<tg.Error> {
 	try {
-		return errorFromData(await response.json<tg.Error.Data | tg.Error.Id>());
+		return await response.error();
 	} catch (error) {
 		if (error instanceof tg.Error) {
 			throw error;
@@ -390,12 +390,6 @@ async function responseError(response: Response): Promise<tg.Error> {
 			cause: error,
 		});
 	}
-}
-
-function errorFromData(data: tg.Error.Data | tg.Error.Id): tg.Error {
-	return typeof data === "string"
-		? tg.Error.withId(data)
-		: tg.Error.fromData(data);
 }
 
 function isRetryableError(error: unknown): boolean {

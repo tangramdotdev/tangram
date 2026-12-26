@@ -68,7 +68,6 @@ where
 		task,
 		max_frame_size,
 		tangram_serialize::Context::default(),
-		false,
 	)
 }
 
@@ -109,7 +108,6 @@ where
 		task,
 		max_frame_size,
 		tangram_serialize::Context::default(),
-		false,
 	);
 
 	Ok(Some((header, stream)))
@@ -170,38 +168,14 @@ impl Encoding {
 			+ TryFrom<Event, Error = E>
 			+ 'static,
 	{
-		self.decode_with_context(
-			request,
-			max_frame_size,
-			tangram_serialize::Context::default(),
-		)
-	}
-
-	pub fn decode_with_context<T, E>(
-		self,
-		request: http::Request<Boxed>,
-		max_frame_size: u64,
-		context: tangram_serialize::Context,
-	) -> BoxStream<'static, Result<T, E>>
-	where
-		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<Event, Error = E>
-			+ 'static,
-	{
 		match self {
 			Self::Sse => decode_sse(request).boxed(),
 			Self::Tangram => {
+				let context = tangram_serialize::Context::builder()
+					.deny_unknown_fields(true)
+					.build();
 				let (reader, trailer_receiver, task) = split_body(request.into_body());
-				decode_reader_with_trailers(
-					reader,
-					trailer_receiver,
-					task,
-					max_frame_size,
-					context,
-					true,
-				)
+				decode_reader_with_trailers(reader, trailer_receiver, task, max_frame_size, context)
 			},
 		}
 	}
@@ -296,7 +270,6 @@ fn decode_reader_with_trailers<T, R, E>(
 	task: Task<()>,
 	max_frame_size: u64,
 	context: tangram_serialize::Context,
-	strict: bool,
 ) -> BoxStream<'static, Result<T, E>>
 where
 	E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
@@ -306,7 +279,11 @@ where
 	let data_messages = decode_reader(reader, max_frame_size, context).err_into();
 	let trailer_messages = ReceiverStream::new(trailer_receiver).map(move |trailers| {
 		let event = Event::from_trailers(&trailers)?;
-		let event = if strict { event.strict() } else { event };
+		let event = if context.deny_unknown_fields() {
+			event.strict()
+		} else {
+			event
+		};
 		Err(E::try_from(event)?)
 	});
 	data_messages.chain(trailer_messages).attach(task).boxed()

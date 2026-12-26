@@ -4,7 +4,7 @@ use {
 	futures::{Stream, TryStreamExt as _, stream},
 	num::ToPrimitive as _,
 	tangram_http::body::BodyStream,
-	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
 
@@ -71,13 +71,7 @@ impl tg::Session {
 			return Ok(None);
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let position = response
 			.headers()
@@ -137,12 +131,8 @@ impl TryFrom<tg::read::Event> for tangram_http::sse::Event {
 
 	fn try_from(value: tg::read::Event) -> Result<Self, Self::Error> {
 		let event = match value {
-			tg::read::Event::Chunk(chunk) => {
-				let data = deser_json::to_string(&chunk)
-					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event::new(None, data)
-			},
-			tg::read::Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
+			tg::read::Event::Chunk(chunk) => Self::with_json(None, &chunk)?,
+			tg::read::Event::End => Self::new(Some("end"), String::new()),
 		};
 		Ok(event)
 	}

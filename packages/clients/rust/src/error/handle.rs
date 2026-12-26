@@ -5,7 +5,7 @@ use {
 };
 
 #[derive(Clone, Debug, deser::Deserialize)]
-#[deser(deserialize_as = deser::adapters::TryFromInto<Data>)]
+#[deser(deserialize_as = deser::adapters::TryFromInto<tg::Either<Data, Id>>)]
 pub struct Error {
 	state: tg::object::State,
 	source: Option<Box<Error>>,

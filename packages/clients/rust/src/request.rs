@@ -29,13 +29,3 @@ impl TryFrom<Position> for std::io::SeekFrom {
 		tangram_util::io::parse_seek_from(&value)
 	}
 }
-
-// Control streams carry both requests and responses. Only the request payload inherits strict decoding.
-pub(crate) fn deserialize<'de, T: tangram_serialize::Deserialize<'de>>(
-	deserializer: &mut tangram_serialize::Deserializer<'de>,
-) -> std::io::Result<T> {
-	let context = tangram_serialize::Context::builder()
-		.deny_unknown_fields(true)
-		.build();
-	deserializer.deserialize_with_context(context)
-}

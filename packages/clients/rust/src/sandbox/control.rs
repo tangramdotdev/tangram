@@ -91,9 +91,8 @@ pub enum ClientNotification {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[tangram_serialize(deny_unknown_fields)]
 pub struct ClientRequest {
-	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
+	#[tangram_serialize(id = 0)]
 	pub arg: ClientRequestArg,
 
 	#[tangram_serialize(id = 1)]
@@ -179,9 +178,8 @@ pub enum ServerNotification {}
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[tangram_serialize(deny_unknown_fields)]
 pub struct ServerRequest {
-	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
+	#[tangram_serialize(id = 0)]
 	pub arg: ServerRequestArg,
 
 	#[tangram_serialize(id = 1)]
@@ -643,13 +641,7 @@ impl tg::Session {
 			},
 		};
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let content_type = response
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -679,26 +671,12 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 
 	fn try_from(value: ClientMessage) -> Result<Self, Self::Error> {
 		let event = match value {
-			ClientMessage::Ack(ack) => {
-				let data = deser_json::to_string(&ack)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("ack"), data)
-			},
+			ClientMessage::Ack(ack) => Self::with_json(Some("ack"), &ack)?,
 			ClientMessage::Notification(notification) => {
-				let data = deser_json::to_string(&notification)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("notification"), data)
+				Self::with_json(Some("notification"), &notification)?
 			},
-			ClientMessage::Request(request) => {
-				let data = deser_json::to_string(&request)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("request"), data)
-			},
-			ClientMessage::Response(response) => {
-				let data = deser_json::to_string(&response)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("response"), data)
-			},
+			ClientMessage::Request(request) => Self::with_json(Some("request"), &request)?,
+			ClientMessage::Response(response) => Self::with_json(Some("response"), &response)?,
 		};
 		Ok(event)
 	}
@@ -724,26 +702,12 @@ impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 
 	fn try_from(value: ServerMessage) -> Result<Self, Self::Error> {
 		let event = match value {
-			ServerMessage::Request(request) => {
-				let data = deser_json::to_string(&request)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("request"), data)
-			},
-			ServerMessage::Ack(ack) => {
-				let data = deser_json::to_string(&ack)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("ack"), data)
-			},
+			ServerMessage::Request(request) => Self::with_json(Some("request"), &request)?,
+			ServerMessage::Ack(ack) => Self::with_json(Some("ack"), &ack)?,
 			ServerMessage::Notification(notification) => {
-				let data = deser_json::to_string(&notification)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("notification"), data)
+				Self::with_json(Some("notification"), &notification)?
 			},
-			ServerMessage::Response(response) => {
-				let data = deser_json::to_string(&response)
-					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-				tangram_http::sse::Event::new(Some("response"), data)
-			},
+			ServerMessage::Response(response) => Self::with_json(Some("response"), &response)?,
 		};
 		Ok(event)
 	}

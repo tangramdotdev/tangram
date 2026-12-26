@@ -159,13 +159,7 @@ impl tg::Session {
 			return Ok(ControlFlow::Break(None));
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let content_type = response
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -183,9 +177,7 @@ impl TryFrom<Data> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Data) -> tg::Result<Self> {
-		let data = deser_json::to_string(&value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the stdio data"))?;
-		Ok(Self::new(Some("data"), data))
+		Ok(Self::with_json(Some("data"), &value)?)
 	}
 }
 
@@ -207,9 +199,7 @@ impl TryFrom<Output> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(value: Output) -> tg::Result<Self> {
-		let data = deser_json::to_string(&value)
-			.map_err(|error| tg::error!(!error, "failed to serialize the stdio output"))?;
-		Ok(Self::new(Some("output"), data))
+		Ok(Self::with_json(Some("output"), &value)?)
 	}
 }
 

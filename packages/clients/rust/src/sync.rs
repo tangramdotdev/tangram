@@ -963,13 +963,7 @@ impl tg::Session {
 			},
 		};
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 
 		// Validate the response content type.
@@ -1023,14 +1017,11 @@ impl TryFrom<Message> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(message: Message) -> tg::Result<Self> {
-		let (event, data) = match message {
-			Message::End => ("end", deser_json::to_string(&())),
-			Message::Get(message) => ("get", deser_json::to_string(&message)),
-			Message::Put(message) => ("put", deser_json::to_string(&message)),
+		let event = match message {
+			Message::End => Self::with_json(Some("end"), &())?,
+			Message::Get(message) => Self::with_json(Some("get"), &message)?,
+			Message::Put(message) => Self::with_json(Some("put"), &message)?,
 		};
-		let data =
-			data.map_err(|error| tg::error!(!error, "failed to serialize the sync message"))?;
-		let event = Self::new(Some(event), data);
 
 		Ok(event)
 	}

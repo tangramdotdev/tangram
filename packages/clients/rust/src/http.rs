@@ -65,6 +65,16 @@ pub(crate) enum Error {
 	Timeout(tg::Error),
 }
 
+pub(crate) async fn response_error(
+	response: http::Response<tangram_http::body::Boxed>,
+) -> tg::Error {
+	let status = response.status();
+	match response.json::<tg::Error>().await {
+		Ok(error) => tg::error!(!error, %status, "the request failed"),
+		Err(error) => tg::error!(!error, %status, "failed to deserialize the error response"),
+	}
+}
+
 /// Decode the events of a response from a reader that ends when the body fails, because a lost connection ends the stream early, and the caller sends the request again unless the stream reached its end event.
 pub(crate) fn sse_until_lost(
 	response: http::Response<tangram_http::body::Boxed>,

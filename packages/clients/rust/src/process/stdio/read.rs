@@ -357,13 +357,7 @@ impl tg::Session {
 			return Ok(ControlFlow::Break(None));
 		}
 		if !response.status().is_success() {
-			let status = response.status();
-			let error = response
-				.json::<tg::Error>()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to deserialize the error response"))?;
-			let error = tg::error!(!error, status = %status, "the request failed");
-			return Err(error);
+			return Err(crate::http::response_error(response).await);
 		}
 		let content_type = response
 			.parse_header::<mime::Mime, _>(http::header::CONTENT_TYPE)
@@ -380,14 +374,12 @@ impl tg::Session {
 impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 	type Error = tg::Error;
 	fn try_from(message: ClientMessage) -> tg::Result<Self> {
-		let (event, data) = match message {
+		let event = match message {
 			ClientMessage::Ack { closed, position } => {
 				let data = AckData { closed, position };
-				("ack", deser_json::to_string(&data))
+				Self::with_json(Some("ack"), &data)?
 			},
 		};
-		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-		let event = Self::new(Some(event), data);
 		Ok(event)
 	}
 }
@@ -410,12 +402,10 @@ impl TryFrom<tangram_http::sse::Event> for ClientMessage {
 impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 	type Error = tg::Error;
 	fn try_from(message: ServerMessage) -> tg::Result<Self> {
-		let (event, data) = match message {
-			ServerMessage::Notification(event) => ("notification", deser_json::to_string(&event)),
-			ServerMessage::Response(output) => ("response", deser_json::to_string(&output)),
+		let event = match message {
+			ServerMessage::Notification(event) => Self::with_json(Some("notification"), &event)?,
+			ServerMessage::Response(output) => Self::with_json(Some("response"), &output)?,
 		};
-		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-		let event = Self::new(Some(event), data);
 		Ok(event)
 	}
 }

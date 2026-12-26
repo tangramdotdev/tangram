@@ -91,3 +91,78 @@ async fn errors_round_trip_through_events_and_trailers() {
 		}
 	}
 }
+
+#[tokio::test]
+async fn binary_unknown_fields_follow_the_receiver() {
+	use {
+		tangram_http::frame::Encoding,
+		tg::process::attach::{ClientMessage, ServerMessage},
+	};
+
+	#[derive(tangram_serialize::Serialize)]
+	enum Message {
+		#[tangram_serialize(id = 0)]
+		Ack(Ack),
+	}
+
+	#[derive(tangram_serialize::Serialize)]
+	struct Ack {
+		#[tangram_serialize(id = 1)]
+		future: bool,
+
+		#[tangram_serialize(id = 0)]
+		id: u64,
+	}
+
+	let body = || {
+		let ack = Ack {
+			future: true,
+			id: 42,
+		};
+		let messages = futures::stream::iter([Ok::<_, tg::Error>(Message::Ack(ack))]);
+		encode(messages.boxed(), 1024)
+	};
+	let request = http::Request::new(body());
+	let mut input = Encoding::Tangram.decode::<ClientMessage, tg::Error>(request, 1024);
+	let error = input.try_next().await.unwrap_err();
+	assert!(error.to_string().contains("unknown field ID 1"));
+	let mut output = decode::<ServerMessage, tg::Error>(body(), 1024);
+	assert!(
+		matches!(output.try_next().await.unwrap(), Some(ServerMessage::Ack(ack)) if ack.id == 42)
+	);
+}
+
+#[tokio::test]
+async fn a_server_request_accepts_new_binary_fields() {
+	use tg::process::control::{GetServerRequestArg, ServerMessage, ServerRequestArg};
+
+	#[derive(tangram_serialize::Serialize)]
+	enum Message {
+		#[tangram_serialize(id = 0)]
+		Request(Request),
+	}
+
+	#[derive(tangram_serialize::Serialize)]
+	struct Request {
+		#[tangram_serialize(id = 2)]
+		arg: ServerRequestArg,
+
+		#[tangram_serialize(id = 3)]
+		future: bool,
+
+		#[tangram_serialize(id = 0)]
+		id: String,
+	}
+
+	let request = Request {
+		arg: ServerRequestArg::Get(GetServerRequestArg {}),
+		future: true,
+		id: "request".into(),
+	};
+	let messages = futures::stream::iter([Ok::<_, tg::Error>(Message::Request(request))]);
+	let body = encode(messages.boxed(), 1024);
+	let mut stream = decode::<ServerMessage, tg::Error>(body, 1024);
+	assert!(
+		matches!(stream.try_next().await.unwrap(), Some(ServerMessage::Request(request)) if request.id == "request")
+	);
+}

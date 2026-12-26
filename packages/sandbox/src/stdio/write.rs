@@ -11,12 +11,8 @@ impl TryFrom<Event> for tangram_http::sse::Event {
 
 	fn try_from(value: Event) -> Result<Self, Self::Error> {
 		let event = match value {
-			Event::End => tangram_http::sse::Event::new(Some("end"), String::new()),
-			Event::Write(length) => {
-				let data = deser_json::to_string(&length)
-					.map_err(|error| tg::error!(!error, "failed to serialize the event"))?;
-				tangram_http::sse::Event::new(Some("write"), data)
-			},
+			Event::End => Self::new(Some("end"), String::new()),
+			Event::Write(length) => Self::with_json(Some("write"), &length)?,
 		};
 
 		Ok(event)

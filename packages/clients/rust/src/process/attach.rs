@@ -167,9 +167,8 @@ pub enum ClientNotification {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-#[tangram_serialize(deny_unknown_fields)]
 pub struct ClientRequest {
-	#[tangram_serialize(deserialize_with = "crate::request::deserialize", id = 0)]
+	#[tangram_serialize(id = 0)]
 	pub arg: ClientRequestArg,
 
 	#[tangram_serialize(id = 1)]
@@ -466,13 +465,11 @@ impl TryFrom<ClientMessage> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(message: ClientMessage) -> tg::Result<Self> {
-		let (event, data) = match message {
-			ClientMessage::Ack(value) => ("ack", deser_json::to_string(&value)),
-			ClientMessage::Notification(value) => ("notification", deser_json::to_string(&value)),
-			ClientMessage::Request(value) => ("request", deser_json::to_string(&value)),
+		let event = match message {
+			ClientMessage::Ack(value) => Self::with_json(Some("ack"), &value)?,
+			ClientMessage::Notification(value) => Self::with_json(Some("notification"), &value)?,
+			ClientMessage::Request(value) => Self::with_json(Some("request"), &value)?,
 		};
-		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-		let event = Self::new(Some(event), data);
 		Ok(event)
 	}
 }
@@ -495,13 +492,11 @@ impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 	type Error = tg::Error;
 
 	fn try_from(message: ServerMessage) -> tg::Result<Self> {
-		let (event, data) = match message {
-			ServerMessage::Ack(value) => ("ack", deser_json::to_string(&value)),
-			ServerMessage::Notification(value) => ("notification", deser_json::to_string(&value)),
-			ServerMessage::Response(value) => ("response", deser_json::to_string(&value)),
+		let event = match message {
+			ServerMessage::Ack(value) => Self::with_json(Some("ack"), &value)?,
+			ServerMessage::Notification(value) => Self::with_json(Some("notification"), &value)?,
+			ServerMessage::Response(value) => Self::with_json(Some("response"), &value)?,
 		};
-		let data = data.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
-		let event = Self::new(Some(event), data);
 		Ok(event)
 	}
 }

@@ -33,6 +33,32 @@ fn check_limits_counts_unique_children() {
 	assert!(data.check_limits(0).is_ok());
 }
 
+#[test]
+fn object_data_preserves_binary_and_json_encodings() {
+	macro_rules! check {
+		($ty:ty, $json:expr) => {{
+			let json = $json.as_bytes();
+			let data = <$ty>::deserialize(json).unwrap();
+			assert_eq!(data.serialize_json().unwrap().as_ref(), json);
+			let mut expected = vec![0];
+			tangram_serialize::to_writer(&mut expected, &data).unwrap();
+			let bytes = data.serialize().unwrap();
+			assert_eq!(bytes.as_ref(), expected);
+			let decoded = <$ty>::deserialize(bytes).unwrap();
+			assert_eq!(decoded.serialize_json().unwrap().as_ref(), json);
+		}};
+	}
+
+	check!(
+		tg::command::Data,
+		r#"{"executable":{"path":"echo"},"host":"host"}"#
+	);
+	check!(tg::directory::Data, r#"{"entries":{}}"#);
+	check!(tg::file::Data, r#"{"executable":true}"#);
+	check!(tg::graph::Data, r#"{"nodes":[]}"#);
+	check!(tg::symlink::Data, r#"{"path":"target"}"#);
+}
+
 fn directory(children: usize) -> Object {
 	let entries = (0..children)
 		.map(|index| {

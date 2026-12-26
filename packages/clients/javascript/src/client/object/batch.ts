@@ -26,7 +26,7 @@ export async function postObjectBatch(
 	});
 	let response = await client.sendWithRetry(request);
 	if (response.status < 200 || response.status >= 300) {
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	}
 	response.close();
 }

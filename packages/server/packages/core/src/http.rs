@@ -669,26 +669,7 @@ impl Server {
 		let authentication = match result {
 			Ok(authentication) => authentication,
 			Err(error) => {
-				let status = match error.kind() {
-					Some(tg::error::Kind::Argument) => http::StatusCode::BAD_REQUEST,
-					Some(tg::error::Kind::Internal) | None => {
-						http::StatusCode::INTERNAL_SERVER_ERROR
-					},
-					Some(tg::error::Kind::Missing) => http::StatusCode::NOT_FOUND,
-					Some(tg::error::Kind::Unauthenticated) => http::StatusCode::UNAUTHORIZED,
-					Some(tg::error::Kind::Unauthorized) => http::StatusCode::FORBIDDEN,
-					Some(tg::error::Kind::Unavailable) => http::StatusCode::SERVICE_UNAVAILABLE,
-				};
-				let bytes = match error.to_data_or_id() {
-					tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
-					tg::Either::Right(id) => id.to_string(),
-				};
-				let response = http::Response::builder()
-					.status(status)
-					.bytes(bytes)
-					.unwrap()
-					.boxed_body();
-				return response;
+				return request_error_response(&error);
 			},
 		};
 		let (authentication, process, sandbox) = authentication;
@@ -775,23 +756,7 @@ impl Server {
 		// Handle an error.
 		let mut response = response.unwrap_or_else(|error| {
 			tracing::error!(error = %error.trace());
-			let status = match error.kind() {
-				Some(tg::error::Kind::Argument) => http::StatusCode::BAD_REQUEST,
-				Some(tg::error::Kind::Internal) | None => http::StatusCode::INTERNAL_SERVER_ERROR,
-				Some(tg::error::Kind::Missing) => http::StatusCode::NOT_FOUND,
-				Some(tg::error::Kind::Unauthenticated) => http::StatusCode::UNAUTHORIZED,
-				Some(tg::error::Kind::Unauthorized) => http::StatusCode::FORBIDDEN,
-				Some(tg::error::Kind::Unavailable) => http::StatusCode::SERVICE_UNAVAILABLE,
-			};
-			let bytes = match error.to_data_or_id() {
-				tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
-				tg::Either::Right(id) => id.to_string(),
-			};
-			http::Response::builder()
-				.status(status)
-				.bytes(bytes)
-				.unwrap()
-				.boxed_body()
+			request_error_response(&error)
 		});
 
 		// Add the request ID to the response.
@@ -875,13 +840,23 @@ fn request_timeout_response() -> http::Response<BoxBody> {
 	)
 }
 
-fn error_response(status: http::StatusCode, error: &tg::Error) -> http::Response<BoxBody> {
-	let bytes = match error.to_data_or_id() {
-		tg::Either::Left(data) => deser_json::to_string(&data).unwrap(),
-		tg::Either::Right(id) => id.to_string(),
+fn request_error_response(error: &tg::Error) -> http::Response<BoxBody> {
+	let status = match error.kind() {
+		Some(tg::error::Kind::Argument) => http::StatusCode::BAD_REQUEST,
+		Some(tg::error::Kind::Internal) | None => http::StatusCode::INTERNAL_SERVER_ERROR,
+		Some(tg::error::Kind::Missing) => http::StatusCode::NOT_FOUND,
+		Some(tg::error::Kind::Unauthenticated) => http::StatusCode::UNAUTHORIZED,
+		Some(tg::error::Kind::Unauthorized) => http::StatusCode::FORBIDDEN,
+		Some(tg::error::Kind::Unavailable) => http::StatusCode::SERVICE_UNAVAILABLE,
 	};
+	error_response(status, error)
+}
+
+fn error_response(status: http::StatusCode, error: &tg::Error) -> http::Response<BoxBody> {
+	let bytes = tangram_util::json::to_vec(&error.to_data_or_id()).unwrap();
 	http::Response::builder()
 		.status(status)
+		.header(http::header::CONTENT_TYPE, "application/json")
 		.bytes(bytes)
 		.unwrap()
 		.boxed_body()
@@ -973,10 +948,34 @@ fn unix_credentials(stream: &tokio::net::UnixStream) -> std::io::Result<Credenti
 	Ok(credentials)
 }
 
-#[cfg(all(test, not(feature = "tls")))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
+	#[tokio::test]
+	async fn error_responses_preserve_inline_errors_and_ids() {
+		for error in [
+			tg::error!(argument, "invalid input"),
+			tg::Error::with_id(tg::error::Id::new(b"error")),
+		] {
+			let response = request_error_response(&error);
+			let expected = if error.state().stored() {
+				http::StatusCode::INTERNAL_SERVER_ERROR
+			} else {
+				http::StatusCode::BAD_REQUEST
+			};
+			assert_eq!(response.status(), expected);
+			assert_eq!(
+				response.headers()[http::header::CONTENT_TYPE],
+				"application/json"
+			);
+			let decoded = response.json::<tg::Error>().await.unwrap();
+			assert_eq!(decoded.id(), error.id());
+			assert_eq!(decoded.state().stored(), error.state().stored());
+		}
+	}
+
+	#[cfg(not(feature = "tls"))]
 	#[tokio::test]
 	async fn listen_rejects_https_without_tls_feature() {
 		let url = "https://127.0.0.1:0".parse().unwrap();

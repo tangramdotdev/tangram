@@ -25,6 +25,14 @@ impl Event {
 		}
 	}
 
+	pub fn with_json<T: deser::Serialize + ?Sized>(
+		name: Option<&str>,
+		value: &T,
+	) -> crate::Result<Self> {
+		let data = deser_json::to_string(value)?;
+		Ok(Self::new(name, data))
+	}
+
 	pub fn from_trailers(trailers: &http::HeaderMap) -> crate::Result<Self> {
 		let name = trailers
 			.get("x-tg-event")

@@ -93,7 +93,7 @@ async function waitProcessOnce(
 		response.close();
 		throw new Error("failed to find the process");
 	} else if (response.status < 200 || response.status >= 300) {
-		throw tg.Error.fromData(await response.json<tg.Error.Data>());
+		throw await response.error();
 	}
 	// Read the events, which a lost connection ends early and an error event fails.
 	let outcome: tg.Process.Outcome | null = null;
@@ -119,11 +119,7 @@ async function waitProcessOnce(
 			outcome = tg.Process.Outcome.fromData(data);
 		} else if (event.event === "error") {
 			let data = JSON.parse(event.data) as tg.Error.Data | tg.Error.Id;
-			if (typeof data === "string") {
-				throw tg.Error.withId(data);
-			} else {
-				throw tg.Error.fromData(data);
-			}
+			throw tg.Error.fromData(data);
 		} else {
 			throw new Error("invalid process wait event");
 		}
