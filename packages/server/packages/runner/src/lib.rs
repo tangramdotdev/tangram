@@ -306,7 +306,6 @@ impl Component {
 		let authorized = session
 			.verify(tangram_server_core::verify::Arg::new(owner.clone()).required(permission))
 			.await?
-			.check_exhaustion()?
 			.permissions
 			.contains(permission);
 

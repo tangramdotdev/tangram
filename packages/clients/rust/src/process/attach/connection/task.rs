@@ -65,7 +65,11 @@ impl State {
 			.await?
 		{
 			ControlFlow::Break(Some((_, input))) => input,
-			ControlFlow::Break(None) => return Err(tg::error!("failed to find the process")),
+			ControlFlow::Break(None) => {
+				return Err(tg::error!(
+					"failed to find the process, or to prove permission to it"
+				));
+			},
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 		let state = Self {

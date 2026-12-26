@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Exhausting a required permission search must not report that an existing object is absent.
+# A client gets the same answer for an exhausted permission search as for a rejected one.
 let local = server spawn --config {
 	authentication: { users: { providers: { insecure: true } } }
 	verification: {
@@ -26,5 +26,6 @@ let object = tg --token $alice.token put 'tg.blob("existing object")' | referent
 tg --token $alice.token index
 let output = tg --token $bob.token object get --bytes $object | complete
 failure $output 'a required permission search without a proof should fail'
-assert ($output.stderr | str contains 'permission search exhausted') 'the failure should report exhaustion instead of absence'
+assert ($output.stderr | str contains 'failed to find the object, or to prove permission to it') 'the failure should not claim that the object is absent'
+assert not ($output.stderr | str contains 'exhausted') 'the failure should not reveal that the search was exhausted'
 server stop $local

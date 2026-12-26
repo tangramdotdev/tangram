@@ -47,7 +47,6 @@ impl Component {
 					.current_sync(sync),
 			)
 			.await?
-			.check_exhaustion()?
 			.permissions
 			.contains(permission);
 		if !authorized {

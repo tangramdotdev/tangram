@@ -337,7 +337,6 @@ impl Component {
 				.current_sync(Some(&state.id))
 		});
 		let authorizations = session.verify_batch(args).await?;
-		tangram_server_core::verify::check_exhaustion(&authorizations)?;
 
 		// Publish the accepted processes before requesting their descendants.
 		for (node, authorization) in batch.iter().zip(&authorizations) {

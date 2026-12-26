@@ -138,8 +138,7 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 
 		// Leave partial permissions for the search to widen.
 		if !exhaustive

@@ -23,7 +23,7 @@ async def start_sandbox(
 ) -> None:
     started = await try_start_sandbox(client, id, arg, **options)
     if started is None:
-        raise ValueError("failed to find the sandbox")
+        raise ValueError("failed to find the sandbox, or to prove permission to it")
 
 
 async def try_start_sandbox(

@@ -68,7 +68,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		if subject {
 			tg::error!("failed to find the subject")
 		} else {
-			tg::error!("failed to find the resource")
+			tg::error!("failed to find the resource, or to prove permission to it")
 		}
 	})?;
 

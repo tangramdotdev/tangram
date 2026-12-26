@@ -27,7 +27,7 @@ impl<O> tg::Process<O> {
 	{
 		self.try_touch_with_instance(instance, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to touch the process"))
+			.ok_or_else(|| tg::error!("failed to find the process, or to prove permission to it"))
 	}
 
 	pub async fn try_touch(&self, options: tg::process::touch::Options) -> tg::Result<Option<()>> {

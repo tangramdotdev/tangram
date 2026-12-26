@@ -310,8 +310,7 @@ impl Component {
 		let resource = id.clone();
 		let authorized = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(permission) {
 			return Err(tg::error!("unauthorized"));
 		}

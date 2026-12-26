@@ -153,7 +153,9 @@ pub(super) async fn open_stream<I: tg::Instance>(
 							return Some((Ok(tg::control::Event::Reconnect), state));
 						},
 						Ok(ControlFlow::Break(None)) => {
-							let error = tg::error!("failed to find the process");
+							let error = tg::error!(
+								"failed to find the process, or to prove permission to it"
+							);
 							state.ended = true;
 							return Some((Err(error), state));
 						},

@@ -23,7 +23,8 @@ let path = artifact {
 						exit 1
 					fi
 				`.env({ INPUT: input }).then(tg.File.expect);
-				tg.assert((await output.text).includes("the permission search exhausted"));
+				const text = await output.text;
+				tg.assert(text.includes("unauthorized"), text);
 			}
 		}
 	'

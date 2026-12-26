@@ -36,7 +36,7 @@ export async function writeProcessStdio(
 ): Promise<void> {
 	let output = await tryWriteProcessStdio(client, id, arg, input, complete);
 	if (output === null) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 }
 
@@ -310,7 +310,9 @@ async function reconnect(
 			continue;
 		}
 		if (next === null) {
-			throw new Error("failed to find the process");
+			throw new Error(
+				"failed to find the process, or to prove permission to it",
+			);
 		}
 
 		return [next, attempt];
@@ -362,7 +364,9 @@ async function* receiveServerMessages(
 	if (value.status === 404) {
 		value.close();
 		input.close();
-		throw new NotFoundError("failed to find the process");
+		throw new NotFoundError(
+			"failed to find the process, or to prove permission to it",
+		);
 	}
 	if (value.status < 200 || value.status >= 300) {
 		input.close();

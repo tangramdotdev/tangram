@@ -24,6 +24,8 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.try_start_sandbox(&id, arg)
 		.await
 		.map_err(|error| tg::error!(!error, sandbox = %id, "failed to start the sandbox"))?
-		.ok_or_else(|| tg::error!(sandbox = %id, "failed to find the sandbox"))?;
+		.ok_or_else(
+			|| tg::error!(sandbox = %id, "failed to find the sandbox, or to prove permission to it"),
+		)?;
 	Ok(())
 }

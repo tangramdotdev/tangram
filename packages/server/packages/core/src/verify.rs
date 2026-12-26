@@ -78,17 +78,6 @@ pub trait Component: crate::Component {
 	) -> BoxFuture<'a, tg::Result<Vec<Output>>>;
 }
 
-pub fn check_exhaustion(outputs: &[Output]) -> tg::Result<()> {
-	for output in outputs {
-		if output.outcome == Outcome::Exhausted {
-			return Err(tangram_index::verify::search_exhausted_error(
-				"the permission search exhausted",
-			));
-		}
-	}
-	Ok(())
-}
-
 #[must_use]
 pub fn empty_storage(permissions: tg::authorization::permission::Set) -> tg::storage::Set {
 	match permissions {
@@ -186,17 +175,12 @@ impl Output {
 		}
 	}
 
-	pub fn check_exhaustion(self) -> tg::Result<Self> {
-		check_exhaustion(std::slice::from_ref(&self))?;
-		Ok(self)
-	}
-
+	/// Return an error if the requirements are not satisfied, which does not reveal whether the search was exhausted.
 	pub fn into_result(self) -> tg::Result<Self> {
-		let output = self.check_exhaustion()?;
-		if output.outcome != Outcome::Satisfied {
+		if self.outcome != Outcome::Satisfied {
 			return Err(tg::error!("unauthorized"));
 		}
-		Ok(output)
+		Ok(self)
 	}
 }
 

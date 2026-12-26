@@ -28,7 +28,7 @@ async def set_process_tty_size(
 ) -> None:
     found = await try_set_process_tty_size(client, id, arg, **options)
     if not found:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
 
 
 async def try_set_process_tty_size(

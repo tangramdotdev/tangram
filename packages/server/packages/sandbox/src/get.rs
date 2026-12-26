@@ -179,8 +179,7 @@ impl Component {
 					.syncs(exhaustive),
 			)
 			.boxed()
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !permissions.permissions.contains(permission) {
 			return Ok(None);
 		}

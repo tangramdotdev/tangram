@@ -655,7 +655,9 @@ export class Process<O extends tg.Value = tg.Value> {
 				? await waitPromise
 				: (await Promise.all([waitPromise, this.#stdioPromise]))[0];
 		if (outcome === null) {
-			throw new Error("failed to find the process");
+			throw new Error(
+				"failed to find the process, or to prove permission to it",
+			);
 		}
 
 		this.#outcome = outcome;
@@ -738,7 +740,9 @@ export class Process<O extends tg.Value = tg.Value> {
 	): Promise<AsyncIterableIterator<tg.Process.Stdio.Chunk>> {
 		let output = await this.tryReadStdio(options);
 		if (output === null) {
-			throw new Error("failed to find process stdio");
+			throw new Error(
+				"failed to find the process, or to prove permission to it",
+			);
 		}
 		return output;
 	}

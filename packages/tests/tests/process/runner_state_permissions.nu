@@ -33,7 +33,7 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to get the process
 	   id = pcs_0000000000000000000000000000
-	-> failed to get the process
+	-> failed to find the process, or to prove permission to it
 
 '
 let output = tg --token $carol.token process status $process | complete
@@ -42,7 +42,7 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to get the process status
 	   id = pcs_0000000000000000000000000000
-	-> failed to get the process
+	-> failed to find the process, or to prove permission to it
 
 '
 let output = tg --token $carol.token process children $process | complete
@@ -51,7 +51,7 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to get the process children
 	   id = pcs_0000000000000000000000000000
-	-> failed to find the process
+	-> failed to find the process, or to prove permission to it
 
 '
 let output = tg --token $carol.token wait $process | complete
@@ -60,7 +60,7 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to wait for the process
 	   id = pcs_0000000000000000000000000000
-	-> failed to find the process
+	-> failed to find the process, or to prove permission to it
 
 '
 

@@ -19,7 +19,10 @@ async def get_object(
 ) -> ObjectGet.Output:
     output = await try_get_object(client, id, arg, **options)
     if output is None:
-        raise await Error.new("failed to find the object", {"values": {"id": id}})
+        raise await Error.new(
+            "failed to find the object, or to prove permission to it",
+            {"values": {"id": id}},
+        )
     return output
 
 

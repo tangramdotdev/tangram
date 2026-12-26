@@ -68,7 +68,7 @@ pub struct SubtreeConfig {
 impl Output {
 	pub fn into_result(self) -> tg::Result<Self> {
 		match self.outcome {
-			Outcome::Exhausted => Err(search_exhausted_error("the permission search exhausted")),
+			Outcome::Exhausted => Err(tg::error!("the permission search exhausted")),
 			Outcome::Satisfied => Ok(self),
 			Outcome::Unsatisfied => Err(tg::error!("verification denied")),
 		}
@@ -113,13 +113,6 @@ impl Default for SubtreeConfig {
 			max_processes: 1024,
 		}
 	}
-}
-
-#[must_use]
-pub fn search_exhausted_error(message: &str) -> tg::Error {
-	let verification_search_exhausted = true;
-
-	tg::error!(?verification_search_exhausted, "{message}")
 }
 
 /// Validate that the permission is coherent with the resource kind.

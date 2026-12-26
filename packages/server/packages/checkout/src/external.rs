@@ -159,8 +159,7 @@ impl Component {
 					.required(permissions)
 					.storage(storage),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
 			return Ok(output);
 		}
@@ -194,7 +193,9 @@ impl Component {
 		}
 		progress.finish_all();
 
-		Err(tg::error!("failed to find the artifact"))
+		Err(tg::error!(
+			"failed to find the artifact, or to prove permission to it"
+		))
 	}
 
 	async fn checkout_task(

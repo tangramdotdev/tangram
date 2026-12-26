@@ -172,7 +172,9 @@ impl tg::Session {
 				stream = session
 					.try_wait_process_stream(&process, &arg)
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the process"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the process, or to prove permission to it")
+					})?;
 			}
 		};
 

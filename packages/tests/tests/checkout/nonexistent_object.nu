@@ -14,6 +14,6 @@ snapshot --normalize-ids --redact $path $output.stderr '
 	   artifact = dir_0000000000000000000000000000
 	-> failed to ensure the artifact is available
 	   artifact = dir_0000000000000000000000000000
-	-> failed to find the artifact
+	-> failed to find the artifact, or to prove permission to it
 
 '

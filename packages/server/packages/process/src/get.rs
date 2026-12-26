@@ -372,7 +372,6 @@ impl Component {
 				)
 				.boxed()
 				.await?
-				.check_exhaustion()?
 				.outcome
 				!= tangram_server_core::authorization::Outcome::Satisfied
 			{
@@ -497,7 +496,7 @@ impl Component {
 		} else {
 			tg::authorization::permission::process::Set::NODE
 		};
-		session
+		let output = session
 			.verify(
 				tangram_server_core::verify::Arg::new(resource)
 					.required(permission)
@@ -505,8 +504,9 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()
+			.await?;
+
+		Ok(output)
 	}
 
 	pub async fn get_process_local(

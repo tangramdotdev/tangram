@@ -643,7 +643,6 @@ impl Component {
 					.current_sync(Some(sync))
 			});
 			let outputs = session.verify_batch(args).await?;
-			tangram_server_core::verify::check_exhaustion(&outputs)?;
 			for ((resource, allow_unclaimed, permissions), output) in
 				std::iter::zip(authorizations, outputs)
 			{

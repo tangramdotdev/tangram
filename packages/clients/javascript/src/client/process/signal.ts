@@ -16,7 +16,7 @@ export async function signalProcess(
 ): Promise<void> {
 	let found = await trySignalProcess(client, id, arg);
 	if (!found) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 }
 

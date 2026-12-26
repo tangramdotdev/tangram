@@ -29,7 +29,7 @@ let output = tg sandbox get $id | complete
 failure $output
 snapshot --normalize $output.stderr '
 	error an error occurred
-	-> failed to find the sandbox
+	-> failed to find the sandbox, or to prove permission to it
 	   sandbox = sbx_0000000000000000000000000000
 
 '

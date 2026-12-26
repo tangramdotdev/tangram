@@ -8,7 +8,7 @@ let output = tg log pcs_010000000000000000000000000000000000000000000000000000 |
 failure $output
 snapshot --normalize $output.stderr '
 	error an error occurred
-	-> failed to get the process stdio
+	-> failed to find the process, or to prove permission to it
 	   id = pcs_010000000000000000000000000000000000000000000000000000
 
 '

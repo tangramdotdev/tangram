@@ -289,8 +289,7 @@ impl Component {
 								.storage(storage)
 								.current_sync(Some(&state.id)),
 						)
-						.await?
-						.check_exhaustion()?;
+						.await?;
 					if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
 						state.graph.lock().unwrap().update_node_local_verified(
 							&node.id.clone().into(),
@@ -588,8 +587,7 @@ impl Component {
 								.storage(storage)
 								.current_sync(Some(&state.id)),
 						)
-						.await?
-						.check_exhaustion()?;
+						.await?;
 					if output.outcome == tangram_server_core::authorization::Outcome::Satisfied {
 						state.graph.lock().unwrap().update_node_local_verified(
 							&node.id.clone().into(),

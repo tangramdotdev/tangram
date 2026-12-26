@@ -128,8 +128,7 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		let permissions = authorization.permissions;
 		let output = tangram_server_object_common::mask_object_metadata_with_permissions(
 			metadata,

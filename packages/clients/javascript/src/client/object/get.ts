@@ -9,7 +9,9 @@ export async function getObject(
 ): Promise<tg.Object.Get.Output> {
 	let output = await tryGetObject(client, id, arg);
 	if (output === null) {
-		throw await tg.error`failed to find the object`.values({ id });
+		throw await tg.error`failed to find the object, or to prove permission to it`.values(
+			{ id },
+		);
 	}
 	return output;
 }

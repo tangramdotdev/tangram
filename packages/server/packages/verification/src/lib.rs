@@ -127,6 +127,11 @@ impl Component {
 			Self::check_sync_errors(&mut items)?;
 		}
 
+		// Log each exhausted search, because the caller does not report it to the client.
+		for item in items.iter().filter(|item| item.exhausted && !item.proven()) {
+			tracing::debug!(principal = ?item.principal, resource = ?item.resource, "the permission search was exhausted");
+		}
+
 		// Create the outputs.
 		let requirements = items
 			.iter()

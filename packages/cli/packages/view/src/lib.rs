@@ -245,7 +245,9 @@ async fn get_node(
 				process
 					.try_load_with_instance(client)
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the process"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the process, or to prove permission to it")
+					})?;
 				tangram_cli_viewer::Item::Process(process)
 			},
 			tg::id::Kind::Sandbox => {
@@ -255,7 +257,9 @@ async fn get_node(
 				sandbox
 					.try_load_with_instance(client)
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the sandbox"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the sandbox, or to prove permission to it")
+					})?;
 				tangram_cli_viewer::Item::Sandbox(sandbox)
 			},
 			tg::id::Kind::Tag => {

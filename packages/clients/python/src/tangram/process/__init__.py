@@ -527,7 +527,7 @@ class Process[O: ValueType]:
     ) -> AsyncGenerator[StdioChunk, None] | HttpStream[StdioChunk]:
         output = await self.try_read_stdio(options, **kwargs)
         if output is None:
-            raise ValueError("failed to find process stdio")
+            raise ValueError("failed to find the process, or to prove permission to it")
         return output
 
     async def read(self, stream="stdout", **options) -> AsyncGenerator[bytes, None]:
@@ -569,7 +569,7 @@ class Process[O: ValueType]:
                     location=self.location,
                 )
         if self._wait_result is None:
-            raise ValueError("failed to find the process")
+            raise ValueError("failed to find the process, or to prove permission to it")
         if self._stdio_promise is not None:
             await self._stdio_promise
         self._owned = False

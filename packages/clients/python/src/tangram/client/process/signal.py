@@ -32,7 +32,7 @@ async def signal_process(
 ) -> None:
     found = await try_signal_process(client, id, arg, **options)
     if not found:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
 
 
 async def try_signal_process(

@@ -4,7 +4,7 @@ use {
 };
 
 #[test]
-fn exhaustion_is_distinct_from_denial_at_callers() {
+fn exhaustion_is_indistinguishable_from_denial() {
 	let permissions = tg::authorization::permission::Set::Object(
 		tg::authorization::permission::object::Set::empty(),
 	);
@@ -19,10 +19,10 @@ fn exhaustion_is_distinct_from_denial_at_callers() {
 		outcome: Outcome::Exhausted,
 		..denied.clone()
 	};
-	assert!(denied.clone().check_exhaustion().is_ok());
-	assert!(exhausted.clone().check_exhaustion().is_err());
-	assert!(super::check_exhaustion(std::slice::from_ref(&denied)).is_ok());
-	assert!(super::check_exhaustion(&[denied, exhausted]).is_err());
+	let denied = denied.into_result().unwrap_err();
+	let exhausted = exhausted.into_result().unwrap_err();
+	assert_eq!(exhausted.kind(), denied.kind());
+	assert_eq!(exhausted.message(), denied.message());
 }
 
 #[test]

@@ -239,7 +239,6 @@ impl Component {
 				tangram_server_core::verify::Arg::new(resource.clone()).required(*permissions)
 			});
 			let outputs = session.verify_batch(args).await?;
-			tangram_server_core::verify::check_exhaustion(&outputs)?;
 			for ((resource, allow_unclaimed, permissions), output) in
 				std::iter::zip(authorizations, outputs)
 			{

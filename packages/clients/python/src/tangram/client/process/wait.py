@@ -29,7 +29,7 @@ async def wait_process(
     promise = await wait_process_promise(client, id, arg, **options)
     outcome = await promise()
     if outcome is None:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
     return outcome
 
 
@@ -38,7 +38,7 @@ async def wait_process_promise(
 ) -> Callable[[], Awaitable[ProcessOutcome[ValueType]]]:
     promise = await try_wait_process_promise(client, id, arg, **options)
     if promise is None:
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
     return promise
 
 
@@ -86,7 +86,7 @@ async def wait_process_once(client: "Client", id, arg):
     response = await client.send_with_retry(request)
     if response.status == 404:
         await response.close()
-        raise ValueError("failed to find the process")
+        raise ValueError("failed to find the process, or to prove permission to it")
     elif response.status < 200 or response.status >= 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     from tangram.client import is_transport_error

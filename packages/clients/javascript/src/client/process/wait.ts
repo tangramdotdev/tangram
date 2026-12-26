@@ -17,7 +17,7 @@ export async function waitProcess(
 	let promise = await waitProcessPromise(client, id, arg);
 	let outcome = await promise();
 	if (outcome === null) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 	return outcome;
 }
@@ -29,7 +29,7 @@ export async function waitProcessPromise(
 ): Promise<() => Promise<tg.Process.Outcome | null>> {
 	let promise = await tryWaitProcessPromise(client, id, arg);
 	if (promise === null) {
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
 	return promise;
 }
@@ -91,7 +91,7 @@ async function waitProcessOnce(
 	let response = await client.sendWithRetry(request);
 	if (response.status === 404) {
 		response.close();
-		throw new Error("failed to find the process");
+		throw new Error("failed to find the process, or to prove permission to it");
 	} else if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}

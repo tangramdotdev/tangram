@@ -10,6 +10,6 @@ snapshot --normalize $output.stderr '
 	error an error occurred
 	-> failed to touch the process
 	   id = pcs_010000000000000000000000000000000000000000000000000000
-	-> failed to touch the process
+	-> failed to find the process, or to prove permission to it
 
 '

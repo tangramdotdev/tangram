@@ -136,8 +136,7 @@ impl Component {
 					.search(exhaustive)
 					.syncs(exhaustive),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 
 		// Leave partial permissions for the search to widen.
 		if !exhaustive
@@ -161,20 +160,21 @@ impl Component {
 			return None;
 		}
 
-		let mut output = tg::process::Availability::default();
-		let mut permitted = false;
-
-		if permissions.contains(tg::authorization::Permission::Process(
+		// Require the node or the subtree permission, because a permission on a field that has no objects is proven for everyone.
+		let node = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
-		)) {
-			permitted = true;
+		);
+		let subtree = tg::authorization::Permission::Process(
+			tg::authorization::permission::process::Permission::Subtree,
+		);
+		if !permissions.contains(node) && !permissions.contains(subtree) {
+			return None;
 		}
 
-		if permissions.contains(tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Subtree,
-		)) {
+		let mut output = tg::process::Availability::default();
+
+		if permissions.contains(subtree) {
 			output.subtree = storage.contains(tg::process::storage::Set::SUBTREE);
-			permitted = true;
 		}
 
 		if permissions.contains(tg::authorization::Permission::Process(
@@ -184,13 +184,11 @@ impl Component {
 				storage.contains(tg::process::storage::Set::NODE_COMMAND_OBJECTS);
 			output.subtree_command_objects =
 				storage.contains(tg::process::storage::Set::SUBTREE_COMMAND_OBJECTS);
-			permitted = true;
 		} else if permissions.contains(tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeCommandObjects,
 		)) {
 			output.node_command_objects =
 				storage.contains(tg::process::storage::Set::NODE_COMMAND_OBJECTS);
-			permitted = true;
 		}
 
 		if permissions.contains(tg::authorization::Permission::Process(
@@ -200,13 +198,11 @@ impl Component {
 				storage.contains(tg::process::storage::Set::NODE_ERROR_OBJECTS);
 			output.subtree_error_objects =
 				storage.contains(tg::process::storage::Set::SUBTREE_ERROR_OBJECTS);
-			permitted = true;
 		} else if permissions.contains(tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeErrorObjects,
 		)) {
 			output.node_error_objects =
 				storage.contains(tg::process::storage::Set::NODE_ERROR_OBJECTS);
-			permitted = true;
 		}
 
 		if permissions.contains(tg::authorization::Permission::Process(
@@ -215,12 +211,10 @@ impl Component {
 			output.node_log_objects = storage.contains(tg::process::storage::Set::NODE_LOG_OBJECTS);
 			output.subtree_log_objects =
 				storage.contains(tg::process::storage::Set::SUBTREE_LOG_OBJECTS);
-			permitted = true;
 		} else if permissions.contains(tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeLogObjects,
 		)) {
 			output.node_log_objects = storage.contains(tg::process::storage::Set::NODE_LOG_OBJECTS);
-			permitted = true;
 		}
 
 		if permissions.contains(tg::authorization::Permission::Process(
@@ -230,16 +224,14 @@ impl Component {
 				storage.contains(tg::process::storage::Set::NODE_OUTPUT_OBJECTS);
 			output.subtree_output_objects =
 				storage.contains(tg::process::storage::Set::SUBTREE_OUTPUT_OBJECTS);
-			permitted = true;
 		} else if permissions.contains(tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::NodeOutputObjects,
 		)) {
 			output.node_output_objects =
 				storage.contains(tg::process::storage::Set::NODE_OUTPUT_OBJECTS);
-			permitted = true;
 		}
 
-		permitted.then_some(output)
+		Some(output)
 	}
 
 	async fn try_get_process_availability_regions(

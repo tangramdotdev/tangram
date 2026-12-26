@@ -118,7 +118,9 @@ impl tg::Session {
 				stream = session
 					.try_wait_sandbox_stream(&id, &arg)
 					.await?
-					.ok_or_else(|| tg::error!("failed to find the sandbox"))?;
+					.ok_or_else(|| {
+						tg::error!("failed to find the sandbox, or to prove permission to it")
+					})?;
 			}
 		};
 

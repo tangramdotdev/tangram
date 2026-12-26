@@ -26,7 +26,7 @@ async def get_sandbox(
 ) -> SandboxOutput:
     output = await try_get_sandbox(client, id, arg, **options)
     if output is None:
-        raise ValueError("failed to find the sandbox")
+        raise ValueError("failed to find the sandbox, or to prove permission to it")
     return output
 
 

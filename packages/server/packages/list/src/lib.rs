@@ -470,7 +470,6 @@ impl Component {
 					.ok_or_else(|| tg::error!("expected an authorization"))?;
 				let authorized = authorization.permissions.contains(permissions);
 				if !authorized && !visible {
-					authorization.check_exhaustion()?;
 					continue;
 				}
 			}

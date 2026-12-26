@@ -53,8 +53,7 @@ impl Component {
 		// Select the local route only when it can authorize the entire operation.
 		let permissions = session
 			.verify(tangram_server_core::verify::Arg::new(resource).required(required))
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !permissions.permissions.contains(required) {
 			return Ok(None);
 		}
@@ -114,7 +113,6 @@ impl Component {
 					.optional(permissions),
 			)
 			.await?;
-		let permissions = permissions.check_exhaustion()?;
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);

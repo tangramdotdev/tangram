@@ -58,8 +58,7 @@ impl Component {
 			.verify(
 				tangram_server_core::verify::Arg::new(organization.clone()).required(permission),
 			)
-			.await?
-			.check_exhaustion()?;
+			.await?;
 		if !authorized.permissions.contains(permission) {
 			return Err(tg::error!("failed to find the organization"));
 		}

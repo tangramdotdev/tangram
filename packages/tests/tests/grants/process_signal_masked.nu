@@ -19,6 +19,6 @@ snapshot --normalize $signaled.stderr '
 	error an error occurred
 	-> failed to signal the process
 	   id = pcs_0000000000000000000000000000
-	-> failed to find the process
+	-> failed to find the process, or to prove permission to it
 
 '

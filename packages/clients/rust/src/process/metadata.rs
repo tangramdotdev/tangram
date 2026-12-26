@@ -153,7 +153,7 @@ impl<O> tg::Process<O> {
 	{
 		self.try_get_metadata_with_instance(instance, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to get the process metadata"))
+			.ok_or_else(|| tg::error!("failed to find the process, or to prove permission to it"))
 	}
 
 	pub async fn try_get_metadata(

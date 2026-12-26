@@ -31,7 +31,7 @@ impl tg::Object {
 	{
 		self.try_touch_with_instance(instance, options)
 			.await?
-			.ok_or_else(|| tg::error!("failed to touch the object"))
+			.ok_or_else(|| tg::error!("failed to find the object, or to prove permission to it"))
 	}
 
 	pub async fn try_touch(&self, options: tg::object::touch::Options) -> tg::Result<Option<()>> {

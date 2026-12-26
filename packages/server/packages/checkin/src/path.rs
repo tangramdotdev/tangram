@@ -106,8 +106,7 @@ impl Component {
 					session.context.principal.to_subject(),
 					arg,
 				)
-				.await?
-				.check_exhaustion()?;
+				.await?;
 			if !authorization.permissions.contains(subtree) {
 				return Err(tg::error!("unauthorized"));
 			}
