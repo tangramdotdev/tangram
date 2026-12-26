@@ -9,7 +9,10 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
+	},
 };
 
 struct TryGetSandboxRemotesArg<'a> {
@@ -33,17 +36,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::get::Arg,
 	) -> tg::Result<Option<tg::sandbox::get::Output>> {
-		let runner = self
-			.try_get_sandbox_runner(session, id, &arg)
-			.boxed()
-			.await?;
-		if let Some(output) = &runner
+		let runner = self.try_get_sandbox_runner(session, id, &arg).boxed().await;
+		if let Ok(Some(output)) = &runner
 			&& !output.data.status.is_destroyed()
 		{
-			return Ok(runner);
+			return runner;
 		}
 		let mut arg = arg;
-		if let Some(output) = &runner {
+		if let Ok(Some(output)) = &runner {
 			arg.location = output.location.clone().map(Into::into);
 		}
 
@@ -56,44 +56,49 @@ impl Component {
 
 		// Read the sandbox and authorize it without a search, and then with a search, with one request ID, so that the sandbox's holder answers both reads once.
 		let request_id = tangram_server_core::control::id();
-		let node = if current {
-			self.try_get_sandbox_local_inner(session, id, request_id.clone(), false)
+		let mut node = None;
+		let local = async {
+			if !current {
+				return Ok(None);
+			}
+			node = self
+				.try_get_sandbox_local_inner(session, id, request_id.clone(), false)
 				.boxed()
-				.await?
-		} else {
-			None
-		};
-		if current
-			&& let Some(output) = self
-				.try_get_sandbox_local(session, id, request_id.clone(), node.clone(), false)
-				.await?
-		{
-			let output = if output.data.status.is_stopped_or_destroyed() {
-				output
-			} else {
-				runner.unwrap_or(output)
-			};
-			return Ok(Some(output));
+				.await?;
+			self.try_get_sandbox_local(session, id, request_id.clone(), node.clone(), false)
+				.await
 		}
+		.await;
+		let local = match local {
+			Ok(Some(output)) => {
+				let output = Self::select_sandbox_get_output(output, runner);
+				return Ok(Some(output));
+			},
+			Ok(None) => Ok(()),
+			Err(error) => Err(error),
+		};
 
 		// Search locally while trying the regions and then the remotes.
 		let local_future = async {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_get_sandbox_local(session, id, request_id, node, true)
 				.await
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(output) = self
-					.try_get_sandbox_regions(session, id, &local.regions)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the sandbox from another region"),
-					)? {
-				return Ok(Some(output));
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_get_sandbox_regions(session, id, &local.regions)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the sandbox from another region"),
+				)
+		};
+		let remotes_future = async {
 			let remotes_arg = TryGetSandboxRemotesArg {
 				cached: arg.cached,
 				id,
@@ -106,20 +111,29 @@ impl Component {
 		};
 		let output = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
-		let Some(output) = output else {
-			return Ok(runner);
+		.await;
+		let output = match output {
+			Ok(Some(output)) => output,
+			output => return combine_results(runner, output),
 		};
-		let output = if output.data.status.is_stopped_or_destroyed() {
-			output
-		} else {
-			runner.unwrap_or(output)
-		};
+		let output = Self::select_sandbox_get_output(output, runner);
 
 		Ok(Some(output))
+	}
+
+	/// Select the output of the runner that holds the sandbox unless the other output is stopped or destroyed.
+	fn select_sandbox_get_output(
+		output: tg::sandbox::get::Output,
+		runner: tg::Result<Option<tg::sandbox::get::Output>>,
+	) -> tg::sandbox::get::Output {
+		if output.data.status.is_stopped_or_destroyed() {
+			return output;
+		}
+		runner.ok().flatten().unwrap_or(output)
 	}
 
 	async fn try_get_sandbox_runner(

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Getting a group fails when any queried remote fails, even if the preferred remote has the group.
+# Getting a group succeeds when a remote has it, even if a later remote fails, and reports the failure when no remote has the group.
 
 let remote_alpha = server spawn --cloud --name remote-alpha
 let remote_zeta = server spawn --cloud --name remote-zeta
@@ -20,4 +20,8 @@ kill --signal 2 $pid
 wait_for_exit $pid "the zeta remote should stop"
 
 let output = tg --url $local.url get foo | complete
+success $output
+
+let output = tg --url $local.url get missing | complete
 failure $output
+assert ($output.stderr | str contains "remote = zeta")

@@ -7,7 +7,10 @@ use {
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
+	},
 };
 
 impl Component {
@@ -18,8 +21,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::stop::Arg,
 	) -> tg::Result<Option<bool>> {
-		if let Some(output) = self.try_stop_sandbox_runner(session, id, &arg).await? {
-			return Ok(Some(output));
+		let runner = self.try_stop_sandbox_runner(session, id, &arg).await;
+		if matches!(runner, Ok(Some(_))) {
+			return runner;
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -32,14 +36,16 @@ impl Component {
 		let request_id = tangram_server_core::control::id();
 
 		// Stop the sandbox locally without a search.
-		if current
-			&& let Some(output) = self
-				.try_stop_sandbox_local(session, id, &request_id, &arg, false)
+		let local = if current {
+			self.try_stop_sandbox_local(session, id, &request_id, &arg, false)
 				.boxed()
 				.await
-				.map_err(|error| tg::error!(!error, %id, "failed to stop the sandbox"))?
-		{
-			return Ok(Some(output));
+				.map_err(|error| tg::error!(!error, %id, "failed to stop the sandbox"))
+		} else {
+			Ok(None)
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally while trying the regions and then the remotes.
@@ -47,31 +53,36 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_stop_sandbox_local(session, id, &request_id, &arg, true)
 				.boxed()
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to stop the sandbox"))
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(output) = self
-					.try_stop_sandbox_regions(session, id, &arg, &local.regions)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to stop the sandbox in another region"),
-					)? {
-				return Ok(Some(output));
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_stop_sandbox_regions(session, id, &arg, &local.regions)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to stop the sandbox in another region"),
+				)
+		};
+		let remotes_future = async {
 			self.try_stop_sandbox_remotes(session, id, &arg, &locations.remotes)
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to stop the sandbox in a remote"))
 		};
 		let output = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
+		let output = combine_results(runner, output)?;
 
 		Ok(output)
 	}

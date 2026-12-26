@@ -5,7 +5,10 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{
+		Session,
+		location::{await_regions_future_then_remotes_future, combine_results},
+	},
 };
 
 impl Component {
@@ -31,35 +34,39 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 
-		if let Some(local) = &locations.local {
-			if local.current
-				&& let Some(output) = self
-					.try_touch_object_local(session, id, &arg.ancestors)
-					.await
-					.map_err(|error| tg::error!(!error, %id, "failed to touch the object"))?
-			{
-				return Ok(Some(output));
-			}
+		// Touch the object locally.
+		let current = locations.local.as_ref().is_some_and(|local| local.current);
+		let local = if current {
+			self.try_touch_object_local(session, id, &arg.ancestors)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to touch the object"))
+		} else {
+			Ok(None)
+		};
+		if matches!(local, Ok(Some(()))) {
+			return local;
+		}
 
-			if let Some(output) = self
-				.try_touch_object_regions(session, id, &arg.ancestors, &local.regions)
+		// Try the regions and then the remotes.
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_touch_object_regions(session, id, &arg.ancestors, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to touch the object in another region"),
-				)? {
-				return Ok(Some(output));
-			}
-		}
+				)
+		};
+		let remotes_future = async {
+			self.try_touch_object_remotes(session, id, &arg.ancestors, &locations.remotes)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to touch the object in a remote"))
+		};
+		let output = await_regions_future_then_remotes_future(regions_future, remotes_future).await;
+		let output = combine_results(local, output)?;
 
-		if let Some(output) = self
-			.try_touch_object_remotes(session, id, &arg.ancestors, &locations.remotes)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to touch the object in a remote"))?
-		{
-			return Ok(Some(output));
-		}
-
-		Ok(None)
+		Ok(output)
 	}
 
 	async fn try_touch_object_local(

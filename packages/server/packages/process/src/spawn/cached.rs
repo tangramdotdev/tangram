@@ -5,7 +5,9 @@ use {
 	std::pin::pin,
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, authorization::cache},
+	tangram_server_core::{
+		Session, authorization::cache, location::await_regions_future_then_remotes_future,
+	},
 };
 
 type Candidate = (tangram_index::process::Process, tg::process::Data);
@@ -772,18 +774,20 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the cache locations"))?;
 		let regions = locations.local.map_or_else(Vec::new, |local| local.regions);
-		if let Some(output) = self
-			.try_get_cached_process_regions(session, arg, &regions)
-			.await
-			.map_err(|error| {
-				tg::error!(!error, "failed to get a cached process from another region")
-			})? {
-			return Ok(Some(output));
-		}
-		let output = self
-			.try_get_cached_process_remotes(session, arg, &locations.remotes)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to get a cached process from a remote"))?;
+		let regions_future = async {
+			self.try_get_cached_process_regions(session, arg, &regions)
+				.await
+				.map_err(|error| {
+					tg::error!(!error, "failed to get a cached process from another region")
+				})
+		};
+		let remotes_future = async {
+			self.try_get_cached_process_remotes(session, arg, &locations.remotes)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get a cached process from a remote"))
+		};
+		let output =
+			await_regions_future_then_remotes_future(regions_future, remotes_future).await?;
 
 		Ok(output)
 	}

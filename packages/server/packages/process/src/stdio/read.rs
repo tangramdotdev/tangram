@@ -14,7 +14,10 @@ use {
 		response::{Ext as _, builder::Ext as _},
 	},
 	tangram_messenger::prelude::*,
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
+	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 	tokio_util::task::AbortOnDropHandle,
 };
@@ -134,12 +137,15 @@ impl Component {
 		open: Option<String>,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
 	{
-		if let Some(id) = id
-			&& let Some(stream) = self
-				.try_read_process_stdio_runner(session, id, &arg, acks)
-				.await?
-		{
-			return Ok(Some(stream));
+		let runner = match id {
+			Some(id) => {
+				self.try_read_process_stdio_runner(session, id, &arg, acks)
+					.await
+			},
+			None => Ok(None),
+		};
+		if matches!(runner, Ok(Some(_))) {
+			return runner;
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -148,14 +154,15 @@ impl Component {
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
 		// Read the local stdio without a search.
-		if current
-			&& let Some(id) = id
-			&& let Some(stream) = self
+		let local = match id {
+			Some(id) if current => self
 				.try_read_process_stdio_local(session, id, arg.clone(), acks, open.clone(), false)
 				.await
-				.map_err(|error| tg::error!(!error, "failed to read local process stdio"))?
-		{
-			return Ok(Some(stream));
+				.map_err(|error| tg::error!(!error, "failed to read local process stdio")),
+			_ => Ok(None),
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally before trying the regions and remotes, because two readers of a pipe would split its bytes.
@@ -163,37 +170,42 @@ impl Component {
 			let (true, Some(id)) = (current, id) else {
 				return Ok(None);
 			};
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_read_process_stdio_local(session, id, arg.clone(), acks, open, true)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to read local process stdio"))
 		}
 		.await;
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(stream) = self
-					.try_read_process_stdio_regions(
-						session,
-						process,
-						arg.clone(),
-						&local.regions,
-						acks,
-					)
-					.await
-					.map_err(|error| {
-						tg::error!(!error, "failed to read process stdio from another region")
-					})? {
-				return Ok(Some(stream));
-			}
-			self.try_read_process_stdio_remotes(session, process, arg, &locations.remotes, acks)
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_read_process_stdio_regions(session, process, arg.clone(), &local.regions, acks)
 				.await
-				.map_err(|error| tg::error!(!error, "failed to read process stdio from a remote"))
+				.map_err(|error| {
+					tg::error!(!error, "failed to read process stdio from another region")
+				})
+		};
+		let remotes_future = async {
+			self.try_read_process_stdio_remotes(
+				session,
+				process,
+				arg.clone(),
+				&locations.remotes,
+				acks,
+			)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to read process stdio from a remote"))
 		};
 		let stream = await_local_future_over_regions_remotes_futures(
 			future::ready(local),
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
+		let stream = combine_results(runner, stream)?;
 
 		Ok(stream)
 	}

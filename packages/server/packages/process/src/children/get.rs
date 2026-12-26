@@ -14,7 +14,9 @@ use {
 	},
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
-		Session, authorization::cache, location::await_local_future_over_regions_remotes_futures,
+		Session,
+		authorization::cache,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
@@ -85,12 +87,15 @@ impl Component {
 		}
 		let id = process.clone().right();
 		let process = &process;
-		if let Some(id) = &id
-			&& let Some(stream) = self
-				.try_get_process_children_runner(session, id, &arg)
-				.await?
-		{
-			return Ok(Some(stream));
+		let runner = match &id {
+			Some(id) => {
+				self.try_get_process_children_runner(session, id, &arg)
+					.await
+			},
+			None => Ok(None),
+		};
+		if matches!(runner, Ok(Some(_))) {
+			return runner;
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -100,25 +105,9 @@ impl Component {
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
 		// Read the local children without a search.
-		if current
-			&& let Some(id) = &id
-			&& let Some(stream) = self
-				.try_get_process_children_local(session, id, arg.clone(), false)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get the process children"))?
-		{
-			let location = tg::Location::Local(tg::location::Local::default());
-			let stream = Self::update_process_children_stream_locations(session, stream, location);
-			return Ok(Some(stream));
-		}
-
-		// Search locally while trying the regions and then the remotes.
-		let local_future = async {
-			let (true, Some(id)) = (current, &id) else {
-				return Ok(None);
-			};
+		let try_get_local = async |id, exhaustive| {
 			let Some(stream) = self
-				.try_get_process_children_local(session, id, arg.clone(), true)
+				.try_get_process_children_local(session, id, arg.clone(), exhaustive)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the process children"))?
 			else {
@@ -128,19 +117,37 @@ impl Component {
 			let stream = Self::update_process_children_stream_locations(session, stream, location);
 			Ok(Some(stream))
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(stream) = self
-					.try_get_process_children_regions(session, process, arg.clone(), &local.regions)
-					.await
-					.map_err(|error| {
-						tg::error!(
-							!error,
-							"failed to get the process children from another region"
-						)
-					})? {
-				return Ok(Some(stream));
-			}
+		let local = match &id {
+			Some(id) if current => try_get_local(id, false).await,
+			_ => Ok(None),
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
+		}
+
+		// Search locally while trying the regions and then the remotes.
+		let local_future = async {
+			let (true, Some(id)) = (current, &id) else {
+				return Ok(None);
+			};
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
+			try_get_local(id, true).await
+		};
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_get_process_children_regions(session, process, arg.clone(), &local.regions)
+				.await
+				.map_err(|error| {
+					tg::error!(
+						!error,
+						"failed to get the process children from another region"
+					)
+				})
+		};
+		let remotes_future = async {
 			self.try_get_process_children_remotes(session, process, arg.clone(), &locations.remotes)
 				.await
 				.map_err(|error| {
@@ -149,10 +156,12 @@ impl Component {
 		};
 		let stream = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
+		let stream = combine_results(runner, stream)?;
 
 		Ok(stream)
 	}

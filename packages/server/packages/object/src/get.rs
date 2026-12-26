@@ -69,7 +69,10 @@ impl Component {
 		// Read the object and verify its permissions without a search.
 		let mut verification = verify::Output::with_permissions(empty_permissions());
 		let mut node = None;
-		if current {
+		let local = async {
+			if !current {
+				return Ok(None);
+			}
 			node = self
 				.try_get_object_local_with_server(&session.server, id, false)
 				.await?;
@@ -78,10 +81,16 @@ impl Component {
 				&& let Some(output) = node.take()
 			{
 				let output = self
-					.create_object_get_output(session, id, &arg, verification, output)
+					.create_object_get_output(session, id, &arg, verification.clone(), output)
 					.await?;
 				return Ok(Some(output));
 			}
+			Ok(None)
+		}
+		.boxed()
+		.await;
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally for the missing permission or bytes while trying the regions and then the remotes, sharing the permissions proven so far.
@@ -90,39 +99,49 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_get_object_local_with_verification(session, id, &arg, node, &verification)
 				.await
 		};
-		let regions_and_remotes_future = async {
-			let mut output = None;
-			if let Some(local) = &locations.local {
-				output = self
-					.try_get_object_regions(session, id, &local.regions, &arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the object from another region"),
-					)?;
-			}
-			if output.is_none() {
-				output = self
-					.try_get_object_remotes(session, id, &locations.remotes, &arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the object from a remote"),
-					)?;
-			}
-			let Some(output) = output else {
+		let create_output = async |output| {
+			let verification = verification.lock().unwrap().clone();
+			self.create_remote_object_get_output(session, id, verification, output)
+				.await
+		};
+		let regions_future = async {
+			let Some(local) = &locations.local else {
 				return Ok(None);
 			};
-			let verification = verification.lock().unwrap().clone();
-			let output = self
-				.create_remote_object_get_output(session, id, verification, output)
-				.await?;
+			let Some(output) = self
+				.try_get_object_regions(session, id, &local.regions, &arg)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the object from another region"),
+				)?
+			else {
+				return Ok(None);
+			};
+			let output = create_output(output).await?;
+			Ok(Some(output))
+		};
+		let remotes_future = async {
+			let Some(output) = self
+				.try_get_object_remotes(session, id, &locations.remotes, &arg)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the object from a remote"),
+				)?
+			else {
+				return Ok(None);
+			};
+			let output = create_output(output).await?;
 			Ok(Some(output))
 		};
 		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
 		.await?;
