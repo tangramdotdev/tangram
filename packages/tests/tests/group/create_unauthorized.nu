@@ -23,7 +23,7 @@ snapshot --normalize $output.stderr '
 	-> failed to create the group
 	   specifier = alice-project/eve
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '

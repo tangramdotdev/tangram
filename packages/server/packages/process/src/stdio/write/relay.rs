@@ -70,7 +70,7 @@ impl Component {
 		// The relay subjects are scoped to the process, so only the process may feed its own reads.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
-			_ => return Err(tg::error!("unauthorized")),
+			_ => return Err(tg::error!(unauthorized, "unauthorized")),
 		}
 
 		// Relay the write's data, ending after EOF, and record each item's ends. A body that ends before EOF ends the relay too, which tells the reader that the read reached its limit or timeout.

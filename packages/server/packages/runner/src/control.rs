@@ -58,7 +58,7 @@ impl Component {
 					"invalid runner"
 				));
 			},
-			_ => return Err(tg::error!("unauthorized")),
+			_ => return Err(tg::error!(unauthorized, "unauthorized")),
 		}
 		let location = session.local_location(arg.location.as_ref())?;
 		let output = match location {

@@ -309,7 +309,7 @@ impl Component {
 			let authorized = parent_allowed && authorization.permissions.contains(permission);
 			if !authorized {
 				if named_node.id == node.node {
-					return Err(tg::error!(id = %named_node.id, "unauthorized"));
+					return Err(tg::error!(unauthorized, id = %named_node.id, "unauthorized"));
 				}
 				continue;
 			}

@@ -21,7 +21,7 @@ snapshot --normalize $output.stderr '
 	-> failed to delete the group
 	   group = team
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '

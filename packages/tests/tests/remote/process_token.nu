@@ -42,7 +42,7 @@ snapshot --normalize $output.stderr '
 	-> failed to put the remote
 	   remote = upstream
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> failed to put the remote
 	   remote = upstream
 	-> unauthorized

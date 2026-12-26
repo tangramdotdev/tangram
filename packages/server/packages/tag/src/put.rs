@@ -257,7 +257,7 @@ impl Component {
 							tg::Selector::Id(_) => false,
 						});
 				if !authorized {
-					return Err(tg::error!("unauthorized"));
+					return Err(tg::error!(unauthorized, "unauthorized"));
 				}
 			}
 		}

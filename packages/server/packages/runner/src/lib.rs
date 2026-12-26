@@ -287,7 +287,7 @@ impl Component {
 	) -> tg::Result<()> {
 		let authorized = self.is_runner_owner_authorized(session, owner).await?;
 		if !authorized {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(())
 	}

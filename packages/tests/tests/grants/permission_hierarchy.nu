@@ -28,7 +28,7 @@ snapshot --normalize $dave_output.stderr '
 	error an error occurred
 	-> failed to list the grants
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '
@@ -43,7 +43,7 @@ snapshot --normalize $carol_write.stderr '
 	-> failed to create the group
 	   specifier = team/carol-sub
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '
@@ -54,7 +54,7 @@ snapshot --normalize $carol_output.stderr '
 	error an error occurred
 	-> failed to list the grants
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '

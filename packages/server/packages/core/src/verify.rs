@@ -11,6 +11,7 @@ use {
 		prelude::*,
 	},
 	tangram_futures::task::Task,
+	tangram_index::prelude::*,
 };
 
 #[cfg(test)]
@@ -178,7 +179,7 @@ impl Output {
 	/// Return an error if the requirements are not satisfied, which does not reveal whether the search was exhausted.
 	pub fn into_result(self) -> tg::Result<Self> {
 		if self.outcome != Outcome::Satisfied {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		Ok(self)
 	}
@@ -244,6 +245,56 @@ impl Session {
 		let subject = self.context.principal.to_subject();
 		let args = args.into_iter().map(|arg| (subject.clone(), arg)).collect();
 		self.server.components.verify.verify_batch(self, args).await
+	}
+
+	/// Verify the permissions that an operation on a node requires. Return none if the caller cannot see the node, or if the arg disables the search, and an error if the caller can see the node but may not perform the operation.
+	pub async fn try_authorize(&self, arg: Arg) -> tg::Result<Option<Output>> {
+		// Verify the required permissions.
+		let output = self.verify(arg.clone()).await?;
+		if output.outcome == Outcome::Satisfied {
+			return Ok(Some(output));
+		}
+
+		// Reveal that the operation is unauthorized only to a caller that can see the node.
+		if !arg.search || !self.is_visible(arg).await? {
+			return Ok(None);
+		}
+
+		Err(tg::error!(unauthorized, "unauthorized"))
+	}
+
+	/// Determine whether the caller can see the arg's node, which requires permission to read it, or for a named node, that a list shows it to the caller.
+	pub async fn is_visible(&self, arg: Arg) -> tg::Result<bool> {
+		let tg::Selector::Id(id) = arg.resource.clone() else {
+			return Err(tg::error!("expected an ID"));
+		};
+
+		// Verify the permission to read the node.
+		let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
+		let arg = Arg {
+			optional: None,
+			required: Some(permission.into()),
+			storage: None,
+			..arg
+		};
+		let output = self.verify(arg).await?;
+		if output.outcome == Outcome::Satisfied {
+			return Ok(true);
+		}
+
+		// Check the visibility of a named node in the index.
+		if matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox) {
+			return Ok(false);
+		}
+		let visible = self
+			.server
+			.index
+			.visible(std::slice::from_ref(&id), &self.context.principal)
+			.await?
+			.pop()
+			.unwrap();
+
+		Ok(visible)
 	}
 
 	pub async fn verify_subtrees(

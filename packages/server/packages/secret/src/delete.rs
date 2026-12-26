@@ -91,11 +91,14 @@ impl Component {
 			tg::authorization::permission::secret::Permission::Write,
 		);
 		let resource = tg::secret::Selector::Id(id.clone());
-		session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?
-			.into_result()
+		let verify_arg = tangram_server_core::verify::Arg::new(resource).required(permission);
+		let authorized = session
+			.try_authorize(verify_arg)
+			.await
 			.map_err(|error| tg::error!(!error, secret = %id, "failed to authorize the secret"))?;
+		if authorized.is_none() {
+			return Ok(ControlFlow::Break(None));
+		}
 
 		// Delete the secret.
 		let id: tg::Id = id.into();

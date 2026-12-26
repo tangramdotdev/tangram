@@ -484,13 +484,14 @@ impl Component {
 					let permission = tg::authorization::Permission::Sandbox(
 						tg::authorization::permission::sandbox::Permission::Parent,
 					);
-					session
-						.verify(
-							tangram_server_core::verify::Arg::new(sandbox.clone())
-								.required(permission),
-						)
-						.await?
-						.into_result()?;
+					let verify_arg =
+						tangram_server_core::verify::Arg::new(sandbox.clone()).required(permission);
+					if session.try_authorize(verify_arg).await?.is_none() {
+						return Err(tg::error!(
+							missing,
+							"failed to find the sandbox, or to prove permission to it"
+						));
+					}
 					let sandbox = if let Some(sandbox) = session
 						.server
 						.components

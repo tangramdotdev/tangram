@@ -107,25 +107,21 @@ impl Component {
 			}
 		}
 
-		// Authorize the tags.
-		for tag in &tags {
-			let authorized = session
-				.verify(
-					tangram_server_core::verify::Arg::new(tg::Selector::<tg::Id>::Id(
-						tag.id.clone().into(),
-					))
-					.required(tg::authorization::Permission::Tag(
-						tg::authorization::permission::tag::Permission::Write,
-					)),
-				)
-				.await?;
-			if !authorized
-				.permissions
-				.contains(tg::authorization::Permission::Tag(
-					tg::authorization::permission::tag::Permission::Write,
-				)) {
-				return Err(tg::error!("unauthorized"));
+		// Authorize the tags, omitting each tag that the caller cannot see, as if it did not exist.
+		let permission = tg::authorization::Permission::Tag(
+			tg::authorization::permission::tag::Permission::Write,
+		);
+		let mut authorized = Vec::with_capacity(tags.len());
+		for tag in tags {
+			let selector = tg::Selector::<tg::Id>::Id(tag.id.clone().into());
+			let verify_arg = tangram_server_core::verify::Arg::new(selector).required(permission);
+			if session.try_authorize(verify_arg).await?.is_some() {
+				authorized.push(tag);
 			}
+		}
+		let tags = authorized;
+		if tags.is_empty() {
+			return Err(tg::error!(missing, "failed to find the tag"));
 		}
 
 		// Delete the tags.

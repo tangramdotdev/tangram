@@ -148,29 +148,14 @@ impl Component {
 		exhaustive: bool,
 	) -> tg::Result<Option<()>> {
 		// Authorize the request.
-		let node = tg::authorization::Permission::Process(
-			tg::authorization::permission::process::Permission::Node,
-		);
-		let authorized = self
-			.authorize_process_get(session, id, false, exhaustive)
-			.boxed()
-			.await?;
-		if !authorized.permissions.contains(node) {
-			return Ok(None);
-		}
-		let parent = tg::authorization::Permission::Process(
+		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Parent,
 		);
-		let resource = id.clone();
-		let authorized = session
-			.verify(
-				tangram_server_core::verify::Arg::new(resource)
-					.required(parent)
-					.search(exhaustive)
-					.syncs(exhaustive),
-			)
-			.await?;
-		if !authorized.permissions.contains(parent) {
+		let verify_arg = tangram_server_core::verify::Arg::new(id.clone())
+			.required(permission)
+			.search(exhaustive)
+			.syncs(exhaustive);
+		if session.try_authorize(verify_arg).await?.is_none() {
 			return Ok(None);
 		}
 

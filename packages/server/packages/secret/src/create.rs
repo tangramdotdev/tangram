@@ -41,7 +41,7 @@ impl Component {
 		arg: tg::secret::create::Arg,
 	) -> tg::Result<tg::secret::create::Output> {
 		if matches!(session.context.principal, tg::Principal::Anonymous) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		session
 			.server
@@ -101,7 +101,7 @@ impl Component {
 		if !authorized.permissions.contains(permission)
 			&& ids_by_specifier.values().any(Option::is_some)
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		// Create the secret.

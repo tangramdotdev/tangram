@@ -90,11 +90,11 @@ impl Component {
 			None => match &session.context.principal {
 				tg::Principal::Root => Some(Owner::Root),
 				tg::Principal::User(user) => Some(Owner::Id(user.clone().into())),
-				_ => return Err(tg::error!("unauthorized")),
+				_ => return Err(tg::error!(unauthorized, "unauthorized")),
 			},
 			Some(tg::Filter::Any) => {
 				if !matches!(session.context.principal, tg::Principal::Root) {
-					return Err(tg::error!("unauthorized"));
+					return Err(tg::error!(unauthorized, "unauthorized"));
 				}
 				None
 			},

@@ -21,11 +21,18 @@ impl Component {
 		id: &tg::process::Id,
 		streams: &[tg::process::stdio::Stream],
 		input: BoxStream<'static, tg::Result<Data>>,
+		exhaustive: bool,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<Output>>>> {
 		// Only the process itself may write its logged output.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
-			_ => return Err(tg::error!("unauthorized")),
+			_ => {
+				let verify_arg = tangram_server_core::verify::Arg::new(id.clone());
+				if !exhaustive || !session.is_visible(verify_arg).await? {
+					return Ok(None);
+				}
+				return Err(tg::error!(unauthorized, "unauthorized"));
+			},
 		}
 		// The index can lag the process control start, so trust the authenticated process's streams until it catches up.
 		let data = session

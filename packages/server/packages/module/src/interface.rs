@@ -27,7 +27,7 @@ impl Component {
 		if matches!(arg.module.referent.node, tg::module::data::Source::Path(_))
 			&& !matches!(session.context.principal, tg::Principal::Root)
 		{
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 
 		// Refuse a caller that may not name paths if the module is a path.

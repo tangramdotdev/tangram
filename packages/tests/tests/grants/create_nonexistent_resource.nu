@@ -15,7 +15,7 @@ snapshot --normalize $output.stderr '
 	   resource = ghostgroup
 	   subject = usr_0000000000000000000000000000
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 404 Not Found
 	-> failed to find the resource, or to prove permission to it
 
 '

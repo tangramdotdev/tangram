@@ -25,7 +25,7 @@ snapshot --normalize $output.stderr '
 	-> failed to create the group
 	   specifier = team/bob-sub
 	-> the request failed
-	   status = 500 Internal Server Error
+	   status = 403 Forbidden
 	-> unauthorized
 
 '

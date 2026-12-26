@@ -103,16 +103,7 @@ impl Component {
 		session: &Session,
 		organization: &tg::organization::Selector,
 	) -> tg::Result<Option<tg::usage::Account>> {
-		let permission = tg::authorization::Permission::Organization(
-			tg::authorization::permission::organization::Permission::Admin,
-		);
-		session
-			.verify(
-				tangram_server_core::verify::Arg::new(organization.clone()).required(permission),
-			)
-			.await?
-			.into_result()?;
-
+		// Resolve the organization.
 		let organization = organization.clone();
 		let id = session
 			.server
@@ -126,7 +117,20 @@ impl Component {
 				.boxed()
 			})
 			.await?;
-		let account = id.map(tg::usage::Account::Organization);
+		let Some(id) = id else {
+			return Ok(None);
+		};
+
+		// Authorize the read of the usage.
+		let permission = tg::authorization::Permission::Organization(
+			tg::authorization::permission::organization::Permission::Admin,
+		);
+		let verify_arg = tangram_server_core::verify::Arg::new(tg::Selector::Id(id.clone()))
+			.required(permission);
+		if session.try_authorize(verify_arg).await?.is_none() {
+			return Ok(None);
+		}
+		let account = Some(tg::usage::Account::Organization(id));
 
 		Ok(account)
 	}

@@ -32,7 +32,7 @@ impl Component {
 			return Err(Self::no_remotes_error(session));
 		}
 		if arg.trusted && !matches!(session.context.principal, tg::Principal::Root) {
-			return Err(tg::error!("unauthorized"));
+			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
 		if let tg::remote::Selector::Name(name) = remote {
 			crate::validate_name(name)?;

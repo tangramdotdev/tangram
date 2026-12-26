@@ -108,7 +108,7 @@ impl Component {
 				)
 				.await?;
 			if !authorization.permissions.contains(subtree) {
-				return Err(tg::error!("unauthorized"));
+				return Err(tg::error!(unauthorized, "unauthorized"));
 			}
 			let now = session.server.clock.unix_timestamp();
 			let time_to_live = session.server.config.object.permission_time_to_live;

@@ -94,6 +94,7 @@ tangram_server_config = { workspace = true }
 tangram_server_control = { workspace = true }
 tangram_server_database = { workspace = true }
 tangram_server_directory = { workspace = true }
+tangram_server_grant_common = { workspace = true }
 tangram_server_graph = { workspace = true }
 tangram_server_index = { workspace = true }
 tangram_server_messenger = { workspace = true }
