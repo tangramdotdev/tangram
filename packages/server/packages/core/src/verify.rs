@@ -174,6 +174,18 @@ impl Arg {
 }
 
 impl Output {
+	/// Create an output from permissions that the caller has already proven.
+	#[must_use]
+	pub fn with_permissions(permissions: Set) -> Self {
+		Self {
+			expires_at: None,
+			outcome: Outcome::Satisfied,
+			permissions,
+			storage: empty_storage(permissions),
+			syncs: Vec::new(),
+		}
+	}
+
 	pub fn check_exhaustion(self) -> tg::Result<Self> {
 		check_exhaustion(std::slice::from_ref(&self))?;
 		Ok(self)

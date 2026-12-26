@@ -223,8 +223,7 @@ impl tangram_server_core::object::Component for Component {
 				metadata,
 				..Default::default()
 			};
-			self.try_get_object_local(session, id, &arg, None, true)
-				.await
+			self.try_get_object_local(session, id, &arg).await
 		}
 		.boxed()
 	}
@@ -243,6 +242,7 @@ impl tangram_server_core::object::Component for Component {
 		session: &'a Session,
 		object: &'a tg::node::Arg<tg::object::Id>,
 		regions: &'a [String],
+		permissions: tg::authorization::permission::Set,
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
@@ -253,8 +253,17 @@ impl tangram_server_core::object::Component for Component {
 				metadata,
 				..Default::default()
 			};
-			self.try_get_object_regions(session, &object.node, regions, &arg)
-				.await
+			let Some(output) = self
+				.try_get_object_regions(session, &object.node, regions, &arg)
+				.await?
+			else {
+				return Ok(None);
+			};
+			let verification = tangram_server_core::verify::Output::with_permissions(permissions);
+			let output = self
+				.create_remote_object_get_output(session, &object.node, verification, output)
+				.await?;
+			Ok(Some(output))
 		}
 		.boxed()
 	}
@@ -264,6 +273,7 @@ impl tangram_server_core::object::Component for Component {
 		session: &'a Session,
 		object: &'a tg::node::Arg<tg::object::Id>,
 		remotes: &'a [tangram_server_core::location::Remote],
+		permissions: tg::authorization::permission::Set,
 		metadata: bool,
 		availability: bool,
 	) -> BoxFuture<'a, tg::Result<Option<tg::object::get::Output>>> {
@@ -274,8 +284,17 @@ impl tangram_server_core::object::Component for Component {
 				metadata,
 				..Default::default()
 			};
-			self.try_get_object_remotes(session, &object.node, remotes, &arg)
-				.await
+			let Some(output) = self
+				.try_get_object_remotes(session, &object.node, remotes, &arg)
+				.await?
+			else {
+				return Ok(None);
+			};
+			let verification = tangram_server_core::verify::Output::with_permissions(permissions);
+			let output = self
+				.create_remote_object_get_output(session, &object.node, verification, output)
+				.await?;
+			Ok(Some(output))
 		}
 		.boxed()
 	}
