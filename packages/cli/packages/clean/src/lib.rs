@@ -79,6 +79,16 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to stop the server before cleaning"))?;
 
+	if !path.exists() {
+		return Ok(());
+	}
+
+	// Hold the lock until the deletion ends, so that no server starts in the directory while it is being removed.
+	let lock = cli
+		.lock_server_directory()
+		.await
+		.map_err(|error| tg::error!(!error, "failed to lock the directory before cleaning"))?;
+
 	// Force unmount the VFS store path if it is mounted.
 	force_unmount_vfs(&store_path).await;
 
@@ -98,10 +108,6 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 	// Spawn the blocking task to clean the directory.
 	let progress_ = progress.clone();
 	let task = tokio::task::spawn_blocking(move || {
-		if !path.exists() {
-			return Ok(());
-		}
-
 		progress_.start(
 			"cleaning".to_owned(),
 			"cleaning".to_owned(),
@@ -114,11 +120,22 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 		let root = path;
 		let bin = root.join("bin");
 		let preserved = bin.exists();
+		let lock_path = root.join("lock");
 		let mut paths = Vec::new();
 		let mut stack = vec![root.clone()];
 		while let Some(path) = stack.pop() {
-			let metadata = std::fs::symlink_metadata(&path)
-				.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+			let metadata = match std::fs::symlink_metadata(&path) {
+				Ok(metadata) => metadata,
+
+				// Skip a file that another process removed, such as a log file that a starting server rotated.
+				Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+					continue;
+				},
+
+				Err(error) => {
+					return Err(tg::error!(!error, "failed to get the metadata"));
+				},
+			};
 			if !metadata.is_symlink() {
 				let mut perms = metadata.permissions();
 				#[cfg(unix)]
@@ -143,7 +160,7 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 				for entry in entries {
 					let entry = entry
 						.map_err(|error| tg::error!(!error, "failed to read the directory"))?;
-					if entry.path() == bin {
+					if entry.path() == bin || entry.path() == lock_path {
 						continue;
 					}
 					stack.push(entry.path());
@@ -152,6 +169,12 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 			paths.push((path, metadata));
 			progress_.increment("cleaning", 1);
 		}
+
+		// Remove the lock file last, just before the directory itself.
+		let metadata = lock
+			.metadata()
+			.map_err(|error| tg::error!(!error, "failed to get the metadata"))?;
+		paths.insert(1, (lock_path, metadata));
 		progress_.finish("cleaning");
 
 		progress_.start(
@@ -175,17 +198,28 @@ pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
 					Err(error)
 						if path == root && error.kind() == std::io::ErrorKind::ResourceBusy => {},
 
+					// Keep a directory in which another process created a file after the listing, such as a server that is waiting for the lock.
+					Err(error) if error.kind() == std::io::ErrorKind::DirectoryNotEmpty => {},
+
 					Err(error) => {
 						return Err(tg::error!(!error, "failed to remove the directory"));
 					},
 				}
 			} else {
-				std::fs::remove_file(&path)
-					.map_err(|error| tg::error!(!error, "failed to remove the file"))?;
+				match std::fs::remove_file(&path) {
+					Ok(()) => {},
+					Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+					Err(error) => {
+						return Err(tg::error!(!error, "failed to remove the file"));
+					},
+				}
 			}
 			progress_.increment("cleaning", 1);
 		}
 		progress_.finish("cleaning");
+
+		// Release the lock.
+		drop(lock);
 
 		Ok::<_, tg::Error>(())
 	});

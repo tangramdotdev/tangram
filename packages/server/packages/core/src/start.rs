@@ -11,7 +11,7 @@ use {
 	dashmap::{DashMap, DashSet},
 	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
 	std::{
-		os::{fd::AsRawFd as _, unix::fs::PermissionsExt as _},
+		os::unix::fs::PermissionsExt as _,
 		path::{Path, PathBuf},
 		sync::{Arc, Mutex},
 	},
@@ -86,27 +86,25 @@ impl Server {
 			|error| tg::error!(!error, path = %directory.display(), "failed to canonicalize directory path"),
 		)?;
 
-		// Lock.
+		// Take the lock, waiting briefly so that a command that holds it for an instant does not make the server fail to start.
 		let lock_path = path.join("lock");
-		let mut lock = tokio::fs::OpenOptions::new()
-			.read(true)
-			.write(true)
-			.create(true)
-			.truncate(false)
-			.open(lock_path)
+		let lock = tangram_util::lock::acquire(&lock_path)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to open the lock file"))?;
-		let ret = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-		if ret != 0 {
-			let error = std::io::Error::last_os_error();
-			if error.kind() == std::io::ErrorKind::WouldBlock {
-				return Err(tg::error!(
-					directory = %path.display(),
-					"another server is running or shutting down"
-				));
-			}
-			return Err(tg::error!(!error, "failed to lock the lock file"));
-		}
+			.map_err(|error| {
+				if error.kind() == std::io::ErrorKind::WouldBlock {
+					return tg::error!(
+						directory = %path.display(),
+						"another server is running or shutting down, or the directory is being cleaned"
+					);
+				}
+				tg::error!(!error, "failed to lock the lock file")
+			})?;
+		let mut lock = tokio::fs::File::from_std(lock);
+
+		// Clear the contents that a server that was killed left behind, so that they do not name the holder of the lock.
+		lock.set_len(0)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to truncate the lock file"))?;
 
 		// Let members of the server's group read the lock file if the server's access is `group`.
 		if config.access == tg::server::Access::Group {
@@ -123,9 +121,6 @@ impl Server {
 			pid,
 		};
 		let bytes = contents.serialize()?;
-		lock.set_len(0)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to truncate the lock file"))?;
 		lock.write_all(&bytes)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write the lock file"))?;

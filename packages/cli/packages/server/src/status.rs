@@ -1,10 +1,12 @@
 use {
 	tangram_cli_core::{
 		Cli,
+		client::is_local,
 		print::{
 			Cell,
 			record::{self, Record},
 		},
+		server::LockState,
 	},
 	tangram_client::prelude::*,
 	usage_rs as usage,
@@ -36,8 +38,14 @@ pub struct Output {
 #[derive(Clone, Copy, Debug, deser::Serialize)]
 #[deser(rename_all = "snake_case")]
 pub enum Status {
+	/// The server is accepting connections.
 	Started,
+
+	/// No server is running.
 	Stopped,
+
+	/// A process holds the lock in the server's directory, but no server is accepting connections, because a server is starting or stopping, or the directory is being cleaned.
+	Unavailable,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -45,17 +53,20 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 
 	// Get the status.
 	let client = cli.create_client()?;
-	let status = if client.connect().await.is_ok() {
-		Status::Started
-	} else {
-		Status::Stopped
-	};
+	let started = client.connect().await.is_ok();
 
-	// Read the manager and the pid from the lock file of a started server if this user may read it, and fall back to the manager that the config declares.
-	let lock = match status {
-		Status::Started => cli.try_read_server_lock_if_readable().await?,
-		Status::Stopped => None,
+	// Read the manager and the pid from the lock file if a process holds its lock and this user may read it, and fall back to the manager that the config declares.
+	let state = if started || is_local(&client) {
+		cli.try_get_server_lock_state()?
+	} else {
+		None
 	};
+	let status = match &state {
+		_ if started => Status::Started,
+		Some(LockState::Held(_)) => Status::Unavailable,
+		Some(LockState::Released) | None => Status::Stopped,
+	};
+	let lock = state.and_then(LockState::lock);
 
 	// Print the output.
 	let manager = lock
@@ -85,6 +96,7 @@ impl Record for Output {
 		let status = match self.status {
 			Status::Started => Cell::info("started"),
 			Status::Stopped => Cell::muted("stopped"),
+			Status::Unavailable => Cell::muted("unavailable"),
 		};
 		fields.insert("status", status);
 		Ok(fields)

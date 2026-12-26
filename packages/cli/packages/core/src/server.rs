@@ -1,6 +1,7 @@
 use {
 	crate::Cli,
 	std::{
+		ops::ControlFlow,
 		os::fd::AsRawFd as _,
 		path::{Path, PathBuf},
 	},
@@ -34,17 +35,30 @@ pub(crate) enum Action {
 	Stop,
 }
 
+/// The state of the lock in the server's directory.
+#[derive(Clone, Debug)]
+pub enum LockState {
+	/// A process holds the lock. The lock file names the server, unless the server is starting or stopping or the directory is being cleaned.
+	Held(Option<tg::server::Lock>),
+
+	/// No process holds the lock, so no server is running.
+	Released,
+}
+
 /// The outcome of an attempt to terminate the server for a stop or restart.
 enum Terminate {
+	/// The server's process, which has this pid, exited.
+	Exited(u32),
+
 	/// The server was left running, because `tangram server start` did not start it.
 	Refused {
 		manager: Option<tg::server::Manager>,
 	},
 
 	/// The server is still running after SIGTERM.
-	Running(Process),
+	Running(Process, u32),
 
-	/// The server stopped, or no server was running.
+	/// No server was running.
 	Stopped,
 }
 
@@ -337,8 +351,12 @@ impl Cli {
 	/// Stop the server if `tangram server start` started it, and leave it running otherwise.
 	pub async fn try_stop_server(&self) -> tg::Result<Stop> {
 		match self.try_stop_server_inner().await? {
+			Terminate::Exited(pid) => {
+				self.confirm_server_stopped(pid).await?;
+				Ok(Stop::Stopped)
+			},
 			Terminate::Refused { manager } => Ok(Stop::Refused { manager }),
-			Terminate::Running(_) => Err(tg::error!("failed to terminate the server")),
+			Terminate::Running(..) => Err(tg::error!("failed to terminate the server")),
 			Terminate::Stopped => Ok(Stop::Stopped),
 		}
 	}
@@ -346,29 +364,34 @@ impl Cli {
 	/// Stop the server if `tangram server start` started it, sending SIGKILL if it does not exit after SIGTERM, and leave it running otherwise.
 	pub async fn try_force_stop_server(&self) -> tg::Result<Stop> {
 		// Terminate the server.
-		let process = match self.try_stop_server_inner().await? {
+		let (process, pid) = match self.try_stop_server_inner().await? {
+			Terminate::Exited(pid) => {
+				self.confirm_server_stopped(pid).await?;
+				return Ok(Stop::Stopped);
+			},
 			Terminate::Refused { manager } => {
 				return Ok(Stop::Refused { manager });
 			},
-			Terminate::Running(process) => process,
+			Terminate::Running(process, pid) => (process, pid),
 			Terminate::Stopped => {
 				return Ok(Stop::Stopped);
 			},
 		};
 
-		// Send SIGKILL to the server.
-		if let Err(error) = process.signal(libc::SIGKILL) {
-			if error.raw_os_error() == Some(libc::ESRCH) {
-				return Ok(Stop::Stopped);
-			}
-			return Err(tg::error!(!error, "failed to send SIGKILL to the server"));
+		// Send SIGKILL to the server, and wait for it to exit, which it cannot prevent.
+		match process.signal(libc::SIGKILL) {
+			Ok(()) => {
+				process
+					.wait_for_exit()
+					.await
+					.map_err(|error| tg::error!(!error, "failed to wait for the server process"))?;
+			},
+			Err(error) if error.raw_os_error() == Some(libc::ESRCH) => (),
+			Err(error) => {
+				return Err(tg::error!(!error, "failed to send SIGKILL to the server"));
+			},
 		}
-
-		// Wait for the server to exit, which it cannot prevent after SIGKILL.
-		process
-			.wait_for_exit()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to wait for the server process"))?;
+		self.confirm_server_stopped(pid).await?;
 
 		Ok(Stop::Stopped)
 	}
@@ -385,7 +408,7 @@ impl Cli {
 			return Ok(terminate);
 		}
 
-		// Open a handle to the process whose pid the lock file contains, then read the lock again to confirm that a process still holds the lock and that the pid is unchanged, so that the handle refers to the server and the manager belongs to it.
+		// Open a handle to the process whose pid the lock file contains, then read the lock again to confirm that the lock is still held and that the pid is unchanged, so that the handle refers to the server and the manager belongs to it.
 		let (lock, pid, process) = loop {
 			let Some(lock) = self.try_read_server_lock().await? else {
 				return Ok(Terminate::Stopped);
@@ -396,7 +419,7 @@ impl Cli {
 				|error| tg::error!(!error, %pid, "failed to open a handle to the server process"),
 			)?;
 			let Some(process) = process else {
-				return Ok(Terminate::Stopped);
+				return Ok(Terminate::Exited(lock.pid));
 			};
 			let Some(confirmation) = self.try_read_server_lock().await? else {
 				return Ok(Terminate::Stopped);
@@ -417,7 +440,7 @@ impl Cli {
 		// Ask the server to shut down gracefully.
 		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
-				return Ok(Terminate::Stopped);
+				return Ok(Terminate::Exited(lock.pid));
 			}
 			if error.raw_os_error() == Some(libc::EPERM) {
 				let hint = "run the command as the user that started the server";
@@ -438,13 +461,13 @@ impl Cli {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to wait for the server process"))?;
 		if exited {
-			return Ok(Terminate::Stopped);
+			return Ok(Terminate::Exited(lock.pid));
 		}
 
 		// Send a second SIGTERM to force the server to exit.
 		if let Err(error) = process.signal(libc::SIGTERM) {
 			if error.raw_os_error() == Some(libc::ESRCH) {
-				return Ok(Terminate::Stopped);
+				return Ok(Terminate::Exited(lock.pid));
 			}
 			return Err(tg::error!(!error, "failed to send SIGTERM to the server"));
 		}
@@ -455,59 +478,111 @@ impl Cli {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to wait for the server process"))?;
 		if exited {
-			return Ok(Terminate::Stopped);
+			return Ok(Terminate::Exited(lock.pid));
 		}
 
 		// If the server has still not exited, then return its process.
-		Ok(Terminate::Running(process))
+		Ok(Terminate::Running(process, lock.pid))
 	}
 
-	/// Read the lock file in the server's directory, returning `None` if no server holds the lock.
-	pub async fn try_read_server_lock(&self) -> tg::Result<Option<tg::server::Lock>> {
+	/// Confirm that the server whose process exited released its lock, which it holds until the last process that inherited the lock's descriptor closes it.
+	async fn confirm_server_stopped(&self, pid: u32) -> tg::Result<()> {
+		let options = tangram_util::lock::retry_options();
+		tangram_futures::retry::retry(&options, || async {
+			match self.server_lock_state()? {
+				LockState::Held(Some(lock)) if lock.pid != pid => Ok(ControlFlow::Break(())),
+				LockState::Held(_) => {
+					let error = tg::error!(
+						%pid,
+						"the server exited, but another process holds the lock in its directory"
+					);
+					Ok(ControlFlow::Continue(error))
+				},
+				LockState::Released => Ok(ControlFlow::Break(())),
+			}
+		})
+		.await?;
+		Ok(())
+	}
+
+	/// Get the contents of the lock file of the running server, returning `None` if no process holds the lock. Wait briefly for a server that is starting or stopping, and fail if the lock file still does not name a server.
+	async fn try_read_server_lock(&self) -> tg::Result<Option<tg::server::Lock>> {
+		let options = tangram_util::lock::retry_options();
+		let lock = tangram_futures::retry::retry(&options, || async {
+			match self.server_lock_state()? {
+				LockState::Held(Some(lock)) => Ok(ControlFlow::Break(Some(lock))),
+				LockState::Held(None) => {
+					let error = tg::error!(
+						"a server is starting or stopping, or the directory is being cleaned"
+					);
+					Ok(ControlFlow::Continue(error))
+				},
+				LockState::Released => Ok(ControlFlow::Break(None)),
+			}
+		})
+		.await?;
+		Ok(lock)
+	}
+
+	/// Take the lock in the server's directory, so that no server runs in the directory until the returned file is closed, and clear the lock file, so that it does not name a server that is gone. Fail if another process holds the lock.
+	pub async fn lock_server_directory(&self) -> tg::Result<std::fs::File> {
 		let path = self.server_directory_path()?.join("lock");
-		let lock = match try_read_lock(&path).await {
-			Ok(lock) => lock,
-			Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-				return Ok(None);
-			},
+		let file = tangram_util::lock::acquire(&path).await.map_err(|error| {
+			if error.kind() == std::io::ErrorKind::WouldBlock {
+				return tg::error!(
+					path = %path.display(),
+					"another process holds the lock in the server's directory"
+				);
+			}
+			tg::error!(!error, path = %path.display(), "failed to lock the lock file")
+		})?;
+		file.set_len(0).map_err(
+			|error| tg::error!(!error, path = %path.display(), "failed to truncate the lock file"),
+		)?;
+		Ok(file)
+	}
+
+	/// Get the state of the lock in the server's directory by trying to take the lock.
+	pub fn server_lock_state(&self) -> tg::Result<LockState> {
+		let path = self.server_directory_path()?.join("lock");
+		match lock_state(&path) {
+			Ok(state) => Ok(state),
 			Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
 				let hint = "run the command as the user that runs the server, or as a member of its group if the server's access is `group`";
-				return Err(tg::error!(
+				Err(tg::error!(
 					!error,
 					%hint,
 					path = %path.display(),
 					"permission denied to read the server's lock file"
-				));
+				))
 			},
 			Err(error) => {
-				return Err(
-					tg::error!(!error, path = %path.display(), "failed to read the lock file"),
-				);
+				Err(tg::error!(!error, path = %path.display(), "failed to read the lock file"))
 			},
-		};
-		Ok(lock)
+		}
 	}
 
-	/// Read the lock file in the server's directory, returning `None` if no server holds the lock or if this user may not read it.
-	pub async fn try_read_server_lock_if_readable(&self) -> tg::Result<Option<tg::server::Lock>> {
+	/// Get the state of the lock in the server's directory by trying to take the lock, returning `None` if this user may not read the lock file.
+	pub fn try_get_server_lock_state(&self) -> tg::Result<Option<LockState>> {
 		let path = self.server_directory_path()?.join("lock");
-		let lock = match try_read_lock(&path).await {
-			Ok(lock) => lock,
-			Err(error)
-				if matches!(
-					error.kind(),
-					std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-				) =>
-			{
-				return Ok(None);
-			},
+		match lock_state(&path) {
+			Ok(state) => Ok(Some(state)),
+			Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Ok(None),
 			Err(error) => {
-				return Err(
-					tg::error!(!error, path = %path.display(), "failed to read the lock file"),
-				);
+				Err(tg::error!(!error, path = %path.display(), "failed to read the lock file"))
 			},
-		};
-		Ok(lock)
+		}
+	}
+}
+
+impl LockState {
+	/// Get the contents of the lock file that name the server that holds the lock.
+	#[must_use]
+	pub fn lock(self) -> Option<tg::server::Lock> {
+		match self {
+			LockState::Held(lock) => lock,
+			LockState::Released => None,
+		}
 	}
 }
 
@@ -620,74 +695,17 @@ impl Process {
 	}
 }
 
-/// Read and parse the lock file at the path, returning `None` if it is empty or invalid, or if no process holds the lock on it, because the server that wrote it exited without truncating it.
-async fn try_read_lock(path: &Path) -> std::io::Result<Option<tg::server::Lock>> {
-	// Read the lock file.
-	let mut file = tokio::fs::File::open(path).await?;
-	let mut bytes = Vec::new();
-	file.read_to_end(&mut bytes).await?;
-	let Some(lock) = tg::server::Lock::try_parse(&bytes) else {
-		return Ok(None);
-	};
-
-	// Return `None` if no process holds the lock on the file.
-	let file = file.into_std().await;
-	if !is_lock_held(&file, lock.pid)? {
-		return Ok(None);
+/// Get the state of the lock on the lock file at the path, which is released if the file does not exist.
+fn lock_state(path: &Path) -> std::io::Result<LockState> {
+	match tangram_util::lock::check(path) {
+		Ok(tangram_util::lock::State::Held(bytes)) => {
+			let lock = tg::server::Lock::try_parse(&bytes);
+			Ok(LockState::Held(lock))
+		},
+		Ok(tangram_util::lock::State::Released) => Ok(LockState::Released),
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(LockState::Released),
+		Err(error) => Err(error),
 	}
-
-	Ok(Some(lock))
-}
-
-/// Check whether the process holds the server's `flock` lock on the file, without taking the lock, by finding the lock in `/proc/locks`. The lock is matched by the inode of the file and by the pid, because `/proc/locks` reports the device of the superblock, which differs from the device that `stat` reports on some file systems.
-#[cfg(target_os = "linux")]
-fn is_lock_held(file: &std::fs::File, pid: u32) -> std::io::Result<bool> {
-	let inode = std::os::unix::fs::MetadataExt::ino(&file.metadata()?);
-	let locks = std::fs::read_to_string("/proc/locks")?;
-	let held = locks.lines().any(|line| is_flock_line(line, inode, pid));
-	Ok(held)
-}
-
-/// Check whether a process holds a `flock` lock on the file, without taking the lock, with `F_GETLK`, which reports `flock` locks on macOS. The pid is not checked, because `F_GETLK` does not report the pid of a `flock` lock.
-#[cfg(not(target_os = "linux"))]
-fn is_lock_held(file: &std::fs::File, _pid: u32) -> std::io::Result<bool> {
-	#[expect(
-		clippy::cast_possible_truncation,
-		reason = "`SEEK_SET` is zero, which fits in a short"
-	)]
-	let mut lock = libc::flock {
-		l_len: 0,
-		l_pid: 0,
-		l_start: 0,
-		l_type: libc::F_WRLCK,
-		l_whence: libc::SEEK_SET as libc::c_short,
-	};
-	// SAFETY: The descriptor is open, and the pointer refers to a valid `flock` for the duration of the call.
-	let ret = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &raw mut lock) };
-	if ret != 0 {
-		return Err(std::io::Error::last_os_error());
-	}
-	let held = lock.l_type != libc::F_UNLCK;
-	Ok(held)
-}
-
-/// Check whether a line of `/proc/locks` is a `flock` lock that the process holds on the inode. A line whose type follows `->` is a request that waits for the lock, which it does not hold.
-#[cfg_attr(
-	not(target_os = "linux"),
-	allow(dead_code, reason = "`/proc/locks` exists only on Linux")
-)]
-fn is_flock_line(line: &str, inode: u64, pid: u32) -> bool {
-	let mut fields = line.split_ascii_whitespace().skip(1);
-	if fields.next() != Some("FLOCK") {
-		return false;
-	}
-	let mut fields = fields.skip(2);
-	let holder = fields.next().and_then(|field| field.parse::<u32>().ok());
-	let file_inode = fields
-		.next()
-		.and_then(|field| field.rsplit(':').next())
-		.and_then(|field| field.parse::<u64>().ok());
-	holder == Some(pid) && file_inode == Some(inode)
 }
 
 /// Wait for the server to send `READY=1` to the notify socket.
@@ -898,37 +916,6 @@ mod tests {
 			tg::server::Manager::Systemd,
 			temp.path()
 		));
-	}
-
-	// A `flock` lock in `/proc/locks` matches only the inode and the pid of its holder, and a request that waits for the lock does not match.
-	#[test]
-	fn flock_line() {
-		assert!(is_flock_line(
-			"1: FLOCK  ADVISORY  WRITE 1234 00:1a:5678 0 EOF",
-			5678,
-			1234
-		));
-		assert!(!is_flock_line(
-			"1: FLOCK  ADVISORY  WRITE 1234 00:1a:5678 0 EOF",
-			5679,
-			1234
-		));
-		assert!(!is_flock_line(
-			"1: FLOCK  ADVISORY  WRITE 1234 00:1a:5678 0 EOF",
-			5678,
-			1235
-		));
-		assert!(!is_flock_line(
-			"1: POSIX  ADVISORY  WRITE 1234 00:1a:5678 0 EOF",
-			5678,
-			1234
-		));
-		assert!(!is_flock_line(
-			"1: -> FLOCK  ADVISORY  WRITE 1234 00:1a:5678 0 EOF",
-			5678,
-			1234
-		));
-		assert!(!is_flock_line("", 5678, 1234));
 	}
 
 	// An executable in the helpers directory of an app bundle is an app helper.
