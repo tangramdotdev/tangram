@@ -13,7 +13,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::cache,
-		location::await_local_future_over_regions_remotes_futures,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
 		process::{TryGetProcessRegionsArg, TryGetProcessRemotesArg},
 		verify,
 	},
@@ -52,17 +52,14 @@ impl Component {
 		id: &tg::process::Id,
 		arg: tg::process::get::Arg,
 	) -> tg::Result<Option<tg::process::get::Output>> {
-		let runner = self
-			.try_get_process_runner(session, id, &arg)
-			.boxed()
-			.await?;
-		if let Some(output) = &runner
+		let runner = self.try_get_process_runner(session, id, &arg).boxed().await;
+		if let Ok(Some(output)) = &runner
 			&& !output.data.status.is_finished()
 		{
-			return Ok(runner);
+			return runner;
 		}
 		let mut arg = arg;
-		if let Some(output) = &runner {
+		if let Ok(Some(output)) = &runner {
 			arg.location = output.location.clone().map(Into::into);
 		}
 
@@ -77,7 +74,10 @@ impl Component {
 		let request_id = tangram_server_core::control::id();
 		let mut verification = verify::Output::with_permissions(empty_permissions());
 		let mut node = None;
-		if current {
+		let local: tg::Result<Option<tg::process::get::Output>> = async {
+			if !current {
+				return Ok(None);
+			}
 			node = self
 				.try_get_process_local_inner(session, id, request_id.clone(), arg.metadata, false)
 				.boxed()
@@ -95,18 +95,24 @@ impl Component {
 						id,
 						arg.metadata,
 						arg.availability,
-						verification,
+						verification.clone(),
 						output,
 					)
 					.await?;
-				let output = if output.data.status.is_finished() {
-					output
-				} else {
-					runner.unwrap_or(output)
-				};
 				return Ok(Some(output));
 			}
+			Ok(None)
 		}
+		.boxed()
+		.await;
+		let local = match local {
+			Ok(Some(output)) => {
+				let output = Self::select_process_get_output(output, runner);
+				return Ok(Some(output));
+			},
+			Ok(None) => Ok(()),
+			Err(error) => Err(error),
+		};
 
 		// Search locally for the missing permission or data while trying the regions and then the remotes, sharing the permissions proven so far.
 		let verification = Mutex::new(verification);
@@ -114,6 +120,8 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			let output = self
 				.try_get_process_local_with_verification(
 					session,
@@ -128,60 +136,70 @@ impl Component {
 				.await?;
 			Ok(output.map(tg::Either::Left))
 		};
-		let regions_and_remotes_future = async {
-			let mut process = None;
-			if let Some(local) = &locations.local {
-				let regions_arg = TryGetProcessRegionsArg {
-					availability: arg.availability,
-					id,
-					metadata: arg.metadata,
-					regions: &local.regions,
-				};
-				process = self
-					.try_get_process_regions(session, regions_arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the process from another region"),
-					)?;
-			}
-			if process.is_none() {
-				let remotes_arg = TryGetProcessRemotesArg {
-					availability: arg.availability,
-					id,
-					metadata: arg.metadata,
-					remotes: &locations.remotes,
-				};
-				process = self
-					.try_get_process_remotes(session, remotes_arg)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the process from a remote"),
-					)?;
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			let regions_arg = TryGetProcessRegionsArg {
+				availability: arg.availability,
+				id,
+				metadata: arg.metadata,
+				regions: &local.regions,
+			};
+			let process = self
+				.try_get_process_regions(session, regions_arg)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the process from another region"),
+				)?;
+			Ok(process.map(tg::Either::Right))
+		};
+		let remotes_future = async {
+			let remotes_arg = TryGetProcessRemotesArg {
+				availability: arg.availability,
+				id,
+				metadata: arg.metadata,
+				remotes: &locations.remotes,
+			};
+			let process = self
+				.try_get_process_remotes(session, remotes_arg)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the process from a remote"),
+				)?;
 			Ok(process.map(tg::Either::Right))
 		};
 		let output = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
 		let output = match output {
-			Some(tg::Either::Left(output)) => output,
-			Some(tg::Either::Right(process)) => {
+			Ok(Some(tg::Either::Left(output))) => output,
+			Ok(Some(tg::Either::Right(process))) => {
 				let verification = verification.into_inner().unwrap();
 				self.create_remote_process_get_output(session, verification, process)
 					.await?
 			},
-			None => return Ok(runner),
+			Ok(None) => return runner,
+			Err(error) => return combine_results(runner, Err(error)),
 		};
-		let output = if output.data.status.is_finished() {
-			output
-		} else {
-			runner.unwrap_or(output)
-		};
+		let output = Self::select_process_get_output(output, runner);
 
 		Ok(Some(output))
+	}
+
+	/// Select the output of the runner that holds the process unless the other output is finished.
+	fn select_process_get_output(
+		output: tg::process::get::Output,
+		runner: tg::Result<Option<tg::process::get::Output>>,
+	) -> tg::process::get::Output {
+		if output.data.status.is_finished() {
+			return output;
+		}
+		runner.ok().flatten().unwrap_or(output)
 	}
 
 	async fn try_get_process_runner(

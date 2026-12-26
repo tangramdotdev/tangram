@@ -5,7 +5,10 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{
+		Session,
+		location::{await_regions_future_then_remotes_future, combine_results},
+	},
 };
 
 impl Component {
@@ -20,35 +23,39 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 
-		if let Some(local) = &locations.local {
-			if local.current
-				&& let Some(output) = self
-					.try_touch_process_local(session, id)
-					.await
-					.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))?
-			{
-				return Ok(Some(output));
-			}
+		// Touch the process locally.
+		let current = locations.local.as_ref().is_some_and(|local| local.current);
+		let local = if current {
+			self.try_touch_process_local(session, id)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))
+		} else {
+			Ok(None)
+		};
+		if matches!(local, Ok(Some(()))) {
+			return local;
+		}
 
-			if let Some(output) = self
-				.try_touch_process_regions(session, id, &local.regions)
+		// Try the regions and then the remotes.
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_touch_process_regions(session, id, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %id, "failed to touch the process in another region"),
-				)? {
-				return Ok(Some(output));
-			}
-		}
+				)
+		};
+		let remotes_future = async {
+			self.try_touch_process_remotes(session, id, &locations.remotes)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to touch the process in a remote"))
+		};
+		let output = await_regions_future_then_remotes_future(regions_future, remotes_future).await;
+		let output = combine_results(local, output)?;
 
-		if let Some(output) = self
-			.try_touch_process_remotes(session, id, &locations.remotes)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to touch the process in a remote"))?
-		{
-			return Ok(Some(output));
-		}
-
-		Ok(None)
+		Ok(output)
 	}
 
 	async fn try_touch_process_local(

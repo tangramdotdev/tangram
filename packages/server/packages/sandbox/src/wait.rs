@@ -10,7 +10,10 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
+	},
 };
 
 type WaitFuture = BoxFuture<'static, tg::Result<Option<tg::sandbox::outcome::Data>>>;
@@ -22,8 +25,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::wait::Arg,
 	) -> tg::Result<Option<WaitFuture>> {
-		if let Some(future) = self.try_wait_sandbox_runner(session, id, &arg).await? {
-			return Ok(Some(future));
+		let runner = self.try_wait_sandbox_runner(session, id, &arg).await;
+		if matches!(runner, Ok(Some(_))) {
+			return runner;
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -33,8 +37,13 @@ impl Component {
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
 		// Wait for the local sandbox without a search.
-		if current && let Some(future) = self.try_wait_sandbox_local(session, id, false).await? {
-			return Ok(Some(future));
+		let local = if current {
+			self.try_wait_sandbox_local(session, id, false).await
+		} else {
+			Ok(None)
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally while trying the regions and then the remotes.
@@ -42,18 +51,21 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_wait_sandbox_local(session, id, true).await
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(future) = self
-					.try_wait_sandbox_regions(session, id, &local.regions)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to wait for the sandbox in another region"),
-					)? {
-				return Ok(Some(future));
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_wait_sandbox_regions(session, id, &local.regions)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to wait for the sandbox in another region"),
+				)
+		};
+		let remotes_future = async {
 			self.try_wait_sandbox_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(
@@ -62,10 +74,12 @@ impl Component {
 		};
 		let future = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
+		let future = combine_results(runner, future)?;
 
 		Ok(future)
 	}

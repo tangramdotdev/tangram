@@ -14,7 +14,13 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{
+			await_local_future_over_regions_remotes_futures,
+			await_regions_future_then_remotes_future, combine_results,
+		},
+	},
 };
 
 impl Component {
@@ -172,9 +178,11 @@ impl Component {
 
 		let arg = &observe_arg;
 		let process = tg::Either::Right(id.clone());
-		if let Some((future, location)) = self.try_wait_process_runner(session, id, arg).await? {
-			return Ok(Some(attach(future, location)));
-		}
+		let runner = match self.try_wait_process_runner(session, id, arg).await {
+			Ok(Some((future, location))) => return Ok(Some(attach(future, location))),
+			Ok(None) => Ok(None),
+			Err(error) => Err(error),
+		};
 
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -188,20 +196,26 @@ impl Component {
 		let permissions = Arc::new(Mutex::new(
 			tg::authorization::permission::process::Set::empty(),
 		));
-		if current
-			&& let Some(future) = self
-				.try_wait_process_local_with_permissions(session, id, false, &permissions)
+		let result = if current {
+			self.try_wait_process_local_with_permissions(session, id, false, &permissions)
 				.await
-				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))?
-		{
-			return Ok(Some(attach(future, local)));
-		}
+				.map_err(|error| tg::error!(!error, %id, "failed to wait for the process"))
+		} else {
+			Ok(None)
+		};
+		let result = match result {
+			Ok(Some(future)) => return Ok(Some(attach(future, local))),
+			Ok(None) => Ok(()),
+			Err(error) => Err(error),
+		};
 
 		// Search locally while trying the regions and then the remotes.
 		let local_future = async {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			result?;
 			let future = self
 				.try_wait_process_local_with_permissions(session, id, true, &permissions)
 				.await
@@ -225,19 +239,25 @@ impl Component {
 			}
 			.boxed()
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some((future, region)) = self
-					.try_wait_process_regions(session, &process, arg.lease, &local.regions)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to wait for the process in another region"),
-					)? {
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			let output = self
+				.try_wait_process_regions(session, &process, arg.lease, &local.regions)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to wait for the process in another region"),
+				)?;
+			let output = output.map(|(future, region)| {
 				let location = tg::Location::Local(tg::location::Local {
 					region: Some(region),
 				});
-				return Ok(Some((cache(future), location)));
-			}
+				(cache(future), location)
+			});
+			Ok(output)
+		};
+		let remotes_future = async {
 			let output = self
 				.try_wait_process_remotes(session, &process, arg.lease, &locations.remotes)
 				.await
@@ -256,11 +276,12 @@ impl Component {
 		};
 		let output = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
-		let Some((future, location)) = output else {
+		.await;
+		let Some((future, location)) = combine_results(runner, output)? else {
 			return Ok(None);
 		};
 
@@ -278,25 +299,31 @@ impl Component {
 			.locations(arg.location.as_ref())
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
-		if let Some(local) = &locations.local
-			&& let Some((future, _)) = self
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			let output = self
 				.try_wait_process_regions(session, process, arg.lease, &local.regions)
 				.await
 				.map_err(
 					|error| tg::error!(!error, %process, "failed to wait for the process in another region"),
-				)? {
-			return Ok(Some(future));
-		}
-		let Some((future, _, _)) = self
-			.try_wait_process_remotes(session, process, arg.lease, &locations.remotes)
-			.await
-			.map_err(
-				|error| tg::error!(!error, %process, "failed to wait for the process on the remote"),
-			)?
-		else {
-			return Ok(None);
+				)?;
+			Ok(output.map(|(future, _)| future))
 		};
-		Ok(Some(future))
+		let remotes_future = async {
+			let output = self
+				.try_wait_process_remotes(session, process, arg.lease, &locations.remotes)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %process, "failed to wait for the process on the remote"),
+				)?;
+			Ok(output.map(|(future, _, _)| future))
+		};
+		let future =
+			await_regions_future_then_remotes_future(regions_future, remotes_future).await?;
+
+		Ok(future)
 	}
 
 	pub(super) async fn try_wait_process_runner(

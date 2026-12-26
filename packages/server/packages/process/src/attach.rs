@@ -20,7 +20,7 @@ use {
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, location::combine_attempts},
 	tokio::sync::{mpsc, oneshot},
 	tokio_stream::wrappers::ReceiverStream,
 };
@@ -430,66 +430,66 @@ impl Component {
 		arg: tg::process::attach::Arg,
 		input: &mut Option<Input>,
 	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
+		// Attach to the process if this server's runner holds it.
+		let mut result = Ok(ControlFlow::Break(None));
 		if let tg::Either::Right(process) = &arg.process {
 			let wait_arg = tg::process::wait::Arg {
 				lease: None,
 				location: arg.location.clone(),
 			};
-			if let Some(wait_future) = self
+			match self
 				.try_wait_process_runner(session, process, &wait_arg)
-				.await?
+				.await
 			{
-				let options = Options {
-					arg,
-					prepare_output: None,
-					wait_future: Some(wait_future),
-				};
-				let output = self
-					.get_process_attach_stream_local(session, options, input.take().unwrap())
-					.await?;
-				return Ok(ControlFlow::Break(Some(output)));
+				Ok(Some(wait_future)) => {
+					let options = Options {
+						arg,
+						prepare_output: None,
+						wait_future: Some(wait_future),
+					};
+					let output = self
+						.get_process_attach_stream_local(session, options, input.take().unwrap())
+						.await?;
+					return Ok(ControlFlow::Break(Some(output)));
+				},
+				Ok(None) => (),
+				Err(error) => result = Err(error),
 			}
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
-		let mut unavailable = None;
+
+		// Try one location at a time, and stop once a location has taken the input.
 		if let Some(local) = &locations.local {
-			if local.current
-				&& let Some(output) = self
+			if local.current {
+				let local = self
 					.try_get_process_attach_stream_local(session, arg.clone(), input, None)
 					.await
-					.map_err(|error| tg::error!(!error, "failed to attach to the local process"))?
-			{
-				return Ok(ControlFlow::Break(Some(output)));
+					.map(ControlFlow::Break)
+					.map_err(|error| tg::error!(!error, "failed to attach to the local process"));
+				if input.is_none() {
+					return local;
+				}
+				result = combine_attempts(result, local);
 			}
-			match self
+			let regions = self
 				.try_get_process_attach_stream_regions(session, arg.clone(), input, &local.regions)
 				.await
 				.map_err(|error| {
 					tg::error!(!error, "failed to attach to the process in another region")
-				})? {
-				ControlFlow::Break(Some(output)) => return Ok(ControlFlow::Break(Some(output))),
-				ControlFlow::Break(None) => (),
-				ControlFlow::Continue(error) => unavailable = Some(error),
+				});
+			if input.is_none() {
+				return regions;
 			}
+			result = combine_attempts(result, regions);
 		}
-		match self
+		let remotes = self
 			.try_get_process_attach_stream_remotes(session, arg, input, &locations.remotes)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to attach to the process on a remote"))?
-		{
-			ControlFlow::Break(Some(output)) => return Ok(ControlFlow::Break(Some(output))),
-			ControlFlow::Break(None) => (),
-			ControlFlow::Continue(error) => unavailable = Some(error),
-		}
-
-		// Continue if a location that could have the process could not be reached.
-		let output = match unavailable {
-			Some(error) => ControlFlow::Continue(error),
-			None => ControlFlow::Break(None),
-		};
+			.map_err(|error| tg::error!(!error, "failed to attach to the process on a remote"));
+		let output = combine_attempts(result, remotes)?;
 
 		Ok(output)
 	}

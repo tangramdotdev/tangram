@@ -1,13 +1,14 @@
 use {
 	crate::Component,
-	futures::{FutureExt as _, StreamExt as _},
+	futures::{FutureExt as _, StreamExt as _, stream::FuturesOrdered},
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
+		config::VerificationPermissions,
 		location::{
 			Remote, await_first_found_of_local_regions_remotes_futures,
-			await_local_future_over_regions_remotes_futures,
+			await_first_found_or_failed_in_order, combine_results,
 		},
 	},
 };
@@ -46,16 +47,25 @@ impl Component {
 		// Find the node and authorize it without awaiting indexing or searching.
 		let node = if current {
 			self.try_resolve_with_selector_id_local(session, selector)
-				.await?
+				.await
 		} else {
-			None
+			Ok(None)
 		};
-		if node.is_some()
-			&& let Some(output) = self
-				.try_resolve_with_selector_local(session, selector, node.clone(), false)
-				.await?
-		{
-			return Ok(Some(output));
+		let (node, local) = match node {
+			Ok(Some(node)) => {
+				let local = self
+					.try_resolve_with_selector_local(session, selector, Some(node.clone()), false)
+					.await;
+				(Some(node), local)
+			},
+			Ok(None) => (None, Ok(None)),
+			Err(error) => (None, Err(error)),
+		};
+
+		// Return the local result if the node was found, or if finding a specifier failed.
+		match (&selector.node, &local) {
+			(_, Ok(Some(_))) | (tg::Selector::Specifier(_), Err(_)) => return local,
+			_ => (),
 		}
 
 		// Await indexing and search locally while trying the regions and then the remotes.
@@ -63,46 +73,74 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_resolve_with_selector_local(session, selector, node, true)
 				.await
 		};
-		let regions = match &locations.local {
-			// Every region has the same names, so a local read of a specifier covers the regions.
-			Some(_) if current && matches!(selector.node, tg::Selector::Specifier(_)) => Vec::new(),
-			Some(local) => local.regions.clone(),
+		let named = match &selector.node {
+			tg::Selector::Id(id) => is_named(id.kind()),
+			tg::Selector::Specifier(_) => true,
+		};
+		let regions = match locations.local {
+			// Every region has the same named nodes, so a local read of one covers the regions.
+			Some(_) if current && named => Vec::new(),
+			Some(local) => local.regions,
 			None => Vec::new(),
 		};
-		let remotes = locations.remotes;
-		let regions_and_remotes_future = async {
-			for region in regions {
-				if let Some(output) = self
-					.try_resolve_with_selector_region(session, selector, &region)
-					.await?
-				{
-					return Ok(Some(output));
-				}
-			}
-			self.try_resolve_with_selector_remotes(session, selector, remotes, cached, time_to_live)
+		let mut remotes = locations.remotes;
+		remotes.sort_by(|a, b| a.name.cmp(&b.name));
+		let region_futures = regions
+			.iter()
+			.map(|region| self.try_resolve_with_selector_region(session, selector, region));
+		let remote_futures = remotes.into_iter().map(|remote| async move {
+			let name = remote.name.clone();
+			self.try_resolve_with_selector_remote(session, selector, remote, cached, time_to_live)
 				.await
-		};
+				.map_err(|error| tg::error!(!error, remote = %name, "failed to get the node"))
+		});
 
-		// Return the first result for an immutable ID, and prefer the local result for a specifier.
+		// Return the first result for an immutable ID, and the result of the first location that has the node or fails for a specifier.
 		let output = match &selector.node {
 			tg::Selector::Id(_) => {
+				let regions_future = async {
+					let mut result = Ok(None);
+					for future in region_futures {
+						result = combine_results(result, future.await);
+						if matches!(result, Ok(Some(_))) {
+							break;
+						}
+					}
+					result
+				};
+				let remotes_future = async {
+					remote_futures
+						.collect::<FuturesOrdered<_>>()
+						.collect::<Vec<_>>()
+						.await
+						.into_iter()
+						.fold(Ok(None), combine_results)
+				};
 				await_first_found_of_local_regions_remotes_futures(
 					local_future,
-					regions_and_remotes_future,
+					regions_future,
+					remotes_future,
 				)
 				.boxed()
 				.await?
 			},
 			tg::Selector::Specifier(_) => {
-				await_local_future_over_regions_remotes_futures(
-					local_future,
-					regions_and_remotes_future,
-				)
-				.boxed()
-				.await?
+				let regions_and_remotes_future = async {
+					for future in region_futures {
+						let result = future.await;
+						if !matches!(result, Ok(None)) {
+							return result;
+						}
+					}
+					await_first_found_or_failed_in_order(remote_futures).await
+				};
+				let futures = [local_future.boxed(), regions_and_remotes_future.boxed()];
+				await_first_found_or_failed_in_order(futures).await?
 			},
 		};
 
@@ -172,17 +210,9 @@ impl Component {
 		let authorized = output.permissions.contains(permission);
 
 		// Once the search has finished, resolve a named node that the principal may not read if it is visible to the principal, which reveals only the node's ID.
-		let named = matches!(
-			id.kind(),
-			tg::id::Kind::Group
-				| tg::id::Kind::Organization
-				| tg::id::Kind::Secret
-				| tg::id::Kind::Tag
-				| tg::id::Kind::User
-		);
 		let visible = !authorized
 			&& exhaustive
-			&& named
+			&& is_named(id.kind())
 			&& session
 				.server
 				.index
@@ -203,46 +233,6 @@ impl Component {
 		let output = tg::resolve::Output { referent };
 
 		Ok(Some(output))
-	}
-
-	async fn try_resolve_with_selector_remotes(
-		&self,
-		session: &Session,
-		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
-		remotes: Vec<Remote>,
-		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
-	) -> tg::Result<Option<tg::resolve::Output>> {
-		let results = remotes
-			.into_iter()
-			.map(|remote| async move {
-				let name = remote.name.clone();
-				let result = self
-					.try_resolve_with_selector_remote(
-						session,
-						selector,
-						remote,
-						cached,
-						time_to_live,
-					)
-					.await;
-				(name, result)
-			})
-			.collect::<futures::stream::FuturesUnordered<_>>()
-			.collect::<Vec<_>>()
-			.await;
-		let mut results = results;
-		results.sort_by(|a, b| a.0.cmp(&b.0));
-		let mut output = None;
-		for (name, result) in results {
-			let result = result
-				.map_err(|error| tg::error!(!error, remote = %name, "failed to get the node"))?;
-			if output.is_none() {
-				output = result;
-			}
-		}
-
-		Ok(output)
 	}
 
 	async fn try_resolve_with_selector_region(
@@ -448,4 +438,9 @@ impl Component {
 
 		Ok(output)
 	}
+}
+
+fn is_named(kind: tg::id::Kind) -> bool {
+	tg::authorization::ResourceKind::from_id_kind(kind)
+		.is_some_and(|kind| !VerificationPermissions::is_unnamed(kind))
 }

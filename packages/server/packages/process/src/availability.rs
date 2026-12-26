@@ -26,17 +26,19 @@ impl Component {
 		// Read the storage and authorize it without a search.
 		let node = if current {
 			self.try_get_process_storage_local(&session.server, id)
-				.await?
-		} else {
-			None
-		};
-		if node.is_some()
-			&& let Some(availability) = self
-				.try_get_process_availability_local(session, id, node, false)
 				.await
-				.map_err(|error| tg::error!(!error, "failed to get the process's availability"))?
-		{
-			return Ok(Some(availability));
+		} else {
+			Ok(None)
+		};
+		let local = match &node {
+			Ok(Some(node)) => self
+				.try_get_process_availability_local(session, id, Some(*node), false)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to get the process's availability")),
+			_ => Ok(None),
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally while trying the regions and then the remotes.
@@ -44,23 +46,26 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
-			self.try_get_process_availability_local(session, id, node, true)
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
+			self.try_get_process_availability_local(session, id, node?, true)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get the process's availability"))
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(availability) = self
-					.try_get_process_availability_regions(session, id, &local.regions)
-					.await
-					.map_err(|error| {
-						tg::error!(
-							!error,
-							"failed to get the process's availability from another region"
-						)
-					})? {
-				return Ok(Some(availability));
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_get_process_availability_regions(session, id, &local.regions)
+				.await
+				.map_err(|error| {
+					tg::error!(
+						!error,
+						"failed to get the process's availability from another region"
+					)
+				})
+		};
+		let remotes_future = async {
 			self.try_get_process_availability_remotes(session, id, &locations.remotes)
 				.await
 				.map_err(|error| {
@@ -72,7 +77,8 @@ impl Component {
 		};
 		let availability = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
 		.await?;

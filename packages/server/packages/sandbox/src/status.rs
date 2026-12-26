@@ -15,7 +15,10 @@ use {
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
 	tangram_messenger::prelude::*,
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{
+		Session,
+		location::{await_local_future_over_regions_remotes_futures, combine_results},
+	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
 
@@ -69,11 +72,11 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
-		if let Some(stream) = self
+		let runner = self
 			.try_get_sandbox_status_stream_runner(session, id, &arg)
-			.await?
-		{
-			return Ok(Some(stream));
+			.await;
+		if matches!(runner, Ok(Some(_))) {
+			return runner;
 		}
 		let locations = session
 			.locations(arg.location.as_ref())
@@ -83,12 +86,14 @@ impl Component {
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
 		// Read the local status without a search.
-		if current
-			&& let Some(stream) = self
-				.try_get_sandbox_status_stream_local(session, id, &arg, false)
-				.await?
-		{
-			return Ok(Some(stream));
+		let local = if current {
+			self.try_get_sandbox_status_stream_local(session, id, &arg, false)
+				.await
+		} else {
+			Ok(None)
+		};
+		if matches!(local, Ok(Some(_))) {
+			return local;
 		}
 
 		// Search locally while trying the regions and then the remotes.
@@ -96,19 +101,22 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			self.try_get_sandbox_status_stream_local(session, id, &arg, true)
 				.await
 		};
-		let regions_and_remotes_future = async {
-			if let Some(local) = &locations.local
-				&& let Some(status) = self
-					.try_get_sandbox_status_stream_regions(session, id, &local.regions, arg.timeout)
-					.await
-					.map_err(
-						|error| tg::error!(!error, %id, "failed to get the sandbox status from another region"),
-					)? {
-				return Ok(Some(status));
-			}
+		let regions_future = async {
+			let Some(local) = &locations.local else {
+				return Ok(None);
+			};
+			self.try_get_sandbox_status_stream_regions(session, id, &local.regions, arg.timeout)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %id, "failed to get the sandbox status from another region"),
+				)
+		};
+		let remotes_future = async {
 			self.try_get_sandbox_status_stream_remotes(session, id, &locations.remotes, arg.timeout)
 				.await
 				.map_err(
@@ -117,10 +125,12 @@ impl Component {
 		};
 		let stream = await_local_future_over_regions_remotes_futures(
 			local_future,
-			regions_and_remotes_future,
+			regions_future,
+			remotes_future,
 		)
 		.boxed()
-		.await?;
+		.await;
+		let stream = combine_results(runner, stream)?;
 
 		Ok(stream)
 	}

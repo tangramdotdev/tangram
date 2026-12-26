@@ -365,18 +365,15 @@ impl Component {
 							.await?;
 						Ok(outputs.pop().flatten())
 					};
-					let regions_and_remotes_future = async {
-						let (regions, remotes) =
-							Self::sync_put_store_sources(session, state).await?;
-
-						// Use the permissions only if they belong to the caller.
-						let permissions = if node.subject.is_none() {
-							*permissions
-						} else {
-							permissions.empty_like()
-						};
-
-						if let Some(output) = session
+					// Use the permissions only if they belong to the caller.
+					let permissions = if node.subject.is_none() {
+						*permissions
+					} else {
+						permissions.empty_like()
+					};
+					let regions_future = async {
+						let (regions, _) = Self::sync_put_store_sources(session, state).await?;
+						session
 							.server
 							.components
 							.object
@@ -391,10 +388,10 @@ impl Component {
 							.await
 							.map_err(|error| {
 								tg::error!(!error, id = %object.node, "failed to get the object from another region")
-							})?
-						{
-							return Ok(Some(output));
-						}
+							})
+					};
+					let remotes_future = async {
+						let (_, remotes) = Self::sync_put_store_sources(session, state).await?;
 						session
 							.server
 							.components
@@ -414,7 +411,8 @@ impl Component {
 					};
 					let future = await_first_found_of_local_regions_remotes_futures(
 						local_future,
-						regions_and_remotes_future,
+						regions_future,
+						remotes_future,
 					);
 					let available =
 						state.wait_remote(|graph| graph.object_remote_available(&object.node));
@@ -777,16 +775,15 @@ impl Component {
 							)
 							.await
 					};
-					let regions_and_remotes_future = async {
-						let (regions, remotes) =
-							Self::sync_put_store_sources(session, state).await?;
+					let regions_future = async {
+						let (regions, _) = Self::sync_put_store_sources(session, state).await?;
 						let arg = tangram_server_core::process::TryGetProcessRegionsArg {
 							availability: false,
 							id: process,
 							metadata,
 							regions,
 						};
-						if let Some(output) = session
+						session
 							.server
 							.components
 							.process
@@ -794,9 +791,10 @@ impl Component {
 							.await
 							.map_err(
 								|error| tg::error!(!error, id = %process, "failed to get the process from another region"),
-							)? {
-							return Ok(Some(output));
-						}
+							)
+					};
+					let remotes_future = async {
+						let (_, remotes) = Self::sync_put_store_sources(session, state).await?;
 						let arg = tangram_server_core::process::TryGetProcessRemotesArg {
 							availability: false,
 							id: process,
@@ -815,7 +813,8 @@ impl Component {
 					};
 					let future = await_first_found_of_local_regions_remotes_futures(
 						local_future,
-						regions_and_remotes_future,
+						regions_future,
+						remotes_future,
 					);
 					let available =
 						state.wait_remote(|graph| graph.process_remote_available(process));

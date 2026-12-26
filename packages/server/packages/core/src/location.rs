@@ -1,9 +1,16 @@
 use {
 	crate::{Server, Session, config},
-	futures::future::{self, Either},
-	std::pin::pin,
+	futures::{
+		StreamExt as _,
+		future::{self, Either},
+		stream::FuturesOrdered,
+	},
+	std::{ops::ControlFlow, pin::pin},
 	tangram_client::prelude::*,
 };
+
+#[cfg(test)]
+mod tests;
 
 pub struct Output {
 	pub local: Option<Local>,
@@ -21,49 +28,115 @@ pub struct Remote {
 	pub regions: Option<Vec<String>>,
 }
 
-/// Run the futures concurrently and return the first result found, or else the local error, or else the error from the regions and remotes.
+/// Try the local future alongside the regions and then the remotes, and return the first result found, or else the first error in the order of the futures.
 pub async fn await_first_found_of_local_regions_remotes_futures<T>(
 	local_future: impl Future<Output = tg::Result<Option<T>>>,
-	regions_and_remotes_future: impl Future<Output = tg::Result<Option<T>>>,
+	regions_future: impl Future<Output = tg::Result<Option<T>>>,
+	remotes_future: impl Future<Output = tg::Result<Option<T>>>,
 ) -> tg::Result<Option<T>> {
 	let local_future = pin!(local_future);
-	let regions_and_remotes_future = pin!(regions_and_remotes_future);
+	let regions_and_remotes_future = pin!(await_regions_future_then_remotes_future(
+		regions_future,
+		remotes_future
+	));
 	match future::select(local_future, regions_and_remotes_future).await {
 		Either::Left((local, regions_and_remotes_future)) => {
 			if matches!(local, Ok(Some(_))) {
 				return local;
 			}
 			let regions_and_remotes = regions_and_remotes_future.await;
-			combine_local_regions_remotes_results(local, regions_and_remotes)
+			combine_results(local, regions_and_remotes)
 		},
 		Either::Right((regions_and_remotes, local_future)) => {
 			if matches!(regions_and_remotes, Ok(Some(_))) {
 				return regions_and_remotes;
 			}
 			let local = local_future.await;
-			combine_local_regions_remotes_results(local, regions_and_remotes)
+			combine_results(local, regions_and_remotes)
 		},
 	}
 }
 
-/// Run the futures concurrently and return the local result if it is found, otherwise the result found by the regions and remotes, or else the local error, or else the error from the regions and remotes.
+/// Try the local future alongside the regions and then the remotes, and return the local result if it is found, otherwise the result found by the regions or the remotes, or else the first error in the order of the futures.
 pub async fn await_local_future_over_regions_remotes_futures<T>(
 	local_future: impl Future<Output = tg::Result<Option<T>>>,
-	regions_and_remotes_future: impl Future<Output = tg::Result<Option<T>>>,
+	regions_future: impl Future<Output = tg::Result<Option<T>>>,
+	remotes_future: impl Future<Output = tg::Result<Option<T>>>,
 ) -> tg::Result<Option<T>> {
 	let local_future = pin!(local_future);
-	let regions_and_remotes_future = pin!(regions_and_remotes_future);
+	let regions_and_remotes_future = pin!(await_regions_future_then_remotes_future(
+		regions_future,
+		remotes_future
+	));
 	match future::select(local_future, regions_and_remotes_future).await {
 		Either::Left((local, regions_and_remotes_future)) => {
 			if matches!(local, Ok(Some(_))) {
 				return local;
 			}
 			let regions_and_remotes = regions_and_remotes_future.await;
-			combine_local_regions_remotes_results(local, regions_and_remotes)
+			combine_results(local, regions_and_remotes)
 		},
 		Either::Right((regions_and_remotes, local_future)) => {
 			let local = local_future.await;
-			combine_local_regions_remotes_results(local, regions_and_remotes)
+			combine_results(local, regions_and_remotes)
+		},
+	}
+}
+
+/// Try the regions and then the remotes, and return the first result found, or else the first error in the order of the futures.
+pub async fn await_regions_future_then_remotes_future<T>(
+	regions_future: impl Future<Output = tg::Result<Option<T>>>,
+	remotes_future: impl Future<Output = tg::Result<Option<T>>>,
+) -> tg::Result<Option<T>> {
+	let regions = regions_future.await;
+	if matches!(regions, Ok(Some(_))) {
+		return regions;
+	}
+	let remotes = remotes_future.await;
+	combine_results(regions, remotes)
+}
+
+/// Try the futures at once, and return the result of the first future, in order, that finds the item or fails, as soon as every future before it has not found the item.
+pub async fn await_first_found_or_failed_in_order<T>(
+	futures: impl IntoIterator<Item = impl Future<Output = tg::Result<Option<T>>>>,
+) -> tg::Result<Option<T>> {
+	let mut futures = futures.into_iter().collect::<FuturesOrdered<_>>();
+	while let Some(result) = futures.next().await {
+		if !matches!(result, Ok(None)) {
+			return result;
+		}
+	}
+
+	Ok(None)
+}
+
+/// Combine the results of two locations, in order: a result that was found, or else an error, or else none.
+pub fn combine_results<T>(
+	first: tg::Result<Option<T>>,
+	second: tg::Result<Option<T>>,
+) -> tg::Result<Option<T>> {
+	match (first, second) {
+		(Ok(Some(output)), _) | (_, Ok(Some(output))) => Ok(Some(output)),
+		(Err(error), _) | (_, Err(error)) => Err(error),
+		(Ok(None), Ok(None)) => Ok(None),
+	}
+}
+
+/// Combine the attempts of two locations, in order: a result that was found, or else an error, or else an error that the caller may retry, or else none.
+pub fn combine_attempts<T>(
+	first: tg::Result<ControlFlow<Option<T>, tg::Error>>,
+	second: tg::Result<ControlFlow<Option<T>, tg::Error>>,
+) -> tg::Result<ControlFlow<Option<T>, tg::Error>> {
+	match (first, second) {
+		(Ok(ControlFlow::Break(Some(output))), _) | (_, Ok(ControlFlow::Break(Some(output)))) => {
+			Ok(ControlFlow::Break(Some(output)))
+		},
+		(Err(error), _) | (_, Err(error)) => Err(error),
+		(Ok(ControlFlow::Continue(error)), _) | (_, Ok(ControlFlow::Continue(error))) => {
+			Ok(ControlFlow::Continue(error))
+		},
+		(Ok(ControlFlow::Break(None)), Ok(ControlFlow::Break(None))) => {
+			Ok(ControlFlow::Break(None))
 		},
 	}
 }
@@ -324,15 +397,4 @@ fn canonicalize_regions(regions: Vec<String>) -> Vec<String> {
 		}
 	}
 	output
-}
-
-fn combine_local_regions_remotes_results<T>(
-	local: tg::Result<Option<T>>,
-	regions_and_remotes: tg::Result<Option<T>>,
-) -> tg::Result<Option<T>> {
-	match (local, regions_and_remotes) {
-		(Ok(Some(output)), _) | (_, Ok(Some(output))) => Ok(Some(output)),
-		(Err(error), _) | (_, Err(error)) => Err(error),
-		(Ok(None), Ok(None)) => Ok(None),
-	}
 }

@@ -16,7 +16,7 @@ use {
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
-	tangram_server_core::Session,
+	tangram_server_core::{Session, location::combine_attempts},
 	tg::process::stdio::write::{Data, Output},
 	tokio::sync::oneshot,
 	tokio_stream::wrappers::ReceiverStream,
@@ -81,16 +81,27 @@ impl Component {
 		let process = &process;
 		Self::validate_process_stdio_write_streams(&arg.streams)?;
 		let stdin = arg.streams.contains(&tg::process::stdio::Stream::Stdin);
-		let input = if stdin && let Some(id) = &id {
-			match self
-				.try_write_process_stdio_runner(session, id, &arg, input)
-				.await?
-			{
-				ControlFlow::Break(stream) => return Ok(ControlFlow::Break(Some(stream))),
-				ControlFlow::Continue(input) => input,
-			}
-		} else {
-			input
+
+		// Write through this server's runner if it holds the process.
+		let control = match &id {
+			Some(id) if stdin => {
+				self.try_get_process_control_runner(
+					session,
+					id,
+					arg.location.as_ref(),
+					tg::authorization::permission::process::Set::PARENT,
+				)
+				.await
+			},
+			_ => Ok(None),
+		};
+		let runner = match control {
+			Ok(Some(control)) => {
+				let stream = self.write_process_stdio_runner(session, &arg, control, input);
+				return Ok(ControlFlow::Break(Some(stream)));
+			},
+			Ok(None) => Ok(ControlFlow::Break(None)),
+			Err(error) => Err(error),
 		};
 
 		let locations = session
@@ -117,61 +128,60 @@ impl Component {
 		}
 
 		// Try the local write without a search.
-		if current
-			&& let Some(id) = &id
-			&& let Some(write) = self
-				.try_write_process_stdio_local(session, id, &arg, open.clone(), false)
-				.await?
-		{
-			return Ok(ControlFlow::Break(Some(write.start(input))));
-		}
+		let local = match &id {
+			Some(id) if current => {
+				self.try_write_process_stdio_local(session, id, &arg, open.clone(), false)
+					.await
+			},
+			_ => Ok(None),
+		};
+		let local = match local {
+			Ok(Some(write)) => return Ok(ControlFlow::Break(Some(write.start(input)))),
+			Ok(None) => Ok(()),
+			Err(error) => Err(error),
+		};
 
 		// Search locally while trying the regions and then the remotes.
 		let local = async {
 			let (true, Some(id)) = (current, &id) else {
 				return Ok(ControlFlow::Break(None));
 			};
+			// Return the error of the pass without a search, because the search would only repeat it.
+			local?;
 			let write = self
 				.try_write_process_stdio_local(session, id, &arg, open, true)
 				.await?;
 			Ok(ControlFlow::Break(write))
 		};
 		let regions_and_remotes = async {
-			if let Some(local) = &locations.local {
-				let result = self
-					.try_write_process_stdio_regions(session, process, &arg, &local.regions)
-					.await?;
-				if !matches!(result, ControlFlow::Break(None)) {
-					return Ok(result);
-				}
+			let regions = match &locations.local {
+				Some(local) => {
+					self.try_write_process_stdio_regions(session, process, &arg, &local.regions)
+						.await
+				},
+				None => Ok(ControlFlow::Break(None)),
+			};
+			if matches!(regions, Ok(ControlFlow::Break(Some(_)))) {
+				return regions;
 			}
-			self.try_write_process_stdio_remotes(session, process, &arg, &locations.remotes)
-				.await
+			let remotes = self
+				.try_write_process_stdio_remotes(session, process, &arg, &locations.remotes)
+				.await;
+			combine_attempts(regions, remotes)
 		};
-		let result = first_write([local.boxed(), regions_and_remotes.boxed()]).await?;
+		let result = first_write([local.boxed(), regions_and_remotes.boxed()]).await;
+		let result = combine_attempts(runner, result)?;
 
 		Ok(result.map_break(|write| write.map(|write| write.start(input))))
 	}
 
-	/// Write through this server's runner if it holds the process, and return the input otherwise.
-	async fn try_write_process_stdio_runner(
+	fn write_process_stdio_runner(
 		&self,
 		session: &Session,
-		id: &tg::process::Id,
 		arg: &tg::process::stdio::write::stream::Arg,
+		control: crate::runner::Control,
 		input: InputStream,
-	) -> tg::Result<ControlFlow<OutputStream, InputStream>> {
-		let Some(control) = self
-			.try_get_process_control_runner(
-				session,
-				id,
-				arg.location.as_ref(),
-				tg::authorization::permission::process::Set::PARENT,
-			)
-			.await?
-		else {
-			return Ok(ControlFlow::Continue(input));
-		};
+	) -> OutputStream {
 		let write_arg = WriteProcessStdioWithControlArg {
 			control_sender: Some(control.control_sender),
 			data: control.data,
@@ -180,9 +190,8 @@ impl Component {
 			stopper: session.context.stopper.clone(),
 			streams: &arg.streams,
 		};
-		let stream = self.write_process_stdio_with_control(session, write_arg);
 
-		Ok(ControlFlow::Break(stream))
+		self.write_process_stdio_with_control(session, write_arg)
 	}
 
 	async fn try_write_process_stdio_local(
@@ -666,10 +675,9 @@ async fn first_write(
 	let mut futures = attempts.into_iter().collect::<FuturesUnordered<_>>();
 	let mut result = Ok(ControlFlow::Break(None));
 	while let Some(next) = futures.next().await {
-		match next {
-			Ok(ControlFlow::Break(Some(_))) => return next,
-			Ok(ControlFlow::Break(None)) => (),
-			Ok(ControlFlow::Continue(_)) | Err(_) => result = next,
+		result = combine_attempts(result, next);
+		if matches!(result, Ok(ControlFlow::Break(Some(_)))) {
+			break;
 		}
 	}
 	result
