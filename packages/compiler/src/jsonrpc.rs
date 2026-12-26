@@ -43,7 +43,7 @@ pub struct ResponseError {
 }
 
 #[derive(Clone, Copy, Debug, derive_more::TryFrom, deser::Deserialize, deser::Serialize)]
-#[deser(deserialize_as = deser::adapters::TryFromInto<i64>, serialize_as = deser::adapters::FromInto<i64>)]
+#[deser(as = deser::adapters::TryFromInto<i64>)]
 #[try_from(repr)]
 #[repr(i64)]
 pub enum ResponseErrorCode {

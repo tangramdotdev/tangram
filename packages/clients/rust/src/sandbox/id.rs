@@ -18,7 +18,7 @@ const CONTEXT: &str = "tangram sandbox id v1";
 	tangram_serialize::Serialize,
 )]
 #[debug(r#"tg::sandbox::Id("{_0}")"#)]
-#[deser(deserialize_as = deser::adapters::TryFromInto<tg::Id>, serialize_as = deser::adapters::FromInto<tg::Id>)]
+#[deser(as = deser::adapters::TryFromInto<tg::Id>)]
 #[tangram_serialize(into = "tg::Id", try_from = "tg::Id")]
 pub struct Id(tg::Id);
 
