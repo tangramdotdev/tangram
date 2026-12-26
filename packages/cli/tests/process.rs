@@ -174,6 +174,7 @@ async fn finished_parent_child() -> tg::Result<()> {
 			"users": { "providers": { "insecure": true } },
 		},
 		"sync": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } },
+		"vfs": true,
 	}));
 	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
 	let alice = server.login("alice").await?;

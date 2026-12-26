@@ -68,8 +68,10 @@ snapshot --normalize $output.stderr '
 let params = { process: $process } | to json --raw
 let attach_watch = tg --token $root_token checkpoint watch process.wait.attach --params $params | from json | get watch
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
-let query = { location: 'local(hint)', timeout: 0 } | url build-query
 for endpoint in ['' '/status' '/children'] {
+	let query = { location: 'local(hint)' }
+	let query = if $endpoint == '' { $query } else { $query | insert timeout 0 }
+	let query = $query | url build-query
 	let output = http get --full --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bob.token)' } $'http://localhost/processes/($process)($endpoint)?($query)'
 	assert equal $output.status 200 "a region hint must not prevent a local runner read"
 }

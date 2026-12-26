@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Process reads authorize the corresponding descendants without permission searches.
 def get-process [socket: string, user_token: string, process: string, metadata: bool = false, availability: bool = false] {
-	let query = { metadata: $metadata, availability: $availability, source: index }
+	let query = { metadata: $metadata, availability: $availability }
 	let query = $query | url build-query
 	http get --unix-socket $socket --headers { Authorization: $'Bearer ($user_token)' } $'http://localhost/processes/($process)?($query)'
 }

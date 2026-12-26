@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # Pulling must honor nested object masking: a principal granted the subtree of one child file may pull that file but must not pull its parent directory or a sibling she was not granted.
 
-let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
+let remote = server spawn --cloud --name remote --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json

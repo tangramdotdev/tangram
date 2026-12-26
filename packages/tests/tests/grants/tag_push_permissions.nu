@@ -20,7 +20,7 @@ let output = $finished.output.value | split row '?' | first
 tg --url $local.url --token $root_token index
 tg --url $local.url --token $root_token tag put process $process --public
 tg --url $local.url --token $root_token index --database
-let source = tg --url $local.url --token $reader.token get $process | from json
+let source = tg --url $local.url --token $reader.token get "process?follow=true" | from json
 assert equal ($source.output.value | split row '?' | first) $output
 success (tg --url $local.url --token $reader.token get $output | complete) "the source tag should confer access to its output object."
 
@@ -33,6 +33,6 @@ assert equal $tag.target.id $process
 failure (tg --url $remote.url --token $bob.token get $process | complete) "Bob should have no direct access to the imported process."
 tg --url $remote.url --token $alice.token grant $bob.user.id tag_read $tag.id | ignore
 tg --url $remote.url --token $alice.token index --database
-let destination = tg --url $remote.url --token $bob.token get $process | from json
+let destination = tg --url $remote.url --token $bob.token get "process?follow=true" | from json
 assert equal $destination.status finished
 failure (tg --url $remote.url --token $bob.token get $output | complete) "the destination must not expose the untransferred output."

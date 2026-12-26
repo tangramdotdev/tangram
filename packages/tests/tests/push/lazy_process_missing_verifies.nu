@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # When the sender reports a process missing, the receiver runs the full verification, which proves an organization member's access to the process.
 
-let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
+let remote = server spawn --cloud --name remote --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let bob = tg --url $remote.url login --raw --name bob | from json

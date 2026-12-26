@@ -3,6 +3,7 @@ use ../../util/test.nu *
 # Solving a dependency resolves a descendant dependency reached through branches, graphs, symlinks, and dependencies.
 
 let local = server spawn --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { users: { providers: { insecure: true } } }
 }
 let alice = tg login --raw --name alice | from json

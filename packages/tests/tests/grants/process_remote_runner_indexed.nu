@@ -41,6 +41,7 @@ let pid = server_pid $runner.directory
 kill --signal 2 $pid
 wait_for_exit $pid "the runner should stop"
 let runner = server spawn --name runner --directory $runner_directory --url $runner_url --config {
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: {
 		root: { token: $runner_root_token },
 		users: { providers: { insecure: true } },

@@ -10,6 +10,7 @@ let transports = if (fuse_io_uring_available) { [read_write io_uring] } else { [
 for io in $transports {
 	let local = server spawn --name local --config {
 		checkpoints: true
+		verification: { permissions: { searches: { unnamed: true } } }
 		vfs: { io: $io, kind: fuse, passthrough: disabled }
 	}
 	let target = tg put 'tg.file("allowed\n")' | referent node

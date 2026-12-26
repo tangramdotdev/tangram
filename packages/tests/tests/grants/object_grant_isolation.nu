@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A subtree grant on one file confers neither its parent directory nor its sibling files.
 
-let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
+let remote = server spawn --cloud --name remote --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json

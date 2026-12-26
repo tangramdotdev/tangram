@@ -36,7 +36,8 @@ tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.started $wat
 success (tg --url $runner.url checkpoint wait --timeout 60s runner.process.outcome.sync.finished $synced | complete) "the outcome sync must complete after reconnect"
 tg --url $runner.url checkpoint unwatch runner.process.outcome.sync.finished $synced
 
-# The server must recover the outcome IDs from its index without another Finish.
+# The server must recover the outcome IDs from its index without another Finish. Get the process first, because the restart cleared the cached permissions on its outcome.
+tg --url $remote.url --token $alice.token process get $process | ignore
 let output = timeout 60s tg --url $remote.url --token $alice.token read $outcome.output.value | complete
 success $output "the outcome must remain readable after reconnect"
 assert equal $output.stdout "reconnected outcome"

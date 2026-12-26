@@ -52,8 +52,8 @@ let output = (
 snapshot $output '
 	[
 	  {
-	    "current": "hello/1.1.0",
 	    "compatible": "hello/1.1.0",
+	    "current": "hello/1.1.0",
 	    "latest": "hello/2.0.0",
 	    "referrer": {
 	      "path": "tangram.ts"

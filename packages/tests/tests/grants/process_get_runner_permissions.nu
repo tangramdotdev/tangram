@@ -2,7 +2,7 @@ use ../../util/test.nu *
 
 # A runner read warms permissions for command, output, and child objects.
 def get-process [socket: string, bearer: string, process: string, metadata: bool = false, availability: bool = false] {
-	let query = { metadata: $metadata, availability: $availability, source: runner }
+	let query = { metadata: $metadata, availability: $availability }
 	let query = $query | url build-query
 	http get --max-time 10sec --unix-socket $socket --headers { Authorization: $'Bearer ($bearer)' } $'http://localhost/processes/($process)?($query)'
 }

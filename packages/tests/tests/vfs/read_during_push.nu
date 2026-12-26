@@ -11,7 +11,7 @@ let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 	# Store objects independently so that holding the padding does not hold the other objects.
 	sync: { get: { store: { lmdb: { object_concurrency: 4, object_max_batch: 1 } } } },
-	verification: { permissions: { initial: false, final: false } },
+	verification: { permissions: { searches: false } },
 	vfs: true,
 }
 let alice = tg --url $remote.url login --raw --name alice | from json

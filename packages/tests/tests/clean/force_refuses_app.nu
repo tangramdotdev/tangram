@@ -10,7 +10,7 @@ let server_directory = $directory | path join 'server'
 mkdir $server_directory
 'data' | save ($server_directory | path join 'data')
 let config_path = $directory | path join 'config.json'
-{ manager: app, server: { directory: $server_directory }, vfs: false } | to json | save $config_path
+{ server: { directory: $server_directory, manager: app }, vfs: false } | to json | save $config_path
 
 let output = tangram --config $config_path --no-remotes clean --force | complete
 failure $output 'force cleaning should fail when the server is managed by the app'

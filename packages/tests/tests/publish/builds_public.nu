@@ -54,7 +54,7 @@ let output = tg --url $local.url publish --public --host $host $path | complete
 success $output "the publish should succeed"
 let tag = $'builds-public/builds/1.0.0/default/($host)'
 let process = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url tag get $tag | from json | get target.id }
-let output = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url process output --json $process | from json }
+let output = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url process output --json $tag | from json }
 assert equal $output "public" "an anonymous client should read the output of a public build"
 
 # After the process's temporary public permission expires, the public build tag still gives an anonymous client the process and its output.
@@ -62,6 +62,6 @@ advance_time $remote 2min
 tg --url $remote.url --token $root_token index
 let target = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url tag get $tag | from json | get target.id }
 assert equal $target $process "the public build tag should still target the process"
-let output = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url process output $process | complete }
+let output = with-env { TANGRAM_CONFIG: $anonymous } { tg --url $remote.url process output $tag | complete }
 success $output "an anonymous client should read the output of a public build through its public tag after the process's permission expires"
 assert equal ($output.stdout | from json) "public"

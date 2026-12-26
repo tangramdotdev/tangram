@@ -3,7 +3,7 @@ use ../../util/command.nu
 
 # A grant on one process field confers only that field, leaving the process node and other fields masked.
 
-let remote = server spawn --cloud --name remote --config { authentication: { users: { providers: { insecure: true } } } }
+let remote = server spawn --cloud --name remote --config { verification: { permissions: { searches: { unnamed: true } } }, authentication: { users: { providers: { insecure: true } } } }
 
 let alice = tg --url $remote.url login --raw --name alice | from json
 let eve = tg --url $remote.url login --raw --name eve | from json
