@@ -795,9 +795,8 @@ impl Session {
 		T: tangram_serialize::Serialize + Send + 'static,
 		tangram_http::sse::Event: TryFrom<T, Error = tg::Error>,
 	{
-		let encoding =
-			Encoding::from_accept_with_default(accept, tangram_content_type, Encoding::Sse)
-				.map_err(|error| tg::error!(argument, !error, "invalid accept type"))?;
+		let encoding = Encoding::from_accept(accept, tangram_content_type)
+			.map_err(|error| tg::error!(argument, !error, "invalid accept type"))?;
 		let content_type = encoding.content_type(tangram_content_type);
 		let mut body = encoding.encode(stream.boxed(), self.server.config.sync.max_frame_size);
 		if let Some(header) = header {

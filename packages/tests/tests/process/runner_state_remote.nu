@@ -5,6 +5,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	checkpoints: true,
+	verification: { permissions: { searches: { unnamed: true } } },
 	authentication: { root: { token: $root_token } },
 	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 	roles: [api indexer scheduler],
@@ -45,7 +46,7 @@ assert equal $local_response.location remote "an indexed copy must preserve the 
 let status_job = job spawn {
 	let job_id = job id
 	let query = { location: 'remote(hint)' } | url build-query
-	http get --max-time 30sec --raw --unix-socket $socket $'http://localhost/processes/($process)/status?($query)'
+	http get --max-time 30sec --raw --headers { Accept: 'text/event-stream' } --unix-socket $socket $'http://localhost/processes/($process)/status?($query)'
 	| lines
 	| where { $in in ['data: "started"' 'data: "finished"' 'event: end'] }
 	| each { $in | job send --tag $job_id 0 }

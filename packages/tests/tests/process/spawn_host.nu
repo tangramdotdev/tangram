@@ -36,7 +36,7 @@ let arg = {
 	stdout: log,
 	stderr: log,
 } | to json --raw
-let events = http post --raw --max-time 30sec --unix-socket $socket --headers { 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
+let events = http post --raw --max-time 30sec --unix-socket $socket --headers { Accept: 'text/event-stream', 'Content-Type': 'application/json' } 'http://localhost/processes/spawn' $arg
 assert (not ($events | str contains 'event: error'))
 let output = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 let data = tg --url $remote.url process get $output.process | from json

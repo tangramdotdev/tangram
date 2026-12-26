@@ -132,19 +132,11 @@ where
 
 impl Encoding {
 	pub fn from_accept(value: Option<&mime::Mime>, tangram_content_type: &str) -> Result<Self> {
-		Self::from_accept_with_default(value, tangram_content_type, Self::Tangram)
-	}
-
-	pub fn from_accept_with_default(
-		value: Option<&mime::Mime>,
-		tangram_content_type: &str,
-		default: Self,
-	) -> Result<Self> {
 		let Some(value) = value else {
-			return Ok(default);
+			return Ok(Self::Tangram);
 		};
 		if value.type_() == mime::STAR && value.subtype() == mime::STAR {
-			return Ok(default);
+			return Ok(Self::Tangram);
 		}
 		Self::from_content_type(value, tangram_content_type)
 			.map_err(|_| format!("invalid accept type: {value}").into())

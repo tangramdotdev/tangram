@@ -16,6 +16,6 @@ tg --url $remote_destination.url --token $bob.token remote put default $local_so
 
 # Call the pull endpoint directly so the CLI does not first try to resolve the private object.
 let socket = $remote_destination.url | str replace 'http+unix://' '' | url decode | path expand
-let response = http post --max-time 10sec --raw --content-type application/json --headers { Authorization: $'Bearer ($bob.token)' } --unix-socket $socket http://localhost/pull { nodes: [$private], source: 'remote' } | stream header
+let response = http post --max-time 10sec --raw --content-type application/json --headers { Accept: 'text/event-stream', Authorization: $'Bearer ($bob.token)' } --unix-socket $socket http://localhost/pull { nodes: [$private], source: 'remote' } | stream header
 assert ($response.stream | str contains 'event: error') "the pull from the empty source should fail"
 failure (tg --url $remote_destination.url --token $bob.token get --local $private | complete) "the failed pull must not grant access"

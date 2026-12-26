@@ -13,7 +13,7 @@ let output = http get --max-time 10sec --unix-socket $socket $'http://localhost/
 assert equal $output.data.status started
 let wait_job = job spawn {
 	let job_id = job id
-	http get --max-time 30sec --raw --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?($query)'
+	http get --max-time 30sec --raw --headers { Accept: 'text/event-stream' } --unix-socket $socket $'http://localhost/sandboxes/($sandbox)/status?($query)'
 	| lines
 	| where { $in in ['data: "started"' 'data: "destroyed"' 'event: end'] }
 	| each { $in | job send --tag $job_id 0 }

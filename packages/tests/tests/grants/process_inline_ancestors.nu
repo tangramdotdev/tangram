@@ -24,7 +24,7 @@ let arg = {
 	stdin: 'null'
 	stdout: 'null'
 } | to json --raw
-let headers = { Authorization: $'Bearer ($alice.token)', 'Content-Type': 'application/json' }
+let headers = { Accept: 'text/event-stream', Authorization: $'Bearer ($alice.token)', 'Content-Type': 'application/json' }
 let response = http post --raw --max-time 30sec --unix-socket $socket --headers $headers 'http://localhost/processes/spawn' $arg
 assert (not ($response | str contains 'event: error')) $response
 let spawned = $response | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json

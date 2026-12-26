@@ -273,3 +273,14 @@ fn response_streams_require_the_expected_content_type() {
 		.unwrap();
 	assert!(Encoding::from_response(&response, tg::push::TANGRAM_CONTENT_TYPE).is_err());
 }
+
+#[test]
+fn missing_and_wildcard_accept_prefer_binary_streams() {
+	use tangram_http::frame::Encoding;
+
+	for accept in [None, Some(mime::STAR_STAR)] {
+		let encoding =
+			Encoding::from_accept(accept.as_ref(), tg::push::TANGRAM_CONTENT_TYPE).unwrap();
+		assert!(matches!(encoding, Encoding::Tangram));
+	}
+}

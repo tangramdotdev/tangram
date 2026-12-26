@@ -25,7 +25,7 @@ let sibling = tg --url $remote.url --token $token group create team/sibling | fr
 tg --url $remote.url --token $token index
 let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let node = { node: $sibling.id, ancestors: [$team.id] }
-let response = http post --max-time 15sec --raw --content-type application/json --unix-socket $socket http://localhost/pull { nodes: [$node] } | stream header
+let response = http post --max-time 15sec --raw --headers { Accept: 'text/event-stream' } --content-type application/json --unix-socket $socket http://localhost/pull { nodes: [$node] } | stream header
 assert ($response.stream | str contains 'event: output')
 assert not ($response.stream | str contains 'event: error')
 assert equal (tg --url $local.url group get --local team/sibling | from json | get id) $sibling.id
