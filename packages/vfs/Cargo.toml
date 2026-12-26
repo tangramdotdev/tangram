@@ -22,8 +22,6 @@ tracing-subscriber = { workspace = true }
 
 [dependencies]
 deser = { workspace = true }
-tangram_util = { workspace = true }
-deser-json = { workspace = true }
 bytes = { workspace = true }
 dashmap = { workspace = true }
 futures = { workspace = true }
@@ -44,3 +42,7 @@ vhost-user-backend = { workspace = true }
 virtiofsd = { workspace = true }
 vm-memory = { workspace = true }
 zerocopy = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+deser-json = { workspace = true }
+tangram_util = { workspace = true }

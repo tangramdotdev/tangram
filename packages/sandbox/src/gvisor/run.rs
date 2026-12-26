@@ -75,7 +75,7 @@ pub fn run(command_arg: &crate::run::Command, arg: &Arg, prepared: &Prepared) ->
 	}
 	std::fs::create_dir(&bundle)
 		.map_err(|error| tg::error!(!error, "failed to create the gvisor bundle"))?;
-	let spec = spec(command_arg, arg, prepared)?;
+	let spec = deser::adapters::As::<_, deser_serde::Serde>::new(spec(command_arg, arg, prepared)?);
 	crate::run::write_config(&bundle.join("config.json"), &spec)?;
 	let state = bundle.join("state");
 

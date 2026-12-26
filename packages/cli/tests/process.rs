@@ -170,7 +170,7 @@ async fn finished_parent_child() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(deser_value::value!({
 		"authentication": {
-			"root": { "token": root_token },
+			"root": { "token": root_token.clone() },
 			"users": { "providers": { "insecure": true } },
 		},
 		"sync": { "service": { "request_ack_timeout": 1, "retry": { "max_retries": 3 } } },
@@ -244,7 +244,7 @@ async fn shortcut_start_requires_parent_creator() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(deser_value::value!({
 		"authentication": {
-			"root": { "token": root_token },
+			"root": { "token": root_token.clone() },
 			"users": { "providers": { "insecure": true } },
 		},
 	}));
