@@ -654,6 +654,61 @@ impl Component {
 		Ok(Some(output.data))
 	}
 
+	/// Wait for the index to have a process that a read of the index did not find, if the process's holder answers for it, and return whether to read the index again. Verify the caller's permission first, so that the wait does not reveal that the process exists.
+	pub(crate) async fn wait_for_new_process(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+	) -> tg::Result<bool> {
+		// Verify the permission.
+		let verification = self
+			.authorize_process_get(session, id, false, true)
+			.boxed()
+			.await?;
+		if !verification.permissions.contains(NODE) {
+			return Ok(false);
+		}
+
+		// Wait for a server to accept the start of a process that this server's runner holds, after which its record is enqueued, unless its control connection fails or the runner abandons its boot.
+		let location = tg::Location::Local(tg::location::Local::default()).into();
+		let started =
+			Self::try_get_process_runner_inner(session, id, Some(&location)).and_then(|runner| {
+				let process = runner.processes.get(id)?;
+				Some(process.started.clone())
+			});
+		if let Some(mut started) = started {
+			tangram_server_core::checkpoint!(session.server, "process.start.wait", process = %id)
+				.await;
+			if started.wait_for(|started| *started).await.is_err() {
+				return Ok(false);
+			}
+			session.wait_for_index_writes().await?;
+			return Ok(true);
+		}
+
+		// Ask the process's holder, whose reply shows that the process exists and that its record is enqueued.
+		let mut wakeups = self
+			.create_process_status_wakeup_stream(session, id, None, None)
+			.await?;
+		let deadline = session.server.control_read_deadline();
+		let request_id = tangram_server_core::control::id();
+		let arg = Self::get_process_holder_arg(session, deadline, request_id, true, &mut wakeups);
+		let output = self
+			.request_process_holder(session, id, arg, |_| false)
+			.boxed()
+			.await?
+			.ok_or_else(|| tg::error!("the process status wakeup stream ended"))?;
+		if output.indexed.is_some_and(|(_, data)| data.is_some()) {
+			return Ok(true);
+		}
+		if !matches!(output.reply, Some(Ok(_))) {
+			return Ok(false);
+		}
+		session.wait_for_index_writes().await?;
+
+		Ok(true)
+	}
+
 	pub(crate) async fn get_process_from_index(
 		&self,
 		session: &Session,

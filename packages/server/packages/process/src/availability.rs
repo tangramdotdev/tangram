@@ -5,7 +5,7 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::{Session, location::await_local_future_over_regions_remotes_futures},
+	tangram_server_core::{Session, location::await_first_found_of_local_regions_remotes_futures},
 };
 
 impl Component {
@@ -75,7 +75,7 @@ impl Component {
 					)
 				})
 		};
-		let availability = await_local_future_over_regions_remotes_futures(
+		let availability = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
@@ -93,13 +93,21 @@ impl Component {
 		node: Option<tg::process::storage::Set>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Availability>> {
-		let storage = match node {
+		let mut storage = match node {
 			Some(node) => Some(node),
 			None => {
 				self.try_get_process_storage_local(&session.server, id)
 					.await?
 			},
 		};
+
+		// Read the index again once it has a new process.
+		if storage.is_none() && exhaustive && self.wait_for_new_process(session, id).await? {
+			storage = self
+				.try_get_process_storage_local(&session.server, id)
+				.await?;
+		}
+
 		let Some(storage) = storage else {
 			return Ok(None);
 		};

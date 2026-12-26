@@ -4,6 +4,7 @@ use {
 };
 
 impl Component {
+	/// Get the storage of a process that the index has, rather than one that only a child link names.
 	pub(crate) async fn try_get_process_storage_local(
 		&self,
 		server: &Server,
@@ -13,6 +14,7 @@ impl Component {
 			.index
 			.try_get_process(id)
 			.await?
-			.map(|process| process.storage))
+			.map(|process| process.storage)
+			.filter(|storage| storage.contains(tg::process::storage::Set::NODE)))
 	}
 }

@@ -574,6 +574,7 @@ impl Component {
 		let capacity = session.server.config.process.local_control_channel_capacity;
 		let (local_control_sender, control_receiver) =
 			tangram_server_process_core::control::local::Local::new(capacity);
+		let (started_sender, started) = tokio::sync::watch::channel(false);
 		let entry = tangram_server_process_core::State {
 			changed: tokio::sync::watch::channel(()).0,
 			children,
@@ -589,6 +590,7 @@ impl Component {
 			),
 			parent: parent.clone(),
 			process: None,
+			started,
 			stopper: process_stopper.clone(),
 		};
 		tangram_server_core::checkpoint!(session.server, "runner.process.state.insert", process = %id).await;
@@ -1106,6 +1108,7 @@ impl Component {
 					match result {
 						Ok(header) => {
 							inner_token_sender.send_replace(header.token);
+							started_sender.send_replace(true);
 							tangram_server_core::checkpoint!(server, "runner.process.control.start.succeeded", process = %process).await;
 						},
 						Err(error) => {
@@ -1124,7 +1127,9 @@ impl Component {
 				.and_then(|(_, requests)| {
 					requests_sender
 						.send(requests)
-						.map_err(|_| tg::error!("the process control stream was dropped"))
+						.map_err(|_| tg::error!("the process control stream was dropped"))?;
+					started_sender.send_replace(true);
+					Ok(())
 				})
 		};
 		if let Err(error) = connect {
