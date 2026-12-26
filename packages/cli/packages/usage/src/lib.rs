@@ -34,7 +34,7 @@ tangram_cli_core::fields!(
 	sandbox_storage_consumption,
 	sandbox_storage_reservation,
 	start;
-	aliases: &[("start", "/period/start"), ("end", "/period/end")]
+	aliases: &[("start", &["period", "start"]), ("end", &["period", "end"])]
 );
 
 #[derive(Clone, Debug, Default, usage::Args)]

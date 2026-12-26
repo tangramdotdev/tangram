@@ -263,6 +263,7 @@ deser-json = "0.10.2"
 deser-serde = "0.10.2"
 deser-toml = "0.10.2"
 deser-urlencoded = "0.10.2"
+deser-value = "0.10.2"
 deser-yaml = "0.10.2"
 env_logger = "0.11"
 fastcdc = { version = "5", features = ["tokio"] }

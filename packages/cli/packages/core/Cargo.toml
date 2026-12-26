@@ -28,6 +28,7 @@ deser = { workspace = true }
 deser-json = { workspace = true }
 deser-serde = { workspace = true }
 deser-toml = { workspace = true }
+deser-value = { workspace = true }
 deser-yaml = { workspace = true }
 anstream = { workspace = true }
 usage-rs = { workspace = true }
@@ -41,13 +42,12 @@ opentelemetry = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-indexmap = { workspace = true, features = ["serde"] }
+indexmap = { workspace = true }
 jiff = { workspace = true }
 libc = { workspace = true }
 miette = { workspace = true }
 num = { workspace = true }
 owo-colors = { workspace = true }
-serde_json = { workspace = true }
 syntect = { workspace = true }
 tangram_billing_stripe = { workspace = true }
 tangram_client = { workspace = true }
@@ -68,3 +68,6 @@ webbrowser = { workspace = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 waitpid-any = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

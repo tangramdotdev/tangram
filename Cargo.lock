@@ -2220,6 +2220,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "deser-value"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8dce5a64c8cb0da3fcc7881bf0e0ef6b41d77c7f2d1588f6d31248716e41ef99"
+dependencies = [
+ "deser-core",
+ "indexmap",
+]
+
+[[package]]
 name = "deser-yaml"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9388,6 +9398,7 @@ dependencies = [
  "deser-json",
  "deser-serde",
  "deser-toml",
+ "deser-value",
  "deser-yaml",
  "futures",
  "humantime",
