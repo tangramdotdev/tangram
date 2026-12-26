@@ -5,7 +5,7 @@ use {
 	std::ops::ControlFlow,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false, is_true, return_true},
+	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
 
 #[cfg(test)]
@@ -54,17 +54,17 @@ pub struct Config {
 	tangram_serialize::Serialize,
 )]
 pub struct Arg {
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_default)]
 	#[tangram_serialize(id = 0, default, skip_serializing_if = "is_default")]
 	pub ancestors: tg::node::AncestorsPull,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 1, default, skip_serializing_if = "is_false")]
 	pub eager: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 2, default, skip_serializing_if = "is_false")]
 	pub force: bool,
@@ -75,7 +75,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 3, default, skip_serializing_if = "Vec::is_empty")]
 	pub get: Vec<Root<tg::node::Arg<tg::Selector<tg::Id>>>>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 4, default, skip_serializing_if = "is_false")]
 	pub group_children: bool,
@@ -84,7 +84,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 5, default, skip_serializing_if = "Option::is_none")]
 	pub location: Option<tg::location::Arg>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 6, default, skip_serializing_if = "is_false")]
 	pub metadata: bool,
@@ -92,7 +92,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 15)]
 	pub nonce: tg::Nonce,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 7, default, skip_serializing_if = "is_false")]
 	pub organization_children: bool,
@@ -102,7 +102,7 @@ pub struct Arg {
 	#[tangram_serialize(id = 18, default, skip_serializing_if = "Option::is_none")]
 	pub peer: Option<tg::Location>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 20, default, skip_serializing_if = "is_false")]
 	pub public: bool,
@@ -123,17 +123,17 @@ pub struct Arg {
 	#[tangram_serialize(id = 21, default, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<tg::runner::Id>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 14, default, skip_serializing_if = "is_false")]
 	pub sandbox_processes: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 16, default, skip_serializing_if = "is_false")]
 	pub tag_targets: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	#[tangram_serialize(id = 17, default, skip_serializing_if = "is_false")]
 	pub user_children: bool,

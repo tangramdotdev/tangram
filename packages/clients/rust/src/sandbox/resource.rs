@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	deser::adapters::{As, FromInto, PickFirst, TryFromInto},
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 // Try the bounds first so that invalid fields are reported by name.

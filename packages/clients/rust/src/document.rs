@@ -2,7 +2,7 @@ use {
 	crate::prelude::*,
 	std::collections::BTreeMap,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]

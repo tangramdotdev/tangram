@@ -35,16 +35,16 @@ struct Entry {
 	#[deser(skip_serializing_if = Option::is_none)]
 	available: Option<bool>,
 
-	#[deser(skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	command: bool,
 
-	#[deser(skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	error: bool,
 
-	#[deser(skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	log: bool,
 
-	#[deser(skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(skip_serializing_if = tangram_util::deser::is_false)]
 	output: bool,
 
 	scope: &'static str,

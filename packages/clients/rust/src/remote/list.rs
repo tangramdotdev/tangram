@@ -2,6 +2,7 @@ use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
+	tangram_util::deser::ValueOrString,
 };
 
 pub type Item = tg::remote::Data;
@@ -11,7 +12,7 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cursor: Option<String>,
 
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub limit: Option<u64>,
 

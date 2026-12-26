@@ -3,12 +3,12 @@ use {
 	futures::Stream,
 	std::pin::pin,
 	tangram_futures::stream::TryExt as _,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{ValueOrString, is_default, is_false},
 };
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub cached: bool,
 

@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 mod command;
@@ -114,6 +114,8 @@ pub struct Data {
 #[derive(
 	Clone,
 	Debug,
+	Eq,
+	PartialEq,
 	deser::Deserialize,
 	deser::Serialize,
 	tangram_serialize::Deserialize,

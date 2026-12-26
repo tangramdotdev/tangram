@@ -1,3 +1,8 @@
+use deser::adapters::{DisplayFromStr, PickFirst, Same};
+
+/// Accept the native value or its string representation and serialize the native value.
+pub type ValueOrString = PickFirst<(Same, DisplayFromStr)>;
+
 #[must_use]
 pub fn return_false() -> bool {
 	false

@@ -749,8 +749,7 @@ where
 			})?;
 		}
 		if let Some(kind) = object.kind {
-			let kind = tangram_util::json::to_value(&kind).unwrap();
-			self.map_entry("kind", |s| s.string(kind.as_str().unwrap()))?;
+			self.map_entry("kind", |s| s.string(&kind.to_string()))?;
 		}
 		if let Some(location) = &object.location {
 			self.map_entry("location", |s| s.error_location(location))?;

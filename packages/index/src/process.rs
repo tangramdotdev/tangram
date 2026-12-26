@@ -2,7 +2,7 @@ use {
 	futures::FutureExt as _,
 	std::time::Duration,
 	tangram_client::prelude::*,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 pub use tg::process::storage;

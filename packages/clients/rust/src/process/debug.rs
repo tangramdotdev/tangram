@@ -1,4 +1,4 @@
-use tangram_util::serde::is_default;
+use tangram_util::deser::is_default;
 
 #[derive(
 	Clone,

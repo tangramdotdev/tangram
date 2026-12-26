@@ -21,8 +21,8 @@ pub struct Arg {
 	#[tangram_serialize(id = 1)]
 	pub objects: Vec<Object>,
 
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[tangram_serialize(default, id = 2, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub public: bool,
 }
 

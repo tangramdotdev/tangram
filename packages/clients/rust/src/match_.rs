@@ -2,7 +2,7 @@ use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::{is_default, is_false, is_true, return_true},
+	tangram_util::deser::{ValueOrString, is_default, is_false, is_true, return_true},
 };
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
@@ -17,7 +17,7 @@ pub struct Arg {
 	pub groups: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	pub limit: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]

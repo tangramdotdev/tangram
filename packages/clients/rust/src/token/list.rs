@@ -1,6 +1,7 @@
 use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
+	tangram_util::deser::ValueOrString,
 };
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -8,7 +9,7 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cursor: Option<String>,
 
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub limit: Option<u64>,
 

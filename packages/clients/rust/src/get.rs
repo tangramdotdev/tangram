@@ -4,16 +4,16 @@ use {
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub availability: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 

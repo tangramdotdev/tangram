@@ -271,11 +271,11 @@ pub struct DestroyClientRequestArg {
 	pub processes: Vec<tg::process::Id>,
 
 	/// The number of the end among the runner's writes of the boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 2,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }
@@ -290,8 +290,8 @@ pub struct DestroyClientRequestArg {
 )]
 pub struct DestroyServerRequestArg {
 	/// Whether the runner abandons the boot, because the index records that it ended, so that the runner writes nothing more for it.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
+	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub abandon: bool,
 
 	#[tangram_serialize(id = 0)]
@@ -398,8 +398,8 @@ pub struct SpawnProcessServerRequestArg {
 	pub process: tg::runner::control::Process,
 
 	/// Whether the spawn made the process public, which the runner carries to the process's home in the start of a process whose ID it derives.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
+	#[tangram_serialize(default, id = 1, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub public: bool,
 }
 
@@ -460,11 +460,11 @@ pub struct StopClientRequestArg {
 	pub processes: Vec<tg::process::Id>,
 
 	/// The number of the end among the runner's writes of the boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 2,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }
@@ -480,8 +480,8 @@ pub struct StopClientRequestArg {
 )]
 pub struct StopServerRequestArg {
 	/// Whether the runner abandons the boot, because the index records that it ended, so that the runner writes nothing more for it.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
-	#[tangram_serialize(default, id = 0, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
+	#[tangram_serialize(default, id = 0, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub abandon: bool,
 }
 
@@ -525,11 +525,11 @@ pub struct Arg {
 	pub allocation: Option<tg::runner::Capacity>,
 
 	/// The boot of the sandbox that opens the connection.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 8,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub boot: u64,
 
@@ -567,11 +567,11 @@ pub struct Arg {
 	pub runner: Option<tg::runner::Id>,
 
 	/// The number of the runner's write of the connection among its writes of the boot, which follows the writes of the boot's scheduler.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 9,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }

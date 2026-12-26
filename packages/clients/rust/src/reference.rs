@@ -1,4 +1,9 @@
-use {crate::prelude::*, std::path::PathBuf, tangram_uri::Uri, tangram_util::serde::is_false};
+use {
+	crate::prelude::*,
+	std::path::PathBuf,
+	tangram_uri::Uri,
+	tangram_util::deser::{ValueOrString, is_false},
+};
 
 #[derive(
 	Clone,
@@ -61,7 +66,7 @@ pub struct Options {
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub ancestors: Vec<tg::Id>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub follow: bool,
 

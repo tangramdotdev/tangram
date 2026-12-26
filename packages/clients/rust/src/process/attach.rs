@@ -4,7 +4,7 @@ use {
 	std::ops::ControlFlow,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::is_false,
+	tangram_util::deser::is_false,
 };
 
 mod connection;

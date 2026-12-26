@@ -2,7 +2,7 @@ use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _, future},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]

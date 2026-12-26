@@ -11,7 +11,7 @@ pub struct Arg {
 
 	pub pattern: tg::specifier::Pattern,
 
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
 	pub recursive: bool,
 }
 

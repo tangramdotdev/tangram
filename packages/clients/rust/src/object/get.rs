@@ -3,7 +3,7 @@ use {
 	bytes::{Buf as _, Bytes},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
 #[cfg(test)]
@@ -15,14 +15,14 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub ancestors: Vec<tg::Id>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub availability: bool,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub location: Option<tg::location::Arg>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub metadata: bool,
 }

@@ -4,7 +4,9 @@ use {
 	std::{path::PathBuf, pin::pin},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_default, is_false, is_true, return_false, return_true},
+	tangram_util::deser::{
+		ValueOrString, is_default, is_false, is_true, return_false, return_true,
+	},
 };
 
 #[cfg(test)]
@@ -23,54 +25,54 @@ pub struct Arg {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, deser::Deserialize, deser::Serialize)]
 pub struct Options {
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub checkout_pointers: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub destructive: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub deterministic: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub ignore: bool,
 
 	#[deser(default = default_lock(), skip_serializing_if = is_default_lock)]
 	pub lock: Option<Lock>,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub locked: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub public: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default, skip_serializing_if = is_false)]
 	pub root: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub solve: bool,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub source_dependencies: bool,
 
 	#[deser(alias = "tag_ttl", default, skip_serializing_if = is_default)]
 	pub tag_time_to_live: tg::remote::cache::TimeToLive,
 
-	#[deser(as = deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>)]
+	#[deser(as = ValueOrString)]
 	#[deser(default = return_false(), skip_serializing_if = is_false)]
 	pub unsolved_dependencies: bool,
 
 	/// Whether to watch the source, defaulting to true for non-destructive checkins.
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub watch: Option<bool>,
 }

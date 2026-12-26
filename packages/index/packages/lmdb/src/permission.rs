@@ -51,7 +51,7 @@ pub(crate) struct PermissionValue {
 	tangram_serialize::Serialize,
 )]
 pub(crate) struct PermissionSources {
-	#[tangram_serialize(default, id = 0, skip_serializing_if = "tangram_util::serde::is_false")]
+	#[tangram_serialize(default, id = 0, skip_serializing_if = "tangram_util::deser::is_false")]
 	pub grant: bool,
 
 	#[tangram_serialize(

@@ -8,7 +8,7 @@ use {
 	},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.runner-control";
@@ -443,11 +443,11 @@ pub struct OfferBootServerRequestArg {
 	pub arg: tg::sandbox::create::Arg,
 
 	/// The boot to start, which is zero when the request creates the sandbox.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 9,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub boot: u64,
 
@@ -484,11 +484,11 @@ pub struct OfferBootServerRequestArg {
 	pub sandbox: tg::sandbox::Id,
 
 	/// The number of the runner's first write of the boot, which follows the scheduler's writes of the boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		id = 11,
 		default,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 
@@ -800,11 +800,11 @@ pub struct FinishProcessesClientRequestArg {
 	pub sandbox: tg::sandbox::Id,
 
 	/// The number of the finishes among the runner's writes of the boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 4,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }
@@ -851,11 +851,11 @@ pub struct BootEndedClientRequestArg {
 	pub proof: Option<tg::sandbox::id::Proof>,
 
 	/// Whether the runner recorded the end at the sandbox's home through the boot's control stream, in which case the server does not record it again.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 8,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub recorded: bool,
 
@@ -863,11 +863,11 @@ pub struct BootEndedClientRequestArg {
 	pub sandbox: tg::sandbox::Id,
 
 	/// The number of the end among the runner's writes of the boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 6,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }

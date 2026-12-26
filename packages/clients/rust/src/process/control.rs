@@ -4,7 +4,7 @@ use {
 	std::{collections::BTreeMap, ops::ControlFlow, time::Duration},
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 pub type ClientResponse = tg::control::Response<ClientResponseOutput, tg::control::Retry>;
@@ -210,11 +210,11 @@ pub struct FinishClientRequestArg {
 	pub data: tg::process::Data,
 
 	/// The number of the finish among the runner's writes of the process's boot.
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_default)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_default)]
 	#[tangram_serialize(
 		default,
 		id = 1,
-		skip_serializing_if = "tangram_util::serde::is_default"
+		skip_serializing_if = "tangram_util::deser::is_default"
 	)]
 	pub sequence: u64,
 }

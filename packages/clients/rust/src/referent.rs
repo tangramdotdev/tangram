@@ -2,7 +2,7 @@ use {
 	crate::prelude::*,
 	std::path::{Path, PathBuf},
 	tangram_uri::Uri,
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 #[derive(

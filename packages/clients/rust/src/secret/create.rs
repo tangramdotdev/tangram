@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::is_default,
+	tangram_util::deser::is_default,
 };
 
 #[derive(Clone, derive_more::Debug, deser::Deserialize, deser::Serialize)]

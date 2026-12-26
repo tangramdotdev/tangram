@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	tangram_util::serde::{is_default, is_false},
+	tangram_util::deser::{is_default, is_false},
 };
 
 #[derive(

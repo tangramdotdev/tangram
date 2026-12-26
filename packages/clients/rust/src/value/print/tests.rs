@@ -46,6 +46,7 @@ fn expanded_objects_round_trip() {
 		"tg.template()".to_owned(),
 		r#"tg.file({"executable":true})"#.to_owned(),
 		r#"tg.error("oops")"#.to_owned(),
+		r#"tg.error({"kind":"unauthorized","message":"denied"})"#.to_owned(),
 		r#"tg.blob(tg.bytes("/w=="))"#.to_owned(),
 		r#"tg.blob({"children":[{"length":1,"blob":tg.blob("a")},{"length":1,"blob":tg.blob("b")}]})"#.to_owned(),
 		r#"tg.directory({"children":[{"directory":tg.directory({"a":"x"}),"count":1,"last":"a"}]})"#.to_owned(),

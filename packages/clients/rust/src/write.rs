@@ -2,6 +2,7 @@ use {
 	crate::prelude::*,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
 	tangram_uri::Uri,
+	tangram_util::deser::ValueOrString,
 	tokio::io::AsyncRead,
 };
 
@@ -10,7 +11,7 @@ mod tests;
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub checkout_pointers: Option<bool>,
 }

@@ -12,7 +12,7 @@ use {
 		path::PathBuf,
 	},
 	tangram_uri::Uri,
-	tangram_util::serde::is_false,
+	tangram_util::deser::{ValueOrString, is_false},
 };
 
 #[cfg(test)]
@@ -158,7 +158,7 @@ pub enum Directory {
 )]
 #[deser(deny_unknown_fields)]
 pub struct DirectoryLeaf {
-	#[deser(as = BTreeMap<_, deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = BTreeMap<_, ValueOrString>)]
 	#[tangram_serialize(id = 0)]
 	pub entries: BTreeMap<String, tg::graph::data::Edge<tg::artifact::Id>>,
 }
@@ -241,7 +241,7 @@ pub struct File {
 )]
 #[deser(deny_unknown_fields)]
 pub struct Symlink {
-	#[deser(as = Option<deser::adapters::PickFirst<(_, deser::adapters::DisplayFromStr)>>)]
+	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Option::is_none")]
 	pub artifact: Option<tg::graph::data::Edge<tg::artifact::Id>>,

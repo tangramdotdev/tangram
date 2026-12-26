@@ -1,4 +1,4 @@
-use {crate::prelude::*, tangram_util::serde::is_default};
+use {crate::prelude::*, tangram_util::deser::is_default};
 
 #[derive(
 	Clone,

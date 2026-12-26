@@ -16,7 +16,7 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub metadata: Option<tg::object::Metadata>,
 
-	#[deser(default, skip_serializing_if = tangram_util::serde::is_false)]
+	#[deser(default, skip_serializing_if = tangram_util::deser::is_false)]
 	pub public: bool,
 }
 

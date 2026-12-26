@@ -51,12 +51,14 @@ pub enum Code {
 	Debug,
 	Eq,
 	PartialEq,
+	derive_more::Display,
 	deser::Deserialize,
 	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
 #[deser(rename_all = "snake_case")]
+#[display(rename_all = "snake_case")]
 pub enum Kind {
 	#[tangram_serialize(id = 0)]
 	Argument,

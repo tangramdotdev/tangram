@@ -4,7 +4,7 @@ use {
 	std::path::PathBuf,
 	tangram_futures::stream::TryExt as _,
 	tangram_http::{request::builder::Ext as _, response::Ext as _},
-	tangram_util::serde::{is_false, is_true, return_true},
+	tangram_util::deser::{is_false, is_true, return_true},
 };
 
 pub use crate::checkin::Lock;
