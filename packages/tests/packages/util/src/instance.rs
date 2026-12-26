@@ -32,16 +32,17 @@ pub struct Arg {
 }
 
 /// An instance's description, which the integration tests hold as a record.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Data {
 	pub cloud: Option<Cloud>,
+	#[deser(as = deser_serde::Serde)]
 	pub config: serde_json::Value,
 	pub directory: Option<PathBuf>,
 	pub regions: BTreeMap<String, String>,
 }
 
 /// The database pool instances of a cloud instance.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 pub struct Cloud {
 	pub id: String,
 	pub storages: BTreeMap<String, String>,

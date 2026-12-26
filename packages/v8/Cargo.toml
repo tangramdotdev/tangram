@@ -18,12 +18,10 @@ test = false
 workspace = true
 
 [dependencies]
-deser-json = { workspace = true }
 tangram_util = { workspace = true }
 deser = { workspace = true }
 bytes = { workspace = true }
 derive_more = { workspace = true }
 num = { workspace = true }
-serde = { workspace = true }
 tangram_client = { workspace = true }
 v8 = { workspace = true }

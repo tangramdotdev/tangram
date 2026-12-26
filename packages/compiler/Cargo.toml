@@ -84,7 +84,7 @@ ruff_python_parser = { workspace = true, optional = true }
 salsa = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_repr = { workspace = true }
+derive_more = { workspace = true }
 tangram_client = { workspace = true }
 tangram_futures = { workspace = true }
 tangram_util = { workspace = true }

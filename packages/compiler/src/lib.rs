@@ -300,7 +300,7 @@ impl Compiler {
 		// Create a task to send outgoing messages.
 		let outgoing_message_task = tokio::spawn(async move {
 			while let Some(outgoing_message) = outgoing_message_receiver.recv().await {
-				let body = serde_json::to_string(&outgoing_message)
+				let body = deser_json::to_string(&outgoing_message)
 					.map_err(|error| tg::error!(!error, "failed to serialize the message"))?;
 				let head = format!("Content-Length: {}\r\n\r\n", body.len());
 				output
@@ -425,7 +425,7 @@ impl Compiler {
 			.read_exact(&mut message)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read the message"))?;
-		let message = serde_json::from_slice(&message)
+		let message = deser_json::from_slice(&message)
 			.map_err(|error| tg::error!(!error, "failed to deserialize the message"))?;
 
 		Ok(message)

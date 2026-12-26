@@ -49,7 +49,6 @@ enum Network {
 	Pasta,
 	Veth {
 		addr: std::net::Ipv4Addr,
-		#[deser(as = deser::adapters::DisplayFromStr)]
 		firewall: crate::network::Firewall,
 		ports: bool,
 	},

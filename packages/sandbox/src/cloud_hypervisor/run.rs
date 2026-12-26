@@ -57,7 +57,6 @@ pub struct Arg {
 	pub cpu: Option<u64>,
 	pub dax: Option<u64>,
 	pub dns: Vec<Ipv4Addr>,
-	#[deser(as = deser::adapters::DisplayFromStr)]
 	pub firewall: crate::network::Firewall,
 	pub guest_ip: Option<Ipv4Addr>,
 	pub host_ip: Option<Ipv4Addr>,

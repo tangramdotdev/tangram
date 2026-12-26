@@ -76,11 +76,11 @@ where
 
 impl<T> DeserializeAs<T> for tangram_database::value::Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	fn deserialize_as(ty: &postgres::types::Type, raw: Option<&[u8]>) -> Result<T, Error> {
 		let s = String::from_sql_nullable(ty, raw).map_err(Error::other)?;
-		serde_json::from_str(&s).map_err(Error::other)
+		deser_json::from_str(&s).map_err(Error::other)
 	}
 }
 

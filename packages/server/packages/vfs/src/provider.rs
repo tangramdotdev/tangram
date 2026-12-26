@@ -86,7 +86,6 @@ struct DirectorySnapshot<A: Send + Sync = Arc<Authority>> {
 #[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct DirectorySnapshotEntry<A = Arc<Authority>> {
 	artifact: Option<ArtifactState<A>>,
-	#[deser(as = deser_serde::Serde)]
 	kind: vfs::EntryKind,
 	name: String,
 	named: Option<NamedNodeInfo>,
@@ -106,7 +105,6 @@ struct State<A = Arc<Authority>> {
 #[derive(Clone, deser::Deserialize, deser::Serialize)]
 struct Node<A = Arc<Authority>> {
 	artifact: Option<ArtifactState<A>>,
-	#[deser(as = Option<deser_serde::Serde>)]
 	attrs: Option<vfs::Attrs>,
 	children: BTreeMap<String, u64>,
 	dependencies: Vec<ArtifactState<A>>,

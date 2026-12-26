@@ -31,7 +31,6 @@ im = { workspace = true }
 libc = { workspace = true }
 num = { workspace = true }
 rustix = { workspace = true }
-serde = { workspace = true }
 tangram_either = { workspace = true }
 tangram_futures = { workspace = true }
 tokio = { workspace = true }

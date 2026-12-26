@@ -48,7 +48,7 @@ pub async fn command(subcommand: Subcommand) -> Result<ExitCode> {
 			instance,
 			region,
 		} => {
-			let instance = Instance::with_data(serde_json::from_str(&instance)?);
+			let instance = Instance::with_data(deser_json::from_str(&instance)?);
 			let mut config = instance.config(region.as_deref())?;
 			if let Some(server) = server {
 				config.merge(serde_json::from_str(&server)?);
@@ -80,7 +80,7 @@ pub async fn command(subcommand: Subcommand) -> Result<ExitCode> {
 			} else {
 				Instance::local(arg)?
 			};
-			println!("{}", serde_json::to_string(&instance.into_data())?);
+			println!("{}", deser_json::to_string(&instance.into_data())?);
 		},
 	}
 	Ok(ExitCode::SUCCESS)

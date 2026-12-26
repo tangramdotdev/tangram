@@ -5,18 +5,14 @@ const DEFAULT_CONNECTION_WINDOW_SIZE: u32 = 64 * 1024 * 1024;
 const DEFAULT_STREAM_WINDOW_SIZE: u32 = 1024 * 1024;
 
 /// HTTP/2 settings for a connection. The connection window is much larger than the stream window, so that a single stalled stream cannot consume the whole connection window.
-#[derive(
-	Clone, Copy, Debug, deser::Deserialize, deser::Serialize, serde::Deserialize, serde::Serialize,
-)]
+#[derive(Clone, Copy, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(default, deny_unknown_fields)]
-#[serde(default, deny_unknown_fields)]
 pub struct Config {
 	pub connection_window_size: u32,
 
 	pub max_concurrent_reset_streams: usize,
 
 	#[deser(skip_serializing_if = Option::is_none)]
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub max_concurrent_streams: Option<u32>,
 
 	pub stream_window_size: u32,

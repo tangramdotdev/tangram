@@ -53,3 +53,43 @@ fn null_in_array() {
 		assert_eq!(decoded, data);
 	});
 }
+
+#[test]
+fn nested_bytes_and_null() {
+	let runtime = qjs::Runtime::new().unwrap();
+	let context = qjs::Context::full(&runtime).unwrap();
+	context.with(|ctx| {
+  let data = std::collections::BTreeMap::from([("__proto__".to_owned(), vec![Some(bytes::Bytes::from_static(&[0, 255])), None])]);
+  let value = Deser(&data).serialize(&ctx).unwrap();
+  ctx.globals().set("data", value.clone()).unwrap();
+  assert!(ctx.eval::<bool,_>("Object.hasOwn(data, '__proto__') && data.__proto__[0] instanceof Uint8Array && data.__proto__[1] === null").unwrap());
+  let Deser(decoded) = Deser::<std::collections::BTreeMap<String, Vec<Option<bytes::Bytes>>>>::deserialize(&ctx,value).unwrap();
+  assert_eq!(decoded,data);
+ });
+}
+
+#[test]
+fn cyclic_object() {
+	let runtime = qjs::Runtime::new().unwrap();
+	let context = qjs::Context::full(&runtime).unwrap();
+	context.with(|ctx| {
+		let value = ctx
+			.eval::<qjs::Value, _>("const x = {}; x.x = x; x")
+			.unwrap();
+		assert!(Deser::<deser::de::Recording>::deserialize(&ctx, value).is_err());
+	});
+}
+
+#[test]
+fn numbers() {
+	let runtime = qjs::Runtime::new().unwrap();
+	let context = qjs::Context::full(&runtime).unwrap();
+	context.with(|ctx| {
+		let value = ctx.eval::<qjs::Value, _>("[4294967296, -0, 1.25]").unwrap();
+		let Deser((integer, zero, fraction)) =
+			Deser::<(u64, f64, f64)>::deserialize(&ctx, value).unwrap();
+		assert_eq!(integer, 1_u64 << 32);
+		assert_eq!(zero.to_bits(), (-0.0_f64).to_bits());
+		assert_eq!(fraction.to_bits(), 1.25_f64.to_bits());
+	});
+}

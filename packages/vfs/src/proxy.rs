@@ -10,7 +10,7 @@ pub async fn request(
 	mut stream: tokio::net::UnixStream,
 	requests: &[Request],
 ) -> Result<Vec<Result<Response>>> {
-	let bytes = serde_json::to_vec(requests)?;
+	let bytes = tangram_util::json::to_vec(&requests).map_err(std::io::Error::other)?;
 	let length = u32::try_from(bytes.len()).map_err(std::io::Error::other)?;
 	stream.write_u32(length).await?;
 	stream.write_all(&bytes).await?;
@@ -29,7 +29,7 @@ pub fn request_sync(
 	mut stream: std::os::unix::net::UnixStream,
 	requests: &[Request],
 ) -> Result<Vec<Result<Response>>> {
-	let bytes = serde_json::to_vec(requests)?;
+	let bytes = tangram_util::json::to_vec(&requests).map_err(std::io::Error::other)?;
 	let length = u32::try_from(bytes.len()).map_err(std::io::Error::other)?;
 	stream.write_all(&length.to_be_bytes())?;
 	stream.write_all(&bytes)?;
@@ -53,13 +53,13 @@ pub async fn serve(mut stream: tokio::net::UnixStream, provider: &impl Provider)
 	}
 	let mut bytes = vec![0; length];
 	stream.read_exact(&mut bytes).await?;
-	let requests = serde_json::from_slice(&bytes)?;
+	let requests = deser_json::from_slice(&bytes).map_err(std::io::Error::other)?;
 	let responses = provider.handle_batch(requests).await;
 	let responses = responses
 		.into_iter()
 		.map(|result| result.map_err(|error| error.raw_os_error().unwrap_or(libc::EIO)))
 		.collect::<Vec<_>>();
-	let bytes = serde_json::to_vec(&responses)?;
+	let bytes = tangram_util::json::to_vec(&responses).map_err(std::io::Error::other)?;
 	let length = u32::try_from(bytes.len()).map_err(std::io::Error::other)?;
 	stream.write_u32(length).await?;
 	stream.write_all(&bytes).await?;
@@ -68,11 +68,41 @@ pub async fn serve(mut stream: tokio::net::UnixStream, provider: &impl Provider)
 }
 
 fn decode(bytes: &[u8]) -> Result<Vec<Result<Response>>> {
-	let responses = serde_json::from_slice::<Vec<std::result::Result<Response, i32>>>(bytes)?;
+	let responses = deser_json::from_slice::<Vec<std::result::Result<Response, i32>>>(bytes)
+		.map_err(std::io::Error::other)?;
 	let responses = responses
 		.into_iter()
 		.map(|result| result.map_err(std::io::Error::from_raw_os_error))
 		.collect();
 
 	Ok(responses)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Response, decode};
+
+	#[test]
+	fn responses() {
+		let bytes = bytes::Bytes::from_static(&[0, 255]);
+		let responses = vec![
+			Ok(Response::Read {
+				bytes: bytes.clone(),
+			}),
+			Ok(Response::Unit),
+			Err(libc::ENOENT),
+		];
+		let encoded = tangram_util::json::to_vec(&responses).unwrap();
+		let decoded = decode(&encoded).unwrap();
+		let [
+			Ok(Response::Read { bytes: actual }),
+			Ok(Response::Unit),
+			Err(error),
+		] = decoded.as_slice()
+		else {
+			panic!("unexpected responses");
+		};
+		assert_eq!(actual, &bytes);
+		assert_eq!(error.raw_os_error(), Some(libc::ENOENT));
+	}
 }

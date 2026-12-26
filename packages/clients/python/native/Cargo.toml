@@ -21,9 +21,9 @@ workspace = true
 pyo3-build-config = { workspace = true }
 
 [dependencies]
+deser-yaml = { workspace = true }
+deser = { workspace = true }
 deser-json = { workspace = true }
 pyo3 = { workspace = true }
-serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 tangram_client = { workspace = true }
 tangram_util = { workspace = true }

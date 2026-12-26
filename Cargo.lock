@@ -8345,19 +8345,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_yaml"
-version = "0.9.34+deprecated"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
-]
-
-[[package]]
 name = "sfa"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9236,7 +9223,6 @@ dependencies = [
  "liblzma",
  "num",
  "reqwest",
- "serde_json",
  "tangram_cli_builtin_config",
  "tangram_cli_builtin_javascript",
  "tangram_cli_builtin_python",
@@ -9266,7 +9252,6 @@ dependencies = [
  "deno_core_icudata",
  "derive_more",
  "futures",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_process",
  "tangram_client",
@@ -9281,7 +9266,6 @@ dependencies = [
 name = "tangram_cli_builtin_python"
 version = "0.0.0"
 dependencies = [
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_python",
@@ -9643,7 +9627,6 @@ name = "tangram_cli_object"
 version = "0.0.0"
 dependencies = [
  "bytes",
- "serde_json",
  "tangram_cli_core",
  "tangram_cli_reference",
  "tangram_client",
@@ -9992,7 +9975,6 @@ dependencies = [
  "num",
  "ratatui",
  "regex",
- "serde_json",
  "tangram_cli_core",
  "tangram_client",
  "tangram_futures",
@@ -10120,6 +10102,7 @@ version = "0.0.0"
 dependencies = [
  "dashmap",
  "data-encoding",
+ "derive_more",
  "deser",
  "deser-json",
  "deser-serde",
@@ -10144,7 +10127,6 @@ dependencies = [
  "salsa",
  "serde",
  "serde_json",
- "serde_repr",
  "tangram_client",
  "tangram_futures",
  "tangram_python_build",
@@ -10178,12 +10160,12 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "futures",
  "indexmap",
  "itertools 0.16.0",
  "num",
- "serde",
- "serde_json",
  "tangram_database_macro",
  "tangram_either",
  "tangram_futures",
@@ -10205,14 +10187,14 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "indexmap",
  "postgres-protocol",
  "rustls",
  "rustls-platform-verifier",
- "serde",
- "serde_json",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10230,14 +10212,14 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "indexmap",
  "itertools 0.16.0",
  "num",
  "rusqlite",
- "serde",
- "serde_json",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10251,11 +10233,11 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "derive_more",
+ "deser",
+ "deser-json",
  "fnv",
  "futures",
  "indexmap",
- "serde",
- "serde_json",
  "tangram_database",
  "tangram_database_macro",
  "tangram_futures",
@@ -10297,6 +10279,7 @@ dependencies = [
  "derive_more",
  "deser",
  "deser-json",
+ "deser-serde",
  "deser-urlencoded",
  "flate2",
  "futures",
@@ -10309,7 +10292,6 @@ dependencies = [
  "num",
  "opentelemetry",
  "pin-project",
- "serde",
  "serde_json",
  "tangram_futures",
  "tangram_serialize",
@@ -10413,6 +10395,10 @@ dependencies = [
  "data-encoding",
  "data-encoding-macro",
  "deser",
+ "deser-json",
+ "deser-serde",
+ "deser-toml",
+ "deser-yaml",
  "fnv",
  "futures",
  "http",
@@ -10430,7 +10416,6 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
- "serde_yaml",
  "sourcemap",
  "tangram_client",
  "tangram_compiler",
@@ -10442,7 +10427,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-stream",
- "toml",
  "uuid",
  "v8",
  "xattr",
@@ -10537,11 +10521,11 @@ dependencies = [
 name = "tangram_python_native"
 version = "0.0.0"
 dependencies = [
+ "deser",
  "deser-json",
+ "deser-yaml",
  "pyo3",
  "pyo3-build-config",
- "serde_json",
- "serde_yaml",
  "tangram_client",
  "tangram_util",
 ]
@@ -10552,10 +10536,8 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "deser",
- "deser-json",
  "num",
  "rquickjs",
- "serde",
  "tangram_client",
  "tangram_util",
 ]
@@ -10608,10 +10590,10 @@ name = "tangram_sandbox_network"
 version = "0.0.0"
 dependencies = [
  "derive_more",
+ "deser",
  "libc",
  "neli",
  "rand 0.10.5",
- "serde",
  "tangram_client",
  "tokio",
  "tracing",
@@ -10893,7 +10875,6 @@ dependencies = [
  "libc",
  "mime",
  "num",
- "serde_json",
  "tangram_client",
  "tangram_database",
  "tangram_futures",
@@ -11975,14 +11956,11 @@ dependencies = [
  "dashmap",
  "deser",
  "deser-json",
- "deser-serde",
  "fnv",
  "futures",
  "heed",
  "libc",
  "num",
- "serde",
- "serde_json",
  "tangram_cache",
  "tangram_client",
  "tangram_futures",
@@ -12065,9 +12043,10 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "crossterm",
+ "deser",
+ "deser-json",
  "libc",
  "regex",
- "serde",
  "serde_json",
  "tangram_tests_util",
  "tokio",
@@ -12088,11 +12067,11 @@ version = "0.0.0"
 dependencies = [
  "deser",
  "deser-json",
+ "deser-serde",
  "futures",
  "libc",
  "rand 0.10.5",
  "regex",
- "serde",
  "serde_json",
  "tangram_cli_core",
  "tangram_cli_server",
@@ -12133,7 +12112,6 @@ dependencies = [
  "libc",
  "num",
  "rustix 1.1.6",
- "serde",
  "serde_json",
  "tangram_either",
  "tangram_futures",
@@ -12151,9 +12129,7 @@ dependencies = [
  "bytes",
  "derive_more",
  "deser",
- "deser-json",
  "num",
- "serde",
  "tangram_client",
  "tangram_util",
  "v8",
@@ -12167,15 +12143,16 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "dashmap",
+ "deser",
+ "deser-json",
  "futures",
  "io-uring",
  "libc",
  "num",
  "rustix 1.1.6",
- "serde",
- "serde_json",
  "tangram_either",
  "tangram_futures",
+ "tangram_util",
  "tokio",
  "tokio-util",
  "tracing",
@@ -12196,7 +12173,6 @@ dependencies = [
  "heed",
  "libc",
  "num",
- "serde_json",
  "tangram_cache",
  "tangram_cache_lmdb",
  "tangram_cache_rocksdb",
@@ -14140,12 +14116,6 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
-
-[[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "unscanny"

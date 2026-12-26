@@ -51,12 +51,12 @@ where
 
 impl<T> DeserializeAs<T> for tangram_database::value::Json<T>
 where
-	T: serde::de::DeserializeOwned,
+	T: deser::de::DeserializeOwned,
 {
 	fn deserialize_as(value: turso::Value) -> Result<T, Error> {
 		let turso::Value::Text(json) = value else {
 			return Err(Error::other("expected text for json"));
 		};
-		serde_json::from_str(&json).map_err(Error::other)
+		deser_json::from_str(&json).map_err(Error::other)
 	}
 }

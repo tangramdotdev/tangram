@@ -1,10 +1,10 @@
-use {super::State, bytes::Bytes, std::rc::Rc, tangram_client::prelude::*, tangram_v8::Serde};
+use {super::State, bytes::Bytes, std::rc::Rc, tangram_client::prelude::*, tangram_v8::Deser};
 
 pub async fn connect(
 	state: Rc<State>,
-	args: (String, Serde<crate::http2::ConnectOptions>),
+	args: (String, Deser<crate::http2::ConnectOptions>),
 ) -> tg::Result<usize> {
-	let (authority, Serde(options)) = args;
+	let (authority, Deser(options)) = args;
 	state.http2.connect(authority, options).await
 }
 
@@ -30,24 +30,24 @@ pub async fn session_destroy(state: Rc<State>, args: (usize, Option<String>)) ->
 pub async fn session_read(
 	state: Rc<State>,
 	args: (usize,),
-) -> tg::Result<Option<Serde<crate::http2::SessionEvent>>> {
+) -> tg::Result<Option<Deser<crate::http2::SessionEvent>>> {
 	let (session,) = args;
 	state
 		.http2
 		.session_read(session)
 		.await
-		.map(|event| event.map(Serde))
+		.map(|event| event.map(Deser))
 }
 
 pub async fn session_request(
 	state: Rc<State>,
 	args: (
 		usize,
-		Serde<Vec<(String, String)>>,
-		Serde<crate::http2::RequestOptions>,
+		Deser<Vec<(String, String)>>,
+		Deser<crate::http2::RequestOptions>,
 	),
 ) -> tg::Result<usize> {
-	let (session, Serde(headers), Serde(options)) = args;
+	let (session, Deser(headers), Deser(options)) = args;
 	state.http2.session_request(session, headers, options).await
 }
 
@@ -64,13 +64,13 @@ pub async fn stream_end(state: Rc<State>, args: (usize, Option<Bytes>)) -> tg::R
 pub async fn stream_read(
 	state: Rc<State>,
 	args: (usize,),
-) -> tg::Result<Option<Serde<crate::http2::StreamEvent>>> {
+) -> tg::Result<Option<Deser<crate::http2::StreamEvent>>> {
 	let (stream,) = args;
 	state
 		.http2
 		.stream_read(stream)
 		.await
-		.map(|event| event.map(Serde))
+		.map(|event| event.map(Deser))
 }
 
 pub async fn stream_write(state: Rc<State>, args: (usize, Bytes)) -> tg::Result<()> {
