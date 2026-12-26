@@ -17,6 +17,21 @@ impl super::Cache {
 		}
 	}
 
+	/// Get the expiration of the record that each sync failed, or `None` if it has no record.
+	pub async fn get_failed_syncs_batch(
+		&self,
+		syncs: Vec<tg::sync::Key>,
+		now: i64,
+	) -> tg::Result<Vec<Option<i64>>> {
+		match self {
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(cache) => cache.get_failed_syncs_batch(syncs, now).await,
+			#[cfg(feature = "scylla")]
+			Self::Scylla(cache) => cache.get_failed_syncs_batch(syncs, now).await,
+			_ => Err(tg::error!("the cache does not support permissions")),
+		}
+	}
+
 	pub async fn write_permissions_batch(&self, entries: Vec<Write>, now: i64) -> tg::Result<()> {
 		match self {
 			#[cfg(feature = "lmdb")]
@@ -47,6 +62,7 @@ mod tests {
 		};
 		let cache = Cache::new_lmdb(temp.path(), &config)?;
 		check_permissions(&cache).await?;
+		check_failed_syncs(&cache).await?;
 		Ok(())
 	}
 
@@ -68,6 +84,30 @@ mod tests {
 		};
 		let cache = Cache::new_scylla(&config).await?;
 		check_permissions(&cache).await?;
+		check_failed_syncs(&cache).await?;
+		Ok(())
+	}
+
+	async fn check_failed_syncs(cache: &Cache) -> tg::Result<()> {
+		// Record that a sync failed, and keep a sync with the same nonce and another principal apart.
+		let failed = tg::sync::Key {
+			nonce: tg::Nonce::new(),
+			principal: tg::Principal::Root,
+		};
+		let other = tg::sync::Key {
+			nonce: failed.nonce,
+			principal: tg::Principal::Process(tg::process::Id::new()),
+		};
+		let write = Write::PutFailedSync(failed.clone(), 1000);
+		cache.write_permissions_batch(vec![write], 0).await?;
+		let syncs = vec![other, failed];
+		let output = cache.get_failed_syncs_batch(syncs.clone(), 999).await?;
+		assert_eq!(output, vec![None, Some(1000)]);
+
+		// The record expires.
+		let output = cache.get_failed_syncs_batch(syncs, 1000).await?;
+		assert_eq!(output, vec![None, None]);
+
 		Ok(())
 	}
 

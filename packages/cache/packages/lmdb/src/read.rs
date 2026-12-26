@@ -9,6 +9,7 @@ pub(crate) type Sender = tokio::sync::mpsc::Sender<(Request, ResponseSender)>;
 
 pub(crate) enum Request {
 	GetArchiveQueueItems(archive::queue::get::batch::Arg),
+	GetFailedSyncsBatch(Vec<tg::sync::Key>, i64),
 	GetIndexQueueItems(index::queue::get::batch::Arg),
 	GetLogCacheEntries(log::cache::get::Arg),
 	GetObjectCacheEntries(object::cache::get::Arg),
@@ -27,6 +28,7 @@ pub(crate) enum Request {
 pub(crate) enum Response {
 	GetLogCacheEntries(Vec<log::cache::Entry>),
 	GetArchiveQueueItems(Vec<archive::queue::Item>),
+	GetFailedSyncsBatch(Vec<Option<i64>>),
 	GetIndexQueueItems(Vec<index::queue::Item>),
 	GetObjectCacheEntries(Vec<object::cache::Entry>),
 	GetPermissionsBatch(Vec<Vec<permission::Entry>>),

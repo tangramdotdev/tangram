@@ -10,6 +10,7 @@ pub enum Key<'a> {
 		indexer: &'a tg::indexer::Id,
 		sequence: u64,
 	},
+	FailedSync(&'a [u8]),
 	Log(crate::log::Key<'a>),
 	LogCache(tangram_cache::log::cache::Entry),
 	Object(crate::object::Key<'a>),
@@ -21,6 +22,7 @@ pub enum Key<'a> {
 #[repr(u8)]
 pub enum Kind {
 	ArchiveQueue = 7,
+	FailedSync = 11,
 	IndexQueue = 8,
 	LogCache = 9,
 	LogEnd = 6,
@@ -111,6 +113,9 @@ impl fdbt::TuplePack for Key<'_> {
 				entry.cache.as_slice(),
 			)
 				.pack(writer, tuple_depth),
+			Self::FailedSync(key) => {
+				(Kind::FailedSync.to_i32().unwrap(), *key).pack(writer, tuple_depth)
+			},
 			Self::Permission(key) => {
 				(Kind::Permission.to_i32().unwrap(), *key).pack(writer, tuple_depth)
 			},

@@ -55,3 +55,9 @@ create table if not exists permissions (
 	expires_at bigint,
 	primary key ((principal), resource, entry_hash)
 );
+
+create table if not exists failed_syncs (
+	sync blob,
+	expires_at bigint,
+	primary key ((sync))
+);
