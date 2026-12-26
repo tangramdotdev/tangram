@@ -2395,7 +2395,8 @@ impl Component {
 			tracing::error!(error = %error.trace(), sandbox = %id, "the sandbox failed");
 			failure.get_or_insert(error);
 		}
-		if failure.is_some() {
+		if let Some(error) = &failure {
+			boot.fail(Self::sandbox_error_data(session, error));
 			teardown = Teardown::Destroy;
 		}
 
@@ -3153,7 +3154,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// Finish as failed with the error processes that the runner accepted and that cannot run, in a sandbox task, which the runner's drain waits for. Begin each process's finish at once, so that the end of the boot waits for it, and record each finish as answered once a server accepts or refuses it. Finish a process that this server spawned on this server, and report the processes that the sandbox's scheduler offered to the scheduler in one report.
+	/// Finish as failed with the error processes that the runner accepted and that cannot run, in a sandbox task, which the runner's drain waits for. If the boot's sandbox failed, then finish them with the sandbox's error instead. Begin each process's finish at once, so that the end of the boot waits for it, and record each finish as answered once a server accepts or refuses it. Finish a process that this server spawned on this server, and report the processes that the sandbox's scheduler offered to the scheduler in one report.
 	pub(crate) fn finish_accepted_processes(
 		&self,
 		session: &Session,
@@ -3161,6 +3162,7 @@ impl Component {
 		processes: Vec<tg::runner::control::Process>,
 		error: tg::Either<tg::error::Data, tg::error::Id>,
 	) {
+		let error = boot.failure().cloned().unwrap_or(error);
 		let (local, offered): (Vec<_>, Vec<_>) = processes
 			.into_iter()
 			.filter_map(|process| {

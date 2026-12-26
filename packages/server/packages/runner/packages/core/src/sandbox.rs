@@ -4,7 +4,7 @@ use {
 	indexmap::IndexMap,
 	std::{
 		collections::{BTreeMap, BTreeSet},
-		sync::Arc,
+		sync::{Arc, OnceLock},
 	},
 	tangram_client::prelude::*,
 };
@@ -104,6 +104,9 @@ pub struct Boot {
 
 	/// A change to the finishes of the boot's processes, which wakes the wait for every finish.
 	changed: tokio::sync::watch::Sender<()>,
+
+	/// The error with which the boot's sandbox failed, if it did.
+	failure: OnceLock<tg::Either<tg::error::Data, tg::error::Id>>,
 
 	/// The number of the runner's first write of the boot.
 	first: u64,
@@ -359,6 +362,7 @@ impl Boot {
 		Self {
 			abandoned: tokio::sync::watch::Sender::new(None),
 			changed: tokio::sync::watch::Sender::new(()),
+			failure: OnceLock::new(),
 			first: sequence,
 			inner: std::sync::Mutex::new(inner),
 			location,
@@ -367,6 +371,17 @@ impl Boot {
 			sandbox,
 			scheduled,
 		}
+	}
+
+	/// Record the error with which the boot's sandbox failed, before its processes are stopped, so that they finish with it.
+	pub fn fail(&self, error: tg::Either<tg::error::Data, tg::error::Id>) {
+		self.failure.set(error).ok();
+	}
+
+	/// Get the error with which the boot's sandbox failed, if it did.
+	#[must_use]
+	pub fn failure(&self) -> Option<&tg::Either<tg::error::Data, tg::error::Id>> {
+		self.failure.get()
 	}
 
 	/// Get the number of the boot's next write, or `None` once the runner abandoned the boot, after which the runner writes nothing more for it.
