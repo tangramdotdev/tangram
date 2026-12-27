@@ -754,6 +754,16 @@ fn prepare(arg: &mut Options, backend: &Backend, detachable: bool) -> tg::Result
 			Backend::CloudHypervisor(_) => None,
 		});
 
+	// Fork helpers in the init cgroup because even a reaped helper can briefly prevent its cgroup from enabling controllers.
+	let guest = if arg.cgroup_delegate {
+		let guest = crate::cgroup::Handle::current()?;
+		guest.create_init()?;
+		guest.enter_init()?;
+		Some(guest)
+	} else {
+		None
+	};
+
 	// Prepare the pinned mount sources before entering the sandbox namespaces.
 	let writable = arg
 		.mounts
@@ -769,6 +779,11 @@ fn prepare(arg: &mut Options, backend: &Backend, detachable: bool) -> tg::Result
 		.map(|fd| (fd, true));
 	let sources = crate::mount::prepare_sources(writable.chain(readonly), arg.mount_mapping)?;
 
+	// Return to the guest before changing credentials so it becomes the cgroup namespace root.
+	if let Some(guest) = &guest {
+		guest.move_self()?;
+	}
+
 	// Enter the user namespace.
 	let filesystems = if let Some(fd) = arg.user_namespace_fd {
 		let count = if arg.filesystem_fd.is_some() {
@@ -783,13 +798,13 @@ fn prepare(arg: &mut Options, backend: &Backend, detachable: bool) -> tg::Result
 	};
 
 	// Make the current cgroup the cgroup namespace root and delegate its controllers.
-	if arg.cgroup_delegate {
-		let cgroup = crate::cgroup::Handle::current()?;
+	if let Some(guest) = guest {
 		crate::linux::unshare(
 			libc::CLONE_NEWCGROUP,
 			"failed to create the resource cgroup namespace",
 		)?;
-		cgroup.delegate()?;
+		guest.enter_init()?;
+		guest.enable_controllers()?;
 	}
 
 	// Prepare the network and mount namespaces.
