@@ -141,6 +141,7 @@ impl Scheduler {
 		spawn: &Spawn,
 		result: tg::Result<tg::sandbox::control::ClientResponseOutput>,
 	) -> tg::Result<()> {
+		tangram_server_core::checkpoint!(self.server, "scheduler.process.reply", sandbox = %spawn.sandbox).await;
 		let response = match result {
 			Ok(output) => tg::sandbox::control::ClientResponse {
 				error: None,
