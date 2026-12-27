@@ -3,7 +3,7 @@ use ../../util/vfs.nu
 
 vfs skip_unless_supported
 
-# A process must be able to read what another process gave it, both an object that the giver created and an object that the giver received, after the server forgets the giver's cached permissions, when permission searches are disabled and the objects were given while their subtrees were not proven.
+# A process must be able to read what another process gave it, both an object that the other process created and an object that it received, after the server forgets the other process's cached permissions, when permission searches are disabled and the objects were given while their subtrees were not proven.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -21,7 +21,7 @@ let local = server spawn --name local --config {
 
 let path = artifact {
 	tangram.ts: '
-		// Import the giver as a file, so that this process does not receive the source by itself.
+		// Import the module as a file, so that this process does not receive the source by itself.
 		import make from "./make.tg.ts" with { type: "file" };
 		export default async () => {
 			const module = new tg.Module({ kind: "typescript", referent: { node: make, options: {} } });
@@ -63,7 +63,7 @@ checkpoint wait $start --after $make.hit | ignore
 let evicted = checkpoint watch permission.evict.finished --url $remote.url --token $root_token --params { principal: $make.params.process }
 checkpoint unwatch $store
 
-# Release the reader once the server forgets the giver's permissions.
+# Release the reader once the server forgets the permissions of the process that made the directory.
 checkpoint wait $evicted | ignore
 checkpoint unwatch $evicted
 checkpoint unwatch $start

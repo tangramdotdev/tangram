@@ -110,7 +110,7 @@ impl Component {
 			let proven =
 				output.permissions.contains(permissions) && output.storage.contains(storage);
 			let arg = if session.context.principal != principal && !proven {
-				output.insert_giver(&principal);
+				output.insert_subject_condition(&principal);
 				cache::Arg::from_verification(object.clone(), &output)
 			} else {
 				cache::Arg::new(object.clone(), output.permissions.iter())

@@ -176,17 +176,17 @@ impl Output {
 		}
 	}
 
-	/// Make the object's unproven subtree permission depend on the permission of the process that gives the object.
-	pub fn insert_giver(&mut self, giver: &tg::Principal) {
+	/// Make the object's unproven subtree permission depend on the subject's permission, if the subject is a process.
+	pub fn insert_subject_condition(&mut self, subject: &tg::Principal) {
 		let subtree = Set::Object(tg::authorization::permission::object::Set::SUBTREE);
-		if !matches!(giver, tg::Principal::Process(_)) || self.permissions.contains(subtree) {
+		if !matches!(subject, tg::Principal::Process(_)) || self.permissions.contains(subtree) {
 			return;
 		}
 		let condition = Condition {
 			expires_at: i64::MAX,
 			permissions: subtree,
 			root: None,
-			subject: giver.to_subject(),
+			subject: subject.to_subject(),
 			sync: None,
 		};
 		self.conditions.push(condition);

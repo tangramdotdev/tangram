@@ -2054,7 +2054,7 @@ impl Component {
 		let unproven = std::iter::zip(unproven, outputs).map(|((object, set), mut output)| {
 			let set = tg::authorization::permission::Set::Object(set);
 			output.permissions.insert(set);
-			output.insert_giver(spawner);
+			output.insert_subject_condition(spawner);
 			(object, output)
 		});
 		let sandbox = sandbox.cloned().map(tg::Principal::Sandbox);

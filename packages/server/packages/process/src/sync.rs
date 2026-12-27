@@ -27,7 +27,7 @@ impl Component {
 		let process = tg::Principal::Process(id.clone());
 		let sandbox = data.sandbox.clone().map(tg::Principal::Sandbox);
 		for (object, mut output) in std::iter::zip(objects, outputs) {
-			output.insert_giver(source);
+			output.insert_subject_condition(source);
 			// The index checks the parent's child list before granting direct permissions.
 			let sandbox = sandbox.as_ref().filter(|_| object.is_artifact());
 			for recipient in std::iter::once(&process).chain(sandbox) {
