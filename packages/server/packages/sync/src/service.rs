@@ -10,7 +10,6 @@ use {
 	tangram_futures::task::Stopper,
 	tangram_server_core::{Server, Session},
 	tangram_server_service as service,
-	tokio::time::Instant,
 };
 
 #[cfg(test)]
@@ -216,20 +215,21 @@ impl Component {
 			.client
 			.request_with_ack(sync, server.as_ref(), Request::Verify(arg), Some(ack))
 			.await;
-		let Response(response) = result.map_err(|error| match error {
-			service::Error::Stopped => {
-				tg::error!(
+		let Response(response) = match result {
+			Ok(response) => response,
+
+			Err(service::Error::Stopped) => {
+				return Err(tg::error!(
 					code = tg::error::Code::Cancellation,
 					"the server is stopping"
-				)
+				));
 			},
-			service::Error::Timeout => tg::error!(
-				code = tg::error::Code::HeartbeatExpiration,
-				%sync,
-				"the sync request timed out"
-			),
-			error => tg::error!(!error, "the sync request failed"),
-		})?;
+
+			// Let verification recheck the index when no attempt answered before the retries ran out.
+			Err(service::Error::Timeout) => return Ok(None),
+
+			Err(error) => return Err(tg::error!(!error, "the sync request failed")),
+		};
 		if let Some(error) = response.error {
 			let error = tg::Error::try_from(error).unwrap_or_else(|source| {
 				tg::error!(!source, "failed to deserialize the sync service error")
@@ -284,8 +284,6 @@ impl Component {
 		let mut retained = BTreeMap::<tg::Id, Vec<Retained>>::new();
 		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-		let mut finish_closed = false;
-		let mut cancelled_at = None;
 		let result = loop {
 			tokio::select! {
 				() = stopper.wait() => {
@@ -293,27 +291,13 @@ impl Component {
 					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, Err(error)).await;
 					break Ok(());
 				},
-				result = finish.recv(), if !finish_closed => {
-					if roots.is_some() {
+				result = finish.recv(), if finished.is_none() => {
+					// Leave unanswered requests to retry against a new attempt if the transfer failed or disconnected.
+					if roots.is_some() || !matches!(result, Some(Ok(()))) {
 						break Ok(());
 					}
-					let result = if let Some(result) = result {
-						result
-					} else {
-						finish_closed = true;
-						Err(tg::error!(code = tg::error::Code::Cancellation, "the sync was cancelled"))
-					};
-					// Reject the requests of a cancelled sync for one attempt ttl, instead of staying subscribed while requesters retry.
-					if finished.is_none()
-						&& cancelled_at.is_none()
-						&& result.as_ref().err().is_some_and(error_is_cancellation)
-					{
-						cancelled_at = Some(Instant::now());
-					}
-					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, result).await;
-					if indexing.is_none() && !indexed {
-						indexing = Some(Self::sync_service_wait(server.clone(), id.clone()).boxed());
-					}
+					self.sync_service_finish(server, &graph, principal, &mut finished, &mut retained, Ok(())).await;
+					indexing = Some(Self::sync_service_wait(server.clone(), id.clone()).boxed());
 				},
 				() = async { indexing.as_mut().unwrap().await }, if indexing.is_some() => {
 					indexing = None;
@@ -372,13 +356,8 @@ impl Component {
 				},
 			}
 
-			// Stop once a cancelled sync has rejected requests for one attempt ttl, or once indexing finishes and the sync has no attempts left.
-			let now = Instant::now();
-			let status = service.status();
-			if cancelled_at
-				.is_some_and(|cancelled_at| now >= cancelled_at + options.attempt_time_to_live)
-				|| (indexed && status.attempts == 0)
-			{
+			// Stop once indexing finishes and the sync has no attempts left.
+			if indexed && service.status().attempts == 0 {
 				break Ok(());
 			}
 		};
@@ -578,21 +557,6 @@ impl tangram_messenger::Payload for Response {
 			.map(Self)
 			.map_err(tangram_messenger::Error::deserialization)
 	}
-}
-
-fn error_is_cancellation(error: &tg::Error) -> bool {
-	let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
-	while let Some(error) = current {
-		if error
-			.downcast_ref::<tg::Error>()
-			.is_some_and(|error| matches!(error.code(), Some(tg::error::Code::Cancellation)))
-		{
-			return true;
-		}
-		current = error.source();
-	}
-
-	false
 }
 
 /// Create the observer of the sync service's events, whose checkpoints carry the node of each request.
