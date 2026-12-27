@@ -52,10 +52,12 @@ impl Drop for LeaseGuard {
 		let id = self.id.clone();
 		let session = self.session.clone();
 		tokio::spawn(async move {
-			session
+			if let Err(error) = session
 				.cancel_process(&tg::Either::Right(id.clone()), arg)
 				.await
-				.ok();
+			{
+				tracing::warn!(error = %error.trace(), process = %id, "failed to release the process lease");
+			}
 		});
 	}
 }

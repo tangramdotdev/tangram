@@ -9,7 +9,7 @@ use {
 		task::{Stopper, Task},
 	},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::{Session, authorization::cache},
+	tangram_server_core::{Session, authorization::cache, location::Candidates},
 	tracing::Instrument as _,
 };
 
@@ -286,42 +286,26 @@ impl Component {
 			&& arg.cached != Some(true);
 
 		// Spawn the process at the first location, and then at each other location until one accepts it.
-		let mut location = session.local_location(arg.location.as_ref())?;
-		let mut tried = Vec::new();
-		let mut candidates = None;
+		let location = session.local_location(arg.location.as_ref())?;
+		let mut candidates = Candidates::new(location, walk);
+		let mut location_arg = arg.clone();
 		let output = loop {
-			let mut location_arg = arg.clone();
-			if !tried.is_empty() {
-				location_arg.location = Some(location.clone().into());
-			}
 			let output = self
 				.try_spawn_process_location(
 					session,
 					location_arg,
-					&location,
+					&mut candidates,
 					parent_sandbox.clone(),
 					open.take(),
 					progress,
 				)
 				.boxed()
 				.await?;
-			if output.is_some() || !walk {
+			if output.is_some() || !candidates.advance(session).await? {
 				break output;
 			}
-			tried.push(session.server.normalize_location(location));
-			if candidates.is_none() {
-				candidates = Some(session.candidate_locations().await?);
-			}
-			let next = candidates
-				.as_ref()
-				.unwrap()
-				.iter()
-				.find(|candidate| !tried.contains(candidate))
-				.cloned();
-			let Some(next) = next else {
-				break None;
-			};
-			location = next;
+			location_arg = arg.clone();
+			location_arg.location = Some(candidates.current().clone().into());
 		};
 
 		let mut lease_guard = output
@@ -358,12 +342,12 @@ impl Component {
 		&self,
 		session: &Session,
 		mut arg: tg::process::spawn::Arg,
-		location: &tg::Location,
+		candidates: &mut Candidates,
 		parent_sandbox: Option<tg::sandbox::Id>,
 		open: Option<crate::attach::service::Open>,
 		progress: &tg::progress::Handle<Option<tg::process::spawn::Output>>,
 	) -> tg::Result<Option<tg::process::spawn::Output>> {
-		let location = location.clone();
+		let location = candidates.current().clone();
 		tracing::info!(location = %location, parent = arg.parent.as_ref().map(ToString::to_string), "scheduling the process");
 		let runner_matches_location =
 			Self::spawn_process_runner_matches_location(session, &location);
@@ -429,8 +413,13 @@ impl Component {
 			let spawn_future = match location.clone() {
 				tg::Location::Local(tg::location::Local {
 					region: Some(region),
-				}) if Some(region.as_str()) != session.server.config.region.as_deref() => self
-					.try_spawn_process_region(session, arg.clone(), progress, region)
+				}) if Some(region.as_str()) != session.server.config.region.as_deref() => candidates
+					.try_other(self.try_spawn_process_region(
+						session,
+						arg.clone(),
+						progress,
+						region,
+					))
 					.boxed(),
 				tg::Location::Local(_) => self
 					.try_spawn_process_local_or_get_cached(
@@ -452,8 +441,14 @@ impl Component {
 				tg::Location::Remote(tg::location::Remote {
 					name: remote,
 					region,
-				}) => self
-					.try_spawn_process_remote(session, arg.clone(), progress, remote, region)
+				}) => candidates
+					.try_other(self.try_spawn_process_remote(
+						session,
+						arg.clone(),
+						progress,
+						remote,
+						region,
+					))
 					.boxed(),
 			};
 			if let Some(future) = notify.take() {
@@ -777,17 +772,11 @@ impl Component {
 			.map_err(|error| tg::error!(!error, region = %region, "failed to spawn the process"))?;
 		let mut stream = pin!(stream);
 		while let Some(event) = stream.next().await {
-			let event = event.and_then(|event| {
-				event.try_map_output(|output| {
+			if let Some(output) = progress.forward(Ok(event?)) {
+				let output = output.map(|mut output| {
+					output.location = Some(location.clone());
 					output
-						.map(|mut output| -> tg::Result<_> {
-							output.location = Some(location.clone());
-							Ok(output)
-						})
-						.transpose()
-				})
-			});
-			if let Some(output) = progress.forward(event) {
+				});
 				return Ok(output);
 			}
 		}
@@ -836,27 +825,20 @@ impl Component {
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to spawn the process"))?;
 		let mut stream = pin!(stream);
 		while let Some(event) = stream.next().await {
-			let remote = remote.clone();
-			let event = event.and_then(|event| {
-				event.try_map_output(|output| {
+			if let Some(output) = progress.forward(Ok(event?)) {
+				let output = output.map(|mut output| {
+					let region = match output.location.take() {
+						Some(tg::Location::Local(local)) => local.region,
+						Some(tg::Location::Remote(remote)) => remote.region,
+						None => None,
+					};
+					let location = tg::Location::Remote(tg::location::Remote {
+						name: remote.clone(),
+						region,
+					});
+					output.location = Some(location);
 					output
-						.map(|mut output| -> tg::Result<_> {
-							let region = match output.location.take() {
-								Some(tg::Location::Local(local)) => local.region,
-								Some(tg::Location::Remote(remote)) => remote.region,
-								None => None,
-							};
-							let location = tg::Location::Remote(tg::location::Remote {
-								name: remote.clone(),
-								region,
-							});
-							output.location = Some(location);
-							Ok(output)
-						})
-						.transpose()
-				})
-			});
-			if let Some(output) = progress.forward(event) {
+				});
 				return Ok(output);
 			}
 		}

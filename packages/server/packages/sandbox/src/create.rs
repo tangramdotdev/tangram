@@ -5,7 +5,7 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::{Session, authorization::cache},
+	tangram_server_core::{Session, authorization::cache, location::Candidates},
 };
 
 mod arg;
@@ -32,15 +32,15 @@ impl Component {
 		let walk = arg.location.is_none();
 
 		// Create the sandbox at the first location, and then at each other location until one accepts it.
-		let mut location = session.local_location(arg.location.as_ref())?;
-		let mut tried = Vec::new();
-		let mut candidates = None;
+		let location = session.local_location(arg.location.as_ref())?;
+		let mut candidates = Candidates::new(location, walk);
 		let output = loop {
-			let output = match location.clone() {
+			let output = match candidates.current().clone() {
 				tg::Location::Local(tg::location::Local {
 					region: Some(region),
 				}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-					self.try_create_sandbox_region(session, arg.clone(), region)
+					candidates
+						.try_other(self.try_create_sandbox_region(session, arg.clone(), region))
 						.await?
 				},
 				tg::Location::Local(_) => {
@@ -51,27 +51,19 @@ impl Component {
 					name: remote,
 					region,
 				}) => {
-					self.try_create_sandbox_remote(session, arg.clone(), remote, region)
+					candidates
+						.try_other(self.try_create_sandbox_remote(
+							session,
+							arg.clone(),
+							remote,
+							region,
+						))
 						.await?
 				},
 			};
-			if output.is_some() || !walk {
+			if output.is_some() || !candidates.advance(session).await? {
 				break output;
 			}
-			tried.push(session.server.normalize_location(location));
-			if candidates.is_none() {
-				candidates = Some(session.candidate_locations().await?);
-			}
-			let next = candidates
-				.as_ref()
-				.unwrap()
-				.iter()
-				.find(|candidate| !tried.contains(candidate))
-				.cloned();
-			let Some(next) = next else {
-				break None;
-			};
-			location = next;
 		};
 
 		Ok(output)

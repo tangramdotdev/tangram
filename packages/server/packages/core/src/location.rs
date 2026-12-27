@@ -12,6 +12,13 @@ use {
 #[cfg(test)]
 mod tests;
 
+pub struct Candidates {
+	current: tg::Location,
+	error: Option<tg::Error>,
+	remaining: Option<std::vec::IntoIter<tg::Location>>,
+	walk: bool,
+}
+
 pub struct Output {
 	pub local: Option<Local>,
 	pub remotes: Vec<Remote>,
@@ -137,6 +144,61 @@ pub fn combine_attempts<T>(
 	}
 }
 
+impl Candidates {
+	#[must_use]
+	pub fn new(current: tg::Location, walk: bool) -> Self {
+		Self {
+			current,
+			error: None,
+			remaining: None,
+			walk,
+		}
+	}
+
+	#[must_use]
+	pub fn current(&self) -> &tg::Location {
+		&self.current
+	}
+
+	/// Remember the first error from another region or remote while trying the remaining locations.
+	pub async fn try_other<T>(
+		&mut self,
+		future: impl Future<Output = tg::Result<Option<T>>>,
+	) -> tg::Result<Option<T>> {
+		match future.await {
+			Err(error) if self.walk => {
+				tracing::warn!(error = %error.trace(), location = %self.current, "failed to schedule at the location");
+				self.error.get_or_insert(error);
+				Ok(None)
+			},
+			result => result,
+		}
+	}
+
+	pub async fn advance(&mut self, session: &Session) -> tg::Result<bool> {
+		if !self.walk {
+			return Ok(false);
+		}
+
+		// Resolve the remaining locations only after the first attempt.
+		if self.remaining.is_none() {
+			let first = session.server.normalize_location(self.current.clone());
+			let mut locations = session.candidate_locations().await?;
+			locations.retain(|location| *location != first);
+			self.remaining = Some(locations.into_iter());
+		}
+		if let Some(location) = self.remaining.as_mut().unwrap().next() {
+			self.current = location;
+			return Ok(true);
+		}
+		if let Some(error) = self.error.take() {
+			return Err(error);
+		}
+
+		Ok(false)
+	}
+}
+
 impl Server {
 	/// Normalize a location in this server's region to the location of this server.
 	#[must_use]
@@ -222,7 +284,7 @@ impl Session {
 	}
 
 	/// Get the locations that a create without an explicit location tries in order: this server, each other region, and each remote.
-	pub async fn candidate_locations(&self) -> tg::Result<Vec<tg::Location>> {
+	async fn candidate_locations(&self) -> tg::Result<Vec<tg::Location>> {
 		let locations = self
 			.locations(None)
 			.await
