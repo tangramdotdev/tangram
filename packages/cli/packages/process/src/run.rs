@@ -194,7 +194,7 @@ pub(crate) async fn run_inner(
 		None
 	};
 
-	// Spawn the process. After a signal, finish spawning so that the signal can be forwarded or the lease released, and terminate with the signal if the spawn fails or another signal arrives.
+	// Spawn the process. After a signal, finish spawning so that the signal can be forwarded or the lease released, and terminate with the signal if the spawn fails or another signal arrives. Receive the signals first, so that a signal that arrives before the spawn fails is not lost to the failure.
 	let mut spawn_signal = None;
 	let (process, output) = {
 		let mut spawn_future = Box::pin(crate::spawn::spawn(
@@ -206,18 +206,20 @@ pub(crate) async fn run_inner(
 		));
 		match &mut signals {
 			Some(signals) => tokio::select! {
-				result = &mut spawn_future => result?,
+				biased;
 				signal = signals.recv() => {
 					let signal = signal?;
 					spawn_signal = Some(signal);
 					tokio::select! {
+						biased;
+						received = signals.recv() => terminate_with_signal(received?),
 						result = spawn_future => result.unwrap_or_else(|error| {
 							tracing::warn!(?error, "failed to spawn the process");
 							terminate_with_signal(signal)
 						}),
-						received = signals.recv() => terminate_with_signal(received?),
 					}
 				},
+				result = &mut spawn_future => result?,
 			},
 			None => spawn_future.await?,
 		}
