@@ -1,7 +1,7 @@
 use {
 	super::{
 		Retry, default_process_permission_time_to_live, default_time_to_live,
-		default_time_to_touch, service_default, sync_retry_default,
+		default_time_to_touch, service_default,
 	},
 	std::time::Duration,
 	tangram_client::prelude::*,
@@ -19,7 +19,6 @@ pub struct Process {
 	pub log: ProcessLog,
 	pub permission_time_to_live: Duration,
 	pub permission_time_to_touch: Duration,
-	pub push_retry: Retry,
 	pub spawn: Spawn,
 	pub status_wakeup_interval: Duration,
 	pub stdio: ProcessStdio,
@@ -125,10 +124,6 @@ impl Default for Process {
 			log: ProcessLog::default(),
 			permission_time_to_live: default_process_permission_time_to_live(),
 			permission_time_to_touch: default_time_to_touch(),
-			push_retry: Retry {
-				max_retries: 600,
-				..sync_retry_default()
-			},
 			spawn: Spawn::default(),
 			status_wakeup_interval: Duration::from_mins(1),
 			stdio: ProcessStdio::default(),

@@ -49,9 +49,7 @@ async function writeWithBody(
 	}).arg({
 		checkout_pointers: arg.checkoutPointers ?? null,
 	});
-	let response = await (body.replayable
-		? client.sendWithRetry(request)
-		: client.send(request));
+	let response = await client.send(request);
 	if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}

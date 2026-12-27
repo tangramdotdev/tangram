@@ -138,7 +138,7 @@ async def attach_process(
             else Spawn.Arg.to_json(process),
         }
     )
-    response = await client.send(request)
+    response = await client.send_attempt(request)
     if not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     if response.headers.get("content-type", "").split(";", 1)[0] != "text/event-stream":

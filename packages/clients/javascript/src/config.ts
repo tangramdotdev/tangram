@@ -2,7 +2,6 @@ export type Config = {
 	http?: Http;
 	pool?: Pool;
 	process?: Process;
-	connectRetry?: Retry;
 	requestRetry?: Retry;
 	streamRetry?: Retry;
 	token?: string;
@@ -15,9 +14,8 @@ export namespace Config {
 			http: Http.defaultValue(),
 			pool: Pool.defaultValue(),
 			process: Process.defaultValue(),
-			connectRetry: Retry.defaultValue(),
 			requestRetry: Retry.defaultValue(),
-			streamRetry: Retry.streamDefaultValue(),
+			streamRetry: Retry.defaultValue(),
 		};
 	}
 }
@@ -161,15 +159,7 @@ export type Retry = {
 };
 export namespace Retry {
 	export function defaultValue(): Retry {
-		return { backoff: 0.01, jitter: 0.01, maxDelay: 1, maxRetries: 3 };
-	}
-	export function streamDefaultValue(): Retry {
-		return {
-			backoff: 0.01,
-			jitter: 0.01,
-			maxDelay: 1,
-			maxRetries: Number.MAX_SAFE_INTEGER,
-		};
+		return { backoff: 0.015, jitter: 0.01, maxDelay: 1, maxRetries: 5 };
 	}
 	export function validate(options: Retry): void {
 		for (let value of [options.backoff, options.jitter, options.maxDelay]) {

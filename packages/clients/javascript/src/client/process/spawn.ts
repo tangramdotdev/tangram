@@ -147,7 +147,7 @@ export async function trySpawnProcess(
 		uri,
 		headers,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}

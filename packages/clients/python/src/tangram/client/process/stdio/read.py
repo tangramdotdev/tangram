@@ -248,7 +248,7 @@ async def read_process_stdio_once(client: Client, id, arg, acks: Acks):
         }
     )
     try:
-        response = await client.send(request)
+        response = await client.send_attempt(request)
         if response.status == 404:
             await response.close()
             return None
@@ -329,9 +329,12 @@ def is_retryable_error(error):
 
 
 def is_retryable_stream_error(error):
+    from tangram.client import is_transport_error
 
-    # Retry an open stream's error unless the server sent it.
-    return not isinstance(error, ProtocolError) and (not isinstance(error, Error))
+    # Retry a transport error, but not an application error that the server sent.
+    return not isinstance(error, ProtocolError) and (
+        not isinstance(error, Error) or is_transport_error(error)
+    )
 
 
 def safe_integer(value):

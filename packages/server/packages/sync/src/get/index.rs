@@ -748,7 +748,7 @@ impl Component {
 		public: bool,
 		sync: &tg::sync::Key,
 	) -> tg::Result<()> {
-		let options = session.server.config.sync.retry.clone().into();
+		let options = tangram_futures::retry::Options::default();
 		tangram_futures::retry(&options, || {
 			self.sync_get_index_put_attempt(session, graph.clone(), public, sync)
 		})

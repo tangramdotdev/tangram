@@ -1,4 +1,4 @@
-use super::is_retryable;
+use super::is_unprocessed;
 
 #[tokio::test]
 async fn remote_goaway() {
@@ -8,14 +8,20 @@ async fn remote_goaway() {
 		(h2::Reason::PROTOCOL_ERROR, false),
 	] {
 		let error = receive_goaway(reason).await;
-		assert_eq!(is_retryable(&error), expected);
+		assert_eq!(is_unprocessed(&error), expected);
 	}
 }
 
 #[test]
 fn bare_no_error() {
 	let error = h2::Error::from(h2::Reason::NO_ERROR);
-	assert!(!is_retryable(&error));
+	assert!(!is_unprocessed(&error));
+}
+
+#[test]
+fn io() {
+	let error = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+	assert!(!is_unprocessed(&error));
 }
 
 async fn receive_goaway(reason: h2::Reason) -> h2::Error {

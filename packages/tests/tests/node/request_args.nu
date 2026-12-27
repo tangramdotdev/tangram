@@ -51,7 +51,8 @@ let output = timeout 10 node --input-type=module -e '
 		throw stopped;
 	};
 	client.send = inspect;
-	client.sendWithRetry = inspect;
+	client.sendAttempt = inspect;
+	client.sendIdempotent = inspect;
 	const operations = [
 		() => client.tryGetProcess(id, { metadata: true, location }),
 		async () => (await client.tryWaitProcessPromise(id, { location }))(),

@@ -32,7 +32,7 @@ let output = timeout 10 node --input-type=module -e '
 		{ position: "end.96", initial: {length: -99, position: 100}, clipped: {length: -49, position: 50}, end: 50, length: -48 },
 	]) {
 		let requests = [];
-		client.send = async (request) => {
+		client.sendAttempt = async (request) => {
 			let connection = requests.length;
 			let query = new URLSearchParams(request.uri.query);
 			requests.push({position: query.get("position"), length: query.get("length")});

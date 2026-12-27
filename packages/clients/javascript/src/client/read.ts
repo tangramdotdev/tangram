@@ -63,7 +63,7 @@ export async function tryReadStream(
 		position: arg.position ?? null,
 		size: arg.size ?? null,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status === 404) {
 		response.close();
 		return null;

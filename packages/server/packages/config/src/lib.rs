@@ -872,7 +872,6 @@ pub struct Remote {
 /// The configuration of the clients that a server creates for its remotes or its regions.
 #[derive(Clone, Debug)]
 pub struct Client {
-	pub connect_retry: Retry,
 	pub pool: tangram_pool::Options,
 	pub request_retry: Retry,
 	pub stream_retry: Retry,
@@ -1593,7 +1592,6 @@ impl Client {
 	#[must_use]
 	pub fn arg(&self) -> tg::Arg {
 		tg::Arg {
-			connect_retry: self.connect_retry.clone().into(),
 			pool: self.pool,
 			request_retry: self.request_retry.clone().into(),
 			stream_retry: self.stream_retry.clone().into(),
@@ -1606,7 +1604,6 @@ impl Default for Client {
 	fn default() -> Self {
 		let defaults = tg::Arg::default();
 		Self {
-			connect_retry: defaults.connect_retry.into(),
 			pool: defaults.pool,
 			request_retry: defaults.request_retry.into(),
 			stream_retry: defaults.stream_retry.into(),
@@ -2287,16 +2284,6 @@ fn service_default() -> tangram_messenger::service::Options {
 			max_delay: Duration::from_secs(1),
 			max_retries: 5,
 		},
-	}
-}
-
-fn sync_retry_default() -> Retry {
-	let options = tangram_futures::retry::Options::default();
-	Retry {
-		backoff: options.backoff,
-		jitter: options.jitter,
-		max_delay: options.max_delay,
-		max_retries: options.max_retries,
 	}
 }
 

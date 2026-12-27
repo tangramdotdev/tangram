@@ -59,8 +59,6 @@ async def write_with_body(client: "Client", arg: Write.Arg, body: Body) -> Write
     request = Request(method, uri, headers, body).arg(
         {"checkout_pointers": arg.get("checkoutPointers")}
     )
-    response = await (
-        client.send_with_retry(request) if body.replayable else client.send(request)
-    )
+    response = await client.send(request)
     await check_response(response)
     return cast(Write.Output, await response.json())

@@ -1,5 +1,5 @@
 use {
-	super::{resolve_retry_with_default, resolve_service},
+	super::resolve_service,
 	tangram_cli_core::config::{
 		SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
 		SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
@@ -27,9 +27,6 @@ pub(super) fn resolve_sync(source: &SyncOptions) -> server::Sync {
 	}
 	if let Some(source) = source.put {
 		target.put = resolve_sync_put(&source);
-	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
 	}
 	if let Some(source) = source.service {
 		resolve_service(source, &mut target.service);

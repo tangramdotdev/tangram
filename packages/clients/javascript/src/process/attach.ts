@@ -67,6 +67,7 @@ export class Connection {
 				if (this.#closed || !isTransportError(error)) throw error;
 				await backoff(session.client.streamRetry, attempt++, error);
 				await this.#ensureSession();
+				attempt = 0;
 			}
 		}
 	}

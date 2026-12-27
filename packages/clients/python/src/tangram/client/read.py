@@ -83,7 +83,7 @@ async def try_read_stream(
             "size": arg_.get("size"),
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

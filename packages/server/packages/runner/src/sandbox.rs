@@ -8,6 +8,7 @@ use {
 	},
 	std::{
 		collections::{BTreeMap, BTreeSet},
+		ops::ControlFlow,
 		pin::pin,
 		sync::{
 			Arc,
@@ -165,6 +166,7 @@ struct GetSandboxControlStreamArg<'a> {
 	create: tg::sandbox::create::Arg,
 	created_at: i64,
 	creator: tg::Principal,
+	held: &'a Arc<Boot>,
 	id: &'a tg::sandbox::Id,
 	input_stream: BoxStream<'static, tg::Result<tg::sandbox::control::ClientMessage>>,
 	location: &'a tg::Location,
@@ -987,6 +989,7 @@ impl Component {
 			.next()
 			.ok_or_else(|| tg::error!(%id, "the runner abandoned the boot"))?;
 		let connect_task = Task::spawn({
+			let boot = boot.clone();
 			let component = self.clone();
 			let create = arg.clone();
 			let creator = creator.clone();
@@ -1000,6 +1003,7 @@ impl Component {
 					create,
 					created_at,
 					creator,
+					held: &boot,
 					id: &id,
 					input_stream,
 					location: &location,
@@ -4192,6 +4196,7 @@ impl Component {
 			create,
 			created_at,
 			creator,
+			held,
 			id,
 			input_stream,
 			location,
@@ -4243,7 +4248,7 @@ impl Component {
 			sequence,
 		};
 		let (header, control) = self
-			.connect_sandbox_control(session, arg, input_stream)
+			.connect_sandbox_control(session, held, arg, input_stream)
 			.await?;
 		if header.id != *id {
 			return Err(
@@ -4268,6 +4273,7 @@ impl Component {
 	async fn connect_sandbox_control(
 		&self,
 		session: &Session,
+		boot: &Arc<Boot>,
 		arg: tg::sandbox::control::Arg,
 		input: BoxStream<'static, tg::Result<tg::sandbox::control::ClientMessage>>,
 	) -> tg::Result<(
@@ -4277,31 +4283,80 @@ impl Component {
 		let id = arg.id.clone();
 		let shortcut = arg.proof.is_some();
 		tangram_server_core::checkpoint!(session.server, "runner.sandbox.control.connect", sandbox = ?id, shortcut = %shortcut).await;
-		let reconnect_context = session.context.clone();
-		let reconnect_server = session.server.clone();
-		let reconnect = move |header: &tg::sandbox::control::Header| {
-			let token = header.token.clone().or(reconnect_context.token.clone());
-			let context = Context {
-				principal: tg::Principal::Sandbox(header.id.clone()),
-				token,
-				..reconnect_context
-			};
 
-			reconnect_server.session(&context)
+		// Buffer the input in a channel that each attempt reads from.
+		let (input_sender, input_receiver) = async_channel::bounded(1);
+		let mut input_task = Task::spawn(move |_| async move {
+			let mut input = pin!(input);
+			while let Some(message) = input.next().await {
+				if input_sender.send(message).await.is_err() {
+					break;
+				}
+			}
+		});
+		input_task.detach();
+
+		// Open the stream.
+		let (header, stream) = crate::reconnect::open(boot, || {
+			Self::try_open_sandbox_control(session.clone(), arg.clone(), input_receiver.clone())
+		})
+		.boxed()
+		.await
+		.map_err(|error| {
+			tg::error!(
+				!error,
+				?id,
+				"failed to connect to the sandbox control stream"
+			)
+		})?;
+
+		// Keep the stream open as the sandbox.
+		let context = Context {
+			principal: tg::Principal::Sandbox(header.id.clone()),
+			token: header.token.clone().or(session.context.token.clone()),
+			..session.context.clone()
 		};
-		let (header, control) = session
-			.get_sandbox_control_stream_all(arg, input, reconnect)
+		let session = session.server.session(&context);
+		let arg = tg::sandbox::control::Arg {
+			id: Some(header.id.clone()),
+			..arg
+		};
+		let control = crate::reconnect::stream(boot.clone(), stream, move || {
+			let future = Self::try_open_sandbox_control(
+				session.clone(),
+				arg.clone(),
+				input_receiver.clone(),
+			);
+			async move {
+				let output = future.await?;
+				Ok(output.map_break(|(_, stream)| stream))
+			}
 			.boxed()
-			.await
-			.map_err(|error| {
-				tg::error!(
-					!error,
-					?id,
-					"failed to connect to the sandbox control stream"
-				)
-			})?;
+		});
 
-		Ok((header, control.boxed()))
+		Ok((header, control))
+	}
+
+	/// Attempt to open a sandbox's control stream once.
+	async fn try_open_sandbox_control(
+		session: Session,
+		arg: tg::sandbox::control::Arg,
+		input: async_channel::Receiver<tg::Result<tg::sandbox::control::ClientMessage>>,
+	) -> tg::Result<
+		ControlFlow<
+			(
+				tg::sandbox::control::Header,
+				BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+			),
+			tg::Error,
+		>,
+	> {
+		let output = session
+			.get_sandbox_control_stream(arg, input.boxed())
+			.await?
+			.map_break(|(header, stream)| (header, stream.boxed()));
+
+		Ok(output)
 	}
 
 	async fn index_remote_sandbox(

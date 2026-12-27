@@ -58,7 +58,7 @@ async def try_get_process(
             "metadata": False if arg_.get("metadata") is None else arg_["metadata"],
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

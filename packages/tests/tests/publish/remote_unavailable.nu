@@ -23,12 +23,15 @@ wait_for_exit $pid "the remote should stop"
 
 let output = tg publish $path | complete
 failure $output
-snapshot --normalize --redact [$path $remote.url $remote.directory ($remote.directory | path expand)] $output.stderr '
+# The local destination can return its header before the source fails, moving the same error into the stream.
+let stderr = $output.stderr | str replace --regex '-> failed to pull the ancestors\n' ''
+snapshot --normalize --redact [$path $remote.url $remote.directory ($remote.directory | path expand)] $stderr '
 	error an error occurred
 	-> failed to put local tag
 	   tag = test-pkg/1.0.0
 	-> the request failed
 	   status = 500 Internal Server Error
+	-> the push or pull failed too many times in a row
 	-> failed to create the source stream
 	-> failed to send the request
 	-> failed to resolve the socket path

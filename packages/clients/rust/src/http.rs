@@ -14,7 +14,11 @@ use {
 		time::Duration,
 	},
 	tangram_http::{
-		body::Boxed, frame::Encoding, request::Ext as _, response::Ext as _, sse::Event,
+		body::{Boxed, TryClone},
+		frame::Encoding,
+		request::Ext as _,
+		response::Ext as _,
+		sse::Event,
 	},
 	tangram_uri::Uri,
 	tokio::io::{AsyncRead, AsyncWrite},
@@ -56,6 +60,9 @@ struct Body {
 
 #[derive(Debug, derive_more::Display, derive_more::Error)]
 pub(crate) enum Error {
+	/// A failure to get a connection.
+	Connection(tg::Error),
+
 	Hyper(hyper::Error),
 
 	Other(tg::Error),
@@ -74,6 +81,11 @@ pub(crate) async fn response_error(
 	}
 }
 
+/// Get the error of a stream that was interrupted more times in a row than its retries allow, which is an application error, so that nothing above the stream retries it.
+pub(crate) fn interrupted(error: tg::Error) -> tg::Error {
+	tg::error!(!error, "the stream was interrupted too many times")
+}
+
 impl Affinity {
 	#[must_use]
 	pub(crate) fn with_process(process: &tg::Either<tg::Nonce, tg::process::Id>) -> Self {
@@ -85,33 +97,16 @@ impl Affinity {
 }
 
 impl tg::Client {
-	pub(crate) fn pool(
-		options: tangram_pool::Options,
-		connect_retry: &tangram_futures::retry::Options,
-		url: &Uri,
-		http: tg::Http,
-	) -> Pool {
-		let connect_retry = connect_retry.clone();
+	pub(crate) fn pool(options: tangram_pool::Options, url: &Uri, http: tg::Http) -> Pool {
 		let url = url.clone();
 		Pool::new(options, move || {
-			let connect_retry = connect_retry.clone();
 			let url = url.clone();
 			async move {
-				tangram_futures::retry(&connect_retry, || {
-					let url = url.clone();
-					async move {
-						match Self::connect_h2(&url, http).await {
-							Ok(ControlFlow::Break(sender)) => {
-								Ok(ControlFlow::Break(Connection::new(sender)))
-							},
-							Ok(ControlFlow::Continue(error)) => {
-								Ok(ControlFlow::Continue(Error::Other(error)))
-							},
-							Err(error) => Err(Error::Other(error)),
-						}
-					}
-				})
-				.await
+				match Self::connect_h2(&url, http).await {
+					Ok(ControlFlow::Break(sender)) => Ok(Connection::new(sender)),
+					Ok(ControlFlow::Continue(error)) => Err(Error::Connection(error)),
+					Err(error) => Err(Error::Other(error)),
+				}
 			}
 		})
 	}
@@ -146,7 +141,8 @@ impl tg::Client {
 							Ok(response)
 						},
 						Err(error) => {
-							if is_retryable_error(&error)
+							if (connection.is_closed()
+								|| tangram_http::error::is_unprocessed(&error))
 								&& let Ok(connection) = Arc::try_unwrap(connection)
 							{
 								connection.discard();
@@ -255,7 +251,7 @@ impl tg::Client {
 				.get_shared(tangram_pool::Priority::default())
 				.await
 				.map_err(|error| match error {
-					Error::Other(error) | Error::Timeout(error) => error,
+					Error::Connection(error) | Error::Other(error) | Error::Timeout(error) => error,
 					Error::Hyper(source) => tg::error!(!source, "failed to connect"),
 				})?;
 			if guard.is_closed() {
@@ -619,32 +615,38 @@ impl tg::Client {
 		}
 	}
 
-	pub(crate) async fn send<B>(
+	/// Send a request, retrying a transport error. If the server may have processed the request, retry only if the request is idempotent. A body that cannot be copied gets one attempt.
+	async fn send<B>(
 		&self,
 		request: http::Request<B>,
+		idempotent: bool,
 	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
 	where
-		B: http_body::Body<Data = bytes::Bytes> + Send + Unpin + 'static,
+		B: http_body::Body<Data = bytes::Bytes> + Send + TryClone + Unpin + 'static,
 		B::Error: Into<tangram_http::Error> + Send,
 	{
-		let request = request.boxed_body();
-		let future = self.service.clone().call(request);
-		let response = future.await.map_err(|error| match error {
-			Error::Other(error) | Error::Timeout(error) => error,
-			Error::Hyper(source) if is_transport_error(&source) => {
-				tg::error!(unavailable, source = source, "failed to send the request")
-			},
-			Error::Hyper(source) => tg::error!(source = source, "failed to send the request"),
-		})?;
-		let response = response.map(Into::into);
-		Ok(response)
+		let mut request = request;
+		let mut retries = tangram_futures::retry::Retries::new(self.request_retry.clone());
+		loop {
+			let next = try_clone_request(&request);
+			match self.send_attempt(request, idempotent).await? {
+				ControlFlow::Break(response) => return Ok(response),
+				ControlFlow::Continue(error) => {
+					let Some(next) = next else {
+						return Err(error);
+					};
+					retries.wait(error).await?;
+					request = next;
+				},
+			}
+		}
 	}
 
-	/// Retry a timeout or an ambiguous transport failure only when the request is safe to repeat.
+	/// Attempt to send a request, continuing after a transport error if the server did not process the request or the request is idempotent.
 	async fn send_attempt<B>(
 		&self,
 		request: http::Request<B>,
-		repeatable: bool,
+		idempotent: bool,
 	) -> tg::Result<ControlFlow<http::Response<tangram_http::body::Boxed>, tg::Error>>
 	where
 		B: http_body::Body<Data = bytes::Bytes> + Send + Unpin + 'static,
@@ -654,11 +656,15 @@ impl tg::Client {
 		let future = self.service.clone().call(request);
 		let response = match future.await {
 			Ok(response) => response,
-			Err(Error::Timeout(error)) if repeatable => {
+			Err(Error::Connection(error)) => {
+				return Ok(ControlFlow::Continue(error));
+			},
+			Err(Error::Timeout(error)) if idempotent => {
 				return Ok(ControlFlow::Continue(error));
 			},
 			Err(Error::Hyper(source))
-				if is_retryable_error(&source) || (repeatable && is_transport_error(&source)) =>
+				if tangram_http::error::is_unprocessed(&source)
+					|| (idempotent && is_transport_error(&source)) =>
 			{
 				let error = tg::error!(unavailable, source = source, "failed to send the request");
 				return Ok(ControlFlow::Continue(error));
@@ -666,7 +672,9 @@ impl tg::Client {
 			Err(Error::Hyper(source)) => {
 				return Err(tg::error!(source = source, "failed to send the request"));
 			},
-			Err(Error::Other(error) | Error::Timeout(error)) => return Err(error),
+			Err(Error::Other(error) | Error::Timeout(error)) => {
+				return Err(error);
+			},
 		};
 		let output = response_attempt(response).await;
 
@@ -738,23 +746,6 @@ impl tg::Session {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the header"))
 	}
 
-	pub(crate) fn response_stream_until_lost<T>(
-		&self,
-		response: http::Response<Boxed>,
-		tangram_content_type: &str,
-	) -> tg::Result<BoxStream<'static, tg::Result<T>>>
-	where
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<Event, Error = tg::Error>
-			+ 'static,
-	{
-		let encoding = Encoding::from_response(&response, tangram_content_type)?;
-		let stream =
-			encoding.decode_response_until_lost(response, self.client().sync.max_frame_size);
-		Ok(stream)
-	}
-
 	pub(crate) fn apply_context_headers<B>(&self, request: &mut http::Request<B>) {
 		let headers = request.headers_mut();
 		if let Some(token) = self.context().token() {
@@ -788,19 +779,34 @@ impl tg::Session {
 		}
 	}
 
+	/// Send a request. If the server may have processed it, it is sent again only if its method is idempotent.
 	pub async fn send<B>(
 		&self,
 		mut request: http::Request<B>,
 	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
 	where
-		B: http_body::Body<Data = bytes::Bytes> + Send + Unpin + 'static,
+		B: http_body::Body<Data = bytes::Bytes> + Send + TryClone + Unpin + 'static,
 		B::Error: Into<tangram_http::Error> + Send,
 	{
 		self.apply_context_headers(&mut request);
-		self.client().send(request).await
+		let idempotent = is_idempotent(request.method());
+		self.client().send(request, idempotent).await
 	}
 
-	/// Send a request, continuing if the request failed to reach the server or the server responded that it is unavailable.
+	/// Send a request that is safe to repeat even though its method is not idempotent, which is sent again even if the server may have processed it.
+	pub(crate) async fn send_idempotent<B>(
+		&self,
+		mut request: http::Request<B>,
+	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
+	where
+		B: http_body::Body<Data = bytes::Bytes> + Send + TryClone + Unpin + 'static,
+		B::Error: Into<tangram_http::Error> + Send,
+	{
+		self.apply_context_headers(&mut request);
+		self.client().send(request, true).await
+	}
+
+	/// Attempt to send an idempotent request once, for a caller that creates the body again for each attempt.
 	pub(crate) async fn send_attempt<B>(
 		&self,
 		mut request: http::Request<B>,
@@ -811,34 +817,6 @@ impl tg::Session {
 	{
 		self.apply_context_headers(&mut request);
 		self.client().send_attempt(request, true).await
-	}
-
-	pub(crate) async fn send_with_retry<B>(
-		&self,
-		request: http::Request<B>,
-	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
-	where
-		B: http_body::Body<Data = bytes::Bytes> + Clone + Send + Unpin + 'static,
-		B::Error: Into<tangram_http::Error> + Clone + Send,
-	{
-		let repeatable = is_repeatable(request.method());
-		self.send_with_retry_inner(request, repeatable).await
-	}
-
-	pub(crate) async fn send_with_retry_inner<B>(
-		&self,
-		mut request: http::Request<B>,
-		repeatable: bool,
-	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
-	where
-		B: http_body::Body<Data = bytes::Bytes> + Clone + Send + Unpin + 'static,
-		B::Error: Into<tangram_http::Error> + Clone + Send,
-	{
-		self.apply_context_headers(&mut request);
-		tangram_futures::retry(&self.client().request_retry, || {
-			self.client().send_attempt(request.clone(), repeatable)
-		})
-		.await
 	}
 }
 
@@ -896,15 +874,35 @@ fn with_origin(
 	Ok(request)
 }
 
+/// Copy a request, or return `None` if its body cannot be copied.
+/// Determine whether a method is idempotent, so that a request with it is safe to repeat. A delete is not, because repeating it reports that the item was not found.
+fn is_idempotent(method: &http::Method) -> bool {
+	matches!(
+		*method,
+		http::Method::GET | http::Method::HEAD | http::Method::PUT
+	)
+}
+
+fn try_clone_request<B: TryClone>(request: &http::Request<B>) -> Option<http::Request<B>> {
+	let body = request.body().try_clone()?;
+	let mut output = http::Request::new(body);
+	*output.extensions_mut() = request.extensions().clone();
+	*output.headers_mut() = request.headers().clone();
+	*output.method_mut() = request.method().clone();
+	*output.uri_mut() = request.uri().clone();
+	*output.version_mut() = request.version();
+	Some(output)
+}
+
 async fn response_attempt(
 	response: http::Response<tangram_http::body::Boxed>,
 ) -> ControlFlow<http::Response<tangram_http::body::Boxed>, tg::Error> {
 	// Continue if the server responded that it is unavailable, including the server's error when the body has one.
 	if response.status() == http::StatusCode::SERVICE_UNAVAILABLE {
 		let error = if let Ok(error) = response.json::<tg::Error>().await {
-			tg::error!(!error, "the server is unavailable")
+			tg::error!(unavailable, !error, "the server is unavailable")
 		} else {
-			tg::error!("the server is unavailable")
+			tg::error!(unavailable, "the server is unavailable")
 		};
 		return ControlFlow::Continue(error);
 	}
@@ -912,15 +910,6 @@ async fn response_attempt(
 	ControlFlow::Break(response)
 }
 
-/// Whether a request with this method is safe to repeat after a failure before its response, because the method only reads.
-fn is_repeatable(method: &http::Method) -> bool {
-	matches!(*method, http::Method::GET | http::Method::HEAD)
-}
-
 fn is_transport_error(error: &hyper::Error) -> bool {
 	!(error.is_parse() || error.is_parse_status() || error.is_user())
-}
-
-fn is_retryable_error(error: &hyper::Error) -> bool {
-	tangram_http::error::is_retryable(error)
 }

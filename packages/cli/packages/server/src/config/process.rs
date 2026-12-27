@@ -73,9 +73,6 @@ pub(super) fn resolve_process(source: Process) -> server::Process {
 	if let Some(value) = source.permission_time_to_touch {
 		target.permission_time_to_touch = value;
 	}
-	if let Some(source) = source.push_retry {
-		target.push_retry = resolve_retry_with_default(source, target.push_retry);
-	}
 	if let Some(source) = source.spawn {
 		target.spawn = resolve_spawn(source);
 	}

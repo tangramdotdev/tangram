@@ -5,8 +5,8 @@ let local = server spawn
 let path = artifact {
 	tangram.ts: '
 		export default async function () {
-			let send = tg.client.send.bind(tg.client);
-			tg.client.send = (request) => {
+			let send = tg.client.sendAttempt.bind(tg.client);
+			tg.client.sendAttempt = (request) => {
 				if (request.uri.path === "/processes/attach") {
                     tg.assert(request.headers.get("x-tg-arg-in-body") === "true");
                     let input = request.body![Symbol.asyncIterator]();
@@ -28,7 +28,7 @@ let path = artifact {
 				.stderr("null")
 				.sandbox();
 			await process.detach();
-			tg.client.send = send;
+			tg.client.sendAttempt = send;
 			await process.cancel();
 			await process.wait();
 			return "ok";

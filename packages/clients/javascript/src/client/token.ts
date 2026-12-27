@@ -22,7 +22,7 @@ export async function createToken(
 		headers: { accept: "application/json", "content-type": "application/json" },
 		body: Body.json({ principal: arg?.principal, location: locationArg(arg) }),
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status < 200 || response.status >= 300)
 		throw await response.error();
 	return await response.json<Token.CreateOutput>();
@@ -53,7 +53,7 @@ export async function tryGetToken(
 		uri: `/tokens/${percentEncode(id)}`,
 		headers: { accept: "application/json" },
 	}).arg({ location: locationArg(arg) });
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status === 404) {
 		response.close();
 		return null;
@@ -77,7 +77,7 @@ export async function listTokens(
 		location: locationArg(arg),
 		principal: arg?.principal ?? null,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status < 200 || response.status >= 300)
 		throw await response.error();
 	let output = await response.json<{ cursor?: string; items: Array<Item> }>();
@@ -93,7 +93,7 @@ export async function tryDeleteToken(
 		method: "DELETE",
 		uri: `/tokens/${percentEncode(id)}`,
 	}).arg({ location: locationArg(arg) });
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (
 		response.status !== 404 &&
 		(response.status < 200 || response.status >= 300)

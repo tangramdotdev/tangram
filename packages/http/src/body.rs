@@ -52,6 +52,12 @@ pub trait Ext: hyper::body::Body {
 	}
 }
 
+/// Copy a body, so that a request can be sent again.
+pub trait TryClone: Sized {
+	/// Copy the body, or return `None` if the body is a stream, which can be read only once.
+	fn try_clone(&self) -> Option<Self>;
+}
+
 impl<B: hyper::body::Body + ?Sized> Ext for B {}
 
 #[derive(Clone, Default)]
@@ -220,6 +226,24 @@ impl hyper::body::Body for Boxed {
 
 	fn size_hint(&self) -> http_body::SizeHint {
 		self.0.size_hint()
+	}
+}
+
+impl TryClone for Empty {
+	fn try_clone(&self) -> Option<Self> {
+		Some(self.clone())
+	}
+}
+
+impl TryClone for Bytes {
+	fn try_clone(&self) -> Option<Self> {
+		Some(self.clone())
+	}
+}
+
+impl TryClone for Boxed {
+	fn try_clone(&self) -> Option<Self> {
+		None
 	}
 }
 

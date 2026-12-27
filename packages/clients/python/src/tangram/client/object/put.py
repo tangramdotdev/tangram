@@ -26,7 +26,7 @@ async def put_object(
         data = arg["data"]
         location = arg.get("location")
         public = arg.get("public", public)
-    response = await client._request(
+    response = await client._request_idempotent(
         "PUT",
         f"/objects/{percent_encode(id)}",
         data=data,

@@ -101,7 +101,7 @@ export async function attachProcess(
 					: tg.Process.Spawn.Arg.toJson(process),
 		}) as Record<string, Uri.QueryValue>,
 	);
-	let response = await client.send(request);
+	let response = await client.sendAttempt(request);
 	if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}

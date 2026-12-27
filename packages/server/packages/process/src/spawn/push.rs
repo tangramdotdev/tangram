@@ -43,6 +43,7 @@ impl Component {
 			location: location.clone(),
 			nodes,
 			nonce: tg::Nonce::new(),
+			retry: None,
 		};
 		let output = self.push_process_objects(session, arg).await?;
 

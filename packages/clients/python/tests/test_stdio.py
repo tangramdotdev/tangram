@@ -42,7 +42,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             sends += 1
             return response([])
 
-        client.send = send
+        client.send_attempt = send
         output = await client.try_read_process_stdio(ID, streams=["stdout"])
         self.assertIsNotNone(output)
         with self.assertRaisesRegex(ConnectionError, "ended before completion"):
@@ -61,7 +61,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             sends += 1
             return response(positions)
 
-        client.send = send
+        client.send_attempt = send
         output = await client.try_read_process_stdio(ID, streams=["stdout"])
         self.assertIsNotNone(output)
         chunks = []
@@ -84,7 +84,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
             return
             yield
 
-        client.send = send
+        client.send_attempt = send
         with self.assertRaisesRegex(ConnectionError, "ended before completion"):
             await client.try_write_process_stdio(ID, {"streams": ["stdin"]}, input())
         self.assertEqual(sends, 1 + STREAM_RETRY["max_retries"])
@@ -108,7 +108,7 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
                 return
                 yield
 
-            client.send = send
+            client.send_attempt = send
             with self.assertRaisesRegex(ConnectionResetError, "reset"):
                 if operation == "read":
                     output = await client.try_read_process_stdio(ID, streams=["stdout"])

@@ -122,7 +122,8 @@ impl Connection {
 				result
 			}
 		})
-		.await?;
+		.await
+		.map_err(|error| tg::error!(!error, "failed to reopen the process connection"))?;
 		*session = next;
 
 		Ok(())
@@ -164,10 +165,14 @@ impl Connection {
 			match session.wait().await {
 				Ok(outcome) => return Ok(outcome),
 				Err(error) if session.error().is_some() || self.detached() => return Err(error),
-				Err(error) => retries.wait(error).await?,
+				Err(error) => retries
+					.wait(error)
+					.await
+					.map_err(crate::http::interrupted)?,
 			}
 			let mut session = self.inner.session.lock().await;
 			self.ensure_session(&mut session).await?;
+			retries.reset();
 		}
 	}
 

@@ -22,6 +22,7 @@ snapshot --normalize --redact [$id $remote.url $remote.directory ($remote.direct
 	-> the request failed
 	   status = 500 Internal Server Error
 	-> failed to start the push
+	-> the push or pull failed too many times in a row
 	-> failed to create the destination stream
 	-> failed to sync
 	   remote = default

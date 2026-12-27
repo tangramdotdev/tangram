@@ -20,6 +20,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+async-channel = { workspace = true }
 deser = { workspace = true }
 deser-json = { workspace = true }
 bytes = { workspace = true }

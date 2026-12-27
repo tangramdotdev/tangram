@@ -60,7 +60,7 @@ async def create_token(client: Client, arg: CreateArg | None = None) -> CreateOu
         {"accept": "application/json", "content-type": "application/json"},
         body,
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     return cast(CreateOutput, await response.json())
@@ -79,7 +79,7 @@ async def try_get_token(
     request = Request(
         "GET", f"/tokens/{percent_encode(id)}", {"accept": "application/json"}
     ).arg({"location": _location(arg)})
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None
@@ -97,7 +97,7 @@ async def list_tokens(client: Client, arg: ListArg | None = None) -> ListOutput:
             "cursor": arg.get("cursor") if arg else None,
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     output = cast(ListOutput, await response.json())
@@ -109,7 +109,7 @@ async def try_delete_token(client: Client, id: str, arg: Arg | None = None) -> b
     request = Request("DELETE", f"/tokens/{percent_encode(id)}").arg(
         {"location": _location(arg)}
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status != 404 and not 200 <= response.status < 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     await response.close()

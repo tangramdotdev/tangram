@@ -57,7 +57,7 @@ impl Component {
 				destination,
 				nonce: tg::Nonce::new(),
 				push_arg: &arg,
-				retry: session.server.config.sync.retry.clone().into(),
+				retry: None,
 				source,
 			};
 			session

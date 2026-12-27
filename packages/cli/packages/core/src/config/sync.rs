@@ -1,7 +1,4 @@
-use {
-	super::{Retry, Service},
-	std::time::Duration,
-};
+use {super::Service, std::time::Duration};
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
@@ -39,9 +36,6 @@ pub struct SyncOptions {
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub put: Option<SyncPut>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub service: Option<Service>,

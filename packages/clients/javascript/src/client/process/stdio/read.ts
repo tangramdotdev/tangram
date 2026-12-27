@@ -293,7 +293,7 @@ async function readProcessStdioOnce(
 				: tg.Location.Arg.toDataString(arg.location),
 		streams: arg.streams.join(","),
 	});
-	let response = await client.send(request);
+	let response = await client.sendAttempt(request);
 	if (response.status === 404) {
 		response.close();
 		return null;
@@ -380,7 +380,10 @@ function isRetryableError(error: unknown): boolean {
 	return !(error instanceof ProtocolError) && isTransportError(error);
 }
 
-// Retry an error from an open stream unless the server sent it, because any other failure of an open stream is a transport failure.
+// Retry a transport error from an open stream, but not an application error that the server sent.
 function isRetryableStreamError(error: unknown): boolean {
-	return !(error instanceof ProtocolError) && !(error instanceof tg.Error);
+	return (
+		!(error instanceof ProtocolError) &&
+		(!(error instanceof tg.Error) || isTransportError(error))
+	);
 }

@@ -45,7 +45,7 @@ async def try_start_sandbox(
         {"content-type": "application/json"},
         body,
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

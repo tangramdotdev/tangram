@@ -10,7 +10,6 @@ class Config(TypedDict, total=False):
     http: HttpConfig
     pool: PoolOptions
     process: ProcessConfig
-    connect_retry: RetryOptions
     request_retry: RetryOptions
     stream_retry: RetryOptions
     token: str
@@ -60,9 +59,8 @@ def default_config() -> Config:
         "http": default_http_config(),
         "pool": default_pool_options(),
         "process": default_process_config(),
-        "connect_retry": default_retry_options(),
         "request_retry": default_retry_options(),
-        "stream_retry": default_stream_retry_options(),
+        "stream_retry": default_retry_options(),
     }
 
 
@@ -105,16 +103,7 @@ def default_process_attach_config() -> ProcessAttachConfig:
 
 
 def default_retry_options() -> RetryOptions:
-    return {"backoff": 0.01, "jitter": 0.01, "max_delay": 1, "max_retries": 3}
-
-
-def default_stream_retry_options() -> RetryOptions:
-    return {
-        "backoff": 0.01,
-        "jitter": 0.01,
-        "max_delay": 1,
-        "max_retries": 2**64 - 1,
-    }
+    return {"backoff": 0.015, "jitter": 0.01, "max_delay": 1, "max_retries": 5}
 
 
 def validate_http_config(config: HttpConfig) -> None:

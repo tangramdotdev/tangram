@@ -63,7 +63,7 @@ async fn decode_with_header_preserves_error_trailers() {
 }
 
 #[tokio::test]
-async fn decode_transport_failure_ends_the_attempt() {
+async fn decode_reports_a_connection_that_closes_as_a_transport_error() {
 	for tail in [
 		Bytes::new(),
 		Bytes::from_static(&[0x80]),
@@ -78,7 +78,7 @@ async fn decode_transport_failure_ends_the_attempt() {
 		let mut stream = decode::<u64, tg::Error>(response(body), CONTENT_TYPE, 1024).unwrap();
 
 		assert_eq!(stream.try_next().await.unwrap(), Some(7));
-		assert_eq!(stream.try_next().await.unwrap(), None);
+		assert!(stream.try_next().await.unwrap_err().is_transport());
 	}
 }
 
@@ -286,16 +286,16 @@ async fn non_resumable_streams_report_transport_errors_and_truncated_frames() {
 }
 
 #[tokio::test]
-async fn wait_streams_end_the_attempt_on_disconnect() {
+async fn response_streams_report_a_connection_that_closes_as_a_transport_error() {
 	use tangram_http::frame::Encoding;
 
 	for encoding in [Encoding::Sse, Encoding::Tangram] {
 		let error = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
 		let body = Boxed::with_data_stream(futures::stream::iter([Err::<Bytes, _>(error)]));
 		let response = http::Response::new(body);
-		let mut stream = encoding
-			.decode_response_until_lost::<tg::process::wait::Event, tg::Error>(response, 1024);
-		assert!(stream.try_next().await.unwrap().is_none());
+		let mut stream =
+			encoding.decode_response::<tg::process::wait::Event, tg::Error>(response, 1024);
+		assert!(stream.try_next().await.unwrap_err().is_transport());
 	}
 }
 

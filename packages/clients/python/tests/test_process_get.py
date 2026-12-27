@@ -11,14 +11,14 @@ class ProcessGetTests(unittest.IsolatedAsyncioTestCase):
         process = "pcs_00081061050r3gg28a1c60t3gf20"
         data = {"id": process}
 
-        async def send_with_retry(request):
+        async def send(request):
             return Response(
                 200,
                 {"content-type": "application/json"},
                 Body.json({"data": data, "permissions": []}),
             )
 
-        client.send_with_retry = send_with_retry
+        client.send = send
         output = await client.get_process(process)
         self.assertEqual(output["data"]["id"], process)
         data["id"] = "pcs_00081061050r3gg28a1c60t3gf21"

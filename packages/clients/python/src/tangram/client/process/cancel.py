@@ -54,7 +54,7 @@ async def try_cancel_process(
             else LocationArg.to_data_string(arg_["location"]),
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

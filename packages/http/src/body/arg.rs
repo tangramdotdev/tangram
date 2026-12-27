@@ -1,5 +1,5 @@
 use {
-	crate::Result,
+	crate::{Result, body::TryClone},
 	bytes::Bytes,
 	http_body::{Frame, SizeHint},
 	num::ToPrimitive as _,
@@ -114,6 +114,14 @@ where
 			hint.set_upper(upper);
 		}
 		hint
+	}
+}
+
+impl<B: TryClone> TryClone for Body<B> {
+	fn try_clone(&self) -> Option<Self> {
+		let arg = self.arg.clone();
+		let body = self.body.try_clone()?;
+		Some(Self { arg, body })
 	}
 }
 

@@ -26,14 +26,14 @@ class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
             'event: log\ndata: {"message":"working"}\n\n'
             f"event: output\ndata: {json.dumps(output)}\n\n"
         )
-        with patch.object(tg.client, "send_with_retry", return_value=stream):
+        with patch.object(tg.client, "send", return_value=stream):
             self.assertEqual(await tg.checkin(CHECKIN), output)
 
     async def test_checkout_returns_paths_in_order(self):
         client = tg.Client()
         artifact: tg.NodeArg = {"ancestors": [ROOT], "node": FILE}
         stream = response('event: output\ndata: {"paths":["/b","/a"]}\n\n')
-        with patch.object(client, "send_with_retry", return_value=stream) as send:
+        with patch.object(client, "send", return_value=stream) as send:
             paths = await tg.checkout(
                 {"nodes": [artifact, ROOT]},
                 client=client,
@@ -50,9 +50,7 @@ class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
             'event: output\ndata: {"paths":["/a"]}\n\n'
             'event: log\ndata: {"message":"waiting"}\n\n'
         )
-        with patch.object(
-            tg.client, "send_with_retry", side_effect=[response(""), stream]
-        ):
+        with patch.object(tg.client, "send", side_effect=[response(""), stream]):
             with self.assertRaisesRegex(ValueError, "stream ended without output"):
                 await tg.checkin(CHECKIN)
             with self.assertRaisesRegex(ValueError, "stream ended without output"):
@@ -63,6 +61,6 @@ class CheckinCheckoutTests(unittest.IsolatedAsyncioTestCase):
             'event: output\ndata: {"paths":["/a"]}\n\n'
             'event: error\ndata: {"message":"checkout failed"}\n\n'
         )
-        with patch.object(tg.client, "send_with_retry", return_value=stream):
+        with patch.object(tg.client, "send", return_value=stream):
             with self.assertRaisesRegex(tg.Error, "checkout failed"):
                 await tg.checkout(CHECKOUT)

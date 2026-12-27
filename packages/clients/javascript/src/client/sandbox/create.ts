@@ -30,7 +30,7 @@ export async function tryCreateSandbox(
 		method,
 		uri,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status === 404) {
 		response.close();
 		return null;

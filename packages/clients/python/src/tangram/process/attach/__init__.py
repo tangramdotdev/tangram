@@ -87,6 +87,7 @@ class Connection:
                 await backoff(self.session.client.stream_retry, attempt, error)
                 attempt += 1
                 await self.ensure_session()
+                attempt = 0
 
     async def request(self, kind, value=None):
         # Control operations are never replayed after an ambiguous response.

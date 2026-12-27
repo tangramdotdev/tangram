@@ -40,9 +40,6 @@ pub struct Process {
 	pub permission_time_to_touch: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub push_retry: Option<Retry>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub spawn: Option<Spawn>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]

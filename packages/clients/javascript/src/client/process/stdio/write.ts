@@ -293,7 +293,7 @@ async function writeProcessStdioOnce(
 	});
 
 	// Write the request body immediately, without waiting for the response headers.
-	let response = client.send(request);
+	let response = client.sendAttempt(request);
 	response.catch(() => {});
 	let output = receiveServerMessages(response, input);
 
@@ -376,12 +376,12 @@ async function responseError(response: Response): Promise<tg.Error> {
 	}
 }
 
-// Retry an error from an open stream unless the server sent it, because any other failure of an open stream is a transport failure.
+// Retry a transport error from an open stream, but not an application error that the server sent.
 function isRetryableStreamError(error: unknown): boolean {
 	return (
 		!(error instanceof ProtocolError) &&
 		!(error instanceof NotFoundError) &&
-		!(error instanceof tg.Error)
+		(!(error instanceof tg.Error) || isTransportError(error))
 	);
 }
 

@@ -29,7 +29,7 @@ async def post_object_batch(
         **arg,
         "location": None if location is None else location_to_data_string(location),
     }
-    response = await client._request("POST", "/objects/batch", data=data)
+    response = await client._request_idempotent("POST", "/objects/batch", data=data)
     await response.close()
 
 

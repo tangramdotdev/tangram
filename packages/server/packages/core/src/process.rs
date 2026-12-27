@@ -12,6 +12,7 @@ pub struct PushProcessObjectsArg {
 	pub location: tg::Location,
 	pub nodes: Vec<tg::node::Arg>,
 	pub nonce: tg::Nonce,
+	pub retry: Option<tangram_futures::retry::Options>,
 }
 
 pub struct PushProcessObjectsOutput {

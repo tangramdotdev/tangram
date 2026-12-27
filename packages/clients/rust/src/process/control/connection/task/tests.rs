@@ -1,4 +1,8 @@
-use {super::*, futures::FutureExt as _, tokio_stream::wrappers::ReceiverStream};
+use {
+	super::*,
+	futures::{FutureExt as _, stream},
+	tokio_stream::wrappers::ReceiverStream,
+};
 
 #[tokio::test]
 async fn reconnect_replays_pending_requests_before_new_requests() {
