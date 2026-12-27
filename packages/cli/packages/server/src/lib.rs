@@ -1,8 +1,5 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-#[cfg(feature = "tsrs")]
-pub use tsrs_core::ARENA_RANGES;
-
 pub mod config;
 pub mod log;
 pub mod restart;
@@ -26,14 +23,6 @@ pub enum Command {
 	Start(self::start::Args),
 	Status(self::status::Args),
 	Stop(self::stop::Args),
-}
-
-/// Reserve the compiler arena before other subsystems map memory.
-pub fn initialize_tsrs() -> tg::Result<()> {
-	#[cfg(feature = "tsrs")]
-	tsrs_core::try_reserve_arena()
-		.map_err(|error| tg::error!(!error, "failed to reserve the tsrs arena"))?;
-	Ok(())
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {

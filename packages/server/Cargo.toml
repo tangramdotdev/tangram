@@ -17,7 +17,7 @@ path = "tests/main.rs"
 
 [features]
 fjall = ["tangram_server_core/fjall"]
-foundationdb = ["tangram_server_core/foundationdb"]
+foundationdb = ["dep:foundationdb", "tangram_server_core/foundationdb"]
 javascript = ["tangram_server_core/javascript", "tangram_server_document/javascript", "tangram_server_module/javascript"]
 lmdb = ["tangram_server_core/lmdb", "tangram_server_vfs/lmdb"]
 nats = ["tangram_server_core/nats"]
@@ -27,7 +27,7 @@ rocksdb = ["tangram_server_core/rocksdb"]
 scylla = ["tangram_server_core/scylla"]
 sqlite = ["tangram_server_core/sqlite"]
 tls = ["tangram_server_core/tls"]
-tsrs = ["javascript", "tangram_server_core/tsrs"]
+tsrs = ["dep:tsrs_core", "javascript", "tangram_server_core/tsrs"]
 turso = ["tangram_server_core/turso"]
 ty = ["python", "tangram_server_core/ty"]
 vsock = ["tangram_server_core/vsock", "tangram_server_runner/vsock"]
@@ -39,6 +39,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+foundationdb = { workspace = true, optional = true }
 tangram_util = { workspace = true }
 futures = { workspace = true }
 tangram_client = { workspace = true }
@@ -87,6 +88,7 @@ tangram_server_vfs = { workspace = true }
 tangram_server_watch = { workspace = true }
 tangram_server_whoami = { workspace = true }
 tangram_server_write = { workspace = true }
+tsrs_core = { workspace = true, optional = true }
 
 [dev-dependencies]
 deser-value = { workspace = true }

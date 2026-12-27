@@ -9115,7 +9115,6 @@ version = "0.0.0"
 dependencies = [
  "deser-json",
  "deser-value",
- "foundationdb",
  "futures",
  "rustls",
  "tangram_cli_archive",
@@ -9180,6 +9179,7 @@ dependencies = [
  "tangram_cli_write",
  "tangram_client",
  "tangram_fdb",
+ "tangram_server",
  "tangram_server_authentication_common",
  "tangram_tests_util",
  "tangram_util",
@@ -9842,7 +9842,6 @@ dependencies = [
  "tangram_util",
  "tokio",
  "tracing",
- "tsrs_core",
  "usage-rs",
 ]
 
@@ -10634,6 +10633,7 @@ name = "tangram_server"
 version = "0.0.0"
 dependencies = [
  "deser-value",
+ "foundationdb",
  "futures",
  "libc",
  "tangram_client",
@@ -10685,6 +10685,7 @@ dependencies = [
  "tangram_tests_util",
  "tangram_util",
  "tokio",
+ "tsrs_core",
 ]
 
 [[package]]
