@@ -3,9 +3,8 @@ use {
 		EnqueueSandboxRequestArg, HolderMessage, Operation, Scheduler, SchedulerState,
 		sandbox::{HolderTasks, State},
 	},
-	futures::{FutureExt as _, StreamExt as _, future},
+	futures::{FutureExt as _, future},
 	tangram_client::prelude::*,
-	tangram_messenger::Messenger as _,
 };
 
 impl SchedulerState {
@@ -97,27 +96,6 @@ impl SchedulerState {
 		message: HolderMessage,
 	) {
 		let (request, sandbox) = match message {
-			HolderMessage::Connected { sandbox } => {
-				// Drop the request of a sandbox whose runner serves it, and keep serving the spawns into the sandbox, which this scheduler sends to the sandbox's runner. Stop serving a sandbox that this scheduler does not know.
-				let entry = self.sandboxes.entries.get_mut(&sandbox);
-				let held = match entry.map(|entry| &mut entry.state) {
-					Some(State::Accepted { .. }) => {
-						self.hand_off_boot(scheduler, &sandbox);
-						self.stop_serving_process_holder(&sandbox);
-						true
-					},
-					Some(State::Offered { connected, .. }) => {
-						*connected = true;
-						true
-					},
-					Some(State::Queued | State::Terminal { .. }) => true,
-					None => false,
-				};
-				if !held {
-					self.stop_serving_sandbox_holder(&sandbox);
-				}
-				return;
-			},
 			HolderMessage::Ended {
 				boot,
 				runner,
@@ -742,7 +720,7 @@ impl SchedulerState {
 }
 
 impl Scheduler {
-	/// Subscribe to the requests to the holder of a sandbox's boot and of its queued process, and to the sandbox's control connection, and send each to the scheduling task.
+	/// Subscribe to the requests to the holder of a sandbox's boot and of its queued process, and send each to the scheduling task.
 	pub(super) async fn serve_sandbox_holder(
 		&self,
 		sandbox: &tg::sandbox::Id,
@@ -800,32 +778,7 @@ impl Scheduler {
 			None
 		};
 
-		// Observe the sandbox's control connection.
-		let subject = tangram_server_sandbox_common::control::connected_subject(sandbox);
-		let mut connected = self
-			.server
-			.messenger
-			.subscribe::<()>(subject)
-			.await
-			.map_err(
-				|error| tg::error!(!error, %sandbox, "failed to subscribe to the sandbox control connection"),
-			)?;
-		let connected = tangram_futures::task::Task::spawn({
-			let sender = self.holder_sender.clone();
-			let sandbox = sandbox.clone();
-			move |_| async move {
-				while connected.next().await.is_some() {
-					let sandbox = sandbox.clone();
-					sender.send(HolderMessage::Connected { sandbox }).ok();
-				}
-				Ok(())
-			}
-		});
-		let tasks = HolderTasks {
-			connected,
-			process,
-			requests,
-		};
+		let tasks = HolderTasks { process, requests };
 
 		Ok(tasks)
 	}

@@ -49,14 +49,12 @@ pub(super) struct Sandboxes {
 	pub(super) written: Vec<(tg::sandbox::Id, u64)>,
 }
 
-/// The tasks that serve the requests to the holders of a sandbox and of its queued process, and observe its control connection.
+/// The tasks that serve the requests to the holders of a sandbox and of its queued process.
 #[expect(
 	dead_code,
 	reason = "the tasks run until they are dropped, so the scheduler keeps them without reading them"
 )]
 pub(super) struct HolderTasks {
-	pub(super) connected: tangram_futures::task::Task<tg::Result<()>>,
-
 	/// The task that serves the requests to the holder of the sandbox's queued process, which stops once a runner holds the process.
 	pub(super) process: Option<tangram_futures::task::Task<tg::Result<()>>>,
 
@@ -116,7 +114,7 @@ pub(super) struct Sandbox {
 	/// The processes that the scheduler offered into the boot, which are the boot's initial process and the spawns into it, and which are the only processes that the runner's reports of the boot may finish.
 	pub(super) processes: BTreeSet<tg::process::Id>,
 
-	/// The sandbox's request, which is absent once a runner holds the boot and its control connection is established, and for a sandbox that the scheduler knows only from its runner's report.
+	/// The sandbox's request, which is absent once a runner accepts the boot.
 	pub(super) request: Option<EnqueueSandboxRequestArg>,
 
 	pub(super) retrying: bool,
@@ -138,13 +136,8 @@ pub(super) enum State {
 
 	/// The scheduler offered the boot to a runner, and sends the same offer again until the runner answers. The sandbox keeps its place in the queue.
 	Offered {
-		/// Whether the sandbox's control connection is established, which can precede the runner's answer.
-		connected: bool,
-
 		offer: String,
-
 		placement: Placement,
-
 		retries: u64,
 	},
 
@@ -826,7 +819,7 @@ impl SchedulerState {
 		);
 	}
 
-	/// Track a sandbox whose boot a runner holds, which a runner reports when it connects and which a restarted scheduler recovers, so that an enqueue of it or of an older boot is a no-op. The request is present if the sandbox's control connection may not be established. The processes are the ones that this scheduler offered into the boot before it restarted, which it rebuilt from the index.
+	/// Track a sandbox whose boot a runner holds, which a runner reports when it connects and which a restarted scheduler recovers, so that an enqueue of it or of an older boot is a no-op. The processes are the ones that this scheduler offered into the boot before it restarted, which it rebuilt from the index.
 	pub(super) fn track_accepted_sandbox(
 		&mut self,
 		scheduler: &Scheduler,

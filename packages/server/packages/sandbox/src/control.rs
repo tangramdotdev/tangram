@@ -252,7 +252,7 @@ impl Component {
 		}
 		sandbox.sequence = sequence;
 
-		// Write the connection's status. The scheduler removes the boot from its saved queue after the connection is announced.
+		// Record the runner and remove the boot from the scheduler's queue in the same transaction.
 		let arg = tangram_index::write::Arg {
 			writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox))],
 		};

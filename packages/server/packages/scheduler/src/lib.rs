@@ -111,9 +111,6 @@ enum EnqueueAttemptOutput {
 
 /// A message about the sandboxes whose holder this scheduler serves.
 enum HolderMessage {
-	/// The sandbox's control connection was established, so its runner serves its holder.
-	Connected { sandbox: tg::sandbox::Id },
-
 	/// A boot that this scheduler ends for a runner that it declared dead, which it remembers.
 	Ended {
 		boot: u64,

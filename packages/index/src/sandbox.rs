@@ -125,6 +125,15 @@ pub trait Index {
 }
 
 impl Sandbox {
+	/// Get the runner that wrote the boot, excluding a runner pinned by the scheduler's reservation.
+	#[must_use]
+	pub fn try_get_boot_runner(&self, boot: u64) -> Option<&tg::runner::Id> {
+		if self.sequence < put::FIRST_HOLDER_WRITE || self.data.as_ref()?.data.boot != boot {
+			return None;
+		}
+		self.runner.as_ref()
+	}
+
 	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
 		tangram_util::json::to_vec(self)
 			.map_err(|error| tg::error!(!error, "failed to serialize the sandbox"))

@@ -227,8 +227,8 @@ impl SchedulerState {
 		let entry = self.sandboxes.entries.get_mut(id).unwrap();
 		entry.blocked = HashMap::default();
 		let dequeue_requests = std::mem::take(&mut entry.dequeue_requests);
+		entry.request = None;
 		let parent = entry.parent.clone();
-
 		if let Some(parent) = &parent {
 			self.insert_child(parent, id, &runner.id);
 		}
@@ -244,38 +244,6 @@ impl SchedulerState {
 
 		// Reply to the waiting dequeues that the sandbox was not dequeued.
 		scheduler.send_dequeue_responses(dequeue_requests, false);
-	}
-
-	/// Remove a boot from the saved queue once its runner has recorded it, so that recovery always finds the request or the runner.
-	pub(super) fn hand_off_boot(&mut self, scheduler: &Scheduler, id: &tg::sandbox::Id) {
-		let entry = self.sandboxes.entries.get_mut(id).unwrap();
-		let State::Accepted { runner } = &entry.state else {
-			return;
-		};
-		let Some(request) = entry.request.take() else {
-			return;
-		};
-		let runner = runner.id.clone();
-		let scheduler = scheduler.clone();
-		self.operations.push(
-			async move {
-				loop {
-					let result = scheduler
-						.write_boot_handoff(&request, &runner)
-						.await;
-					let Err(error) = result else {
-						break;
-					};
-					tracing::error!(error = %error.trace(), sandbox = %request.sandbox, %runner, "failed to record the handoff of the sandbox");
-					tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
-				}
-				Operation::Finished {
-					context: "failed to record the handoff of the sandbox",
-					result: Ok(()),
-				}
-			}
-			.boxed(),
-		);
 	}
 
 	/// Handle a runner's answer to an offer of a boot.
@@ -304,20 +272,8 @@ impl SchedulerState {
 		let failure = match decide_offer_outcome(outcome) {
 			// Record that the runner holds the boot.
 			Decision::Accept => {
-				let connected = matches!(
-					sandbox.state,
-					State::Offered {
-						connected: true,
-						..
-					}
-				);
 				self.remove_reservation(id, placement, true);
 				self.accept_sandbox(scheduler, id, runner);
-
-				// Drop the request of a sandbox whose control connection is established, and keep serving the spawns into the sandbox, which this scheduler sends to its runner.
-				if connected {
-					self.hand_off_boot(scheduler, id);
-				}
 				return;
 			},
 
@@ -509,7 +465,6 @@ impl SchedulerState {
 			self.insert_child(&parent, id, &runner_ref.id);
 		}
 		self.sandboxes.entries.get_mut(id).unwrap().state = State::Offered {
-			connected: false,
 			offer: tangram_server_core::control::id(),
 			placement,
 			retries: 0,

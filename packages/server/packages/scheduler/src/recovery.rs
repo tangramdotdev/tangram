@@ -88,10 +88,7 @@ pub(super) fn recover_boot(
 	if data.boot > boot || (data.boot == boot && data.status.is_stopped_or_destroyed()) {
 		return SavedBoot::Ended;
 	}
-	if data.boot == boot
-		&& indexed.sequence >= tangram_index::sandbox::put::FIRST_HOLDER_WRITE
-		&& let Some(runner) = &indexed.runner
-	{
+	if let Some(runner) = indexed.try_get_boot_runner(boot) {
 		let runner = runner.clone();
 		return SavedBoot::Written { runner };
 	}
@@ -613,9 +610,8 @@ impl SchedulerState {
 
 		// Decide the boots that the runners claimed.
 		for (id, claim) in recovery.claimed {
-			let indexed = statuses.remove(&id);
-			let written = recover_boot(claim.request.boot, indexed.as_ref()).is_written();
-			let data = indexed
+			let data = statuses
+				.remove(&id)
 				.and_then(|indexed| indexed.data)
 				.map(|data| data.data);
 			let destroying = data
@@ -640,7 +636,7 @@ impl SchedulerState {
 					self.send_destroy_sandbox(scheduler, destroy);
 				},
 
-				// Treat the runner's report of the boot as its yes, and finish the handoff if the runner already wrote the boot.
+				// Treat the runner's report of the boot as its yes.
 				Some(connection) => {
 					let runner = super::placement::RunnerRef {
 						connection,
@@ -648,9 +644,6 @@ impl SchedulerState {
 					};
 					let processes = recovery.processes.get(&id).cloned().unwrap_or_default();
 					self.accept_claimed_sandbox(scheduler, &id, claim.request, processes, runner);
-					if written {
-						self.hand_off_boot(scheduler, &id);
-					}
 				},
 
 				// Record the destruction of a sandbox that is being destroyed and whose runner was declared dead since its report.

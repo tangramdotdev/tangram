@@ -103,6 +103,11 @@ impl Index {
 			Err(error) => return Ok(Err(error)),
 		};
 
+		// Remove the boot from the scheduler's queue in the transaction that records its runner.
+		if let Some(handoff) = &merge.handoff {
+			Self::delete_scheduler_sandbox_with_transaction(db, subspace, transaction, handoff)?;
+		}
+
 		// Put the permissions if the merge grants them.
 		if merge.permissions {
 			Self::put_permissions_with_transaction(db, subspace, transaction, &arg.permissions)?;

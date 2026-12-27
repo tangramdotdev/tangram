@@ -63,7 +63,6 @@ fn offered() -> State {
 		id: tg::runner::Id::new(),
 	};
 	State::Offered {
-		connected: false,
 		offer: String::new(),
 		placement: Placement::Regular { runner },
 		retries: 0,

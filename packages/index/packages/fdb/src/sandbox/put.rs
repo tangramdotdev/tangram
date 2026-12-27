@@ -108,6 +108,13 @@ impl Index {
 			Err(error) => return Ok(ControlFlow::Break(Err(error))),
 		};
 
+		// Remove the boot from the scheduler's queue in the transaction that records its runner.
+		if let Some(handoff) = &merge.handoff {
+			crate::propagate!(
+				Self::delete_scheduler_sandbox_with_transaction(txn, subspace, handoff).await
+			);
+		}
+
 		// Put the permissions if the merge grants them.
 		if merge.permissions {
 			crate::propagate!(
