@@ -70,6 +70,7 @@ struct Candidate {
 	index: Option<usize>,
 	object: tg::object::Id,
 	tag: tg::Specifier,
+	tag_id: Option<tg::Id>,
 }
 
 #[derive(Clone, Debug)]
@@ -622,7 +623,8 @@ impl Component {
 				.try_unwrap_file_dependency_ref()
 				.ok()
 				.and_then(|reference| reference.options().get.clone());
-			let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
+			let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
+			options.tag_id.clone_from(&solution.tag_id);
 			let id = referent
 				.id()
 				.cloned()
@@ -659,6 +661,7 @@ impl Component {
 				let solution = Solution {
 					referent: None,
 					referrers: vec![],
+					tag_id: None,
 				};
 				checkpoint.solutions.insert(key.clone(), solution);
 				return Ok(TagInnerOutput::Unsolved);
@@ -671,7 +674,8 @@ impl Component {
 		};
 
 		// Create the traversal options.
-		let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
+		let mut options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
+		options.tag_id.clone_from(&candidate.tag_id);
 
 		// Try to reuse a node if it exists. Otherwise, create a new edge.
 		let edge = if let Some(index) = candidate.index {
@@ -717,6 +721,7 @@ impl Component {
 		let solution = Solution {
 			referent: Some(referent.clone()),
 			referrers: vec![],
+			tag_id: candidate.tag_id,
 		};
 
 		// Add the solution.
@@ -783,6 +788,7 @@ impl Component {
 			index,
 			object: object.clone(),
 			tag,
+			tag_id: None,
 		};
 		Some(candidate)
 	}

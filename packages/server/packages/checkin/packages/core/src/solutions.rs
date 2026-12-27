@@ -19,6 +19,7 @@ pub struct Solutions {
 pub struct Solution {
 	pub referent: Option<tg::Referent<tg::graph::data::Edge<tg::object::Id>>>,
 	pub referrers: Vec<Referrer>,
+	pub tag_id: Option<tg::Id>,
 }
 
 #[derive(Clone)]
@@ -27,9 +28,10 @@ pub struct Referrer {
 	pub pattern: Option<tg::specifier::Pattern>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ObjectOptions {
 	pub location: Option<tg::location::Arg>,
+	pub tag_id: Option<tg::Id>,
 }
 
 impl Solutions {
@@ -174,13 +176,17 @@ impl ObjectOptions {
 			.map(Into::into)
 			.or_else(|| reference.options().location.clone());
 
-		Self { location }
+		Self {
+			location,
+			tag_id: None,
+		}
 	}
 
 	#[must_use]
 	pub fn from_reference(reference: &tg::Reference) -> Self {
 		Self {
 			location: reference.options().location.clone(),
+			tag_id: None,
 		}
 	}
 }

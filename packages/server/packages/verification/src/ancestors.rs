@@ -38,6 +38,87 @@ struct Candidate {
 }
 
 impl Lookup<'_> {
+	/// Recover the permissions on each tagged root before checking the remaining path.
+	pub(super) async fn cache_tag_ancestors(&self, items: &mut [Item]) -> tg::Result<()> {
+		// Group cold roots by principal and tag, counting the tag against the hint limit.
+		let server = &self.session.server;
+		let limit = server.config.verification.permissions.max_ancestor_hints;
+		let now = server.clock.unix_timestamp();
+		let mut groups = BTreeMap::<_, BTreeMap<_, BTreeSet<_>>>::new();
+		for item in items {
+			let (tg::Selector::Id(resource), [tag, path @ ..]) =
+				(&item.resource, item.ancestors.as_slice())
+			else {
+				continue;
+			};
+			if tag.kind() != Kind::Tag
+				|| item.ancestors.len() > limit
+				|| item.missing_permissions().is_empty()
+			{
+				continue;
+			}
+			let root = path.first().unwrap_or(resource);
+			if !root.kind().is_object() && root.kind() != Kind::Process {
+				continue;
+			}
+			let id = tg::tag::Id::try_from(tag.clone())?;
+			let key = tangram_cache::permission::Key {
+				principal: item.principal.clone(),
+				resource: root.clone(),
+			};
+			let entries = self.component.cache.get(&key, now);
+			let warm = if path.is_empty() {
+				item.requested
+					.iter()
+					.all(|permission| cached_expiration(&entries, permission, now).is_some())
+			} else {
+				root.kind().is_object()
+					&& cached_expiration(&entries, Permission::Object(Object::Subtree), now)
+						.is_some()
+			};
+			if !warm {
+				groups
+					.entry(item.principal.clone())
+					.or_default()
+					.entry(id)
+					.or_default()
+					.insert(root.clone());
+			}
+			item.ancestors.remove(0);
+		}
+
+		// Reuse the tag read's authorization, capture and version checks for matching targets.
+		for (principal, roots) in groups {
+			let ids = roots.keys().cloned().collect::<Vec<_>>();
+			let tags = server.index.try_get_tags(&ids).await?;
+			let mut targets = Vec::new();
+			for ((id, roots), tag) in roots.into_iter().zip(tags) {
+				let Some(tag) = tag else { continue };
+				let root = match &tag.target {
+					tg::Either::Left(id) => tg::Id::from(id.clone()),
+					tg::Either::Right(id) => tg::Id::from(id.clone()),
+				};
+				if roots.contains(&root) {
+					let target = tangram_server_core::tag::Target {
+						id,
+						value: tag.target,
+						version: tag.version,
+					};
+					targets.push(target);
+				}
+			}
+			let mut session = self.session.clone();
+			session.context.principal = principal;
+			server
+				.components
+				.tag
+				.read_tag_targets(&session, &mut targets)
+				.await?;
+		}
+
+		Ok(())
+	}
+
 	pub(super) async fn verify_ancestors(
 		&self,
 		items: &mut [Item],
