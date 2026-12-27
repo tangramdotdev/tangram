@@ -11,6 +11,10 @@ use {
 	tangram_client::prelude::*,
 };
 
+const ENABLE_CONTROLLERS_INTERVAL: Duration = Duration::from_millis(1);
+
+const ENABLE_CONTROLLERS_TIMEOUT: Duration = Duration::from_secs(1);
+
 pub(crate) const GUEST: &CStr = c"guest";
 
 pub(crate) const SIDECARS: &CStr = c"sidecars";
@@ -596,15 +600,31 @@ impl Handle {
 			.map(|controller| format!("+{controller}"))
 			.collect::<Vec<_>>()
 			.join(" ");
-		if !controllers.is_empty() {
-			write_file_at(
+		if controllers.is_empty() {
+			return Ok(());
+		}
+
+		// Wait for the kernel to remove the processes that exited in the cgroup, which can keep it busy briefly after they are reaped.
+		let deadline = Instant::now() + ENABLE_CONTROLLERS_TIMEOUT;
+		loop {
+			let result = write_file_at(
 				&self.directory,
 				c"cgroup.subtree_control",
 				controllers.as_bytes(),
-			)
-			.map_err(|error| tg::error!(!error, "failed to enable the cgroup controllers"))?;
+			);
+			match result {
+				Err(error)
+					if error.raw_os_error() == Some(libc::EBUSY) && Instant::now() < deadline =>
+				{
+					std::thread::sleep(ENABLE_CONTROLLERS_INTERVAL);
+				},
+				result => {
+					return result.map_err(|error| {
+						tg::error!(!error, "failed to enable the cgroup controllers")
+					});
+				},
+			}
 		}
-		Ok(())
 	}
 }
 
