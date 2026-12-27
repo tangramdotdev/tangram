@@ -1,5 +1,6 @@
 import * as tg from "../../index.ts";
 import { type Attach, attachProcess } from "../../client/process/attach.ts";
+import { retry, isTransportError } from "../../client.ts";
 import { Channel } from "./channel.ts";
 
 export class Session {
@@ -31,6 +32,16 @@ export class Session {
 		arg: Attach.Arg,
 		client: tg.Client = tg.client,
 	): Promise<{ connection: Session; output: tg.Process.Spawn.Output }> {
+		if (typeof arg.process !== "string")
+			return await Session.#open(arg, client);
+		return await retry(
+			client.requestRetry,
+			() => Session.#open(arg, client),
+			isTransportError,
+		);
+	}
+
+	static async #open(arg: Attach.Arg, client: tg.Client) {
 		let connection = new Session(client);
 		try {
 			let [, output] = await attachProcess(client, arg, connection.#input);
@@ -144,7 +155,10 @@ export class Session {
 		this.ready();
 		let outcome = await this.#outcome.promise;
 		if (outcome === null) {
-			throw new Error("the process connection closed before completion");
+			throw Object.assign(
+				new Error("the process connection closed before completion"),
+				{ code: "ECONNRESET" },
+			);
 		}
 		return outcome;
 	}

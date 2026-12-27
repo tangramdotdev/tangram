@@ -59,8 +59,7 @@ impl Client {
 			query: Some("session"),
 			session_token: None,
 		};
-		let request = self.request(arg)?;
-		let response = self.send_request(request).await.map_err(|error| {
+		let response = self.send_request(arg).await.map_err(|error| {
 			tg::error!(
 				!error,
 				"failed to send the S3 Express CreateSession request"

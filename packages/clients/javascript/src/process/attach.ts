@@ -1,6 +1,6 @@
 import * as tg from "../index.ts";
 import * as spawning from "./spawn.ts";
-import { isTransportError } from "../client.ts";
+import { backoff, isTransportError } from "../client.ts";
 import type { Attach } from "../client/process/attach.ts";
 import { Session } from "./attach/session.ts";
 
@@ -58,16 +58,14 @@ export class Connection {
 	}
 
 	async wait(): Promise<tg.Process.Outcome> {
+		let attempt = 0;
 		while (true) {
 			let session = this.#session;
 			try {
 				return await session.wait();
 			} catch (error) {
-				if (
-					this.#closed ||
-					(error instanceof tg.Error && !isTransportError(error))
-				)
-					throw error;
+				if (this.#closed || !isTransportError(error)) throw error;
+				await backoff(session.client.streamRetry, attempt++, error);
 				await this.#ensureSession();
 			}
 		}

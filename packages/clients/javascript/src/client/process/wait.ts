@@ -59,10 +59,11 @@ async function waitProcessLoop(
 			}
 			continue;
 		}
-		if (attempt >= client.streamRetry.maxRetries) {
-			throw new Error("the process wait stream ended before its end event");
-		}
-		await backoff(client.streamRetry, attempt);
+		await backoff(
+			client.streamRetry,
+			attempt,
+			new Error("the process wait stream ended before its end event"),
+		);
 		attempt += 1;
 	}
 }
@@ -88,7 +89,7 @@ async function waitProcessOnce(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.sendWithRetry(request, true);
 	if (response.status === 404) {
 		response.close();
 		throw new Error("failed to find the process, or to prove permission to it");

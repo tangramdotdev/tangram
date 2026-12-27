@@ -233,7 +233,7 @@ async function connect(
 	acks: Acks,
 ): Promise<Connection | null> {
 	return await retry(
-		client.streamRetry,
+		client.requestRetry,
 		() => readProcessStdioOnce(client, id, arg, acks),
 		isRetryableError,
 	);
@@ -250,37 +250,19 @@ async function reconnect(
 	error: unknown,
 ): Promise<[Connection, number]> {
 	await connection.output.return?.();
-	while (true) {
-		// Fail once the consecutive attempts exhaust the stream retry options.
-		if (attempt >= client.streamRetry.maxRetries) {
-			throw (
-				error ?? new Error("the process stdio stream ended before completion")
-			);
-		}
+	await backoff(
+		client.streamRetry,
+		attempt,
+		error ?? new Error("the process stdio stream ended before completion"),
+	);
+	attempt++;
 
-		// Back off, so that a stream that ends at once does not reconnect in a tight loop.
-		await backoff(client.streamRetry, attempt);
-		attempt++;
-
-		// Connect.
-		let next: Connection | null;
-		try {
-			next = await readProcessStdioOnce(client, id, arg, acks);
-		} catch (error_) {
-			if (!isRetryableError(error_)) {
-				throw error_;
-			}
-			error = error_;
-			continue;
-		}
-		if (next === null) {
-			throw new Error(
-				"failed to find the process, or to prove permission to it",
-			);
-		}
-
-		return [next, attempt];
+	let next = await connect(client, id, arg, acks);
+	if (next === null) {
+		throw new Error("failed to find the process, or to prove permission to it");
 	}
+
+	return [next, attempt];
 }
 
 async function readProcessStdioOnce(
@@ -400,8 +382,5 @@ function isRetryableError(error: unknown): boolean {
 
 // Retry an error from an open stream unless the server sent it, because any other failure of an open stream is a transport failure.
 function isRetryableStreamError(error: unknown): boolean {
-	return (
-		!(error instanceof ProtocolError) &&
-		(!(error instanceof tg.Error) || isTransportError(error))
-	);
+	return !(error instanceof ProtocolError) && !(error instanceof tg.Error);
 }

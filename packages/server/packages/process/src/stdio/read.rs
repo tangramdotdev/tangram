@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	futures::{
-		FutureExt as _, Stream, StreamExt as _, TryStreamExt as _, future,
+		FutureExt as _, StreamExt as _, TryStreamExt as _, future,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
 	num::ToPrimitive as _,
@@ -1086,9 +1086,7 @@ impl Component {
 				|error| tg::error!(!error, region = %region, "failed to read the process stdio"),
 			)?;
 
-		Ok(create_process_stdio_read_attempt(output).map_continue(
-			|error| tg::error!(!error, region = %region, "failed to read the process stdio"),
-		))
+		Ok(ControlFlow::Break(output.map(futures::StreamExt::boxed)))
 	}
 
 	async fn try_read_process_stdio_remotes(
@@ -1150,9 +1148,7 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to read the process stdio"),
 			)?;
 
-		Ok(create_process_stdio_read_attempt(output).map_continue(
-			|error| tg::error!(!error, remote = %remote.name, "failed to read the process stdio"),
-		))
+		Ok(ControlFlow::Break(output.map(futures::StreamExt::boxed)))
 	}
 
 	fn get_process_stdio_source(
@@ -1311,23 +1307,6 @@ impl crate::holder::StreamMethod for ReadProcessStdioRelay<'_> {
 
 	fn position(&self) -> u64 {
 		self.position
-	}
-}
-
-/// Accept the stream only if the first attempt reached the server.
-fn create_process_stdio_read_attempt(
-	output: Option<(
-		impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
-		Option<tg::Error>,
-	)>,
-) -> ControlFlow<
-	Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
-	tg::Error,
-> {
-	match output {
-		Some((_, Some(error))) => ControlFlow::Continue(error),
-		Some((stream, None)) => ControlFlow::Break(Some(stream.boxed())),
-		None => ControlFlow::Break(None),
 	}
 }
 

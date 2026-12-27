@@ -17,12 +17,12 @@ test("the default configuration is valid", () => {
 		backoff: 0.01,
 		jitter: 0.01,
 		maxDelay: 1,
-		maxRetries: 16,
+		maxRetries: Number.MAX_SAFE_INTEGER,
 	});
 	let client = new Client(config);
 	assert.equal(client.http.requestTimeout, 60);
 	assert.equal(client.process.attach.maxMessages, 128);
-	assert.equal(client.streamRetry.maxRetries, 16);
+	assert.equal(client.streamRetry.maxRetries, Number.MAX_SAFE_INTEGER);
 });
 
 test("HTTP timeouts must be positive and finite", () => {

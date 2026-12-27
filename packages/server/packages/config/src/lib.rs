@@ -140,6 +140,8 @@ pub struct S3Archive {
 
 	pub bucket: String,
 
+	pub connect_retry: Retry,
+
 	pub connect_timeout: Duration,
 
 	pub endpoint: Uri,
@@ -150,13 +152,11 @@ pub struct S3Archive {
 
 	pub pool: ArchivePool,
 
-	pub reconnect: Reconnect,
-
 	pub region: String,
 
-	pub request_timeout: Duration,
+	pub request_retry: Retry,
 
-	pub retry: Retry,
+	pub request_timeout: Duration,
 
 	#[debug(skip)]
 	pub secret_key: String,
@@ -845,18 +845,9 @@ pub struct Read {
 
 #[derive(Clone, Debug)]
 pub struct Region {
+	pub client: Client,
 	pub name: String,
-	pub reconnect: Option<Reconnect>,
-	pub retry: Option<Retry>,
 	pub url: Uri,
-}
-
-#[derive(Clone, Debug)]
-pub struct Reconnect {
-	pub backoff: Duration,
-	pub jitter: Duration,
-	pub max_delay: Duration,
-	pub max_retries: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -880,7 +871,10 @@ pub struct Remote {
 /// The configuration of the clients that a server creates for its remotes or its regions.
 #[derive(Clone, Debug)]
 pub struct Client {
+	pub connect_retry: Retry,
 	pub pool: tangram_pool::Options,
+	pub request_retry: Retry,
+	pub stream_retry: Retry,
 }
 
 #[derive(Clone, Debug)]
@@ -1516,15 +1510,15 @@ impl Default for S3Archive {
 		Self {
 			access_key: String::new(),
 			bucket: String::new(),
+			connect_retry: tangram_futures::retry::Options::default().into(),
 			connect_timeout: Duration::from_secs(1),
 			endpoint: "https://s3.amazonaws.com".parse().unwrap(),
 			express: false,
 			path_style: false,
 			pool: ArchivePool::default(),
-			reconnect: Reconnect::default(),
 			region: String::new(),
+			request_retry: tangram_futures::retry::Options::default().into(),
 			request_timeout: Duration::from_mins(1),
-			retry: archive_retry_default(),
 			secret_key: String::new(),
 			session_refresh_buffer: Duration::from_mins(1),
 		}
@@ -1593,10 +1587,27 @@ impl Default for Checkout {
 	}
 }
 
+impl Client {
+	#[must_use]
+	pub fn arg(&self) -> tg::Arg {
+		tg::Arg {
+			connect_retry: self.connect_retry.clone().into(),
+			pool: self.pool,
+			request_retry: self.request_retry.clone().into(),
+			stream_retry: self.stream_retry.clone().into(),
+			..Default::default()
+		}
+	}
+}
+
 impl Default for Client {
 	fn default() -> Self {
+		let defaults = tg::Arg::default();
 		Self {
-			pool: tg::Arg::default().pool,
+			connect_retry: defaults.connect_retry.into(),
+			pool: defaults.pool,
+			request_retry: defaults.request_retry.into(),
+			stream_retry: defaults.stream_retry.into(),
 		}
 	}
 }
@@ -1957,18 +1968,6 @@ impl Default for Read {
 	}
 }
 
-impl Default for Reconnect {
-	fn default() -> Self {
-		let options = tangram_futures::retry::Options::default();
-		Self {
-			backoff: options.backoff,
-			jitter: options.jitter,
-			max_delay: options.max_delay,
-			max_retries: options.max_retries,
-		}
-	}
-}
-
 impl Default for RemoteCache {
 	fn default() -> Self {
 		Self {
@@ -2225,15 +2224,6 @@ fn message_retry_default() -> Retry {
 		jitter: options.jitter,
 		max_delay: options.max_delay,
 		max_retries: options.max_retries,
-	}
-}
-
-fn archive_retry_default() -> Retry {
-	Retry {
-		backoff: Duration::from_secs(1),
-		jitter: Duration::ZERO,
-		max_delay: Duration::from_secs(1),
-		max_retries: u64::MAX,
 	}
 }
 

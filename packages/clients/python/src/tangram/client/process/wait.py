@@ -64,9 +64,11 @@ async def wait_process_loop(client: "Client", id, arg):
             if outcome is not None:
                 return outcome
             continue
-        if attempt >= client.stream_retry["max_retries"]:
-            raise ConnectionError("the process wait stream ended before its end event")
-        await backoff(client.stream_retry, attempt)
+        await backoff(
+            client.stream_retry,
+            attempt,
+            ConnectionError("the process wait stream ended before its end event"),
+        )
         attempt += 1
 
 
@@ -83,7 +85,7 @@ async def wait_process_once(client: "Client", id, arg):
             else LocationArg.to_data_string(arg["location"]),
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send_with_retry(request, repeatable=True)
     if response.status == 404:
         await response.close()
         raise ValueError("failed to find the process, or to prove permission to it")

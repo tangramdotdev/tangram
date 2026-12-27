@@ -115,3 +115,32 @@ test("a stdio write fails once consecutive reconnects exhaust the stream retry o
 		assert.equal(sends, 1 + streamRetry.maxRetries);
 	});
 });
+
+test("a failed stdio reopen exhausts only the request retries", async () => {
+	await withEncodings(async () => {
+		for (let operation of ["read", "write"]) {
+			let client = new Client({
+				requestRetry: { ...streamRetry, maxRetries: 1 },
+				streamRetry,
+			});
+			let sends = 0;
+			client.send = async () => {
+				if (++sends === 1) return response([]);
+				throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
+			};
+			await assert.rejects(async () => {
+				if (operation === "read") {
+					let output = await client.tryReadProcessStdio(id, {
+						streams: ["stdout"],
+					});
+					await output!.next();
+				} else {
+					let input =
+						(async function* (): AsyncGenerator<tg.Process.Stdio.Chunk> {})();
+					await client.tryWriteProcessStdio(id, { streams: ["stdin"] }, input);
+				}
+			}, /reset/);
+			assert.equal(sends, 3);
+		}
+	});
+});

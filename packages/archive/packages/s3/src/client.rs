@@ -19,8 +19,8 @@ pub(super) struct Client {
 	express: bool,
 	pool: Pool,
 	region: String,
+	request_retry: tangram_futures::retry::Options,
 	request_timeout: Duration,
-	retry: tangram_futures::retry::Options,
 	session: Option<tokio::sync::Mutex<Option<Session>>>,
 	session_refresh_buffer: Duration,
 	url: Uri,
@@ -101,7 +101,12 @@ impl Client {
 			None,
 			"tangram",
 		);
-		let pool = Self::pool(config.pool, &config.reconnect, &url, config.connect_timeout);
+		let pool = Self::pool(
+			config.pool,
+			&config.connect_retry,
+			&url,
+			config.connect_timeout,
+		);
 		let region = config.region.clone();
 		let session_refresh_buffer = config.session_refresh_buffer;
 
@@ -110,8 +115,8 @@ impl Client {
 			express: config.express,
 			pool,
 			region,
+			request_retry: config.request_retry.clone(),
 			request_timeout: config.request_timeout,
-			retry: config.retry.clone(),
 			session,
 			session_refresh_buffer,
 			url,
@@ -120,17 +125,17 @@ impl Client {
 
 	fn pool(
 		options: tangram_pool::Options,
-		reconnect: &tangram_futures::retry::Options,
+		connect_retry: &tangram_futures::retry::Options,
 		url: &Uri,
 		connect_timeout: Duration,
 	) -> Pool {
-		let reconnect = reconnect.clone();
+		let connect_retry = connect_retry.clone();
 		let url = url.clone();
 		Pool::new(options, move || {
-			let reconnect = reconnect.clone();
+			let connect_retry = connect_retry.clone();
 			let url = url.clone();
 			async move {
-				tangram_futures::retry(&reconnect, || {
+				tangram_futures::retry(&connect_retry, || {
 					let url = url.clone();
 					async move {
 						match Self::connect(&url, connect_timeout).await {

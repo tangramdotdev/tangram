@@ -13,7 +13,7 @@ RETRY = {"backoff": 0, "jitter": 0, "max_delay": 0, "max_retries": 2}
 class WriteTests(unittest.IsolatedAsyncioTestCase):
     async def test_buffered_uploads_replay_after_a_connection_failure(self):
         for value in ("héllo", "héllo".encode()):
-            client = Client(retry=RETRY)
+            client = Client(request_retry=RETRY)
             bodies = []
 
             async def send(request):
@@ -27,7 +27,7 @@ class WriteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bodies, ["héllo".encode()] * 2)
 
     async def test_streaming_uploads_do_not_replay(self):
-        client = Client(retry=RETRY)
+        client = Client(request_retry=RETRY)
         bodies = []
 
         async def send(request):
@@ -47,7 +47,7 @@ class WriteTests(unittest.IsolatedAsyncioTestCase):
             TimeoutError(),
             TransportError("protocol error", retryable=False),
         ):
-            client = Client(retry=RETRY)
+            client = Client(request_retry=RETRY)
             bodies = []
 
             async def send(request):

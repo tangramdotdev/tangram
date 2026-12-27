@@ -70,10 +70,7 @@ async def try_write_process_stdio(
         arg = {}
     arg = {**arg, **options}
     complete = complete if complete is not None else arg.pop("complete", None)
-    connection = await connect(client, id, arg)
-    if connection is None:
-        await close_output(input)
-        return None
+    connection = await write_process_stdio_once(client, id, arg)
     try:
         await write_process_stdio_all(client, id, arg, input, connection, complete)
     except NotFoundError:
@@ -92,6 +89,7 @@ async def write_process_stdio_all(
     input_ended = False
     combined_position = 0
     reconnects = 0
+    requests = 0
     stream_positions = {stream: 0 for stream in arg["streams"]}
     try:
         while True:
@@ -152,15 +150,31 @@ async def write_process_stdio_all(
                 continue
             event = output_event.result()
             output_event = None
-            if event["kind"] == "output_error" and not is_retryable_stream_error(
-                event["error"]
-            ):
-                raise event["error"]
             if event["kind"] == "output_error" or event["done"]:
+                from tangram.client import backoff, is_transport_error
+
                 error = event["error"] if event["kind"] == "output_error" else None
-                connection, reconnects = await reconnect(
-                    client, id, arg, connection, reconnects, error
-                )
+                connection.input.close()
+                await close_output(connection.output)
+                if isinstance(error, OpenError):
+                    if not is_transport_error(error.source):
+                        raise error.source
+                    await backoff(client.request_retry, requests, error.source)
+                    requests += 1
+                else:
+                    requests = 0
+                    if error is not None and not is_retryable_stream_error(error):
+                        raise error
+                    await backoff(
+                        client.stream_retry,
+                        reconnects,
+                        error
+                        or ConnectionError(
+                            "the process stdio stream ended before completion"
+                        ),
+                    )
+                    reconnects += 1
+                connection = await write_process_stdio_once(client, id, arg)
                 for value in pending:
                     value["sent"] = False
                 continue
@@ -168,6 +182,7 @@ async def write_process_stdio_all(
             closed, position = output["closed"], output["position"]
             if not safe_integer(position) or position < 0:
                 raise ProtocolError("invalid process stdio write position")
+            requests = 0
             reconnects = 0
             written = max(written, position)
             while (
@@ -256,51 +271,10 @@ async def next_event(iterator, kind):
         return {"kind": kind + "_error", "error": error}
 
 
-async def connect(client: Client, id: str, arg) -> Connection | None:
-    from tangram.client import retry
-
-    return await retry(
-        client.stream_retry,
-        lambda: write_process_stdio_once(client, id, arg),
-        is_retryable_error,
-    )
-
-
-async def reconnect(
-    client: Client, id, arg, connection, attempt: int, error
-) -> tuple[Connection, int]:
-    """Reconnect after the given number of consecutive failed attempts.
-
-    Return the new connection and the number of consecutive failed attempts,
-    including this one.
-    """
-    from tangram.client import backoff
-
-    connection.input.close()
-    await close_output(connection.output)
-    while True:
-        # Fail once the consecutive attempts exhaust the stream retry options.
-        if attempt >= client.stream_retry["max_retries"]:
-            if error is not None:
-                raise error
-            raise ConnectionError("the process stdio stream ended before completion")
-
-        # Back off, so that an empty stream does not reconnect in a tight loop.
-        await backoff(client.stream_retry, attempt)
-        attempt += 1
-
-        # Connect.
-        try:
-            next_ = await write_process_stdio_once(client, id, arg)
-        except Exception as error_:
-            if not is_retryable_error(error_):
-                raise
-            error = error_
-            continue
-        if next_ is None:
-            raise ValueError("failed to find the process, or to prove permission to it")
-
-        return next_, attempt
+class OpenError(Exception):
+    def __init__(self, source: Exception):
+        self.source = source
+        super().__init__(str(source))
 
 
 async def write_process_stdio_once(client: Client, id, arg):
@@ -331,9 +305,9 @@ async def write_process_stdio_once(client: Client, id, arg):
 async def receive_server_messages(response, input):
     try:
         response = await response
-    except BaseException:
+    except Exception as error:
         input.close()
-        raise
+        raise OpenError(error) from error
     if response.status == 404:
         input.close()
         await response.close()
@@ -390,20 +364,10 @@ def error_from_data(data):
     return Error.with_id(data) if isinstance(data, str) else Error.from_data(data)
 
 
-def is_retryable_error(error):
-    from tangram.client import is_transport_error
-
-    return not isinstance(error, (NotFoundError, ProtocolError)) and is_transport_error(
-        error
-    )
-
-
 def is_retryable_stream_error(error):
-    from tangram.client import is_transport_error
-
     # Retry an open stream's error unless the server sent it.
     return not isinstance(error, (NotFoundError, ProtocolError)) and (
-        not isinstance(error, Error) or is_transport_error(error)
+        not isinstance(error, Error)
     )
 
 

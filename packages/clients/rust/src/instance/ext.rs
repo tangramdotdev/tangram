@@ -5,12 +5,7 @@ use {
 		stream::{self, BoxStream},
 	},
 	num::ToPrimitive as _,
-	std::{
-		io::SeekFrom,
-		ops::ControlFlow,
-		pin::pin,
-		sync::{Arc, Mutex},
-	},
+	std::{io::SeekFrom, pin::pin},
 	tangram_futures::{stream::Ext as _, task::Task},
 };
 
@@ -39,60 +34,34 @@ pub trait Ext: tg::Instance {
 			let Some(stream) = instance.try_read_stream(arg.clone()).await? else {
 				return Ok(None);
 			};
-			let stream = stream.boxed();
-			struct State {
-				stream: Option<BoxStream<'static, tg::Result<tg::read::Event>>>,
-				arg: tg::read::Arg,
-				end: bool,
-			}
-			let state = State {
-				stream: Some(stream),
+			let stream = resume(
+				stream.boxed(),
 				arg,
-				end: false,
-			};
-			let state = Arc::new(Mutex::new(state));
-			let stream = stream::try_unfold(state.clone(), move |state| {
-				let instance = instance.clone();
-				async move {
-					if state.lock().unwrap().end {
-						return Ok(None);
-					}
-					let stream = state.lock().unwrap().stream.take();
-					let stream = if let Some(stream) = stream {
-						stream
-					} else {
-						let arg = state.lock().unwrap().arg.clone();
-						instance
+				instance.arg().stream_retry,
+				move |arg| {
+					let instance = instance.clone();
+
+					async move {
+						let stream = instance
 							.try_read_stream(arg)
 							.await?
-							.ok_or_else(|| tg::error!("the stream was not found"))?
-							.boxed()
+							.ok_or_else(|| tg::error!("the stream was not found"))?;
+						Ok(stream.boxed())
+					}
+				},
+				|arg, event| {
+					let tg::read::Event::Chunk(chunk) = event else {
+						return None;
 					};
-					Ok::<_, tg::Error>(Some((stream, state)))
-				}
-			})
-			.try_flatten()
-			.take_while(|event| future::ready(!matches!(event, Ok(tg::read::Event::End))))
-			.map(|event| match event {
-				Ok(tg::read::Event::Chunk(chunk)) => Ok(chunk),
-				Err(e) => Err(e),
-				_ => unreachable!(),
-			})
-			.inspect_ok(move |chunk| {
-				let mut state = state.lock().unwrap();
-
-				// Compute the end condition.
-				state.end = chunk.bytes.is_empty() || matches!(state.arg.options.length, Some(0));
-
-				// Update the length argument.
-				if let Some(length) = &mut state.arg.options.length {
-					*length -= chunk.bytes.len().to_u64().unwrap().min(*length);
-				}
-
-				// Update the position argument.
-				let position = chunk.position + chunk.bytes.len().to_u64().unwrap();
-				state.arg.options.position = Some(SeekFrom::Start(position));
-			});
+					let length = chunk.bytes.len().to_u64().unwrap();
+					if let Some(remaining) = &mut arg.options.length {
+						*remaining = remaining.saturating_sub(length);
+					}
+					arg.options.position = Some(SeekFrom::Start(chunk.position + length));
+					let end = length == 0 || arg.options.length == Some(0);
+					Some((chunk, end))
+				},
+			);
 			Ok(Some(stream))
 		}
 	}
@@ -131,55 +100,33 @@ pub trait Ext: tg::Instance {
 			else {
 				return Ok(None);
 			};
-			let stream = stream.boxed();
-			struct State {
-				stream: Option<stream::BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>,
-				end: bool,
-			}
-			let state = Arc::new(Mutex::new(State {
-				stream: Some(stream),
-				end: false,
-			}));
-			let stream = stream::try_unfold(state.clone(), move |state| {
-				let instance = instance.clone();
-				let id = id.clone();
-				let arg = arg.clone();
-				async move {
-					if state.lock().unwrap().end {
-						return Ok(None);
-					}
-					let stream = state.lock().unwrap().stream.take();
-					let stream = if let Some(stream) = stream {
-						stream
-					} else {
-						instance
+			let stream = resume(
+				stream.boxed(),
+				arg,
+				instance.arg().stream_retry,
+				move |arg| {
+					let instance = instance.clone();
+					let id = id.clone();
+					async move {
+						let stream = instance
 							.try_get_sandbox_status_stream(&id, arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
 									"failed to find the sandbox, or to prove permission to it"
 								)
-							})?
-							.boxed()
+							})?;
+						Ok(stream.boxed())
+					}
+				},
+				|_, event| {
+					let tg::sandbox::status::Event::Status(status) = event else {
+						return None;
 					};
-					Ok::<_, tg::Error>(Some((stream, state)))
-				}
-			})
-			.try_flatten()
-			.take_while(|event| {
-				future::ready(!matches!(event, Ok(tg::sandbox::status::Event::End)))
-			})
-			.map(|event| match event {
-				Ok(tg::sandbox::status::Event::Status(status)) => Ok(status),
-				Err(error) => Err(error),
-				_ => unreachable!(),
-			})
-			.inspect_ok({
-				let state = state.clone();
-				move |status| {
-					state.lock().unwrap().end = status.is_destroyed();
-				}
-			});
+					let end = status.is_destroyed();
+					Some((status, end))
+				},
+			);
 			Ok(Some(stream))
 		}
 	}
@@ -222,78 +169,38 @@ pub trait Ext: tg::Instance {
 			else {
 				return Ok(None);
 			};
-			let stream = stream.boxed();
-			struct State {
-				arg: tg::sandbox::processes::get::Arg,
-				end: bool,
-				stream: Option<
-					stream::BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>,
-				>,
-			}
-			let state = Arc::new(Mutex::new(State {
+			let stream = resume(
+				stream.boxed(),
 				arg,
-				end: false,
-				stream: Some(stream),
-			}));
-			let stream = stream::try_unfold(state.clone(), move |state| {
-				let instance = instance.clone();
-				let id = id.clone();
-				async move {
-					if state.lock().unwrap().end {
-						return Ok(None);
-					}
-					let stream = state.lock().unwrap().stream.take();
-					let stream = if let Some(stream) = stream {
-						stream
-					} else {
-						let arg = state.lock().unwrap().arg.clone();
-						instance
+				instance.arg().stream_retry,
+				move |arg| {
+					let instance = instance.clone();
+					let id = id.clone();
+					async move {
+						let stream = instance
 							.try_get_sandbox_processes_stream(&id, arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
 									"failed to find the sandbox, or to prove permission to it"
 								)
-							})?
-							.boxed()
+							})?;
+						Ok(stream.boxed())
+					}
+				},
+				|arg, event| {
+					let tg::sandbox::processes::get::Event::Chunk(chunk) = event else {
+						return None;
 					};
-					Ok::<_, tg::Error>(Some((stream, state)))
-				}
-			})
-			.try_flatten()
-			.take_while(|event| {
-				future::ready(!matches!(
-					event,
-					Ok(tg::sandbox::processes::get::Event::End)
-				))
-			})
-			.map(|event| match event {
-				Ok(tg::sandbox::processes::get::Event::Chunk(chunk)) => Ok(chunk),
-				Err(error) => Err(error),
-				_ => unreachable!(),
-			})
-			.inspect_ok({
-				let state = state.clone();
-				move |chunk| {
-					let mut state = state.lock().unwrap();
-
-					// If the chunk is empty, then end the stream.
-					if chunk.data.is_empty() {
-						state.end = true;
-						return;
+					let length = chunk.data.len().to_u64().unwrap();
+					if let Some(remaining) = &mut arg.length {
+						*remaining = remaining.saturating_sub(length);
 					}
-
-					// Update the length argument if necessary.
-					if let Some(length) = &mut state.arg.length {
-						*length -= chunk.data.len().to_u64().unwrap();
-					}
-
-					// Update the position argument.
-					let position = chunk.position + chunk.data.len().to_u64().unwrap();
-					state.arg.position = Some(SeekFrom::Start(position));
-				}
-			});
-
+					arg.position = Some(SeekFrom::Start(chunk.position + length));
+					let end = length == 0 || arg.length == Some(0);
+					Some((chunk, end))
+				},
+			);
 			Ok(Some(stream))
 		}
 	}
@@ -332,55 +239,33 @@ pub trait Ext: tg::Instance {
 			else {
 				return Ok(None);
 			};
-			let stream = stream.boxed();
-			struct State {
-				stream: Option<stream::BoxStream<'static, tg::Result<tg::process::status::Event>>>,
-				end: bool,
-			}
-			let state = Arc::new(Mutex::new(State {
-				stream: Some(stream),
-				end: false,
-			}));
-			let stream = stream::try_unfold(state.clone(), move |state| {
-				let instance = instance.clone();
-				let id = id.clone();
-				let arg = arg.clone();
-				async move {
-					if state.lock().unwrap().end {
-						return Ok(None);
-					}
-					let stream = state.lock().unwrap().stream.take();
-					let stream = if let Some(stream) = stream {
-						stream
-					} else {
-						instance
-							.try_get_process_status_stream(&tg::Either::Right(id.clone()), arg)
+			let stream = resume(
+				stream.boxed(),
+				arg,
+				instance.arg().stream_retry,
+				move |arg| {
+					let instance = instance.clone();
+					let id = id.clone();
+					async move {
+						let stream = instance
+							.try_get_process_status_stream(&tg::Either::Right(id), arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
 									"failed to find the process, or to prove permission to it"
 								)
-							})?
-							.boxed()
+							})?;
+						Ok(stream.boxed())
+					}
+				},
+				|_, event| {
+					let tg::process::status::Event::Status(status) = event else {
+						return None;
 					};
-					Ok::<_, tg::Error>(Some((stream, state)))
-				}
-			})
-			.try_flatten()
-			.take_while(|event| {
-				future::ready(!matches!(event, Ok(tg::process::status::Event::End)))
-			})
-			.map(|event| match event {
-				Ok(tg::process::status::Event::Status(status)) => Ok(status),
-				Err(e) => Err(e),
-				_ => unreachable!(),
-			})
-			.inspect_ok({
-				let state = state.clone();
-				move |status| {
-					state.lock().unwrap().end = status.is_finished();
-				}
-			});
+					let end = status.is_finished();
+					Some((status, end))
+				},
+			);
 			Ok(Some(stream))
 		}
 	}
@@ -423,79 +308,43 @@ pub trait Ext: tg::Instance {
 			else {
 				return Ok(None);
 			};
-			let stream = stream.boxed();
-			struct State {
-				stream: Option<
-					stream::BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
-				>,
-				arg: tg::process::children::get::Arg,
-				end: bool,
-			}
-			let state = Arc::new(Mutex::new(State {
-				stream: Some(stream),
+			let stream = resume(
+				stream.boxed(),
 				arg,
-				end: false,
-			}));
-			let stream = stream::try_unfold(state.clone(), move |state| {
-				let instance = instance.clone();
-				let id = id.clone();
-				async move {
-					if state.lock().unwrap().end {
-						return Ok(None);
-					}
-					let stream = state.lock().unwrap().stream.take();
-					let stream = if let Some(stream) = stream {
-						stream
-					} else {
-						let arg = state.lock().unwrap().arg.clone();
-						instance
-							.try_get_process_children_stream(&tg::Either::Right(id.clone()), arg)
+				instance.arg().stream_retry,
+				move |arg| {
+					let instance = instance.clone();
+					let id = id.clone();
+					async move {
+						let stream = instance
+							.try_get_process_children_stream(&tg::Either::Right(id), arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
 									"failed to find the process, or to prove permission to it"
 								)
-							})?
-							.boxed()
+							})?;
+						Ok(stream.boxed())
+					}
+				},
+				|arg, event| {
+					let tg::process::children::get::Event::Chunk(chunk) = event else {
+						return None;
 					};
-					Ok::<_, tg::Error>(Some((stream, state)))
-				}
-			})
-			.try_flatten()
-			.take_while(|event| {
-				future::ready(!matches!(event, Ok(tg::process::children::get::Event::End)))
-			})
-			.map(|event| match event {
-				Ok(tg::process::children::get::Event::Chunk(chunk)) => Ok(chunk),
-				Err(e) => Err(e),
-				_ => unreachable!(),
-			})
-			.inspect_ok({
-				let state = state.clone();
-				move |chunk| {
-					let mut state = state.lock().unwrap();
-
-					// If the chunk is empty, then end the stream.
-					if chunk.data.is_empty() {
-						state.end = true;
-						return;
-					}
-
-					// Update the length argument if necessary.
-					if let Some(length) = &mut state.arg.length {
-						*length -= chunk.data.len().to_u64().unwrap();
-					}
-
-					// Update the position argument.
 					let length = chunk.data.len().to_u64().unwrap();
-					state.arg.position = Some(match state.arg.position {
+					if let Some(remaining) = &mut arg.length {
+						*remaining = remaining.saturating_sub(length);
+					}
+					arg.position = Some(match arg.position {
 						Some(SeekFrom::End(position) | SeekFrom::Current(position)) => {
 							SeekFrom::End(position + length.to_i64().unwrap())
 						},
 						None | Some(SeekFrom::Start(_)) => SeekFrom::Start(chunk.position + length),
 					});
-				}
-			});
+					let end = length == 0 || arg.length == Some(0);
+					Some((chunk, end))
+				},
+			);
 			Ok(Some(stream))
 		}
 	}
@@ -548,20 +397,8 @@ pub trait Ext: tg::Instance {
 			input_task.detach();
 
 			// Get the initial header and stream, retrying with backoff while the request cannot reach a server, which is safe because the arg names the sandbox.
-			let options = instance.arg().stream_retry;
-			let (header, output_stream) = tangram_futures::retry(&options, || {
-				let instance = &instance;
-				let arg = arg.clone();
-				let input = input_receiver.clone().boxed();
-				async move {
-					let result = instance.get_sandbox_control_stream(arg, input).await;
-					if let Ok(ControlFlow::Continue(error)) = &result {
-						tracing::error!(error = %error.trace(), "failed to connect the control stream");
-					}
-					result
-				}
-			})
-			.await?;
+			let (header, output_stream) =
+				open_sandbox_control(&instance, &arg, &input_receiver).await?;
 			let stream_retry = instance.arg().stream_retry;
 			let instance = reconnect(&header);
 			let arg = tg::sandbox::control::Arg {
@@ -572,21 +409,18 @@ pub trait Ext: tg::Instance {
 			// Yield events from the stream, reconnecting with backoff when the stream ends early, which is how a stream reports a lost connection.
 			struct State {
 				ended: bool,
-				error: Option<tg::Error>,
-				retries: Option<BoxStream<'static, ()>>,
+				retries: tangram_futures::retry::Retries,
 				stream: Option<BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>>,
 			}
 			let state = State {
 				ended: false,
-				error: None,
-				retries: None,
+				retries: tangram_futures::retry::Retries::new(stream_retry),
 				stream: Some(output_stream.boxed()),
 			};
 			let stream = stream::unfold(state, move |mut state| {
 				let instance = instance.clone();
 				let arg = arg.clone();
 				let input_receiver = input_receiver.clone();
-				let stream_retry = stream_retry.clone();
 				async move {
 					// End the stream after it yields an error.
 					if state.ended {
@@ -594,32 +428,18 @@ pub trait Ext: tg::Instance {
 					}
 					loop {
 						if state.stream.is_none() {
-							let input = input_receiver.clone().boxed();
-
-							// Fail with the last error once the retries are exhausted.
-							let retries = state.retries.get_or_insert_with(|| {
-								tangram_futures::retry::stream(stream_retry.clone()).boxed()
-							});
-							if retries.next().await.is_none() {
-								let error = state.error.take().unwrap_or_else(|| {
-									tg::error!("the sandbox control stream ended")
-								});
+							if let Err(error) = state
+								.retries
+								.wait(tg::error!("the sandbox control stream ended"))
+								.await
+							{
 								state.ended = true;
 								return Some((Err(error), state));
 							}
-							match instance
-								.get_sandbox_control_stream(arg.clone(), input)
-								.await
-							{
-								Ok(ControlFlow::Break((_, stream))) => {
-									state.error = None;
+							match open_sandbox_control(&instance, &arg, &input_receiver).await {
+								Ok((_, stream)) => {
 									state.stream.replace(stream.boxed());
 									return Some((Ok(tg::control::Event::Reconnect), state));
-								},
-								Ok(ControlFlow::Continue(error)) => {
-									tracing::error!(error = %error.trace(), "failed to reconnect the control stream");
-									state.error = Some(error);
-									continue;
 								},
 								Err(error) => {
 									state.ended = true;
@@ -629,7 +449,7 @@ pub trait Ext: tg::Instance {
 						}
 						match state.stream.as_mut().unwrap().next().await {
 							Some(Ok(event)) => {
-								state.retries.take();
+								state.retries.reset();
 								return Some((Ok(tg::control::Event::Message(event)), state));
 							},
 							Some(Err(error)) => {
@@ -661,7 +481,7 @@ pub trait Ext: tg::Instance {
 			let output = self
 				.try_read_process_stdio_all_inner(process, arg, None)
 				.await?;
-			let output = output.map(|(stream, _)| {
+			let output = output.map(|stream| {
 				stream.try_filter_map(|message| {
 					future::ready(Ok(match message {
 						tg::process::stdio::read::ServerMessage::Notification(
@@ -678,7 +498,7 @@ pub trait Ext: tg::Instance {
 		}
 	}
 
-	/// Read the process's stdio, reconnecting from the acknowledged position, and return the stream with the error of its first open if it could not reach a server, which the stream retries. The reader acknowledges each chunk as it yields it, unless `acks` reports the positions that its own reader has acknowledged.
+	/// Read the process's stdio, reconnecting from the acknowledged position. The reader acknowledges each chunk as it yields it, unless `acks` reports the positions that its own reader has acknowledged.
 	fn try_read_process_stdio_all_inner(
 		&self,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
@@ -686,10 +506,9 @@ pub trait Ext: tg::Instance {
 		acks: Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>>,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<(
+			Option<
 				impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
-				Option<tg::Error>,
-			)>,
+			>,
 		>,
 	> + Send {
 		async move {
@@ -723,18 +542,11 @@ pub trait Ext: tg::Instance {
 				})
 			});
 			let ack_sender = ack_task.is_none().then_some(ack_sender);
-			// Open the read, leaving a read that could not reach a server to be reopened with the retries.
-			let input = read_process_stdio_acks(ack_receiver.clone());
-			let (output, error) = match instance
-				.try_read_process_stdio(&process, arg.clone(), input)
-				.await?
-			{
-				ControlFlow::Break(Some(output)) => (Some(output.boxed()), None),
-				ControlFlow::Break(None) => return Ok(None),
-				ControlFlow::Continue(error) => {
-					tracing::error!(error = %error.trace(), "failed to open the stdio read stream");
-					(None, Some(error))
-				},
+
+			// Open the read.
+			let Some(output) = open_stdio_read(&instance, &process, &arg, &ack_receiver).await?
+			else {
+				return Ok(None);
 			};
 			struct State<I> {
 				ack_receiver: tokio::sync::watch::Receiver<u64>,
@@ -742,32 +554,28 @@ pub trait Ext: tg::Instance {
 				arg: tg::process::stdio::read::Arg,
 				combined: bool,
 				ended: bool,
-				error: Option<tg::Error>,
 				forward: bool,
 				instance: I,
 				output:
 					Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
 				position: Option<u64>,
 				process: tg::Either<tg::Nonce, tg::process::Id>,
-				retries: Option<BoxStream<'static, ()>>,
-				stream_retry: tangram_futures::retry::Options,
+				retries: tangram_futures::retry::Retries,
 			}
 			let stream_retry = instance.arg().stream_retry;
-			let open_error = error.clone();
+
 			let state = State {
 				ack_receiver,
 				ack_sender,
 				arg,
 				combined,
 				ended: false,
-				error,
 				forward,
 				instance,
-				output,
+				output: Some(output.boxed()),
 				position,
 				process,
-				retries: None,
-				stream_retry,
+				retries: tangram_futures::retry::Retries::new(stream_retry),
 			};
 			let stream = stream::try_unfold(state, move |mut state| async move {
 				if state.ended {
@@ -775,16 +583,12 @@ pub trait Ext: tg::Instance {
 				}
 				loop {
 					if state.output.is_none() {
-						// Fail with the last error once the retries are exhausted.
-						let retries = state.retries.get_or_insert_with(|| {
-							tangram_futures::retry::stream(state.stream_retry.clone()).boxed()
-						});
-						if retries.next().await.is_none() {
-							let error = state.error.take().unwrap_or_else(|| {
-								tg::error!("the process stdio stream ended before completion")
-							});
-							return Err(error);
-						}
+						state
+							.retries
+							.wait(tg::error!(
+								"the process stdio stream ended before completion"
+							))
+							.await?;
 
 						// Resume from the acknowledged position, because the bytes delivered after it may not have reached this reader's own reader.
 						let mut arg = state.arg.clone();
@@ -798,34 +602,24 @@ pub trait Ext: tg::Instance {
 									length.saturating_add((position - acked).to_i64().unwrap());
 							}
 						}
-						let input = read_process_stdio_acks(state.ack_receiver.clone());
-						match state
-							.instance
-							.try_read_process_stdio(&state.process, arg, input)
-							.await?
-						{
-							ControlFlow::Break(Some(output)) => {
-								state.output = Some(output.boxed());
-							},
-							ControlFlow::Break(None) => {
-								return Err(tg::error!(
-									"failed to find the process, or to prove permission to it"
-								));
-							},
-							ControlFlow::Continue(error) => {
-								tracing::error!(error = %error.trace(), "failed to reconnect the stdio read stream");
-								state.error = Some(error);
-								continue;
-							},
-						}
+						let output = open_stdio_read(
+							&state.instance,
+							&state.process,
+							&arg,
+							&state.ack_receiver,
+						)
+						.await?
+						.ok_or_else(|| {
+							tg::error!("failed to find the process, or to prove permission to it")
+						})?;
+						state.output = Some(output.boxed());
 					}
 					let message = state.output.as_mut().unwrap().next().await;
 					match message {
 						Some(Ok(tg::process::stdio::read::ServerMessage::Notification(
 							tg::process::stdio::read::Event::Chunk(mut chunk),
 						))) => {
-							state.error = None;
-							state.retries.take();
+							state.retries.reset();
 							let start = if state.combined {
 								chunk.combined_position
 							} else {
@@ -925,7 +719,7 @@ pub trait Ext: tg::Instance {
 				Some(task) => stream.attach(task).left_stream(),
 				None => stream.right_stream(),
 			};
-			Ok(Some((stream, open_error)))
+			Ok(Some(stream))
 		}
 	}
 
@@ -958,4 +752,70 @@ fn read_process_stdio_acks(
 			})
 		})
 		.boxed()
+}
+
+async fn open_sandbox_control<I: tg::Instance>(
+	instance: &I,
+	arg: &tg::sandbox::control::Arg,
+	input: &async_channel::Receiver<tg::Result<tg::sandbox::control::ClientMessage>>,
+) -> tg::Result<(
+	tg::sandbox::control::Header,
+	impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
+)> {
+	let options = instance.arg().request_retry;
+	tangram_futures::retry(&options, || {
+		instance.get_sandbox_control_stream(arg.clone(), input.clone().boxed())
+	})
+	.await
+}
+
+async fn open_stdio_read<I: tg::Instance>(
+	instance: &I,
+	process: &tg::Either<tg::Nonce, tg::process::Id>,
+	arg: &tg::process::stdio::read::Arg,
+	acks: &tokio::sync::watch::Receiver<u64>,
+) -> tg::Result<
+	Option<
+		impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
+	>,
+> {
+	let options = instance.arg().request_retry;
+	tangram_futures::retry(&options, || {
+		instance.try_read_process_stdio(process, arg.clone(), read_process_stdio_acks(acks.clone()))
+	})
+	.await
+}
+
+/// Reopen a stream only when it ends before its end event. A failed request or an error event ends the read.
+fn resume<A: Clone, E, T, F: Future<Output = tg::Result<BoxStream<'static, tg::Result<E>>>>>(
+	stream: BoxStream<'static, tg::Result<E>>,
+	arg: A,
+	options: tangram_futures::retry::Options,
+	open: impl Fn(A) -> F,
+	update: impl Fn(&mut A, E) -> Option<(T, bool)>,
+) -> impl Stream<Item = tg::Result<T>> {
+	let retries = tangram_futures::retry::Retries::new(options);
+	let state = (stream, arg, retries, open, update, false);
+	stream::try_unfold(
+		state,
+		|(mut stream, mut arg, mut retries, open, update, end)| async move {
+			loop {
+				if let Some(event) = stream.try_next().await? {
+					let Some((item, end)) = update(&mut arg, event) else {
+						return Ok(None);
+					};
+					retries.reset();
+					return Ok(Some((item, (stream, arg, retries, open, update, end))));
+				}
+				if end {
+					return Ok(None);
+				}
+				drop(stream);
+				retries
+					.wait(tg::error!("the read stream ended before completion"))
+					.await?;
+				stream = open(arg.clone()).await?;
+			}
+		},
+	)
 }

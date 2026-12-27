@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from ...value import ValueType
     from ..outcome import ProcessOutcome
 
-from ...client import Client
+from ...client import Client, is_transport_error, retry
 from ...client import client as default_client
 from ...error import Error
 from ..outcome import Outcome
@@ -44,11 +44,20 @@ class Session:
         mode="run",
         **options,
     ):
-        connection = cls(client or default_client)
+        client = client or default_client
         arg = cast(
             "AttachArgObject",
             {"mode": mode, "process": process, **options},
         )
+        if not isinstance(process, str):
+            return await cls._open(client, arg)
+        return await retry(
+            client.request_retry, lambda: cls._open(client, arg), is_transport_error
+        )
+
+    @classmethod
+    async def _open(cls, client: Client, arg: AttachArgObject):
+        connection = cls(client)
         try:
             _, messages = await connection.client.attach_process(
                 arg, connection._messages()

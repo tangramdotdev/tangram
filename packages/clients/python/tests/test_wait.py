@@ -22,6 +22,24 @@ def response(text, error=None):
 
 
 class WaitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exhausted_connection_ends_the_wait(self):
+        client = Client(
+            connect_retry={**STREAM_RETRY, "max_retries": 1},
+            request_retry=STREAM_RETRY,
+            stream_retry=STREAM_RETRY,
+        )
+        attempts = 0
+
+        async def connect():
+            nonlocal attempts
+            attempts += 1
+            raise ConnectionRefusedError("refused")
+
+        client._create_session = connect
+        with self.assertRaisesRegex(RuntimeError, "failed to connect"):
+            await client.wait_process(ID, {})
+        self.assertEqual(attempts, 2)
+
     async def test_wait_stream_failure_is_sent_again_and_returns_the_outcome(self):
         client = Client(stream_retry=STREAM_RETRY)
         responses = [
@@ -30,7 +48,7 @@ class WaitTests(unittest.IsolatedAsyncioTestCase):
         ]
         sends = 0
 
-        async def send_with_retry(request):
+        async def send_with_retry(request, **options):
             nonlocal sends
             sends += 1
             return responses[sends - 1]
@@ -44,7 +62,7 @@ class WaitTests(unittest.IsolatedAsyncioTestCase):
         client = Client(stream_retry=STREAM_RETRY)
         sends = 0
 
-        async def send_with_retry(request):
+        async def send_with_retry(request, **options):
             nonlocal sends
             sends += 1
             return response('event: error\ndata: {"message":"failed"}\n\n')

@@ -201,7 +201,7 @@ async def connect(client: Client, id: str, arg, acks: Acks) -> Connection | None
     from tangram.client import retry
 
     return await retry(
-        client.stream_retry,
+        client.request_retry,
         lambda: read_process_stdio_once(client, id, arg, acks),
         is_retryable_error,
     )
@@ -218,29 +218,18 @@ async def reconnect(
     from tangram.client import backoff
 
     await close_output(connection.output)
-    while True:
-        # Fail once the consecutive attempts exhaust the stream retry options.
-        if attempt >= client.stream_retry["max_retries"]:
-            if error is not None:
-                raise error
-            raise ConnectionError("the process stdio stream ended before completion")
+    await backoff(
+        client.stream_retry,
+        attempt,
+        error or ConnectionError("the process stdio stream ended before completion"),
+    )
+    attempt += 1
 
-        # Back off, so that an empty stream does not reconnect in a tight loop.
-        await backoff(client.stream_retry, attempt)
-        attempt += 1
+    next_ = await connect(client, id, arg, acks)
+    if next_ is None:
+        raise ValueError("failed to find the process, or to prove permission to it")
 
-        # Connect.
-        try:
-            next_ = await read_process_stdio_once(client, id, arg, acks)
-        except Exception as error_:
-            if not is_retryable_error(error_):
-                raise
-            error = error_
-            continue
-        if next_ is None:
-            raise ValueError("failed to find the process, or to prove permission to it")
-
-        return next_, attempt
+    return next_, attempt
 
 
 async def read_process_stdio_once(client: Client, id, arg, acks: Acks):
@@ -340,12 +329,9 @@ def is_retryable_error(error):
 
 
 def is_retryable_stream_error(error):
-    from tangram.client import is_transport_error
 
     # Retry an open stream's error unless the server sent it.
-    return not isinstance(error, ProtocolError) and (
-        not isinstance(error, Error) or is_transport_error(error)
-    )
+    return not isinstance(error, ProtocolError) and (not isinstance(error, Error))
 
 
 def safe_integer(value):

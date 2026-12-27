@@ -151,7 +151,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self.response_stream_until_lost(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}

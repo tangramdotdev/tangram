@@ -56,9 +56,6 @@ struct Body {
 
 #[derive(Debug, derive_more::Display, derive_more::Error)]
 pub(crate) enum Error {
-	/// A failure to get a connection.
-	Connection(tg::Error),
-
 	Hyper(hyper::Error),
 
 	Other(tg::Error),
@@ -90,17 +87,17 @@ impl Affinity {
 impl tg::Client {
 	pub(crate) fn pool(
 		options: tangram_pool::Options,
-		reconnect: &tangram_futures::retry::Options,
+		connect_retry: &tangram_futures::retry::Options,
 		url: &Uri,
 		http: tg::Http,
 	) -> Pool {
-		let reconnect = reconnect.clone();
+		let connect_retry = connect_retry.clone();
 		let url = url.clone();
 		Pool::new(options, move || {
-			let reconnect = reconnect.clone();
+			let connect_retry = connect_retry.clone();
 			let url = url.clone();
 			async move {
-				tangram_futures::retry(&reconnect, || {
+				tangram_futures::retry(&connect_retry, || {
 					let url = url.clone();
 					async move {
 						match Self::connect_h2(&url, http).await {
@@ -108,7 +105,7 @@ impl tg::Client {
 								Ok(ControlFlow::Break(Connection::new(sender)))
 							},
 							Ok(ControlFlow::Continue(error)) => {
-								Ok(ControlFlow::Continue(Error::Connection(error)))
+								Ok(ControlFlow::Continue(Error::Other(error)))
 							},
 							Err(error) => Err(Error::Other(error)),
 						}
@@ -258,7 +255,7 @@ impl tg::Client {
 				.get_shared(tangram_pool::Priority::default())
 				.await
 				.map_err(|error| match error {
-					Error::Connection(error) | Error::Other(error) | Error::Timeout(error) => error,
+					Error::Other(error) | Error::Timeout(error) => error,
 					Error::Hyper(source) => tg::error!(!source, "failed to connect"),
 				})?;
 			if guard.is_closed() {
@@ -633,7 +630,7 @@ impl tg::Client {
 		let request = request.boxed_body();
 		let future = self.service.clone().call(request);
 		let response = future.await.map_err(|error| match error {
-			Error::Connection(error) | Error::Other(error) | Error::Timeout(error) => error,
+			Error::Other(error) | Error::Timeout(error) => error,
 			Error::Hyper(source) if is_transport_error(&source) => {
 				tg::error!(unavailable, source = source, "failed to send the request")
 			},
@@ -643,10 +640,11 @@ impl tg::Client {
 		Ok(response)
 	}
 
-	/// Send a request, continuing if the request failed to reach the server, timed out, or the server responded that it is unavailable.
-	pub(crate) async fn send_attempt<B>(
+	/// Retry a timeout or an ambiguous transport failure only when the request is safe to repeat.
+	async fn send_attempt<B>(
 		&self,
 		request: http::Request<B>,
+		repeatable: bool,
 	) -> tg::Result<ControlFlow<http::Response<tangram_http::body::Boxed>, tg::Error>>
 	where
 		B: http_body::Body<Data = bytes::Bytes> + Send + Unpin + 'static,
@@ -656,17 +654,19 @@ impl tg::Client {
 		let future = self.service.clone().call(request);
 		let response = match future.await {
 			Ok(response) => response,
-			Err(Error::Connection(error) | Error::Timeout(error)) => {
+			Err(Error::Timeout(error)) if repeatable => {
 				return Ok(ControlFlow::Continue(error));
 			},
-			Err(Error::Hyper(source)) if is_transport_error(&source) => {
+			Err(Error::Hyper(source))
+				if is_retryable_error(&source) || (repeatable && is_transport_error(&source)) =>
+			{
 				let error = tg::error!(unavailable, source = source, "failed to send the request");
 				return Ok(ControlFlow::Continue(error));
 			},
 			Err(Error::Hyper(source)) => {
 				return Err(tg::error!(source = source, "failed to send the request"));
 			},
-			Err(Error::Other(error)) => return Err(error),
+			Err(Error::Other(error) | Error::Timeout(error)) => return Err(error),
 		};
 		let output = response_attempt(response).await;
 
@@ -810,47 +810,33 @@ impl tg::Session {
 		B::Error: Into<tangram_http::Error> + Send,
 	{
 		self.apply_context_headers(&mut request);
-		self.client().send_attempt(request).await
+		self.client().send_attempt(request, true).await
 	}
 
 	pub(crate) async fn send_with_retry<B>(
 		&self,
+		request: http::Request<B>,
+	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
+	where
+		B: http_body::Body<Data = bytes::Bytes> + Clone + Send + Unpin + 'static,
+		B::Error: Into<tangram_http::Error> + Clone + Send,
+	{
+		let repeatable = is_repeatable(request.method());
+		self.send_with_retry_inner(request, repeatable).await
+	}
+
+	pub(crate) async fn send_with_retry_inner<B>(
+		&self,
 		mut request: http::Request<B>,
+		repeatable: bool,
 	) -> tg::Result<http::Response<tangram_http::body::Boxed>>
 	where
 		B: http_body::Body<Data = bytes::Bytes> + Clone + Send + Unpin + 'static,
 		B::Error: Into<tangram_http::Error> + Clone + Send,
 	{
 		self.apply_context_headers(&mut request);
-		let repeatable = is_repeatable(request.method());
-		tangram_futures::retry(&self.client().retry, || {
-			let request = request.clone().boxed_body();
-			async move {
-				// Continue if the request cannot have been handled, or if it failed before the response and repeating it is safe, because a request that timed out or whose stream was reset may have been handled.
-				let future = self.client().service.clone().call(request);
-				let response = match future.await {
-					Ok(response) => response,
-					Err(Error::Connection(error)) => return Ok(ControlFlow::Continue(error)),
-					Err(Error::Timeout(error)) if repeatable => {
-						return Ok(ControlFlow::Continue(error));
-					},
-					Err(Error::Hyper(source))
-						if is_retryable_error(&source)
-							|| (repeatable && is_transport_error(&source)) =>
-					{
-						let error =
-							tg::error!(unavailable, source = source, "failed to send the request");
-						return Ok(ControlFlow::Continue(error));
-					},
-					Err(Error::Hyper(source)) => {
-						return Err(tg::error!(source = source, "failed to send the request"));
-					},
-					Err(Error::Other(error) | Error::Timeout(error)) => return Err(error),
-				};
-				let output = response_attempt(response).await;
-
-				Ok(output)
-			}
+		tangram_futures::retry(&self.client().request_retry, || {
+			self.client().send_attempt(request.clone(), repeatable)
 		})
 		.await
 	}

@@ -254,9 +254,8 @@ merge! {
 	super::Pagination { default_limit, max_limit }
 	super::Progress { interval }
 	super::Read { default_size }
-	super::Reconnect { backoff, jitter, max_delay, max_retries }
 	super::Retry { backoff, jitter, max_delay, max_retries }
-	super::ServerClient { pool: section }
+	super::ServerClient { connect_retry: section, pool: section, request_retry: section, stream_retry: section }
 	super::RemoteCache { time_to_live }
 	super::Runner {
 		backend,
@@ -430,12 +429,12 @@ merge! {
 	}
 	super::Write { checkout_pointers }
 	super::Client {
+		connect_retry: section,
 		http: section,
 		pool: section,
 		process: section,
 		progress: section,
-		reconnect: section,
-		retry: section,
+		request_retry: section,
 		sandbox: section,
 		start,
 		stream_retry: section,

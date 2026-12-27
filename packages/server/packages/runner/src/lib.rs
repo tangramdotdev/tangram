@@ -553,20 +553,14 @@ impl Component {
 				Ok(ControlFlow::Break(())) => {
 					tracing::warn!(runner = %id, "the runner control connection ended before a heartbeat interval");
 					let retries = retries.get_or_insert_with(|| {
-						tangram_futures::retry::stream(
-							tangram_server_core::Server::client_stream_retry(),
-						)
-						.boxed()
+						tangram_futures::retry::stream(tg::Arg::default().stream_retry).boxed()
 					});
 					retries.next().boxed()
 				},
 				Ok(ControlFlow::Continue(error)) => {
 					tracing::warn!(error = %error.trace(), runner = %id, "failed to reach the scheduler");
 					let retries = retries.get_or_insert_with(|| {
-						tangram_futures::retry::stream(
-							tangram_server_core::Server::client_stream_retry(),
-						)
-						.boxed()
+						tangram_futures::retry::stream(tg::Arg::default().stream_retry).boxed()
 					});
 					retries.next().boxed()
 				},

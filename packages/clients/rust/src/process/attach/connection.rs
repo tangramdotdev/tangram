@@ -55,8 +55,13 @@ impl Connection {
 		Self,
 		BoxStream<'static, tg::Result<tg::progress::Event<tg::process::spawn::Output>>>,
 	)> {
-		let result = Session::open(instance, arg).await;
-		let (session, progress) = tangram_futures::retry::once(result)?;
+		// A new spawn may already have started when its response is lost.
+		let (session, progress) = match &arg.process {
+			tg::Either::Left(_) => {
+				tangram_futures::retry::once(Session::open(instance, arg).await)?
+			},
+			tg::Either::Right(_) => Session::open_existing(instance, arg).await?,
+		};
 		let connection = Self::with_session(instance, session.clone());
 		let progress = progress
 			.then(move |event| {
@@ -128,10 +133,7 @@ impl Connection {
 		arg: Arg,
 	) -> tg::Result<ControlFlow<Session, tg::Error>> {
 		// Open the session.
-		let (session, mut progress) = match Session::open(instance, arg).await? {
-			ControlFlow::Break(output) => output,
-			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
-		};
+		let (session, mut progress) = Session::open_existing(instance, arg).await?;
 
 		// Wait for the output, retrying if the connection closes without an error before it arrives.
 		loop {
@@ -154,13 +156,15 @@ impl Connection {
 	}
 
 	pub(crate) async fn wait(&self) -> tg::Result<tg::process::outcome::Data> {
+		let mut retries =
+			tangram_futures::retry::Retries::new(self.inner.instance.arg().stream_retry);
 		loop {
 			let session = self.inner.session.lock().await.clone();
 			session.ready().await;
 			match session.wait().await {
 				Ok(outcome) => return Ok(outcome),
 				Err(error) if session.error().is_some() || self.detached() => return Err(error),
-				Err(_) => {},
+				Err(error) => retries.wait(error).await?,
 			}
 			let mut session = self.inner.session.lock().await;
 			self.ensure_session(&mut session).await?;
@@ -186,6 +190,17 @@ impl Connection {
 }
 
 impl Session {
+	async fn open_existing<I: tg::Instance>(
+		instance: &I,
+		arg: Arg,
+	) -> tg::Result<(
+		Self,
+		BoxStream<'static, tg::Result<tg::progress::Event<tg::process::spawn::Output>>>,
+	)> {
+		let options = instance.arg().request_retry;
+		tangram_futures::retry(&options, || Self::open(instance, arg.clone())).await
+	}
+
 	async fn open<I: tg::Instance>(
 		instance: &I,
 		arg: Arg,

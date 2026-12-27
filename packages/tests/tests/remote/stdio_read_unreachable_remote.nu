@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A stdio read of a process that only an unreachable remote has succeeds if the remote returns while the client retries, and otherwise fails once the retries are exhausted.
+# An unreachable remote fails a lookup even when stream retries are unlimited.
 
 let remote = server spawn --name remote
 let path = artifact {
@@ -9,31 +9,27 @@ let path = artifact {
 let process = tg --url $remote.url build --detach $path | referent node
 tg --url $remote.url wait $process | ignore
 tg --url $remote.url index
+let sandbox = tg --url $remote.url sandbox create --wait --no-ttl | referent node
 let local = server spawn --name local --config {
-	checkpoints: true,
 	remotes: { entries: { default: { url: $remote.url } } },
 }
 server stop $remote
 
-# The read fails while the remote stays down.
-let config = mktemp
-{ client: { stream_retry: { backoff: 0.01, jitter: 0, max_delay: 0.05, max_retries: 3 } } } | to json | save -f $config
-let output = with-env { TANGRAM_CONFIG: $config } {
-	timeout 30s tg --url $local.url process stdio read --no-timeout --streams stdout $process | complete
+# Fail the lookup when the remote is unreachable.
+for command in [[wait] [output] [status] [stdio read --no-timeout --streams stdout]] {
+	let output = timeout 30s tg --url $local.url process ...$command $process | complete
+	failure $output 'the lookup should fail while the remote is down'
+	assert not equal $output.exit_code 124 'the lookup should not retry forever'
+	assert ($output.stderr | str contains 'remote') 'the error should identify the failed remote'
 }
-failure $output 'the read should fail while the remote is down'
-assert not equal $output.exit_code 124 'the read should not retry forever'
 
-# Start the remote after the first attempt fails to reach it.
-let watch = checkpoint watch process.stdio.read.remotes --params { process: $process } --url $local.url
-let url = $local.url
-let read = job spawn {
-	let id = job id
-	timeout 30s tg --url $url process stdio read --no-timeout --streams stdout $process | complete | job send --tag $id 0
-}
-checkpoint wait $watch | ignore
+let output = timeout 30s tg --url $local.url sandbox wait $sandbox | complete
+failure $output 'the sandbox wait should fail while the remote is down'
+assert not equal $output.exit_code 124 'the sandbox wait should not retry forever'
+assert ($output.stderr | str contains 'remote') 'the error should identify the failed remote'
+
+# A new lookup can reach the remote once it returns.
 server start $remote | ignore
-checkpoint unwatch $watch
-let output = job recv --tag $read --timeout 40sec
+let output = timeout 30s tg --url $local.url process stdio read --no-timeout --streams stdout $process | complete
 success $output 'the read should succeed once the remote is back'
 assert equal $output.stdout "hello\n"
