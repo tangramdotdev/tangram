@@ -97,11 +97,11 @@ impl Component {
 				self.try_get_process_control_stream_region(session, arg, stream, region)
 					.await?
 			},
-			tg::Location::Local(_) => {
-				self.try_get_process_control_stream_local(session, arg, stream)
-					.boxed()
-					.await?
-			},
+			tg::Location::Local(_) => self
+				.try_get_process_control_stream_local(session, arg, stream)
+				.boxed()
+				.await
+				.or_else(tangram_server_core::http::retry_unavailable)?,
 			tg::Location::Remote(tg::location::Remote { name, region }) => {
 				self.try_get_process_control_stream_remote(session, arg, stream, name, region)
 					.await?
@@ -212,6 +212,9 @@ impl Component {
 					sandbox,
 				} = match proven {
 					Ok(output) => output,
+					Err(error) if tangram_server_core::http::is_unavailable(&error) => {
+						return Ok(ControlFlow::Continue(error));
+					},
 					Err(error) => {
 						if shortcut {
 							self.spawn_process_control_rejection_task(session, &id, &error);
@@ -256,6 +259,9 @@ impl Component {
 				match result {
 					Ok(ControlFlow::Break(())) => (),
 					Ok(ControlFlow::Continue(error)) => return Ok(ControlFlow::Continue(error)),
+					Err(error) if tangram_server_core::http::is_unavailable(&error) => {
+						return Ok(ControlFlow::Continue(error));
+					},
 					Err(error) => {
 						if shortcut {
 							self.spawn_process_control_rejection_task(session, &id, &error);

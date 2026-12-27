@@ -13,9 +13,18 @@ const bodyResets = new Set(
 		? mode.slice("reset-body-first:".length).split(",")
 		: [],
 );
+let interruptControl = mode === "unavailable-control";
+let unavailable = false;
 const server = http2.createServer();
 server.on("stream", (stream, headers) => {
 	const path = headers[":path"];
+	const control = path.split("?")[0] === "/processes/control";
+	if (control && unavailable) {
+		unavailable = false;
+		stream.respond({ ":status": 503 });
+		stream.end(JSON.stringify({ kind: "unavailable" }));
+		return;
+	}
 	if (path.startsWith("/processes/")) appendFileSync(log, `${path}\n`);
 	// Reset the first request to each of the given endpoints before forwarding it, like a network failure. A process endpoint is named by its last segment, a get of a process or a sandbox by its kind, and a sandbox endpoint by its last segment after "sandbox-".
 	const segments = path.split("?")[0].split("/").filter(Boolean);
@@ -75,6 +84,16 @@ server.on("stream", (stream, headers) => {
 					appendFileSync(log, `reset body ${endpoint}\n`);
 					stream.write(chunk.subarray(0, 1));
 					stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
+					response.destroy();
+				});
+				return;
+			}
+			// Interrupt the process after the control header, then refuse the first attempt to resume it with a 503.
+			if (control && interruptControl) {
+				interruptControl = false;
+				response.once("data", (chunk) => {
+					unavailable = true;
+					stream.end(chunk);
 					response.destroy();
 				});
 				return;

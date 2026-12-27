@@ -44,6 +44,7 @@ impl Cache {
 				(principal, key.resource.to_bytes().to_vec()),
 			)
 			.await
+			.map_err(crate::error::pager)
 			.map_err(|error| tg::error!(!error, "failed to get the permissions"))?;
 		let mut rows = pager
 			.rows_stream::<(Vec<u8>, i64)>()
@@ -52,6 +53,7 @@ impl Cache {
 		while let Some((bytes, expires_at)) = rows
 			.try_next()
 			.await
+			.map_err(crate::error::row)
 			.map_err(|error| tg::error!(!error, "failed to read a permission row"))?
 		{
 			if expires_at <= now {
@@ -91,6 +93,7 @@ impl Cache {
 				self.session
 					.execute_unpaged(&statements.delete_principal, (principal,))
 					.await
+					.map_err(crate::error::execution)
 					.map_err(|error| {
 						tg::error!(!error, "failed to delete the principal's permissions")
 					})?;
@@ -127,6 +130,7 @@ impl Cache {
 				),
 			)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to put the permission"))?;
 		Ok(())
 	}

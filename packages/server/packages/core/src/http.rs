@@ -41,6 +41,39 @@ pub(crate) enum Stream {
 	Vsock(tokio_vsock::VsockStream),
 }
 
+/// Inspect causes only at a boundary where the whole operation is safe to repeat.
+#[must_use]
+pub fn is_unavailable(error: &tg::Error) -> bool {
+	use std::error::Error as _;
+	let mut current = Some(error);
+	while let Some(error) = current {
+		if let Some(kind) = error.kind() {
+			return kind == tg::error::Kind::Unavailable;
+		}
+		current = error
+			.source()
+			.and_then(|source| source.downcast_ref::<tg::Error>());
+	}
+	false
+}
+
+/// Report an unavailable dependency when the request can be repeated safely.
+#[must_use]
+pub fn replayable_error(error: tg::Error, message: &str) -> tg::Error {
+	if is_unavailable(&error) {
+		return tg::error!(unavailable, !error, "{message}");
+	}
+	error
+}
+
+/// Retry an interrupted operation that can be repeated with the same arguments.
+pub fn retry_unavailable<T>(error: tg::Error) -> tg::Result<ControlFlow<T, tg::Error>> {
+	if is_unavailable(&error) {
+		return Ok(ControlFlow::Continue(error));
+	}
+	Err(error)
+}
+
 /// Create a response for a request that does not match a route.
 #[must_use]
 pub fn not_found() -> http::Response<BoxBody> {
@@ -699,9 +732,12 @@ impl Server {
 			(Err(error), _) | (_, Err(error)) => Err(error),
 		};
 		context.token = token;
+
+		// A failed authentication precedes dispatch, so even a non-idempotent request can be repeated.
 		let authentication = match result {
 			Ok(authentication) => authentication,
 			Err(error) => {
+				let error = replayable_error(error, "failed to authenticate the request");
 				return request_error_response(&error);
 			},
 		};
@@ -1026,6 +1062,31 @@ fn unix_credentials(stream: &tokio::net::UnixStream) -> std::io::Result<Credenti
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn only_replayable_operations_promote_an_unavailable_cause() {
+		let source = tg::error!(unavailable, "the database is unavailable");
+		let error = tg::error!(!source, "failed to read a token");
+		assert_eq!(
+			request_error_response(&error).status(),
+			http::StatusCode::INTERNAL_SERVER_ERROR
+		);
+		let source = error.clone();
+		let denied = tg::error!(unauthorized, !source, "denied");
+		let error = replayable_error(error, "failed to authenticate the request");
+		assert_eq!(
+			request_error_response(&error).status(),
+			http::StatusCode::SERVICE_UNAVAILABLE
+		);
+		assert!(retry_unavailable::<()>(denied).is_err());
+		let source = tg::error!(unavailable, "the database is unavailable");
+		let error = tg::error!(!source, "failed to open the stream");
+		assert!(matches!(
+			retry_unavailable::<()>(error),
+			Ok(ControlFlow::Continue(_))
+		));
+		assert!(retry_unavailable::<()>(tg::error!("missing the process")).is_err());
+	}
 
 	#[tokio::test]
 	async fn error_responses_preserve_inline_errors_and_ids() {

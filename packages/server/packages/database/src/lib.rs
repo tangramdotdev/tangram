@@ -106,6 +106,22 @@ pub enum Transaction<'a> {
 	Turso(tangram_database_turso::Transaction<'a>),
 }
 
+impl Error {
+	/// Preserve unavailability as a cause so only the caller can authorize replay.
+	#[doc(hidden)]
+	#[must_use]
+	pub fn into_source(self) -> tg::Error {
+		#[cfg(feature = "postgres")]
+		if let Self::Postgres(tangram_database_postgres::Error::Postgres(error)) = &self
+			&& tangram_database_postgres::util::error_is_unavailable(error)
+		{
+			let error = self;
+			return tg::error!(unavailable, !error, "postgres is unavailable");
+		}
+		tg::Error::from(Box::new(self) as Box<dyn std::error::Error + Send + Sync>)
+	}
+}
+
 impl Database {
 	pub async fn run<F, T, E>(&self, f: F) -> tg::Result<T>
 	where
@@ -260,6 +276,7 @@ impl Database {
 			}
 		})
 		.await
+		.map_err(Error::into_source)
 		.map_err(|error| tg::error!(!error, "database error"))
 	}
 

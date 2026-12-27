@@ -2,6 +2,7 @@ use {futures::FutureExt as _, indoc::indoc, tangram_client::prelude::*};
 
 mod archive;
 mod capacity;
+mod error;
 mod flush;
 mod index;
 mod log;

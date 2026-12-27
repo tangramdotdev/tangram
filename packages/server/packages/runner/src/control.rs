@@ -71,13 +71,12 @@ impl Component {
 				self.get_runner_control_stream_region(session, arg, stream, region)
 					.await?
 			},
-			tg::Location::Local(_) => {
-				let output = self
-					.get_runner_control_stream_local(session, arg, stream)
-					.boxed()
-					.await?;
-				ControlFlow::Break(output)
-			},
+			tg::Location::Local(_) => self
+				.get_runner_control_stream_local(session, arg, stream)
+				.boxed()
+				.await
+				.map(ControlFlow::Break)
+				.or_else(tangram_server_core::http::retry_unavailable)?,
 			tg::Location::Remote(tg::location::Remote { name, region }) => {
 				self.get_runner_control_stream_remote(session, arg, stream, name, region)
 					.await?

@@ -104,7 +104,9 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the arg"))?;
 		let arg = arg.unwrap_or_default();
-		let output = self.whoami(session, arg).await?;
+		let output = self.whoami(session, arg).await.map_err(|error| {
+			tangram_server_core::http::replayable_error(error, "failed to get the principal")
+		})?;
 		let (content_type, body) = match accept
 			.as_ref()
 			.map(|accept| (accept.type_(), accept.subtype()))

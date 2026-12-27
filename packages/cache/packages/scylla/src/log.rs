@@ -79,6 +79,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.log.delete_cache_entry, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to delete a log cache entry"))?;
 		Ok(())
 	}
@@ -98,6 +99,7 @@ impl Cache {
 			.session
 			.execute_unpaged(&self.statements.log.get_cache_entries, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to get log cache entries"))?
 			.into_rows_result()
 			.map_err(|error| tg::error!(!error, "failed to get log cache rows"))?;
@@ -131,6 +133,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.log.put_cache_entry, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to put a log cache entry"))?;
 		Ok(())
 	}
@@ -140,6 +143,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.log.delete, (process,))
 			.await
+			.map_err(crate::error::execution)
 			.map_err(
 				|error| tg::error!(!error, process = %arg.process, "failed to execute the delete query"),
 			)?;
@@ -206,6 +210,7 @@ impl Cache {
 		self.session
 			.batch(&batch, values)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, %process, "failed to execute the put batch"))?;
 
 		Ok(())
@@ -223,6 +228,7 @@ impl Cache {
 				(process, crate::log::END_KIND, position, bytes),
 			)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to cache the log end"))?;
 		Ok(())
 	}
@@ -239,6 +245,7 @@ impl Cache {
 				(process, crate::log::END_KIND),
 			)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to get the log end"))?;
 		let rows = result
 			.into_rows_result()
@@ -263,6 +270,7 @@ impl Cache {
 			.session
 			.execute_unpaged(&self.statements.log.get_last, (process_bytes, kind))
 			.await
+			.map_err(crate::error::execution)
 			.map_err(
 				|error| tg::error!(!error, process = %arg.process, "failed to execute the get last query"),
 			)?
@@ -321,13 +329,14 @@ impl Cache {
 					(process.clone(), kind, start_position),
 				)
 				.await
+				.map_err(crate::error::pager)
 				.map_err(
 					|error| tg::error!(!error, process = %arg.process, "failed to execute the get after query"),
 				)?;
 			let mut rows = pager.rows_stream::<RecordRow>().map_err(
 				|error| tg::error!(!error, process = %arg.process, "failed to get the log rows"),
 			)?;
-			while let Some(row) = rows.try_next().await.map_err(
+			while let Some(row) = rows.try_next().await.map_err(crate::error::row).map_err(
 				|error| tg::error!(!error, process = %arg.process, "failed to read a log row"),
 			)? {
 				let record = Record::try_from(row)?;
@@ -396,6 +405,7 @@ impl Cache {
 						(process_bytes, kind, positions),
 					)
 					.await
+					.map_err(crate::error::execution)
 					.map_err(
 						|error| tg::error!(!error, %process, "failed to execute the get by positions query"),
 					)?
@@ -440,6 +450,7 @@ impl Cache {
 				(process_bytes, kind, position),
 			)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(
 				|error| tg::error!(!error, %process, "failed to execute the get at or before query"),
 			)?

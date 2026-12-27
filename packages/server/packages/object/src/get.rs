@@ -689,7 +689,13 @@ impl Component {
 		let arg = arg.unwrap_or_default();
 
 		// Get the object.
-		let Some(output) = self.try_get_object(session, &id, arg).await? else {
+		let Some(output) = self
+			.try_get_object(session, &id, arg)
+			.await
+			.map_err(|error| {
+				tangram_server_core::http::replayable_error(error, "failed to get the object")
+			})?
+		else {
 			return Ok(http::Response::builder()
 				.not_found()
 				.empty()

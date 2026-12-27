@@ -530,7 +530,14 @@ impl Component {
 			}
 		});
 
-		let stream = receiver.attach(task).map_ok(ControlFlow::Break).boxed();
+		// Resume a log read from the acknowledged position if the cache becomes unavailable.
+		let stream = receiver
+			.attach(task)
+			.map(|item| {
+				item.map(ControlFlow::Break)
+					.or_else(tangram_server_core::http::retry_unavailable)
+			})
+			.boxed();
 
 		Ok(stream)
 	}

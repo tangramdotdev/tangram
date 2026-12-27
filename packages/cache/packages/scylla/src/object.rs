@@ -37,6 +37,7 @@ impl Cache {
 			.session
 			.execute_unpaged(statement, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, %id, "failed to execute the query"))?
 			.into_rows_result()
 			.map_err(|error| tg::error!(!error, %id, "failed to get the rows"))?;
@@ -58,6 +59,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.delete_object_for_put, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, id = %entry.id, "failed to delete the object"))?;
 
 		let partition = crate::physical_partition(entry.partition, self.partition_offset)?;
@@ -65,6 +67,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.delete_object_cache_entry, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to delete an object cache entry"))?;
 
 		Ok(())
@@ -80,6 +83,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.delete_object, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, %id, "failed to execute the query"))?;
 		Ok(())
 	}
@@ -105,6 +109,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.delete_object_for_put, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, %id, "failed to execute the query"))?;
 		Ok(())
 	}
@@ -126,6 +131,7 @@ impl Cache {
 			.session
 			.execute_unpaged(&self.statements.get_object_cache_entries, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to get object cache entries"))?
 			.into_rows_result()
 			.map_err(|error| tg::error!(!error, "failed to get object cache rows"))?;
@@ -187,6 +193,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.put_object_cache_entry, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to put an object cache entry"))?;
 
 		Ok(())
@@ -237,6 +244,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.put_object, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, %id, "failed to execute the query"))?;
 		Ok(())
 	}
@@ -304,6 +312,7 @@ impl Cache {
 				.boxed()
 				.await
 		}
+		.map_err(crate::error::execution)
 		.map_err(|error| tg::error!(!error, %id, "failed to execute the query"))?
 		.into_rows_result()
 		.map_err(|error| tg::error!(!error, %id, "failed to get the rows"))?;

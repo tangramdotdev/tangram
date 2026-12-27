@@ -7,7 +7,10 @@ macro_rules! __tangram_server_database_retry {
 		match $result {
 			Ok(value) => value,
 			Err(error) if error.is_retry() => return Ok(::std::ops::ControlFlow::Continue(error)),
-			Err(error) => return Err(tg::error!(!error, $($arg)*)),
+			Err(error) => {
+				let error = $crate::Error::into_source(error.into());
+				return Err(tg::error!(!error, $($arg)*));
+			},
 		}
 	}};
 }

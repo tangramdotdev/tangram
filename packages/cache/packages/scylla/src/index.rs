@@ -35,6 +35,7 @@ impl Cache {
 				self.session
 					.execute_unpaged(&self.statements.index.delete, (indexer.as_ref(), sequence))
 					.await
+					.map_err(crate::error::execution)
 					.map_err(|error| tg::error!(!error, "failed to delete an index queue item"))?;
 				Ok::<_, tg::Error>(())
 			}
@@ -57,6 +58,7 @@ impl Cache {
 				(indexer.as_ref(), sequence_start, sequence_end),
 			)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to delete a range of index queue items"))?;
 
 		Ok(())
@@ -77,6 +79,7 @@ impl Cache {
 				(indexer.as_ref(), sequence_start, sequence_end),
 			)
 			.await
+			.map_err(crate::error::pager)
 			.map_err(|error| tg::error!(!error, "failed to get index queue items"))?;
 		let mut rows = pager
 			.rows_stream::<(i64, Vec<u8>)>()
@@ -87,6 +90,7 @@ impl Cache {
 		while let Some((sequence, payload)) = rows
 			.try_next()
 			.await
+			.map_err(crate::error::row)
 			.map_err(|error| tg::error!(!error, "failed to read an index queue row"))?
 		{
 			let item = index::queue::Item {
@@ -108,6 +112,7 @@ impl Cache {
 		self.session
 			.execute_unpaged(&self.statements.index.put, params)
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to put an index queue item"))?;
 
 		Ok(())
@@ -123,6 +128,7 @@ impl Cache {
 			.session
 			.execute_unpaged(&self.statements.index.get, (indexer.as_ref(), sequence))
 			.await
+			.map_err(crate::error::execution)
 			.map_err(|error| tg::error!(!error, "failed to get an index queue item"))?
 			.into_rows_result()
 			.map_err(|error| tg::error!(!error, "failed to get the index queue row"))?;
