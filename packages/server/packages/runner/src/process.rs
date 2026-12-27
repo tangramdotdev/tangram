@@ -120,21 +120,18 @@ struct FinishProcessRunArg {
 	log_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
 	log_task: Option<Task<tg::Result<Option<tg::blob::Id>>>>,
 	outcome_sync: tokio::sync::oneshot::Sender<()>,
+	pipes_buffered: Shared<BoxFuture<'static, bool>>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	ready_receiver: tokio::sync::oneshot::Receiver<()>,
 	run_task: Task<tg::Result<RunProcessOutcome>>,
 	sandbox: tangram_sandbox::Sandbox,
 	shortcut: bool,
 	state: tg::process::State,
-	stderr_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
-	stdout_buffered_receiver: tokio::sync::oneshot::Receiver<tg::Result<()>>,
 }
 
 struct FinishProcessRunOutput {
-	/// Whether the process's output reached the end of file.
-	buffered: bool,
-
 	index_task: Option<tangram_server_process_core::IndexTask>,
+	log_buffered: bool,
 }
 
 struct IndexFinishedProcessTaskArg {
@@ -948,6 +945,12 @@ impl Component {
 		// Collect and store the output concurrently with the control connection.
 		let (stderr_buffered_sender, stderr_buffered_receiver) = tokio::sync::oneshot::channel();
 		let (stdout_buffered_sender, stdout_buffered_receiver) = tokio::sync::oneshot::channel();
+		let pipes_buffered = async move {
+			let (stderr, stdout) = tokio::join!(stderr_buffered_receiver, stdout_buffered_receiver);
+			matches!(stderr, Ok(Ok(()))) && matches!(stdout, Ok(Ok(())))
+		}
+		.boxed()
+		.shared();
 		let exited = Stopper::new();
 		let finish_arg = FinishProcessRunArg {
 			boot: boot.clone(),
@@ -962,14 +965,13 @@ impl Component {
 			log_buffered_receiver,
 			log_task: log_write_task,
 			outcome_sync: outcome_sync_sender,
+			pipes_buffered: pipes_buffered.clone(),
 			processes: processes.clone(),
 			ready_receiver,
 			run_task,
 			sandbox: sandbox.clone(),
 			shortcut: shortcut.is_some(),
 			state: state.clone(),
-			stderr_buffered_receiver,
-			stdout_buffered_receiver,
 		};
 		let finish_span = tracing::Span::current();
 		let finish_task = Task::spawn({
@@ -1186,14 +1188,14 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "the process finish task panicked"))??;
 		let FinishProcessRunOutput {
-			buffered,
 			index_task,
+			log_buffered,
 		} = output;
 		self.release_finished_process_children(&session, &id, &processes)
 			.await?;
 
-		// Tell the sandbox whether the process's output was buffered.
-		let event = if buffered {
+		// Keep the sandbox alive until the runner has buffered the pipes.
+		let event = if pipes_buffered.await && log_buffered {
 			tangram_server_core::checkpoint!(
 				session.server,
 				"runner.process.buffered",
@@ -1346,14 +1348,13 @@ impl Component {
 			log_buffered_receiver,
 			log_task,
 			outcome_sync,
+			pipes_buffered,
 			processes,
 			ready_receiver,
 			run_task,
 			sandbox,
 			shortcut,
 			state,
-			stderr_buffered_receiver,
-			stdout_buffered_receiver,
 		} = arg;
 		let result = run_task
 			.wait()
@@ -1365,23 +1366,20 @@ impl Component {
 			.await;
 		exited.stop();
 
-		// Wait for the process's output to reach the end of file.
+		// Wait for the log to reach the end of file.
 		let log_buffered = log_buffered_receiver
 			.await
 			.is_ok_and(|result| result.is_ok());
-		let stderr_buffered = stderr_buffered_receiver
-			.await
-			.is_ok_and(|result| result.is_ok());
-		let stdout_buffered = stdout_buffered_receiver
-			.await
-			.is_ok_and(|result| result.is_ok());
-		let buffered = log_buffered && stderr_buffered && stdout_buffered;
 
-		// Tell the sandbox that the process exited and its output is drained, and get whether the sandbox ended every process in it.
-		let (sender, receiver) = tokio::sync::oneshot::channel();
-		let event = ExitedEvent { sender };
-		event_sender.send(Ok(Event::Exited(event))).ok();
-		let terminated = receiver.await.unwrap_or(false);
+		// Let the sandbox terminate before checkin only if the pipes have already drained.
+		let terminated = if pipes_buffered.now_or_never() == Some(true) {
+			let (sender, receiver) = tokio::sync::oneshot::channel();
+			let event = ExitedEvent { sender };
+			event_sender.send(Ok(Event::Exited(event))).ok();
+			receiver.await.unwrap_or(false)
+		} else {
+			false
+		};
 
 		let finish = processes
 			.get_mut(&id)
@@ -1558,8 +1556,8 @@ impl Component {
 		// Number the finish with the process's boot, and write nothing more for a boot that the runner abandoned, whose abandonment records the end in this server's local copies.
 		let Some(sequence) = boot.next() else {
 			return Ok(FinishProcessRunOutput {
-				buffered,
 				index_task: None,
+				log_buffered,
 			});
 		};
 
@@ -1631,8 +1629,8 @@ impl Component {
 			.in_current_span(),
 		);
 		let output = FinishProcessRunOutput {
-			buffered,
 			index_task,
+			log_buffered,
 		};
 
 		Ok(output)

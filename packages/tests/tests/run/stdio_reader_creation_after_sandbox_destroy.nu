@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A process's piped stdout reaches the client when its stdout reader is created after the process exits.
+# A process's piped stdout reaches the client when its stdout reader is created after the process finishes.
 
 let local = server spawn --config {
 	checkpoints: true,
@@ -33,11 +33,12 @@ let run = job spawn {
 
 # Hold stdout reader creation while allowing the process to exit.
 tg checkpoint wait runner.process.control.reader.create $reader_watch | ignore
-tg checkpoint wait runner.process.exited $exited_watch | ignore
+let hit = tg checkpoint wait runner.process.exited $exited_watch | from json
 tg checkpoint continue runner.process.exited $exited_watch 0
 tg checkpoint unwatch runner.process.exited $exited_watch
+assert equal (timeout 30s tg wait $hit.params.process | from json | get exit) 0
 
-# Release the stdout reader creation after the process has exited.
+# Release the stdout reader creation after the process has finished.
 tg checkpoint continue runner.process.control.reader.create $reader_watch 0
 tg checkpoint unwatch runner.process.control.reader.create $reader_watch
 

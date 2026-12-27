@@ -10,11 +10,11 @@ for command in ['echo "$s"' 'printf %s "$s"'] {
 	let fifo = $directory | path join 'fifo'
 	^mkfifo $fifo
 
-	# Run a process whose output overfills the pipe to a reader that never reads, but not the runner's buffer, so that the process can finish, and that logs that it wrote its output.
+	# Keep writing to a blocked reader after signaling readiness on the log.
 	let watch = tg checkpoint watch process.wait.attach | from json | get watch
 	let pid_path = $directory | path join 'pid'
 	let reader_path = $directory | path join 'reader'
-	let script = $"s=output; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do s=$s$s; done; for i in 1 2 3 4 5 6 7 8; do ($command); done; echo ready >&2; while true; do true; done"
+	let script = $"s=output; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do s=$s$s; done; for i in 1 2 3 4 5 6 7 8; do ($command); done; echo ready >&2; while true; do ($command); done"
 	let run = job spawn {
 		let id = job id
 		^bash -c 'sleep 60 < "$1" > /dev/null 2>&1 & echo "$!" > "$2"; echo "$$" > "$3"; exec "$4" run --sandbox --stderr log --executable /bin/sh -- -c "$5" > "$1"' _ $fifo $reader_path $pid_path $tangram $script
