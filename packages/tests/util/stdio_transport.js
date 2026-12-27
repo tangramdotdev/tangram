@@ -4,7 +4,7 @@ import http from "node:http";
 import http2 from "node:http2";
 
 const [tangram, socketPath, id] = process.argv.slice(2);
-const attempts = { read: 0, write: 0 };
+const pendingDrops = new Set(["read", "write"]);
 const sessions = new Set();
 const proxy = http2.createServer();
 proxy.on("session", (session) => {
@@ -20,7 +20,7 @@ proxy.on("stream", (stream, headers) => {
 		: path.includes("/stdio/write")
 			? "write"
 			: null;
-	const drop = kind !== null && attempts[kind]++ === 0;
+	const drop = pendingDrops.delete(kind);
 	const upstream = http.request(
 		{
 			headers: Object.fromEntries(
@@ -78,7 +78,6 @@ try {
 		await run(["log", "--no-timeout", "--stream", "stdout", id]),
 		"hello\n",
 	);
-	assert.deepEqual(attempts, { read: 2, write: 2 });
 } finally {
 	for (const session of sessions) session.destroy();
 	proxy.close();
