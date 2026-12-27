@@ -385,7 +385,7 @@ impl SchedulerState {
 		}
 	}
 
-	/// Answer a request for a lease of a queued process, reply that this scheduler is not ready for any other request of a queued process, which only a runner can carry out once the process starts, and reply that this scheduler does not hold a process once it has offered the process's sandbox to a runner. The offer carries the leases, so a process whose sandbox was offered to a runner takes leases over process control once it connects.
+	/// Answer a get and a request for a lease of a queued process, reply that this scheduler is not ready for any other request of a queued process, which only a runner can carry out once the process starts, and reply that this scheduler does not hold a process once it has offered the process's sandbox to a runner. The offer carries the leases, so a process whose sandbox was offered to a runner takes leases over process control once it connects.
 	pub(super) fn handle_process_holder_request(
 		&mut self,
 		scheduler: &Scheduler,
@@ -463,6 +463,15 @@ impl SchedulerState {
 				self.publish_process_holder_response(scheduler, process, id, Some(write), output);
 			},
 
+			// Answer a get with the queued process.
+			tg::process::control::ServerRequestArg::Get(_) => {
+				let data = queued.to_data(&process);
+				let output = tg::process::control::ClientResponseOutput::Get(
+					tg::process::control::GetClientResponseOutput { data, sync: None },
+				);
+				self.publish_process_holder_response(scheduler, process, id, None, output);
+			},
+
 			// Release a lease of the queued process, and end the process and its sandbox if no leases remain.
 			tg::process::control::ServerRequestArg::ReleaseLease(arg) => {
 				let lease = arg.lease;
@@ -518,7 +527,6 @@ impl SchedulerState {
 			},
 
 			tg::process::control::ServerRequestArg::Finish(_)
-			| tg::process::control::ServerRequestArg::Get(_)
 			| tg::process::control::ServerRequestArg::GetChildren(_)
 			| tg::process::control::ServerRequestArg::Open(_)
 			| tg::process::control::ServerRequestArg::Signal(_)
