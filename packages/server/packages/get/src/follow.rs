@@ -15,6 +15,7 @@ struct NamedNode {
 
 struct TryGetRemoteTagTargetArg {
 	cached: bool,
+	id: tg::tag::Id,
 	remote: tg::location::Remote,
 	specifier: tg::Specifier,
 	target: tg::Either<tg::object::Id, tg::process::Id>,
@@ -515,6 +516,7 @@ impl Component {
 			Some(tg::Location::Remote(remote)) => {
 				let arg = TryGetRemoteTagTargetArg {
 					cached,
+					id,
 					remote: remote.clone(),
 					specifier,
 					target,
@@ -528,6 +530,7 @@ impl Component {
 		let node = list_target_to_id(target);
 
 		let entry = tg::referent::Options {
+			ancestors: vec![id.into()],
 			location,
 			tag: Some(specifier),
 			..tg::referent::Options::default()
@@ -593,6 +596,7 @@ impl Component {
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let TryGetRemoteTagTargetArg {
 			cached,
+			id,
 			remote,
 			specifier,
 			target,
@@ -657,6 +661,7 @@ impl Component {
 		}
 		if cached {
 			let entry = tg::referent::Options {
+				ancestors: vec![id.into()],
 				location: Some(tg::Location::Remote(remote)),
 				tag: Some(specifier),
 				..tg::referent::Options::default()

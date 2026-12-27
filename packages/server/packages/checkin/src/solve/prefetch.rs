@@ -32,7 +32,7 @@ type TagTasks = tangram_futures::task::Map<
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct ObjectKey {
 	id: tg::object::Id,
-	location: Option<tg::location::Arg>,
+	options: ObjectOptions,
 }
 
 #[derive(Clone)]
@@ -137,7 +137,7 @@ impl Component {
 	) -> tg::Result<Option<ObjectOutput>> {
 		let key = ObjectKey {
 			id: id.clone(),
-			location: options.location.clone(),
+			options: options.clone(),
 		};
 
 		// Return a cached result if one is available.
@@ -180,7 +180,7 @@ impl Component {
 	) -> tangram_futures::task::Shared<tg::Result<Option<ObjectOutput>>, ()> {
 		let key = ObjectKey {
 			id: id.clone(),
-			location: options.location,
+			options,
 		};
 		prefetch.object_tasks.get_or_spawn(key.clone(), {
 			let component = self.clone();
@@ -216,7 +216,8 @@ impl Component {
 	) -> tg::Result<Option<ObjectOutput>> {
 		// Get the object.
 		let arg = tg::object::get::Arg {
-			location: key.location.clone(),
+			ancestors: key.options.tag_id.iter().cloned().collect(),
+			location: key.options.location.clone(),
 			metadata: true,
 			..Default::default()
 		};
@@ -527,17 +528,22 @@ impl Component {
 					index: None,
 					object,
 					tag: item.specifier,
+					tag_id: Some(item.id),
 				})
 			})
 			.collect::<im::Vector<_>>();
 
 		// Prefetch the first candidate.
 		if let Some(candidate) = candidates.front() {
+			let options = ObjectOptions {
+				tag_id: candidate.tag_id.clone(),
+				..Default::default()
+			};
 			self.checkin_solve_get_or_spawn_object_task(
 				session,
 				prefetch,
 				&candidate.object,
-				ObjectOptions::default(),
+				options,
 			);
 		}
 

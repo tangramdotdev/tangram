@@ -320,6 +320,9 @@ impl Component {
 			session,
 			syncs,
 		};
+		if subject.is_none() {
+			lookup.cache_tag_ancestors(items).await?;
+		}
 		let cache = &self.cache;
 		let mut delegations = Vec::new();
 		let mut seen = BTreeSet::new();
