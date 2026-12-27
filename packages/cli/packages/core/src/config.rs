@@ -248,6 +248,9 @@ pub struct S3Archive {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub bucket: Option<String>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub connect_retry: Option<Retry>,
+
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub connect_timeout: Option<Duration>,
@@ -265,17 +268,14 @@ pub struct S3Archive {
 	pub pool: Option<ArchivePool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub reconnect: Option<Reconnect>,
+	pub region: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub region: Option<String>,
+	pub request_retry: Option<Retry>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub request_timeout: Option<Duration>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[debug(skip)]
@@ -1432,35 +1432,19 @@ pub struct Read {
 #[deser(deny_unknown_fields)]
 pub struct Region {
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub connect_retry: Option<Retry>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub name: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub reconnect: Option<Reconnect>,
+	pub request_retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub retry: Option<Retry>,
+	pub stream_retry: Option<Retry>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub url: Option<Uri>,
-}
-
-#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
-#[deser(deny_unknown_fields)]
-pub struct Reconnect {
-	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub backoff: Option<Duration>,
-
-	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub jitter: Option<Duration>,
-
-	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_delay: Option<Duration>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_retries: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -1500,9 +1484,18 @@ pub struct Remote {
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct ServerClient {
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub connect_retry: Option<Retry>,
+
 	/// Configure the client connection pool.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub pool: Option<Pool>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub request_retry: Option<Retry>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub stream_retry: Option<Retry>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -1894,6 +1887,10 @@ pub struct Write {
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct Client {
+	/// Configure connection retry options.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub connect_retry: Option<Retry>,
+
 	/// Configure HTTP behavior.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub http: Option<ClientHttp>,
@@ -1910,13 +1907,9 @@ pub struct Client {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub progress: Option<ClientProgress>,
 
-	/// Configure reconnect retry options.
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub reconnect: Option<Reconnect>,
-
 	/// Configure request retry options.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub retry: Option<Retry>,
+	pub request_retry: Option<Retry>,
 
 	/// Configure sandboxes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -2415,8 +2408,11 @@ pub(crate) fn resolve_client_process(source: ClientProcess) -> tg::process::Conf
 	target
 }
 
-pub(crate) fn resolve_client_stream_retry(source: Retry) -> tangram_futures::retry::Options {
-	let mut target = tg::Arg::default().stream_retry;
+pub(crate) fn resolve_client_retry(
+	source: Option<Retry>,
+	mut target: tangram_futures::retry::Options,
+) -> tangram_futures::retry::Options {
+	let source = source.unwrap_or_default();
 	if let Some(value) = source.backoff {
 		target.backoff = value;
 	}
@@ -2474,38 +2470,6 @@ pub(crate) fn resolve_client_value(source: ClientValue) -> tg::value::Config {
 		target.load_concurrency = value;
 	}
 	target
-}
-
-pub(crate) fn resolve_client_reconnect(
-	source: Reconnect,
-) -> tg::Result<tangram_futures::retry::Options> {
-	let backoff = required(source.backoff, "reconnect.backoff")?;
-	let jitter = required(source.jitter, "reconnect.jitter")?;
-	let max_delay = required(source.max_delay, "reconnect.max_delay")?;
-	let max_retries = required(source.max_retries, "reconnect.max_retries")?;
-	let options = tangram_futures::retry::Options {
-		backoff,
-		jitter,
-		max_delay,
-		max_retries,
-	};
-
-	Ok(options)
-}
-
-pub(crate) fn resolve_client_retry(source: Retry) -> tg::Result<tangram_futures::retry::Options> {
-	let backoff = required(source.backoff, "retry.backoff")?;
-	let jitter = required(source.jitter, "retry.jitter")?;
-	let max_delay = required(source.max_delay, "retry.max_delay")?;
-	let max_retries = required(source.max_retries, "retry.max_retries")?;
-	let options = tangram_futures::retry::Options {
-		backoff,
-		jitter,
-		max_delay,
-		max_retries,
-	};
-
-	Ok(options)
 }
 
 impl Config {

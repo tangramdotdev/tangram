@@ -159,12 +159,8 @@ pub mod prelude {
 
 #[derive(Clone, derive_more::Debug)]
 pub struct Arg {
-	pub url: Option<Uri>,
-
-	pub version: Option<String>,
-
-	#[debug(skip)]
-	pub token: Option<String>,
+	/// Establish a connection to the server.
+	pub connect_retry: tangram_futures::retry::Options,
 
 	pub http: Http,
 
@@ -174,17 +170,24 @@ pub struct Arg {
 
 	pub progress: tg::progress::Config,
 
-	pub reconnect: tangram_futures::retry::Options,
-
-	pub retry: tangram_futures::retry::Options,
+	/// Retry a request before a successful response when it is safe to repeat.
+	pub request_retry: tangram_futures::retry::Options,
 
 	pub sandbox: tg::sandbox::Config,
 
+	/// Resume an established stream after an interruption.
 	pub stream_retry: tangram_futures::retry::Options,
 
 	pub sync: tg::sync::Config,
 
+	#[debug(skip)]
+	pub token: Option<String>,
+
+	pub url: Option<Uri>,
+
 	pub value: tg::value::Config,
+
+	pub version: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -202,14 +205,14 @@ pub struct Http {
 pub struct Client(Arc<State>);
 
 pub struct State {
+	connect_retry: tangram_futures::retry::Options,
 	context: Context,
 	http: Http,
 	pool: self::http::Pool,
 	pool_options: tangram_pool::Options,
 	process: tg::process::Config,
 	progress: tg::progress::Config,
-	reconnect: tangram_futures::retry::Options,
-	retry: tangram_futures::retry::Options,
+	request_retry: tangram_futures::retry::Options,
 	sandbox: tg::sandbox::Config,
 	service: self::http::Service,
 	stream_retry: tangram_futures::retry::Options,
@@ -308,22 +311,22 @@ impl Client {
 			.version
 			.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
 		let pool_options = arg.pool;
-		let reconnect = arg.reconnect;
-		let retry = arg.retry;
+		let connect_retry = arg.connect_retry;
+		let request_retry = arg.request_retry;
 		let stream_retry = arg.stream_retry;
 		let sync = arg.sync;
 		let context = Context::new(arg.token);
-		let pool = Self::pool(pool_options, &reconnect, &url, http);
+		let pool = Self::pool(pool_options, &connect_retry, &url, http);
 		let service = Self::service(&version, &pool, &url, http);
 		let client = Self(Arc::new(State {
+			connect_retry,
 			context,
 			http,
 			pool,
 			pool_options,
 			process,
 			progress,
-			reconnect,
-			retry,
+			request_retry,
 			sandbox,
 			service,
 			stream_retry,
@@ -346,7 +349,7 @@ impl Client {
 		} else {
 			Self::token_from_env()
 		};
-		let arg = tg::Arg { url, token, ..arg };
+		let arg = tg::Arg { token, url, ..arg };
 		Self::new(arg)
 	}
 
@@ -372,8 +375,8 @@ impl Client {
 			.version
 			.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
 		let pool_options = arg.pool;
-		let reconnect = arg.reconnect;
-		let retry = arg.retry;
+		let connect_retry = arg.connect_retry;
+		let request_retry = arg.request_retry;
 		let stream_retry = arg.stream_retry;
 		let sync = arg.sync;
 		let context = Context::new(arg.token);
@@ -392,14 +395,14 @@ impl Client {
 		pool.add(self::http::Connection::new(sender));
 		let service = Self::service(&version, &pool, &url, http);
 		let client = Self(Arc::new(crate::State {
+			connect_retry,
 			context,
 			http,
 			pool,
 			pool_options,
 			process,
 			progress,
-			reconnect,
-			retry,
+			request_retry,
 			sandbox,
 			service,
 			stream_retry,
@@ -499,8 +502,8 @@ impl fmt::Debug for State {
 			.field("pool_options", &self.pool_options)
 			.field("process", &self.process)
 			.field("progress", &self.progress)
-			.field("reconnect", &self.reconnect)
-			.field("retry", &self.retry)
+			.field("connect_retry", &self.connect_retry)
+			.field("request_retry", &self.request_retry)
 			.field("sandbox", &self.sandbox)
 			.field("stream_retry", &self.stream_retry)
 			.field("sync", &self.sync)
@@ -527,25 +530,24 @@ impl Default for Arg {
 			shared: usize::MAX,
 			time_to_live: None,
 		};
-		// Reconnect a stream for about ten seconds, so that a stream survives a server restart and fails once its server stays down.
 		let stream_retry = tangram_futures::retry::Options {
-			max_retries: 16,
+			max_retries: u64::MAX,
 			..Default::default()
 		};
 		Self {
-			url: None,
-			version: None,
-			token: None,
+			connect_retry: tangram_futures::retry::Options::default(),
 			http: Http::default(),
 			pool,
 			process: tg::process::Config::default(),
 			progress: tg::progress::Config::default(),
-			reconnect: tangram_futures::retry::Options::default(),
-			retry: tangram_futures::retry::Options::default(),
+			request_retry: tangram_futures::retry::Options::default(),
 			sandbox: tg::sandbox::Config::default(),
 			stream_retry,
 			sync: tg::sync::Config::default(),
+			token: None,
+			url: None,
 			value: tg::value::Config::default(),
+			version: None,
 		}
 	}
 }

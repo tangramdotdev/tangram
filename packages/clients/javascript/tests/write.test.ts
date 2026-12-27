@@ -46,7 +46,7 @@ test("buffered uploads replay after a connection failure while streaming uploads
 			assert(address !== null && typeof address === "object");
 			const client = new Client({
 				url: `http://127.0.0.1:${address.port}`,
-				retry,
+				requestRetry: retry,
 				token: "",
 			});
 			try {

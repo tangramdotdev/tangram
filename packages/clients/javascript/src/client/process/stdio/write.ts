@@ -1,12 +1,7 @@
 import { resolveProcess } from "../attach.ts";
 import * as tg from "../../../index.ts";
 import { Body, Request, Response, percentEncode } from "../../../http.ts";
-import {
-	type Client,
-	backoff,
-	isTransportError,
-	retry,
-} from "../../../client.ts";
+import { type Client, backoff, isTransportError } from "../../../client.ts";
 
 export type Connection = {
 	input: Channel<tg.Process.Stdio.Write.Data>;
@@ -47,11 +42,7 @@ export async function tryWriteProcessStdio(
 	input: AsyncIterableIterator<tg.Process.Stdio.Chunk>,
 	complete?: (chunk: tg.Process.Stdio.Chunk) => void,
 ): Promise<true | null> {
-	let connection = await connect(client, id, arg);
-	if (connection === null) {
-		await input.return?.();
-		return null;
-	}
+	let connection = await writeProcessStdioOnce(client, id, arg);
 	try {
 		await writeProcessStdioAll(client, id, arg, input, connection, complete);
 	} catch (error) {
@@ -89,6 +80,7 @@ export async function writeProcessStdioAll(
 	let streamPositions: Partial<Record<tg.Process.Stdio.Stream, number>> =
 		Object.fromEntries(arg.streams.map((stream) => [stream, 0]));
 	let reconnects = 0;
+	let requests = 0;
 	try {
 		while (true) {
 			// Send while the request body is drained, so HTTP/2 backpressure bounds the pending writes.
@@ -196,23 +188,26 @@ export async function writeProcessStdioAll(
 				continue;
 			}
 			outputEvent = null;
-			if (
-				event.kind === "output_error" &&
-				!isRetryableStreamError(event.error)
-			) {
-				throw event.error;
-			}
 			if (event.kind === "output_error" || event.result.done) {
 				let error = event.kind === "output_error" ? event.error : undefined;
+				connection.input.close();
+				await connection.output.return?.();
 				drainEvent = null;
-				[connection, reconnects] = await reconnect(
-					client,
-					id,
-					arg,
-					connection,
-					reconnects,
-					error,
-				);
+				if (error instanceof OpenError) {
+					if (!isTransportError(error.source)) throw error.source;
+					await backoff(client.requestRetry, requests++, error.source);
+				} else {
+					requests = 0;
+					if (error !== undefined && !isRetryableStreamError(error))
+						throw error;
+					await backoff(
+						client.streamRetry,
+						reconnects++,
+						error ??
+							new Error("the process stdio stream ended before completion"),
+					);
+				}
+				connection = await writeProcessStdioOnce(client, id, arg);
 				for (let value of pending) {
 					value.sent = false;
 				}
@@ -222,6 +217,7 @@ export async function writeProcessStdioAll(
 			if (!Number.isSafeInteger(position) || position < 0) {
 				throw new ProtocolError("invalid process stdio write position");
 			}
+			requests = 0;
 			reconnects = 0;
 			written = Math.max(written, position);
 			while (
@@ -263,67 +259,15 @@ function nextOutput(
 	);
 }
 
-async function connect(
-	client: Client,
-	id: tg.Process.Nonce | tg.Process.Id,
-	arg: tg.Process.Stdio.Write.Stream.Arg,
-): Promise<Connection | null> {
-	return await retry(
-		client.streamRetry,
-		() => writeProcessStdioOnce(client, id, arg),
-		isRetryableError,
-	);
-}
-
-/** Reconnect after the given number of consecutive failed attempts, returning the new connection and the number of consecutive failed attempts including this one. */
-async function reconnect(
-	client: Client,
-	id: tg.Process.Nonce | tg.Process.Id,
-	arg: tg.Process.Stdio.Write.Stream.Arg,
-	connection: Connection,
-	attempt: number,
-	error: unknown,
-): Promise<[Connection, number]> {
-	connection.input.close();
-	await connection.output.return?.();
-	while (true) {
-		// Fail once the consecutive attempts exhaust the stream retry options.
-		if (attempt >= client.streamRetry.maxRetries) {
-			throw (
-				error ?? new Error("the process stdio stream ended before completion")
-			);
-		}
-
-		// Back off, so that a stream that ends at once does not reconnect in a tight loop.
-		await backoff(client.streamRetry, attempt);
-		attempt++;
-
-		// Connect.
-		let next: Connection | null;
-		try {
-			next = await writeProcessStdioOnce(client, id, arg);
-		} catch (error_) {
-			if (!isRetryableError(error_)) {
-				throw error_;
-			}
-			error = error_;
-			continue;
-		}
-		if (next === null) {
-			throw new Error(
-				"failed to find the process, or to prove permission to it",
-			);
-		}
-
-		return [next, attempt];
-	}
+class OpenError {
+	constructor(readonly source: unknown) {}
 }
 
 async function writeProcessStdioOnce(
 	client: Client,
 	id: tg.Process.Nonce | tg.Process.Id,
 	arg: tg.Process.Stdio.Write.Stream.Arg,
-): Promise<Connection | null> {
+): Promise<Connection> {
 	let input = new Channel<tg.Process.Stdio.Write.Data>();
 	let destination = resolveProcess(client, id);
 	if (destination !== undefined) {
@@ -360,7 +304,9 @@ async function* receiveServerMessages(
 	response: Promise<Response>,
 	input: Channel<tg.Process.Stdio.Write.Data>,
 ): AsyncIterableIterator<tg.Process.Stdio.Write.Output> {
-	let value = await response;
+	let value = await response.catch((error: unknown) => {
+		throw new OpenError(error);
+	});
 	if (value.status === 404) {
 		value.close();
 		input.close();
@@ -430,20 +376,12 @@ async function responseError(response: Response): Promise<tg.Error> {
 	}
 }
 
-function isRetryableError(error: unknown): boolean {
-	return (
-		!(error instanceof ProtocolError) &&
-		!(error instanceof NotFoundError) &&
-		isTransportError(error)
-	);
-}
-
 // Retry an error from an open stream unless the server sent it, because any other failure of an open stream is a transport failure.
 function isRetryableStreamError(error: unknown): boolean {
 	return (
 		!(error instanceof ProtocolError) &&
 		!(error instanceof NotFoundError) &&
-		(!(error instanceof tg.Error) || isTransportError(error))
+		!(error instanceof tg.Error)
 	);
 }
 

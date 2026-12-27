@@ -15,8 +15,8 @@ use {
 			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
 			PermissionSearch, PermissionSearchPhases, PermissionSearchSettings, PermissionSearches,
 			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection,
-			PreviousAuthenticationSecret, Progress, Read, Reconnect, Region, Remote, RemoteCache,
-			Retry, RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox, SandboxNetwork,
+			PreviousAuthenticationSecret, Progress, Read, Region, Remote, RemoteCache, Retry,
+			RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox, SandboxNetwork,
 			SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
 			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
 			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
@@ -143,7 +143,7 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 			target.regions.entries = Some(
 				entries
 					.into_iter()
-					.map(resolve_region)
+					.map(|region| resolve_region(region, target.regions.client.clone()))
 					.collect::<tg::Result<_>>()?,
 			);
 		}
@@ -252,9 +252,6 @@ fn resolve_s3_archive(source: S3Archive) -> tg::Result<server::S3Archive> {
 			pool.time_to_live = Some(value);
 		}
 	}
-	let reconnect = source.reconnect.map_or_default(|source| {
-		resolve_reconnect_with_default(source, server::Reconnect::default())
-	});
 	let region = required(source.region, "archive.region")?;
 	let secret_key = required(source.secret_key, "archive.secret_key")?;
 	let mut target = server::S3Archive {
@@ -264,19 +261,21 @@ fn resolve_s3_archive(source: S3Archive) -> tg::Result<server::S3Archive> {
 		express,
 		path_style,
 		pool,
-		reconnect,
 		region,
 		secret_key,
 		..server::S3Archive::default()
 	};
+	if let Some(source) = source.connect_retry {
+		target.connect_retry = resolve_retry_with_default(source, target.connect_retry);
+	}
 	if let Some(value) = source.connect_timeout {
 		target.connect_timeout = value;
 	}
 	if let Some(value) = source.request_timeout {
 		target.request_timeout = value;
 	}
-	if let Some(source) = source.retry {
-		target.retry = resolve_retry_with_default(source, target.retry);
+	if let Some(source) = source.request_retry {
+		target.request_retry = resolve_retry_with_default(source, target.request_retry);
 	}
 	if let Some(value) = source.session_refresh_buffer {
 		target.session_refresh_buffer = value;
@@ -1369,66 +1368,16 @@ fn resolve_read(source: Read) -> server::Read {
 	target
 }
 
-fn resolve_region(source: Region) -> tg::Result<server::Region> {
+fn resolve_region(source: Region, mut client: server::Client) -> tg::Result<server::Region> {
 	let name = required(source.name, "regions.entries[].name")?;
-	let reconnect = source.reconnect.map(resolve_reconnect).transpose()?;
-	let retry = source.retry.map(resolve_retry).transpose()?;
 	let url = required(source.url, "regions.entries[].url")?;
-	let target = server::Region {
-		name,
-		reconnect,
-		retry,
-		url,
-	};
-
-	Ok(target)
-}
-
-pub(crate) fn resolve_reconnect(source: Reconnect) -> tg::Result<server::Reconnect> {
-	let backoff = required(source.backoff, "reconnect.backoff")?;
-	let jitter = required(source.jitter, "reconnect.jitter")?;
-	let max_delay = required(source.max_delay, "reconnect.max_delay")?;
-	let max_retries = required(source.max_retries, "reconnect.max_retries")?;
-	let target = server::Reconnect {
-		backoff,
-		jitter,
-		max_delay,
-		max_retries,
-	};
-
-	Ok(target)
-}
-
-fn resolve_reconnect_with_default(
-	source: Reconnect,
-	mut target: server::Reconnect,
-) -> server::Reconnect {
-	if let Some(value) = source.backoff {
-		target.backoff = value;
-	}
-	if let Some(value) = source.jitter {
-		target.jitter = value;
-	}
-	if let Some(value) = source.max_delay {
-		target.max_delay = value;
-	}
-	if let Some(value) = source.max_retries {
-		target.max_retries = value;
-	}
-	target
-}
-
-pub(crate) fn resolve_retry(source: Retry) -> tg::Result<server::Retry> {
-	let backoff = required(source.backoff, "retry.backoff")?;
-	let jitter = required(source.jitter, "retry.jitter")?;
-	let max_delay = required(source.max_delay, "retry.max_delay")?;
-	let max_retries = required(source.max_retries, "retry.max_retries")?;
-	let target = server::Retry {
-		backoff,
-		jitter,
-		max_delay,
-		max_retries,
-	};
+	resolve_client_retries(
+		&mut client,
+		source.connect_retry,
+		source.request_retry,
+		source.stream_retry,
+	);
+	let target = server::Region { client, name, url };
 
 	Ok(target)
 }
@@ -1482,10 +1431,33 @@ fn resolve_remote(source: Remote) -> tg::Result<server::Remote> {
 
 fn resolve_server_client(source: &ServerClient) -> server::Client {
 	let mut target = server::Client::default();
+	resolve_client_retries(
+		&mut target,
+		source.connect_retry,
+		source.request_retry,
+		source.stream_retry,
+	);
 	if let Some(pool) = &source.pool {
 		target.pool = resolve_client_pool(pool);
 	}
 	target
+}
+
+fn resolve_client_retries(
+	client: &mut server::Client,
+	connect: Option<Retry>,
+	request: Option<Retry>,
+	stream: Option<Retry>,
+) {
+	for (source, target) in [
+		(connect, &mut client.connect_retry),
+		(request, &mut client.request_retry),
+		(stream, &mut client.stream_retry),
+	] {
+		if let Some(source) = source {
+			*target = resolve_retry_with_default(source, target.clone());
+		}
+	}
 }
 
 fn resolve_remote_cache(source: RemoteCache) -> server::RemoteCache {
@@ -2021,7 +1993,7 @@ mod tests {
 					"min": 4,
 					"time_to_live": 30,
 				},
-				"reconnect": {
+				"connect_retry": {
 					"max_retries": 12,
 				},
 				"region": "us-east-1",
@@ -2040,7 +2012,7 @@ mod tests {
 		assert_eq!(target.pool.max, 32);
 		assert_eq!(target.pool.min, 4);
 		assert_eq!(target.pool.time_to_live, Some(Duration::from_secs(30)));
-		assert_eq!(target.reconnect.max_retries, 12);
+		assert_eq!(target.connect_retry.max_retries, 12);
 		assert_eq!(target.region, "us-east-1");
 		assert_eq!(target.secret_key, "secret");
 	}
@@ -2195,6 +2167,29 @@ mod tests {
 		assert_eq!(fuse.io_uring.max_worker_count, 5);
 		assert_eq!(fuse.io_uring.startup_timeout, Duration::from_secs(2));
 		assert_eq!(fuse.read_write.async_queue_depth, 32);
+	}
+
+	#[test]
+	fn resolves_client_retries() {
+		let source: Config = deser_value::from_value(&deser_value::value!({
+			"regions": {
+				"primary": "east",
+				"client": { "connect_retry": { "max_retries": 0 }, "request_retry": { "max_retries": 2 } },
+				"entries": [{ "name": "east", "url": "http://localhost", "request_retry": { "max_retries": 1 } }],
+			},
+			"remotes": { "client": { "stream_retry": { "max_retries": 4 } } },
+		})).unwrap();
+		let target = resolve_server_config(&source).unwrap();
+		let regions = target.regions.entries.unwrap();
+		let region = regions[0].client.arg();
+		let remote = target.remotes.client.arg();
+
+		assert_eq!(region.connect_retry.max_retries, 0);
+		assert_eq!(region.request_retry.max_retries, 1);
+		assert_eq!(region.stream_retry.max_retries, u64::MAX);
+		assert_eq!(remote.connect_retry.max_retries, 3);
+		assert_eq!(remote.request_retry.max_retries, 3);
+		assert_eq!(remote.stream_retry.max_retries, 4);
 	}
 
 	#[test]

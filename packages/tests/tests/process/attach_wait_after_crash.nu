@@ -9,15 +9,17 @@ let remote = server spawn --name remote --config {
 	scheduler: { durable: true },
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
+
+# Allow both clients to reconnect during the remote restart.
 let runner = server spawn --name runner --config {
 	checkpoints: true,
-	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
+	remotes: { client: { connect_retry: { max_retries: 16 } }, entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
+	remotes: { client: { connect_retry: { max_retries: 16 } }, entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let path = artifact {
 	tangram.ts: '

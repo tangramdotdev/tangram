@@ -37,19 +37,19 @@ impl Session {
 	#[must_use]
 	pub fn arg(&self) -> tg::Arg {
 		tg::Arg {
-			url: Some(self.client.url().clone()),
-			version: Some(self.client.version().to_owned()),
-			token: self.context.token(),
+			connect_retry: self.client.connect_retry.clone(),
 			http: self.client.http,
 			pool: self.client.pool_options,
 			process: self.client.process,
 			progress: self.client.progress,
-			reconnect: self.client.reconnect.clone(),
-			retry: self.client.retry.clone(),
+			request_retry: self.client.request_retry.clone(),
 			sandbox: self.client.sandbox,
 			stream_retry: self.client.stream_retry.clone(),
 			sync: self.client.sync,
+			token: self.context.token(),
+			url: Some(self.client.url().clone()),
 			value: self.client.value,
+			version: Some(self.client.version().to_owned()),
 		}
 	}
 

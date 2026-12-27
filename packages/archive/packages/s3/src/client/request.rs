@@ -15,38 +15,6 @@ impl Client {
 		headers: http::HeaderMap,
 		body: Bytes,
 	) -> tg::Result<Response> {
-		// Retry transport failures and transient statuses, and return every other response to the caller.
-		let response = tangram_futures::retry(&self.retry, || {
-			let body = body.clone();
-			let headers = headers.clone();
-			let method = method.clone();
-			async move {
-				match self.send_inner(method, path, headers, body).await {
-					Ok(response) if is_transient(response.status) => {
-						let error = tg::error!(
-							status = %response.status,
-							body = %String::from_utf8_lossy(&response.bytes),
-							"the S3 request failed with a transient status"
-						);
-						Ok(ControlFlow::Continue(error))
-					},
-					Ok(response) => Ok(ControlFlow::Break(response)),
-					Err(error) => Ok(ControlFlow::Continue(error)),
-				}
-			}
-		})
-		.await?;
-
-		Ok(response)
-	}
-
-	async fn send_inner(
-		&self,
-		method: http::Method,
-		path: &str,
-		headers: http::HeaderMap,
-		body: Bytes,
-	) -> tg::Result<Response> {
 		let (credentials, session_token) = self.signing_credentials().await?;
 		let arg = Request {
 			body,
@@ -57,14 +25,16 @@ impl Client {
 			query: None,
 			session_token: session_token.as_deref(),
 		};
-		let request = self.request(arg)?;
-		self.send_request(request).await
+		self.send_request(arg).await
 	}
 
-	pub(super) async fn send_request(
-		&self,
-		request: http::Request<tangram_http::body::Boxed>,
-	) -> tg::Result<Response> {
+	pub(super) async fn send_request(&self, arg: Request<'_>) -> tg::Result<Response> {
+		tangram_futures::retry(&self.request_retry, || self.send_attempt(arg.clone())).await
+	}
+
+	async fn send_attempt(&self, arg: Request<'_>) -> tg::Result<ControlFlow<Response, tg::Error>> {
+		// Propagate a signing failure or an exhausted connection before retrying the request.
+		let request = self.request(arg)?;
 		let mut connection = loop {
 			let connection = self
 				.pool
@@ -82,11 +52,13 @@ impl Client {
 				Ok(Ok(response)) => response,
 				Ok(Err(error)) => {
 					connection.discard();
-					return Err(error);
+					return Ok(ControlFlow::Continue(error));
 				},
 				Err(_) => {
 					connection.discard();
-					return Err(tg::error!("the S3 request timed out"));
+					return Ok(ControlFlow::Continue(tg::error!(
+						"the S3 request timed out"
+					)));
 				},
 			};
 		let (parts, body) = response.into_parts();
@@ -94,20 +66,33 @@ impl Client {
 			Ok(Ok(body)) => body.to_bytes(),
 			Ok(Err(error)) => {
 				connection.discard();
-				return Err(tg::error!(!error, "failed to read the S3 response body"));
+				return Ok(ControlFlow::Continue(tg::error!(
+					!error,
+					"failed to read the S3 response body"
+				)));
 			},
 			Err(_) => {
 				connection.discard();
-				return Err(tg::error!("the S3 response body timed out"));
+				return Ok(ControlFlow::Continue(tg::error!(
+					"the S3 response body timed out"
+				)));
 			},
 		};
+		if is_transient(parts.status) {
+			let error = tg::error!(
+				status = %parts.status,
+				body = %String::from_utf8_lossy(&bytes),
+				"the S3 request failed with a transient status"
+			);
+			return Ok(ControlFlow::Continue(error));
+		}
 		let output = Response {
 			bytes,
 			headers: parts.headers,
 			status: parts.status,
 		};
 
-		Ok(output)
+		Ok(ControlFlow::Break(output))
 	}
 }
 

@@ -9,6 +9,8 @@ pub struct Config {
 
 	pub bucket: String,
 
+	pub connect_retry: tangram_futures::retry::Options,
+
 	pub connect_timeout: Duration,
 
 	pub endpoint: Uri,
@@ -19,13 +21,11 @@ pub struct Config {
 
 	pub pool: tangram_pool::Options,
 
-	pub reconnect: tangram_futures::retry::Options,
-
 	pub region: String,
 
-	pub request_timeout: Duration,
+	pub request_retry: tangram_futures::retry::Options,
 
-	pub retry: tangram_futures::retry::Options,
+	pub request_timeout: Duration,
 
 	#[debug(skip)]
 	pub secret_key: String,
@@ -92,6 +92,7 @@ mod tests {
 		let config = Config {
 			access_key,
 			bucket,
+			connect_retry: tangram_futures::retry::Options::default(),
 			connect_timeout: Duration::from_secs(1),
 			endpoint: Uri::from_str(&endpoint).unwrap(),
 			express: false,
@@ -102,10 +103,9 @@ mod tests {
 				shared: 1,
 				time_to_live: None,
 			},
-			reconnect: tangram_futures::retry::Options::default(),
 			region,
+			request_retry: tangram_futures::retry::Options::default(),
 			request_timeout: Duration::from_mins(1),
-			retry: tangram_futures::retry::Options::default(),
 			secret_key,
 			session_refresh_buffer: Duration::from_mins(1),
 		};

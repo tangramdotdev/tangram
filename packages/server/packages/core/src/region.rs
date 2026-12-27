@@ -96,43 +96,19 @@ impl Server {
 		let Some(region_config) = region_config else {
 			return Ok(None);
 		};
-		let defaults = tg::Arg::default();
-		let reconnect = region_config
-			.reconnect
-			.clone()
-			.map_or(defaults.reconnect, |reconnect| {
-				tangram_futures::retry::Options {
-					backoff: reconnect.backoff,
-					jitter: reconnect.jitter,
-					max_delay: reconnect.max_delay,
-					max_retries: reconnect.max_retries,
-				}
-			});
-		let retry = region_config.retry.clone().map_or(defaults.retry, |retry| {
-			tangram_futures::retry::Options {
-				backoff: retry.backoff,
-				jitter: retry.jitter,
-				max_delay: retry.max_delay,
-				max_retries: retry.max_retries,
-			}
-		});
-		let client = tg::Client::new(tg::Arg {
+		let arg = tg::Arg {
 			http: tg::Http {
 				http2: self.config.http.http2,
 				..Default::default()
 			},
-			url: Some(region_config.url.clone()),
-			version: Some(self.version.clone()),
-			token: None,
-			pool: self.config.regions.client.pool,
-			reconnect,
-			retry,
-			stream_retry: Self::client_stream_retry(),
 			sync: tg::sync::Config {
 				max_frame_size: self.config.sync.max_frame_size,
 			},
-			..Default::default()
-		})?;
+			url: Some(region_config.url.clone()),
+			version: Some(self.version.clone()),
+			..region_config.client.arg()
+		};
+		let client = tg::Client::new(arg)?;
 		self.regions.insert(region.to_owned(), client.clone());
 		Ok(Some(client))
 	}

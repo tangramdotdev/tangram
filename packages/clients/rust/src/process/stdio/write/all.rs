@@ -71,13 +71,12 @@ async fn write<I: tg::Instance>(
 	}
 	let mut combined_position = stream_positions.values().sum();
 	let mut connecting = None::<Connecting>;
-	let mut error = None::<tg::Error>;
 	let mut input_ended = false;
 	let mut output = None::<BoxStream<'static, tg::Result<Output>>>;
 	let mut pending = VecDeque::<Pending>::new();
-	let mut retries = None::<BoxStream<'static, ()>>;
+	let mut requests = tangram_futures::retry::Retries::new(instance.arg().request_retry);
 	let mut sender = None::<tokio::sync::mpsc::Sender<tg::Result<Data>>>;
-	let stream_retry = instance.arg().stream_retry;
+	let mut streams = tangram_futures::retry::Retries::new(instance.arg().stream_retry);
 	let mut written = 0;
 	loop {
 		if input_ended && pending.is_empty() {
@@ -86,15 +85,6 @@ async fn write<I: tg::Instance>(
 
 		// Reconnect and resend the data the server has not reported written, writing the request body without waiting for the response headers.
 		if output.is_none() && connecting.is_none() {
-			// Fail with the last error once the retries are exhausted.
-			if let Some(retries) = &mut retries
-				&& retries.next().await.is_none()
-			{
-				let error = error.take().unwrap_or_else(|| {
-					tg::error!("the process stdio stream ended before completion")
-				});
-				return Err(error);
-			}
 			let (new_sender, receiver) = tokio::sync::mpsc::channel(1);
 			sender = Some(new_sender);
 			for pending in &mut pending {
@@ -127,13 +117,14 @@ async fn write<I: tg::Instance>(
 			result = async { connecting.as_mut().unwrap().await }, if connecting.is_some() => {
 				connecting = None;
 				match result? {
-					ControlFlow::Break(Some(stream)) => output = Some(stream),
+					ControlFlow::Break(Some(stream)) => {
+						requests.reset();
+						output = Some(stream);
+					},
 					ControlFlow::Break(None) => return Err(tg::error!("failed to find the process, or to prove permission to it")),
 					ControlFlow::Continue(attempt_error) => {
-						tracing::error!(error = %attempt_error.trace(), "failed to reconnect the stdio write stream");
-						error = Some(attempt_error);
 						sender = None;
-						retries.get_or_insert_with(|| tangram_futures::retry::stream(stream_retry.clone()).boxed());
+						requests.wait(attempt_error).await?;
 					},
 				}
 			},
@@ -141,12 +132,11 @@ async fn write<I: tg::Instance>(
 				let Some(message) = message else {
 					output = None;
 					sender = None;
-					retries.get_or_insert_with(|| tangram_futures::retry::stream(stream_retry.clone()).boxed());
+					streams.wait(tg::error!("the process stdio stream ended before completion")).await?;
 					continue;
 				};
 				let Output { closed, position } = message?;
-				error = None;
-				retries.take();
+				streams.reset();
 				written = written.max(position);
 				while pending.front().is_some_and(|pending| {
 					matches!(pending.data, Data::Chunk(_)) && pending.end <= written

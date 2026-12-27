@@ -20,25 +20,20 @@ impl Archive {
 			shared: 1,
 			time_to_live: config.pool.time_to_live,
 		};
-		let reconnect = tangram_futures::retry::Options {
-			backoff: config.reconnect.backoff,
-			jitter: config.reconnect.jitter,
-			max_delay: config.reconnect.max_delay,
-			max_retries: config.reconnect.max_retries,
-		};
-		let retry = config.retry.clone().into();
+		let connect_retry = config.connect_retry.clone().into();
+		let request_retry = config.request_retry.clone().into();
 		let config = tangram_archive_s3::Config {
 			access_key: config.access_key.clone(),
 			bucket: config.bucket.clone(),
+			connect_retry,
 			connect_timeout: config.connect_timeout,
 			endpoint: config.endpoint.clone(),
 			express: config.express,
 			path_style: config.path_style,
 			pool,
-			reconnect,
 			region: config.region.clone(),
+			request_retry,
 			request_timeout: config.request_timeout,
-			retry,
 			secret_key: config.secret_key.clone(),
 			session_refresh_buffer: config.session_refresh_buffer,
 		};

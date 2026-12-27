@@ -156,25 +156,24 @@ impl Cli {
 			.transpose()?
 			.unwrap_or_default();
 
-		// Get the reconnect options.
-		let reconnect = self
-			.config
-			.as_ref()
-			.and_then(|config| config.client.as_ref())
-			.and_then(|client| client.reconnect)
-			.map(crate::config::resolve_client_reconnect)
-			.transpose()?
-			.unwrap_or_else(|| tg::Arg::default().reconnect);
-
 		// Get the retry options.
-		let retry = self
+		let client = self
 			.config
 			.as_ref()
-			.and_then(|config| config.client.as_ref())
-			.and_then(|client| client.retry)
-			.map(crate::config::resolve_client_retry)
-			.transpose()?
-			.unwrap_or_else(|| tg::Arg::default().retry);
+			.and_then(|config| config.client.as_ref());
+		let defaults = tg::Arg::default();
+		let connect_retry = crate::config::resolve_client_retry(
+			client.and_then(|client| client.connect_retry),
+			defaults.connect_retry,
+		);
+		let request_retry = crate::config::resolve_client_retry(
+			client.and_then(|client| client.request_retry),
+			defaults.request_retry,
+		);
+		let stream_retry = crate::config::resolve_client_retry(
+			client.and_then(|client| client.stream_retry),
+			defaults.stream_retry,
+		);
 
 		// Get the pool options.
 		let pool = self
@@ -206,17 +205,6 @@ impl Cli {
 			.and_then(|client| client.sandbox)
 			.map_or_default(crate::config::resolve_client_sandbox);
 
-		// Get the stream retry options.
-		let stream_retry = self
-			.config
-			.as_ref()
-			.and_then(|config| config.client.as_ref())
-			.and_then(|client| client.stream_retry)
-			.map_or_else(
-				|| tg::Arg::default().stream_retry,
-				crate::config::resolve_client_stream_retry,
-			);
-
 		// Get the sync options.
 		let sync = self
 			.config
@@ -234,19 +222,19 @@ impl Cli {
 			.map_or_default(crate::config::resolve_client_value);
 
 		let arg = tg::Arg {
-			url: Some(url),
-			version: Some(self.version.clone()),
-			token,
+			connect_retry,
 			http,
 			pool,
 			process,
 			progress,
-			reconnect,
-			retry,
+			request_retry,
 			sandbox,
 			stream_retry,
 			sync,
+			token,
+			url: Some(url),
 			value,
+			version: Some(self.version.clone()),
 		};
 
 		let client = tg::Client::new(arg)?;

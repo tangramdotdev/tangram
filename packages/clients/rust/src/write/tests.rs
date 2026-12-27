@@ -1,14 +1,17 @@
 use {
 	crate::prelude::*,
 	std::sync::{Arc, Mutex},
-	tangram_http::{body::Ext as _, response::builder::Ext as _},
+	tangram_http::{
+		body::Ext as _,
+		response::{Ext as _, builder::Ext as _},
+	},
 	tower::util::BoxCloneSyncService,
 };
 
 const ID: &str = "blb_010000000000000000000000000000000000000000000000000000";
 
 #[tokio::test]
-async fn buffered_writes_replay_after_a_connection_failure() -> tg::Result<()> {
+async fn buffered_writes_replay_after_service_unavailable() -> tg::Result<()> {
 	let bodies = Arc::new(Mutex::new(Vec::new()));
 	let client = client(bodies.clone(), false)?;
 	let output = client
@@ -67,9 +70,12 @@ fn client(bodies: Arc<Mutex<Vec<Vec<u8>>>>, timeout: bool) -> tg::Result<tg::Cli
 				)));
 			}
 			if count == 1 {
-				return Err(crate::http::Error::Connection(tg::error!(
-					"the connection closed"
-				)));
+				let response = http::Response::builder()
+					.status(http::StatusCode::SERVICE_UNAVAILABLE)
+					.empty()
+					.unwrap()
+					.boxed_body();
+				return Ok(response);
 			}
 			let output = std::collections::BTreeMap::from([("blob", ID)]);
 			let response = http::Response::builder()

@@ -83,6 +83,10 @@ if TYPE_CHECKING:
     from .write import Write
 
 
+class UnavailableError(ConnectionError):
+    pass
+
+
 class RequestError(Exception):
     def __init__(self, source: Exception):
         self.source = source
@@ -94,18 +98,21 @@ async def retry[T](
     function: Callable[[], Awaitable[T]],
     should_retry: Callable[[Exception], bool] = lambda error: True,
 ) -> T:
-    for attempt in range(options["max_retries"] + 1):
+    attempt = 0
+    while True:
         try:
             return await function()
         except Exception as error:
-            if attempt == options["max_retries"] or not should_retry(error):
+            if not should_retry(error):
                 raise
-            await backoff(options, attempt)
-    raise AssertionError("unreachable")
+            await backoff(options, attempt, error)
+            attempt += 1
 
 
-async def backoff(options: RetryOptions, attempt: int) -> None:
+async def backoff(options: RetryOptions, attempt: int, error: Exception) -> None:
     """Sleep for the backoff delay that precedes the retry after an attempt."""
+    if attempt >= options["max_retries"]:
+        raise error
     multiplier = 2 ** min(attempt + 1, 31)
     jitter = random.random() * options["jitter"]
     delay = min(options["backoff"] * multiplier + jitter, options["max_delay"])
@@ -121,18 +128,18 @@ class Client:
         validate_http_config(self.http)
         self.process = config.get("process", default_process_config())
         validate_process_config(self.process)
-        self.reconnect = config.get("reconnect", default_retry_options())
-        self.retry = config.get("retry", default_retry_options())
+        self.connect_retry = config.get("connect_retry", default_retry_options())
+        self.request_retry = config.get("request_retry", default_retry_options())
         self.stream_retry = config.get("stream_retry", default_stream_retry_options())
-        validate_retry_options(self.reconnect)
-        validate_retry_options(self.retry)
+        validate_retry_options(self.connect_retry)
+        validate_retry_options(self.request_retry)
         validate_retry_options(self.stream_retry)
         self.version = config.get("version", default_version)
         self.url = config.get("url")
         self.token = config.get("token")
         self._connections = Pool(
             self.pool,
-            lambda: retry(self.reconnect, self._create_session, is_transport_error),
+            lambda: retry(self.connect_retry, self._create_session, is_transport_error),
         )
 
     def arg(self) -> dict[str, str]:
@@ -158,7 +165,10 @@ class Client:
         await self._connections.clear()
 
     async def _connect(self) -> Lease:
-        return await self._connections.get()
+        try:
+            return await self._connections.get()
+        except Exception as error:
+            raise RuntimeError("failed to connect to the server") from error
 
     async def _create_session(self) -> Http2Session:
         url = self.url if self.url is not None else os.environ.get("TANGRAM_URL")
@@ -194,14 +204,17 @@ class Client:
         except RequestError as error:
             raise error.source from None
 
-    async def send_with_retry(self, request: Request) -> Response:
+    async def send_with_retry(
+        self, request: Request, *, repeatable: bool | None = None
+    ) -> Response:
         if request.body is not None and not request.body.replayable:
             raise ValueError("cannot retry a request with a streaming body")
         # Also retry a read that failed before its response, which is safe to repeat.
-        repeatable = is_repeatable(request.method)
+        if repeatable is None:
+            repeatable = is_repeatable(request.method)
         try:
             return await retry(
-                self.retry,
+                self.request_retry,
                 lambda: self._send(request),
                 lambda error: (
                     (
@@ -221,7 +234,15 @@ class Client:
 
     async def _send(self, request: Request) -> Response:
         async with asyncio.timeout(self.http["request_timeout"]):
-            return await self._send_inner(request)
+            response = await self._send_inner(request)
+            if response.status == 503:
+                try:
+                    await check_response(response)
+                except Exception as error:
+                    raise RequestError(
+                        UnavailableError("the server is unavailable")
+                    ) from error
+            return response
 
     async def _send_inner(self, request: Request) -> Response:
         token = (
@@ -776,6 +797,8 @@ def is_repeatable(method: str) -> bool:
 
 
 def is_retryable_error(error: Exception) -> bool:
+    if isinstance(error, UnavailableError):
+        return True
     if isinstance(error, TransportError):
         return error.retryable
     return (

@@ -12,8 +12,7 @@ if TYPE_CHECKING:
     from ...value import ValueType
     from ..outcome import ProcessOutcome
 
-from ...client import is_transport_error
-from ...error import Error
+from ...client import backoff, is_transport_error
 from ...location import Arg as LocationArg
 from .session import Session
 
@@ -78,14 +77,15 @@ class Connection:
                 self._opening = None
 
     async def wait(self) -> ProcessOutcome[ValueType]:
+        attempt = 0
         while True:
             try:
                 return await self.session.wait()
             except Exception as error:
-                if self.closed or (
-                    isinstance(error, Error) and not is_transport_error(error)
-                ):
+                if self.closed or not is_transport_error(error):
                     raise
+                await backoff(self.session.client.stream_retry, attempt, error)
+                attempt += 1
                 await self.ensure_session()
 
     async def request(self, kind, value=None):

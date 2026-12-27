@@ -88,3 +88,33 @@ class StdioTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ConnectionError, "ended before completion"):
             await client.try_write_process_stdio(ID, {"streams": ["stdin"]}, input())
         self.assertEqual(sends, 1 + STREAM_RETRY["max_retries"])
+
+    async def test_failed_reopen_exhausts_only_request_retries(self):
+        for operation in ("read", "write"):
+            client = Client(
+                request_retry={**STREAM_RETRY, "max_retries": 1},
+                stream_retry=STREAM_RETRY,
+            )
+            sends = 0
+
+            async def send(request):
+                nonlocal sends
+                sends += 1
+                if sends == 1:
+                    return response([])
+                raise ConnectionResetError("reset")
+
+            async def input():
+                return
+                yield
+
+            client.send = send
+            with self.assertRaisesRegex(ConnectionResetError, "reset"):
+                if operation == "read":
+                    output = await client.try_read_process_stdio(ID, streams=["stdout"])
+                    await anext(output)
+                else:
+                    await client.try_write_process_stdio(
+                        ID, {"streams": ["stdin"]}, input()
+                    )
+            self.assertEqual(sends, 3)

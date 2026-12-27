@@ -52,6 +52,8 @@ import {
 } from "./client/token.ts";
 import { write } from "./client/write.ts";
 
+class UnavailableError extends Error {}
+
 class RequestError {
 	constructor(readonly source: unknown) {}
 }
@@ -60,8 +62,8 @@ export class Client {
 	readonly http: HttpConfig;
 	readonly pool: PoolConfig;
 	readonly process: ProcessConfig;
-	readonly reconnect: RetryConfig;
-	readonly retry: RetryConfig;
+	readonly connectRetry: RetryConfig;
+	readonly requestRetry: RetryConfig;
 	readonly streamRetry: RetryConfig;
 	readonly version: string;
 
@@ -72,15 +74,15 @@ export class Client {
 		HttpConfig.validate(this.http);
 		this.process = options.process ?? ProcessConfig.defaultValue();
 		ProcessConfig.validate(this.process);
-		this.reconnect = options.reconnect ?? RetryConfig.defaultValue();
-		this.retry = options.retry ?? RetryConfig.defaultValue();
+		this.connectRetry = options.connectRetry ?? RetryConfig.defaultValue();
+		this.requestRetry = options.requestRetry ?? RetryConfig.defaultValue();
 		this.streamRetry = options.streamRetry ?? RetryConfig.streamDefaultValue();
-		RetryConfig.validate(this.reconnect);
-		RetryConfig.validate(this.retry);
+		RetryConfig.validate(this.connectRetry);
+		RetryConfig.validate(this.requestRetry);
 		RetryConfig.validate(this.streamRetry);
 		this.version = options.version ?? defaultVersion;
 		this.#connections = new Connections(this.pool, () =>
-			retry(this.reconnect, () => this.#createSession(), isTransportError),
+			retry(this.connectRetry, () => this.#createSession(), isTransportError),
 		);
 	}
 
@@ -406,15 +408,17 @@ export class Client {
 		}
 	}
 
-	async sendWithRetry(request: Request): Promise<Response> {
+	async sendWithRetry(
+		request: Request,
+		repeatable = isRepeatable(request.method),
+	): Promise<Response> {
 		if (request.body !== undefined && !request.body.replayable) {
 			throw new Error("cannot retry a request with a streaming body");
 		}
 		// Also retry a read that failed before its response, which is safe to repeat.
-		let repeatable = isRepeatable(request.method);
 		try {
 			return await retry(
-				this.retry,
+				this.requestRetry,
 				() => this.#send(request),
 				(error) =>
 					(error instanceof RequestError && isRetryableError(error.source)) ||
@@ -444,7 +448,17 @@ export class Client {
 			}, reject);
 		});
 		try {
-			return await Promise.race([this.#sendInner(request, state), timeout]);
+			let result = await Promise.race([
+				this.#sendInner(request, state),
+				timeout,
+			]);
+			if (result.status === 503) {
+				let cause = await result.error().catch((error: unknown) => error);
+				throw new RequestError(
+					new UnavailableError("the server is unavailable", { cause }),
+				);
+			}
+			return result;
 		} finally {
 			await tg.host.stopperStop(stopper);
 			await tg.host.stopperClose(stopper);
@@ -542,7 +556,11 @@ export class Client {
 	}
 
 	async #connect(): Promise<Lease> {
-		return await this.#connections.get();
+		try {
+			return await this.#connections.get();
+		} catch (cause) {
+			throw new Error("failed to connect to the server", { cause });
+		}
 	}
 
 	async #createSession() {
@@ -588,26 +606,23 @@ export async function retry<T>(
 	function_: () => Promise<T>,
 	shouldRetry: (error: unknown) => boolean = () => true,
 ) {
-	let error: unknown;
-	for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
+	for (let attempt = 0; ; attempt++) {
 		try {
 			return await function_();
-		} catch (error_) {
-			error = error_;
-			if (attempt === options.maxRetries || !shouldRetry(error)) {
-				break;
-			}
-			await backoff(options, attempt);
+		} catch (error) {
+			if (!shouldRetry(error)) throw error;
+			await backoff(options, attempt, error);
 		}
 	}
-	throw error;
 }
 
 /** Sleep for the exponential backoff delay with jitter that precedes the retry after the given attempt. */
 export async function backoff(
 	options: RetryConfig,
 	attempt: number,
+	error: unknown,
 ): Promise<void> {
+	if (attempt >= options.maxRetries) throw error;
 	let multiplier = 2 ** Math.min(attempt + 1, 31);
 	let jitter = Math.random() * options.jitter;
 	let delay = Math.min(options.backoff * multiplier + jitter, options.maxDelay);
@@ -616,6 +631,7 @@ export async function backoff(
 
 /** Determine whether an error is a transport failure or an unavailable error, which a resumable operation can retry. */
 export function isTransportError(error: unknown): boolean {
+	if (error instanceof UnavailableError) return true;
 	if (error instanceof tg.Error) {
 		let object = error.state.object;
 		return (
@@ -658,6 +674,7 @@ export function isRepeatable(method: string): boolean {
 }
 
 function isRetryableError(error: unknown): boolean {
+	if (error instanceof UnavailableError) return true;
 	if (typeof error !== "object" || error === null) return false;
 	if ("retryable" in error && typeof error.retryable === "boolean")
 		return error.retryable;

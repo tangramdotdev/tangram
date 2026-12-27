@@ -1222,8 +1222,8 @@ impl Config {
 
 	fn validate_retries(&self) -> tg::Result<()> {
 		if let Some(super::Archive::S3(s3)) = &self.archive {
-			validate_reconnect(&s3.reconnect, "S3 archive")?;
-			validate_retry(&s3.retry, "S3 archive")?;
+			validate_retry(&s3.connect_retry, "S3 connection")?;
+			validate_retry(&s3.request_retry, "S3 request")?;
 		}
 		validate_retry(&self.control.get_retry, "control get")?;
 		validate_retry(&self.control.request_retry, "control request")?;
@@ -1254,14 +1254,11 @@ impl Config {
 		validate_retry(&self.process.push_retry, "process push")?;
 		validate_retry(&self.process.stdio.open_retry, "process stdio open")?;
 		validate_retry(&self.process.stdio.relay_retry, "process stdio relay")?;
+		validate_client(&self.regions.client)?;
+		validate_client(&self.remotes.client)?;
 		if let Some(regions) = &self.regions.entries {
 			for region in regions {
-				if let Some(reconnect) = &region.reconnect {
-					validate_reconnect(reconnect, "region")?;
-				}
-				if let Some(retry) = &region.retry {
-					validate_retry(retry, "region")?;
-				}
+				validate_client(&region.client)?;
 			}
 		}
 		validate_retry(&self.scheduler.offers.retry, "scheduler offer")?;
@@ -1299,13 +1296,10 @@ impl Config {
 	}
 }
 
-fn validate_reconnect(config: &super::Reconnect, name: &str) -> tg::Result<()> {
-	if config.backoff.is_zero() || config.max_delay.is_zero() {
-		return Err(tg::error!(
-			"the {name} reconnect backoff and max delay must be greater than zero"
-		));
-	}
-
+fn validate_client(client: &super::Client) -> tg::Result<()> {
+	validate_retry(&client.connect_retry, "client connection")?;
+	validate_retry(&client.request_retry, "client request")?;
+	validate_retry(&client.stream_retry, "client stream")?;
 	Ok(())
 }
 

@@ -70,22 +70,8 @@ pub(super) async fn open_stream<I: tg::Instance>(
 	let stream_retry = instance.arg().stream_retry;
 
 	// Get the initial header and stream, retrying with backoff while the request cannot reach a server, so that a start whose header the client has not received is replayed.
-	let mut retries = tangram_futures::retry::stream(stream_retry.clone()).boxed();
-	let (header, output_stream) = loop {
-		let (_, input) = sender.attach().await?;
-		match instance
-			.try_get_process_control_stream(arg.clone(), input)
-			.await?
-		{
-			ControlFlow::Break(Some(output)) => break output,
-			ControlFlow::Break(None) => return Ok(None),
-			ControlFlow::Continue(error) => {
-				tracing::error!(error = %error.trace(), "failed to connect the control stream");
-				if retries.next().await.is_none() {
-					return Err(error);
-				}
-			},
-		}
+	let Some((header, output_stream)) = open(&instance, &sender, &arg).await? else {
+		return Ok(None);
 	};
 	let instance = reconnect(&header);
 	let mut arg = arg;
@@ -98,21 +84,18 @@ pub(super) async fn open_stream<I: tg::Instance>(
 	struct StreamState {
 		arg: Arg,
 		ended: bool,
-		error: Option<tg::Error>,
-		retries: Option<BoxStream<'static, ()>>,
+		retries: tangram_futures::retry::Retries,
 		stream: Option<BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>>,
 	}
 	let state = StreamState {
 		arg,
 		ended: false,
-		error: None,
-		retries: None,
+		retries: tangram_futures::retry::Retries::new(stream_retry),
 		stream: Some(output_stream.boxed()),
 	};
 	let stream = stream::unfold(state, move |mut state| {
 		let instance = instance.clone();
 		let sender = sender.clone();
-		let stream_retry = stream_retry.clone();
 		async move {
 			// End the stream after it yields an error.
 			if state.ended {
@@ -120,49 +103,25 @@ pub(super) async fn open_stream<I: tg::Instance>(
 			}
 			loop {
 				if state.stream.is_none() {
-					let (lease, input) = match sender.attach().await {
-						Ok(output) => output,
-						Err(error) => {
-							state.ended = true;
-							return Some((Err(error), state));
-						},
-					};
-					if let Some(lease) = lease {
-						state.arg.mode = Mode::Resume { lease };
-					}
-
-					// Fail with the last error once the retries are exhausted.
-					let retries = state.retries.get_or_insert_with(|| {
-						tangram_futures::retry::stream(stream_retry.clone()).boxed()
-					});
-					if retries.next().await.is_none() {
-						let error = state
-							.error
-							.take()
-							.unwrap_or_else(|| tg::error!("the control stream ended"));
+					if let Err(error) = state
+						.retries
+						.wait(tg::error!("the control stream ended"))
+						.await
+					{
 						state.ended = true;
 						return Some((Err(error), state));
 					}
-					match instance
-						.try_get_process_control_stream(state.arg.clone(), input)
-						.await
-					{
-						Ok(ControlFlow::Break(Some((_, stream)))) => {
-							state.error = None;
+					match open(&instance, &sender, &state.arg).await {
+						Ok(Some((_, stream))) => {
 							state.stream.replace(stream.boxed());
 							return Some((Ok(tg::control::Event::Reconnect), state));
 						},
-						Ok(ControlFlow::Break(None)) => {
+						Ok(None) => {
 							let error = tg::error!(
 								"failed to find the process, or to prove permission to it"
 							);
 							state.ended = true;
 							return Some((Err(error), state));
-						},
-						Ok(ControlFlow::Continue(error)) => {
-							tracing::error!(error = %error.trace(), "failed to reconnect the control stream");
-							state.error = Some(error);
-							continue;
 						},
 						Err(error) => {
 							state.ended = true;
@@ -172,7 +131,7 @@ pub(super) async fn open_stream<I: tg::Instance>(
 				}
 				match state.stream.as_mut().unwrap().next().await {
 					Some(Ok(event)) => {
-						state.retries.take();
+						state.retries.reset();
 						return Some((Ok(tg::control::Event::Message(event)), state));
 					},
 					Some(Err(error)) => {
@@ -516,4 +475,27 @@ impl State {
 			.position(|(_, untracked_priority)| *untracked_priority == priority)?;
 		self.untracked.remove(index).map(|(message, _)| message)
 	}
+}
+
+async fn open<I: tg::Instance>(
+	instance: &I,
+	sender: &Sender,
+	arg: &Arg,
+) -> tg::Result<Option<(Header, BoxStream<'static, tg::Result<ServerMessage>>)>> {
+	let options = instance.arg().request_retry;
+	tangram_futures::retry(&options, || {
+		let mut arg = arg.clone();
+		async move {
+			let (lease, input) = sender.attach().await?;
+			if let Some(lease) = lease {
+				arg.mode = Mode::Resume { lease };
+			}
+			let output = instance
+				.try_get_process_control_stream(arg, input)
+				.await?
+				.map_break(|output| output.map(|(header, stream)| (header, stream.boxed())));
+			Ok(output)
+		}
+	})
+	.await
 }

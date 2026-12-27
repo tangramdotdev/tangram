@@ -2,8 +2,8 @@ export type Config = {
 	http?: Http;
 	pool?: Pool;
 	process?: Process;
-	reconnect?: Retry;
-	retry?: Retry;
+	connectRetry?: Retry;
+	requestRetry?: Retry;
 	streamRetry?: Retry;
 	token?: string;
 	url?: string;
@@ -15,8 +15,8 @@ export namespace Config {
 			http: Http.defaultValue(),
 			pool: Pool.defaultValue(),
 			process: Process.defaultValue(),
-			reconnect: Retry.defaultValue(),
-			retry: Retry.defaultValue(),
+			connectRetry: Retry.defaultValue(),
+			requestRetry: Retry.defaultValue(),
 			streamRetry: Retry.streamDefaultValue(),
 		};
 	}
@@ -168,7 +168,7 @@ export namespace Retry {
 			backoff: 0.01,
 			jitter: 0.01,
 			maxDelay: 1,
-			maxRetries: 16,
+			maxRetries: Number.MAX_SAFE_INTEGER,
 		};
 	}
 	export function validate(options: Retry): void {

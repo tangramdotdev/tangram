@@ -1,8 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{
-		FutureExt as _, StreamExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream,
-	},
+	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream},
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
@@ -89,7 +87,7 @@ impl tg::Session {
 		let id = id.clone();
 		let future = async move {
 			let mut stream = stream;
-			let mut retries = None;
+			let mut retries = tangram_futures::retry::Retries::new(session.arg().stream_retry);
 			loop {
 				let mut outcome = None;
 				let mut ended = false;
@@ -107,14 +105,11 @@ impl tg::Session {
 				if ended {
 					return Ok(outcome);
 				}
-				let retries = retries.get_or_insert_with(|| {
-					tangram_futures::retry::stream(session.arg().stream_retry).boxed()
-				});
-				if retries.next().await.is_none() {
-					return Err(tg::error!(
+				retries
+					.wait(tg::error!(
 						"the sandbox wait stream ended before its end event"
-					));
-				}
+					))
+					.await?;
 				stream = session
 					.try_wait_sandbox_stream(&id, &arg)
 					.await?
@@ -132,21 +127,20 @@ impl tg::Session {
 		id: &tg::sandbox::Id,
 		arg: &tg::sandbox::wait::Arg,
 	) -> tg::Result<Option<BoxStream<'static, tg::Result<Event>>>> {
-		// Send the request, retrying with backoff while it cannot reach a server or its stream fails before the response, which is safe because a wait may be repeated.
+		// Repeat the wait safely even if the server handled the previous request.
 		let path = format!("/sandboxes/{id}/wait");
 		let uri = Uri::builder().path(&path).build().unwrap();
-		let options = self.arg().stream_retry;
-		let response = tangram_futures::retry(&options, || {
-			let request = http::request::Builder::default()
-				.method(http::Method::POST)
-				.uri(uri.clone())
-				.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
-				.arg(arg, tangram_http::body::Empty::new())
-				.map_err(|error| tg::error!(!error, "failed to serialize the arg"));
-			async move { self.send_attempt(request?.unwrap()).await }
-		})
-		.await
-		.map_err(|error| tg::error!(!error, "failed to send the request"))?;
+		let request = http::request::Builder::default()
+			.method(http::Method::POST)
+			.uri(uri)
+			.header(http::header::ACCEPT, TANGRAM_CONTENT_TYPE)
+			.arg(arg, tangram_http::body::Empty::new())
+			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
+			.unwrap();
+		let response = self
+			.send_with_retry_inner(request, true)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 
 		// Read the response.
 		if response.status() == http::StatusCode::NOT_FOUND {
