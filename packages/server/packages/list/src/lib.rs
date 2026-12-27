@@ -172,7 +172,7 @@ impl Component {
 			.server
 			.components
 			.tag
-			.read_tag_targets(session, &mut targets)
+			.read_indexed_tag_targets(session, &mut targets)
 			.await?;
 		for (entry, target) in std::iter::zip(entries, targets) {
 			entry.target = Some(target.value);
@@ -204,7 +204,23 @@ impl Component {
 			.await?;
 
 		// Filter the visible items.
-		let items = self.filter_visible_items(session, items).await?;
+		let ids = items.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+		let visible = session
+			.server
+			.index
+			.visible(&ids, &session.context.principal)
+			.await?;
+		let items = items
+			.into_iter()
+			.zip(visible)
+			.map(|((id, item), visible)| (id, item, Some(visible)))
+			.collect();
+		let items = self
+			.filter_visible_items(session, items)
+			.await?
+			.into_iter()
+			.map(|(item, _)| item)
+			.collect();
 
 		Ok(items)
 	}
@@ -246,22 +262,16 @@ impl Component {
 	async fn filter_visible_items<T>(
 		&self,
 		session: &Session,
-		items: Vec<(tg::Id, T)>,
-	) -> tg::Result<Vec<T>> {
-		if items.is_empty() {
-			return Ok(Vec::new());
+		items: Vec<(tg::Id, T, Option<bool>)>,
+	) -> tg::Result<Vec<(T, bool)>> {
+		if items.is_empty() || matches!(session.context.principal, tg::Principal::Root) {
+			return Ok(items.into_iter().map(|(_, item, _)| (item, true)).collect());
 		}
-		let ids = items.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
-		let visible = session
-			.server
-			.index
-			.visible(&ids, &session.context.principal)
-			.await?;
 
-		// Authorize the items in one batch, except the visible tags, which the principal may read because it holds a permission on each tag itself.
+		// A visible tag has a grant on the tag itself. Check the remaining items together across all parents.
 		let mut args = Vec::new();
-		for ((id, _), visible) in std::iter::zip(&items, &visible) {
-			if *visible && id.kind() == tg::id::Kind::Tag {
+		for (id, _, visible) in &items {
+			if *visible == Some(true) && id.kind() == tg::id::Kind::Tag {
 				continue;
 			}
 			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
@@ -269,27 +279,52 @@ impl Component {
 		}
 		let mut authorizations = session.verify_batch(args).await?.into_iter();
 
-		let mut output = Vec::new();
-		for ((id, item), visible) in std::iter::zip(items, visible) {
-			// Skip an item that is neither visible nor readable, and fail if the search for an item that is not visible exhausted.
-			if visible && id.kind() == tg::id::Kind::Tag {
-				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-				session
-					.cache_permissions(cache::Arg::new(id.clone(), [permission]))
-					.await;
+		// A visible group can lead to a grant without being readable. Save the decision for traversal.
+		let mut checked = Vec::with_capacity(items.len());
+		let mut missing = Vec::new();
+		for (id, item, visible) in items {
+			let readable = if visible == Some(true) && id.kind() == tg::id::Kind::Tag {
+				false
 			} else {
-				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-				let permissions = tg::authorization::permission::Set::from_permission(permission);
 				let authorization = authorizations
 					.next()
 					.ok_or_else(|| tg::error!("expected an authorization"))?;
-				let authorized = authorization.permissions.contains(permissions);
-				if !authorized && !visible {
-					continue;
-				}
+				authorization.outcome == tangram_server_core::authorization::Outcome::Satisfied
+			};
+			if !readable && visible.is_none() {
+				missing.push(id.clone());
 			}
+			checked.push((id, item, readable, visible));
+		}
 
-			output.push(item);
+		// Check visibility only for unreadable items from unrestricted ranges.
+		let mut fallback = if missing.is_empty() {
+			Vec::new()
+		} else {
+			session
+				.server
+				.index
+				.visible(&missing, &session.context.principal)
+				.await?
+		}
+		.into_iter();
+		let mut output = Vec::new();
+		for (id, item, readable, visible) in checked {
+			if readable {
+				output.push((item, true));
+				continue;
+			}
+			if !visible.unwrap_or_else(|| fallback.next().unwrap()) {
+				continue;
+			}
+			let tag = id.kind() == tg::id::Kind::Tag;
+			if tag {
+				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
+				session
+					.cache_permissions(cache::Arg::new(id, [permission]))
+					.await;
+			}
+			output.push((item, tag));
 		}
 
 		Ok(output)

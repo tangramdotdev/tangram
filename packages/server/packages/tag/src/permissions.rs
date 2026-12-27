@@ -21,9 +21,13 @@ impl Component {
 		if target_id(&snapshot) != *target {
 			return Err(tg::error!(%id, "the tag target does not match"));
 		}
-		let pending =
-			Self::read_tag_targets_attempt(session, std::slice::from_mut(&mut snapshot), vec![0])
-				.await?;
+		let pending = Self::read_tag_targets_attempt(
+			session,
+			std::slice::from_mut(&mut snapshot),
+			vec![0],
+			false,
+		)
+		.await?;
 		if !pending.is_empty() {
 			return Err(tg::error!(%id, "the tag changed during checkout"));
 		}
@@ -34,6 +38,7 @@ impl Component {
 		&self,
 		session: &Session,
 		targets: &mut [Target],
+		indexed: bool,
 	) -> tg::Result<()> {
 		if targets.is_empty() {
 			return Ok(());
@@ -45,8 +50,10 @@ impl Component {
 			.permissions
 			.max_tag_read_attempts;
 		let mut pending = (0..targets.len()).collect();
-		for _ in 0..attempts {
-			pending = Self::read_tag_targets_attempt(session, targets, pending).await?;
+		for attempt in 0..attempts {
+			pending =
+				Self::read_tag_targets_attempt(session, targets, pending, indexed && attempt == 0)
+					.await?;
 			if pending.is_empty() {
 				return Ok(());
 			}
@@ -59,6 +66,7 @@ impl Component {
 		session: &Session,
 		targets: &mut [Target],
 		pending: Vec<usize>,
+		indexed: bool,
 	) -> tg::Result<Vec<usize>> {
 		// Verify the caller's read permissions together before exposing any target permissions.
 		let permission =
@@ -81,18 +89,24 @@ impl Component {
 			return Ok(Vec::new());
 		}
 
-		// Wait once for lagging tags and reread only the mismatches.
+		// Reuse the initial index snapshot. Retried targets come from SQL and must match the index again.
 		let ids = readable
 			.iter()
 			.map(|&(i, _)| targets[i].id.clone())
 			.collect::<Vec<_>>();
 		let index = &session.server.index;
-		let indexed = index.try_get_tags(&ids).await?;
-		let mut matches = readable
-			.iter()
-			.zip(indexed)
-			.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
-			.collect::<Vec<_>>();
+		let mut matches = if indexed {
+			vec![true; readable.len()]
+		} else {
+			let tags = index.try_get_tags(&ids).await?;
+			readable
+				.iter()
+				.zip(tags)
+				.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
+				.collect::<Vec<_>>()
+		};
+
+		// Wait once for lagging tags and reread only the mismatches.
 		let missing = ids
 			.iter()
 			.zip(&matches)
@@ -187,6 +201,7 @@ impl Component {
 			Self::get_tag_targets_with_options(session, ids, db::ConnectionOptions::default())
 				.await?;
 		if targets.len() != ids.len() {
+			// Wait once for lagging tags and reread only the mismatches.
 			let missing = ids
 				.iter()
 				.filter(|id| !targets.contains_key(*id))

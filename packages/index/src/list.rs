@@ -8,9 +8,12 @@ pub struct Arg {
 	pub end: Vec<u8>,
 	pub limit: usize,
 	pub parent: Option<tg::Id>,
+
+	/// Restrict the range to children visible to the principal through grants.
+	pub restricted: bool,
+
 	pub reverse: bool,
 	pub start: Vec<u8>,
-	pub subject: Option<tg::authorization::Subject>,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
@@ -32,9 +35,31 @@ pub struct Page {
 }
 
 impl Arg {
+	// Merge overlapping grants before applying the limit to the combined range.
 	#[must_use]
-	pub fn range(&self, subspace: &Subspace) -> (Vec<u8>, Vec<u8>) {
-		let mut start = prefix(subspace, self.parent.as_ref(), self.subject.as_ref());
+	pub fn merge(&self, mut pages: Vec<Vec<Node>>) -> Vec<Node> {
+		if pages.len() == 1 {
+			return pages.pop().unwrap();
+		}
+		let mut nodes = BTreeMap::new();
+		for node in pages.into_iter().flatten() {
+			nodes.insert(node.specifier.key(), node);
+		}
+		let nodes = nodes.into_values();
+		if self.reverse {
+			nodes.rev().take(self.limit).collect()
+		} else {
+			nodes.take(self.limit).collect()
+		}
+	}
+
+	#[must_use]
+	pub fn range(
+		&self,
+		subspace: &Subspace,
+		subject: Option<&tg::authorization::Subject>,
+	) -> (Vec<u8>, Vec<u8>) {
+		let mut start = prefix(subspace, self.parent.as_ref(), subject);
 		let mut end = start.clone();
 		start.extend(self.start.iter().take(PREFIX));
 		end.extend(self.end.iter().take(PREFIX));

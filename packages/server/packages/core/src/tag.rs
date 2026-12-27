@@ -56,7 +56,7 @@ pub trait Component: crate::Component {
 		location: Option<tg::location::Arg>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn read_tag_targets<'a>(
+	fn read_indexed_tag_targets<'a>(
 		&'a self,
 		session: &'a Session,
 		targets: &'a mut [Target],

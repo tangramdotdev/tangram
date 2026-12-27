@@ -54,9 +54,38 @@ impl Index {
 		db: &Db,
 		subspace: &Subspace,
 		transaction: &lmdb::RoTxn<'_>,
+		args: &[Arg],
+		principal: &tg::Principal,
+	) -> tg::Result<Vec<Vec<Node>>> {
+		let subjects = if args.iter().any(|arg| arg.restricted) {
+			Self::get_subjects_for_principal_with_transaction(db, subspace, transaction, principal)?
+		} else {
+			Vec::new()
+		};
+		args.iter()
+			.map(|arg| {
+				if !arg.restricted {
+					return Self::list_child_range(db, subspace, transaction, arg, None);
+				}
+				let pages = subjects
+					.iter()
+					.map(|subject| {
+						Self::list_child_range(db, subspace, transaction, arg, Some(subject))
+					})
+					.collect::<tg::Result<Vec<_>>>()?;
+				Ok(arg.merge(pages))
+			})
+			.collect()
+	}
+
+	fn list_child_range(
+		db: &Db,
+		subspace: &Subspace,
+		transaction: &lmdb::RoTxn<'_>,
 		arg: &Arg,
+		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<Vec<Node>> {
-		let (start, end) = arg.range(subspace);
+		let (start, end) = arg.range(subspace, subject);
 		let range = (
 			Bound::Included(start.as_slice()),
 			Bound::Excluded(end.as_slice()),

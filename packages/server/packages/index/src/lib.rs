@@ -60,12 +60,16 @@ impl index::Index for Index {
 		}
 	}
 
-	async fn list_children(&self, arg: index::list::Arg) -> tg::Result<Vec<index::list::Node>> {
+	async fn list_children(
+		&self,
+		args: Vec<index::list::Arg>,
+		principal: &tg::Principal,
+	) -> tg::Result<Vec<Vec<index::list::Node>>> {
 		match self {
 			#[cfg(feature = "foundationdb")]
-			Self::Fdb(index) => index.list_children(arg).await,
+			Self::Fdb(index) => index.list_children(args, principal).await,
 			#[cfg(feature = "lmdb")]
-			Self::Lmdb(index) => index.list_children(arg).await,
+			Self::Lmdb(index) => index.list_children(args, principal).await,
 		}
 	}
 

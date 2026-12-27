@@ -67,8 +67,9 @@ pub trait Index:
 
 	fn list_children(
 		&self,
-		arg: list::Arg,
-	) -> impl Future<Output = tg::Result<Vec<list::Node>>> + Send;
+		args: Vec<list::Arg>,
+		principal: &tg::Principal,
+	) -> impl Future<Output = tg::Result<Vec<Vec<list::Node>>>> + Send;
 
 	fn visible(
 		&self,

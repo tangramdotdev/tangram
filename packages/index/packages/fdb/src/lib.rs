@@ -349,9 +349,13 @@ impl tangram_index::Index for Index {
 
 	async fn list_children(
 		&self,
-		arg: tangram_index::list::Arg,
-	) -> tg::Result<Vec<tangram_index::list::Node>> {
-		let request = tangram_index::read::Request::ListChildren { arg };
+		args: Vec<tangram_index::list::Arg>,
+		principal: &tg::Principal,
+	) -> tg::Result<Vec<Vec<tangram_index::list::Node>>> {
+		let request = tangram_index::read::Request::ListChildren {
+			args,
+			principal: principal.clone(),
+		};
 		let response = self.send_read_request(request).await?;
 		let tangram_index::read::Response::ListChildren(nodes) = response else {
 			return Err(tg::error!("unexpected read response"));

@@ -1,7 +1,6 @@
 use {
 	crate::Component,
-	futures::{FutureExt as _, future::BoxFuture},
-	std::collections::BTreeMap,
+	std::collections::{BTreeMap, VecDeque},
 	tangram_client::prelude::*,
 	tangram_index::{
 		list::{Arg, Node},
@@ -13,13 +12,28 @@ use {
 	},
 };
 
+// Bound both the number of concurrent ranges and the number of candidates in a batch.
+const MAX_RANGES: usize = 32;
+const MAX_NODES: usize = 256;
+
 struct Search<'a> {
 	arg: &'a PageArg<'a>,
 	component: &'a Component,
-	items: Vec<tg::list::Item>,
+
 	recursive: bool,
 	session: &'a Session,
-	subjects: Option<Vec<tg::authorization::Subject>>,
+}
+
+enum Step {
+	Emit(tg::list::Item),
+	Read(Arg),
+}
+
+struct Candidate {
+	descend: bool,
+	include: bool,
+	item: tg::list::Item,
+	position: usize,
 }
 
 impl Component {
@@ -50,13 +64,11 @@ impl Component {
 
 		// Traverse the selected children in specifier order.
 		let root = matches!(session.context.principal, tg::Principal::Root);
-		let mut search = Search {
+		let search = Search {
 			arg,
 			component: self,
-			items: Vec::new(),
 			recursive,
 			session,
-			subjects: None,
 		};
 		let parent_key = if recursive
 			&& !arg.reverse
@@ -70,8 +82,22 @@ impl Component {
 		} else {
 			Vec::new()
 		};
-		search.visit(parent, root, parent_key).await?;
-		let mut items = search.items;
+		let readable = if !root && let Some(id) = &parent {
+			if !container(id) {
+				return Ok(Page {
+					items: Vec::new(),
+					next: None,
+				});
+			}
+			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
+			let check = tangram_server_core::verify::Arg::new(id.clone()).required(permission);
+			session.verify(check).await?.outcome
+				== tangram_server_core::authorization::Outcome::Satisfied
+		} else {
+			root
+		};
+		let query = search.range(parent, readable, &parent_key);
+		let mut items = search.run(query).await?;
 		let more = items.len() > arg.limit;
 		items.truncate(arg.limit);
 		let next = more
@@ -107,184 +133,189 @@ impl Component {
 }
 
 impl Search<'_> {
-	fn visit(
-		&mut self,
-		parent: Option<tg::Id>,
-		inherited: bool,
-		parent_key: Vec<u8>,
-	) -> BoxFuture<'_, tg::Result<()>> {
-		async move {
-			// A visible ancestor only reveals the path to a grant. A readable ancestor opens the whole subtree.
-			if let Some(parent) = &parent
-				&& !matches!(
-					parent.kind(),
-					tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User
-				) {
-				return Ok(());
-			}
-			let readable = if !inherited && let Some(parent) = &parent {
-				let permission = tangram_server_grant_common::read_permission_for_resource(parent)?;
-				let check =
-					tangram_server_core::verify::Arg::new(parent.clone()).required(permission);
-				self.session.verify(check).await?.outcome
-					== tangram_server_core::authorization::Outcome::Satisfied
-			} else {
-				inherited
-			};
-
-			// Intersect the match bounds with the cursor, keeping the subtree containing it.
-			let (mut start, mut end) = self
-				.arg
-				.key_range
-				.clone()
-				.unwrap_or_else(|| (Vec::new(), vec![0xff]));
-			if let Some(after) = &self.arg.after {
-				if self.arg.reverse {
-					end = end.min(after.clone());
-				} else if self.recursive {
-					if let Some(child) = tg::Specifier::child_key(&parent_key, after) {
-						start = child.to_vec();
-					}
-				} else {
-					start = start.max(successor(after));
-				}
-			}
-
-			// Merge one bounded range per subject before applying the page limit.
-			let mut limit = (self.arg.limit + 1).min(256);
-			while start < end {
-				let query = Arg {
-					end: end.clone(),
-					limit,
-					parent: parent.clone(),
-					reverse: self.arg.reverse,
-					start: start.clone(),
-					subject: None,
-				};
-				let nodes = self.children(query, readable).await?;
-				let exhausted = nodes.len() < limit;
-				let Some(last) = nodes.last() else {
-					break;
-				};
-				if self.arg.reverse {
-					end = last.specifier.key();
-				} else {
-					start = successor(&last.specifier.key());
-				}
-				let batch: Vec<_> = nodes
-					.into_iter()
-					.filter_map(|node| {
-						let location = tg::Location::Local(tg::location::Local::default());
-						let item = tg::list::Item {
-							id: node.id.clone(),
-							location: Some(location),
-							parent: node.parent,
-							specifier: node.specifier,
-							target: None,
-						};
-						let include = self.include(&item);
-						let descend = self.descend(&item);
-						(include || descend).then_some((node.id, (item, include, descend)))
-					})
-					.collect();
-
-				// Keep authorization checks for inherited permissions and changes during discovery.
-				let items = if matches!(self.session.context.principal, tg::Principal::Root) {
-					batch.into_iter().map(|(_, item)| item).collect()
-				} else {
-					self.component
-						.filter_visible_items(self.session, batch)
-						.await?
-				};
-
-				// A parent precedes its descendants in forward order and follows them in reverse.
-				for (item, include, descend) in items {
-					if self.arg.reverse && descend {
-						self.visit(Some(item.id.clone()), readable, Vec::new())
-							.await?;
-						if self.items.len() > self.arg.limit {
-							return Ok(());
-						}
-					}
-					let child = (!self.arg.reverse && descend)
-						.then(|| (item.id.clone(), item.specifier.key()));
-					if include {
-						self.items.push(item);
-						if self.items.len() > self.arg.limit {
-							return Ok(());
-						}
-					}
-					if let Some((id, key)) = child {
-						self.visit(Some(id), readable, key).await?;
-						if self.items.len() > self.arg.limit {
-							return Ok(());
-						}
-					}
-				}
-				if exhausted {
-					break;
-				}
-				limit = (limit * 2).min(256);
-			}
-
-			Ok(())
+	async fn run(&self, query: Arg) -> tg::Result<Vec<tg::list::Item>> {
+		if query.start >= query.end {
+			return Ok(Vec::new());
 		}
-		.boxed()
+		let mut items = Vec::new();
+		let mut pending = VecDeque::from([Step::Read(query)]);
+		while let Some(step) = pending.pop_front() {
+			match step {
+				Step::Emit(item) => {
+					items.push(item);
+					if items.len() > self.arg.limit {
+						break;
+					}
+				},
+				Step::Read(query) => {
+					// Read ahead only as far as the next page boundary.
+					let mut queries = vec![query];
+					let mut emitted = Vec::new();
+					let remaining = self.arg.limit + 1 - items.len();
+					while queries.len() < MAX_RANGES.min(remaining) && emitted.len() < remaining {
+						match pending.pop_front() {
+							Some(Step::Read(query)) => queries.push(query),
+							Some(Step::Emit(item)) => emitted.push((queries.len() - 1, item)),
+							None => break,
+						}
+					}
+					let mut pages = self.batch(queries).await?;
+					for (position, item) in emitted {
+						pages[position].push(Step::Emit(item));
+					}
+
+					// Resume depth-first order, including each range's continuation before the next sibling.
+					for step in pages.into_iter().flatten().rev() {
+						pending.push_front(step);
+					}
+				},
+			}
+		}
+		Ok(items)
 	}
 
-	async fn children(&mut self, query: Arg, readable: bool) -> tg::Result<Vec<Node>> {
-		let index = &self.session.server.index;
-		if readable {
-			return index.list_children(query).await;
+	async fn batch(&self, mut queries: Vec<Arg>) -> tg::Result<Vec<Vec<Step>>> {
+		// Divide the candidate budget across the sibling ranges.
+		let limit = MAX_NODES / queries.len();
+		for query in &mut queries {
+			query.limit = query.limit.min(limit);
 		}
+		let index = &self.session.server.index;
+		let principal = &self.session.context.principal;
 
-		// Resolve memberships only when a range needs filtering, once for the entire traversal.
-		let subjects = if let Some(subjects) = &self.subjects {
-			subjects
-		} else {
-			let subjects = index
-				.get_subjects_for_principal(&self.session.context.principal)
-				.await?;
-			self.subjects.insert(subjects)
-		};
-		let requests = subjects.iter().map(|subject| {
-			let mut query = query.clone();
-			query.subject = Some(subject.clone());
-			index.list_children(query)
-		});
-		let pages = futures::future::try_join_all(requests).await?;
-		let mut nodes = pages
-			.into_iter()
-			.flatten()
-			.map(|node| (node.specifier.key(), node))
-			.collect::<BTreeMap<_, _>>();
-
-		// Users may read themselves without an explicit grant.
-		if query.parent.is_none()
-			&& (self.recursive || self.arg.kinds.users)
-			&& let tg::Principal::User(user) = &self.session.context.principal
-		{
-			let id = tg::Id::from(user.clone());
-			if let Some(specifier) = index.try_get_specifier_for_id(&id).await? {
-				let key = specifier.key();
-				if key >= query.start && key < query.end {
+		// Look up the caller alongside the root ranges, including a continuation after a nested page.
+		let user = async {
+			if let Some(position) = queries.iter().position(|query| query.parent.is_none())
+				&& (self.recursive || self.arg.kinds.users)
+				&& let tg::Principal::User(user) = principal
+			{
+				let id = tg::Id::from(user.clone());
+				if let Some(specifier) = index.try_get_specifier_for_id(&id).await? {
 					let node = Node {
 						id,
 						parent: None,
 						specifier,
 					};
-					nodes.insert(key, node);
+					return Ok(Some((position, node)));
 				}
+			}
+			Ok(None)
+		};
+		let (mut pages, user) =
+			futures::try_join!(index.list_children(queries.clone(), principal), user)?;
+
+		// Users may read themselves without an explicit grant.
+		if let Some((position, user)) = user {
+			let query = &queries[position];
+			let key = user.specifier.key();
+			if key >= query.start && key < query.end {
+				let nodes = std::mem::take(&mut pages[position]);
+				pages[position] = query.merge(vec![nodes, vec![user]]);
 			}
 		}
 
-		let nodes = nodes.into_values();
-		let nodes = if query.reverse {
-			nodes.rev().take(query.limit).collect()
-		} else {
-			nodes.take(query.limit).collect()
-		};
-		Ok(nodes)
+		// Authorize the candidates together, preserving their positions in the traversal.
+		let mut candidates = Vec::new();
+		let mut continuations = Vec::new();
+		let mut steps: Vec<Vec<Step>> = (0..queries.len()).map(|_| Vec::new()).collect();
+		for (position, (mut query, nodes)) in queries.into_iter().zip(pages).enumerate() {
+			let visible = query.restricted.then_some(true);
+			if nodes.len() == query.limit {
+				let key = nodes.last().unwrap().specifier.key();
+				if query.reverse {
+					query.end = key;
+				} else {
+					query.start = successor(&key);
+				}
+				query.limit = (query.limit * 2).min(MAX_NODES);
+				if query.start < query.end {
+					continuations.push((position, query));
+				}
+			}
+			for node in nodes {
+				let item = tg::list::Item {
+					id: node.id.clone(),
+					location: Some(tg::Location::Local(tg::location::Local::default())),
+					parent: node.parent,
+					specifier: node.specifier,
+					target: None,
+				};
+				let include = self.include(&item);
+				let descend = self.descend(&item);
+				if include || descend {
+					let candidate = Candidate {
+						descend,
+						include,
+						item,
+						position,
+					};
+					candidates.push((node.id, candidate, visible));
+				}
+			}
+		}
+		let items = self
+			.component
+			.filter_visible_items(self.session, candidates)
+			.await?;
+
+		// A parent precedes its descendants in forward order and follows them in reverse.
+		for (candidate, readable) in items {
+			let Candidate {
+				descend,
+				include,
+				item,
+				position,
+			} = candidate;
+			let page = &mut steps[position];
+			let child = descend.then(|| {
+				let key = if self.arg.after.is_some() && !self.arg.reverse {
+					item.specifier.key()
+				} else {
+					Vec::new()
+				};
+				let query = self.range(Some(item.id.clone()), readable, &key);
+				Step::Read(query)
+			});
+			let parent = include.then_some(Step::Emit(item));
+			if self.arg.reverse {
+				page.extend(child);
+				page.extend(parent);
+			} else {
+				page.extend(parent);
+				page.extend(child);
+			}
+		}
+		for (position, query) in continuations {
+			steps[position].push(Step::Read(query));
+		}
+		Ok(steps)
+	}
+
+	fn range(&self, parent: Option<tg::Id>, readable: bool, parent_key: &[u8]) -> Arg {
+		let (mut start, mut end) = self
+			.arg
+			.key_range
+			.clone()
+			.unwrap_or_else(|| (Vec::new(), vec![0xff]));
+		if let Some(after) = &self.arg.after {
+			if self.arg.reverse {
+				end = end.min(after.clone());
+			} else if self.recursive {
+				if let Some(child) = tg::Specifier::child_key(parent_key, after) {
+					start = child.to_vec();
+				}
+			} else {
+				start = start.max(successor(after));
+			}
+		}
+		Arg {
+			end,
+			limit: (self.arg.limit + 1).min(MAX_NODES),
+			parent,
+			restricted: !readable,
+			reverse: self.arg.reverse,
+			start,
+		}
 	}
 
 	fn include(&self, item: &tg::list::Item) -> bool {
@@ -300,10 +331,7 @@ impl Search<'_> {
 
 	fn descend(&self, item: &tg::list::Item) -> bool {
 		self.recursive
-			&& matches!(
-				item.kind(),
-				tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User
-			)
+			&& container(&item.id)
 			&& self.arg.after.as_ref().is_none_or(|after| {
 				let (start, end) = item.specifier.descendants_key_range();
 				if self.arg.reverse {
@@ -313,6 +341,13 @@ impl Search<'_> {
 				}
 			})
 	}
+}
+
+fn container(id: &tg::Id) -> bool {
+	matches!(
+		id.kind(),
+		tg::id::Kind::Group | tg::id::Kind::Organization | tg::id::Kind::User
+	)
 }
 
 fn successor(key: &[u8]) -> Vec<u8> {

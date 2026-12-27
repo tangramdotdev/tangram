@@ -87,9 +87,14 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 			parent: None,
 			reverse: false,
 			start: Vec::new(),
-			subject: None,
+			restricted: false,
 		};
-		let children = index.list_children(arg).await.unwrap();
+		let children = index
+			.list_children(vec![arg], &tg::Principal::Anonymous)
+			.await
+			.unwrap()
+			.pop()
+			.unwrap();
 		assert_eq!(children.len(), 1);
 		assert_eq!(children[0].id, tg::Id::from(replacement));
 	}
@@ -155,9 +160,14 @@ async fn renaming_a_tag_preserves_grant_visibility() {
 			parent,
 			reverse: false,
 			start: Vec::new(),
-			subject: Some(tg::authorization::Subject::Public),
+			restricted: true,
 		};
-		let children = index.list_children(arg).await.unwrap();
+		let children = index
+			.list_children(vec![arg], &tg::Principal::Anonymous)
+			.await
+			.unwrap()
+			.pop()
+			.unwrap();
 		assert_eq!(children.len(), 1);
 		assert_eq!(children[0].specifier.to_string(), expected);
 	}

@@ -446,9 +446,10 @@ impl Index {
 				let output = crate::retry!(result).cast_unsigned();
 				tangram_index::read::Response::GetTransactionId(output)
 			},
-			tangram_index::read::Request::ListChildren { arg } => {
+			tangram_index::read::Request::ListChildren { args, principal } => {
 				let nodes = crate::propagate!(
-					Self::list_children_with_transaction(transaction, subspace, arg).await
+					Self::list_children_with_transaction(transaction, subspace, args, principal)
+						.await
 				);
 				tangram_index::read::Response::ListChildren(nodes)
 			},

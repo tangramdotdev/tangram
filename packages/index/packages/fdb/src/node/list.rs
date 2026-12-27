@@ -46,9 +46,50 @@ impl Index {
 	pub(crate) async fn list_children_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
+		args: &[Arg],
+		principal: &tg::Principal,
+	) -> tg::Result<ControlFlow<Vec<Vec<Node>>, fdb::FdbError>> {
+		// Resolve membership and scan the corresponding ranges at the same read version.
+		let subjects = if args.iter().any(|arg| arg.restricted) {
+			crate::propagate!(
+				Self::get_subjects_for_principal_with_transaction(txn, subspace, principal).await
+			)
+		} else {
+			Vec::new()
+		};
+		let reads = args.iter().map(|arg| async {
+			if !arg.restricted {
+				return Self::list_child_range(txn, subspace, arg, None).await;
+			}
+			let ranges = subjects
+				.iter()
+				.map(|subject| Self::list_child_range(txn, subspace, arg, Some(subject)));
+			let mut pages = Vec::with_capacity(subjects.len());
+			for result in futures::future::try_join_all(ranges).await? {
+				match result {
+					ControlFlow::Break(page) => pages.push(page),
+					ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+				}
+			}
+			Ok(ControlFlow::Break(arg.merge(pages)))
+		});
+		let mut pages = Vec::with_capacity(args.len());
+		for result in futures::future::try_join_all(reads).await? {
+			match result {
+				ControlFlow::Break(page) => pages.push(page),
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			}
+		}
+		Ok(ControlFlow::Break(pages))
+	}
+
+	async fn list_child_range(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
 		arg: &Arg,
+		subject: Option<&tg::authorization::Subject>,
 	) -> tg::Result<ControlFlow<Vec<Node>, fdb::FdbError>> {
-		let (start, end) = arg.range(subspace);
+		let (start, end) = arg.range(subspace, subject);
 		let mut range = fdb::RangeOption {
 			begin: fdb::KeySelector::first_greater_or_equal(start),
 			end: fdb::KeySelector::first_greater_or_equal(end),

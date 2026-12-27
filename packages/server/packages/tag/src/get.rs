@@ -115,7 +115,7 @@ impl Component {
 			value,
 			version,
 		};
-		self.read_tag_targets(session, std::slice::from_mut(&mut target))
+		self.read_tag_targets(session, std::slice::from_mut(&mut target), false)
 			.await?;
 		data.target = target.value.into();
 
