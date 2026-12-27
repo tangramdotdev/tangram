@@ -11,10 +11,6 @@ use {
 	tangram_client::prelude::*,
 };
 
-const ENABLE_CONTROLLERS_INTERVAL: Duration = Duration::from_millis(1);
-
-const ENABLE_CONTROLLERS_TIMEOUT: Duration = Duration::from_secs(1);
-
 pub(crate) const GUEST: &CStr = c"guest";
 
 pub(crate) const SIDECARS: &CStr = c"sidecars";
@@ -579,14 +575,16 @@ impl Handle {
 			.map_err(|error| tg::error!(!error, "failed to move the process into the cgroup"))
 	}
 
-	pub(crate) fn delegate(&self) -> tg::Result<()> {
-		// Move the process into a leaf so that the cgroup can enable controllers for its children.
+	pub(crate) fn create_init(&self) -> tg::Result<()> {
 		mkdirat(&self.directory, INIT, Mode::from_raw_mode(0o755))
 			.map_err(|error| tg::error!(!error, "failed to create the init cgroup"))?;
+		Ok(())
+	}
+
+	pub(crate) fn enter_init(&self) -> tg::Result<()> {
 		write_file_at(&self.directory, c"init/cgroup.procs", b"0\n").map_err(|error| {
 			tg::error!(!error, "failed to move the process into the init cgroup")
 		})?;
-		self.enable_controllers()?;
 		Ok(())
 	}
 
@@ -604,27 +602,14 @@ impl Handle {
 			return Ok(());
 		}
 
-		// Wait for the kernel to remove the processes that exited in the cgroup, which can keep it busy briefly after they are reaped.
-		let deadline = Instant::now() + ENABLE_CONTROLLERS_TIMEOUT;
-		loop {
-			let result = write_file_at(
-				&self.directory,
-				c"cgroup.subtree_control",
-				controllers.as_bytes(),
-			);
-			match result {
-				Err(error)
-					if error.raw_os_error() == Some(libc::EBUSY) && Instant::now() < deadline =>
-				{
-					std::thread::sleep(ENABLE_CONTROLLERS_INTERVAL);
-				},
-				result => {
-					return result.map_err(|error| {
-						tg::error!(!error, "failed to enable the cgroup controllers")
-					});
-				},
-			}
-		}
+		write_file_at(
+			&self.directory,
+			c"cgroup.subtree_control",
+			controllers.as_bytes(),
+		)
+		.map_err(|error| tg::error!(!error, "failed to enable the cgroup controllers"))?;
+
+		Ok(())
 	}
 }
 
