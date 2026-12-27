@@ -292,7 +292,7 @@ impl Component {
 		})
 	}
 
-	async fn cache_accepted_command_permissions(
+	async fn cache_command_permissions(
 		session: &Session,
 		id: Option<&tg::process::Id>,
 		sandbox: &tg::sandbox::Id,
@@ -396,7 +396,7 @@ impl Component {
 					.await?;
 
 				// The queued process keeps its command permissions even if the runner cannot start it.
-				Self::cache_accepted_command_permissions(
+				Self::cache_command_permissions(
 					session,
 					id,
 					sandbox,
@@ -515,7 +515,7 @@ impl Component {
 
 		// For a remote holder, the reply confirms acceptance.
 		if !authorizations.is_empty() {
-			Self::cache_accepted_command_permissions(session, id, sandbox, authorizations).await;
+			Self::cache_command_permissions(session, id, sandbox, authorizations).await;
 		}
 
 		let connected_event = tangram_server_runner_core::process::ConnectedEvent {
@@ -628,7 +628,7 @@ impl Component {
 				},
 			};
 
-			Self::cache_accepted_command_permissions(
+			Self::cache_command_permissions(
 				session,
 				output.process.id.as_ref(),
 				&ready_event.sandbox,
@@ -697,6 +697,17 @@ impl Component {
 				.handoffs()
 				.insert(sandbox.clone(), 0, handoff);
 		}
+
+		// Cache the command permissions before enqueueing the sandbox, so that the process can wait for the objects that a sync is still delivering as soon as it starts.
+		Self::cache_command_permissions(
+			session,
+			output.process.id.as_ref(),
+			&sandbox,
+			authorizations,
+		)
+		.await;
+
+		// Enqueue the sandbox.
 		let result = session
 			.server
 			.components
@@ -745,13 +756,6 @@ impl Component {
 			EnqueueOutput::Enqueued(scheduler) => scheduler,
 		};
 		output.scheduler = Some(scheduler);
-		Self::cache_accepted_command_permissions(
-			session,
-			output.process.id.as_ref(),
-			&sandbox,
-			authorizations,
-		)
-		.await;
 
 		Ok(NewSandboxOutput::Enqueued)
 	}
