@@ -83,12 +83,13 @@ impl tangram_server_core::tag::Component for Component {
 		self.pull_tag(session, pattern, location).boxed()
 	}
 
-	fn read_tag_targets<'a>(
+	fn read_indexed_tag_targets<'a>(
 		&'a self,
 		session: &'a Session,
 		targets: &'a mut [tangram_server_core::tag::Target],
 	) -> BoxFuture<'a, tg::Result<()>> {
-		self.read_tag_targets(session, targets).boxed()
+		self.read_tag_targets(session, targets, permissions::SnapshotSource::Index)
+			.boxed()
 	}
 
 	fn try_get_tag_local<'a>(

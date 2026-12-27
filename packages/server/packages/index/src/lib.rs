@@ -60,6 +60,19 @@ impl index::Index for Index {
 		}
 	}
 
+	async fn list_children(
+		&self,
+		args: Vec<index::list::Arg>,
+		principal: &tg::Principal,
+	) -> tg::Result<Vec<Vec<index::list::Node>>> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.list_children(args, principal).await,
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.list_children(args, principal).await,
+		}
+	}
+
 	async fn visible(&self, ids: &[tg::Id], principal: &tg::Principal) -> tg::Result<Vec<bool>> {
 		match self {
 			#[cfg(feature = "foundationdb")]

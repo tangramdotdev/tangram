@@ -4,7 +4,7 @@ use {
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_server_core::{
 		Session,
-		list::{Cursor, PageArg, Scope},
+		list::{Cursor, Kinds, PageArg, Scope},
 	},
 };
 
@@ -46,21 +46,19 @@ impl Component {
 		};
 
 		// List the page of the matching items.
-		let kinds = tangram_server_list_common::Kinds {
+		let kinds = Kinds {
 			groups: arg.groups,
 			organizations: arg.organizations,
 			secrets: arg.secrets,
 			tags: arg.tags,
 			users: arg.users,
 		};
-		let pattern = arg.pattern.clone();
+		let key_range = Some(arg.pattern.key_range());
 		let page_arg = PageArg {
 			after,
 			cached: arg.cached,
-			filter: Box::new(move |item| {
-				pattern.matches_specifier(item.specifier())
-					&& tangram_server_list_common::item_kind_enabled(item, &kinds)
-			}),
+			key_range,
+			kinds,
 			limit,
 			location: arg.location.as_ref(),
 			query: tangram_server_core::list::remote::Query::Match(arg.clone()),

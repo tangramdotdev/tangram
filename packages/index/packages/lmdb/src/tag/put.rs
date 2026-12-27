@@ -119,14 +119,31 @@ impl Index {
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the old tag parent"))?;
 		}
-		if let Some(tag) = tag.as_ref()
-			&& tag.specifier != arg.specifier
+
+		// Remove the old path while the tag still points to its previous parent.
+		let subjects = if let Some(tag) = tag.as_ref()
+			&& (tag.specifier != arg.specifier || tag.parent != arg.parent)
 		{
-			let key = Key::Node(crate::node::Key::Node(tag.specifier.clone()));
-			let key = Self::pack(subspace, &key);
-			db.delete(transaction, &key)
-				.map_err(|error| tg::error!(!error, "failed to delete the old node"))?;
-		}
+			let node = tangram_index::list::Node {
+				id: arg.id.clone().into(),
+				parent: tag.parent.clone(),
+				specifier: tag.specifier.clone(),
+			};
+			Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
+			let subjects = Self::get_resource_permission_subjects_with_transaction(
+				db,
+				subspace,
+				transaction,
+				&node.id,
+			)?;
+			let nodes = Self::ancestor_nodes_with_transaction(db, subspace, transaction, &node.id)?;
+			for subject in &subjects {
+				Self::delete_visibility(db, subspace, transaction, &nodes, &node.id, subject)?;
+			}
+			Some(subjects)
+		} else {
+			None
+		};
 
 		let key = Key::Tag(crate::tag::Key::Tag(arg.id.clone()));
 		let key = Self::pack(subspace, &key);
@@ -142,11 +159,20 @@ impl Index {
 		db.put(transaction, &key, &value)
 			.map_err(|error| tg::error!(!error, "failed to put the tag"))?;
 
-		let key = Key::Node(crate::node::Key::Node(arg.specifier.clone()));
-		let key = Self::pack(subspace, &key);
-		let value = tg::Id::from(arg.id.clone()).to_bytes();
-		db.put(transaction, &key, value.as_ref())
-			.map_err(|error| tg::error!(!error, "failed to put the node"))?;
+		let node = tangram_index::list::Node {
+			id: arg.id.clone().into(),
+			parent: arg.parent.clone(),
+			specifier: arg.specifier.clone(),
+		};
+		Self::put_node_with_transaction(db, subspace, transaction, &node)?;
+
+		// Restore the visibility of the existing grants along the new path.
+		if let Some(subjects) = subjects {
+			let nodes = Self::ancestor_nodes_with_transaction(db, subspace, transaction, &node.id)?;
+			for subject in &subjects {
+				Self::put_visibility(db, subspace, transaction, &nodes, &node.id, subject)?;
+			}
+		}
 
 		let target = match &arg.target {
 			tg::Either::Left(id) => id.to_bytes().to_vec(),

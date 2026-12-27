@@ -143,7 +143,6 @@ members = [
   "packages/server/packages/index",
   "packages/server/packages/indexer",
   "packages/server/packages/list",
-  "packages/server/packages/list/packages/common",
   "packages/server/packages/log",
   "packages/server/packages/log/packages/common",
   "packages/server/packages/lsp",
@@ -502,7 +501,6 @@ tangram_server_health = { path = "packages/server/packages/health" }
 tangram_server_index = { path = "packages/server/packages/index" }
 tangram_server_indexer = { path = "packages/server/packages/indexer" }
 tangram_server_list = { path = "packages/server/packages/list" }
-tangram_server_list_common = { path = "packages/server/packages/list/packages/common" }
 tangram_server_log = { path = "packages/server/packages/log" }
 tangram_server_log_common = { path = "packages/server/packages/log/packages/common" }
 tangram_server_lsp = { path = "packages/server/packages/lsp" }

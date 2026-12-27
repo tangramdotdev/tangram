@@ -37,6 +37,10 @@ pub enum Request {
 		principal: tg::Principal,
 	},
 	GetTransactionId,
+	ListChildren {
+		args: Vec<crate::list::Arg>,
+		principal: tg::Principal,
+	},
 	ListProcessesForCreator {
 		arg: crate::process::list::Arg,
 	},
@@ -156,6 +160,7 @@ pub enum Response {
 	GetSchedulers(Vec<crate::scheduler::Scheduler>),
 	GetSubjectsForPrincipal(Vec<tg::authorization::Subject>),
 	GetTransactionId(u64),
+	ListChildren(Vec<Vec<crate::list::Node>>),
 	ListProcesses(crate::process::list::Output),
 	ListSandboxIds(Vec<tg::sandbox::Id>),
 	ListSandboxes(crate::sandbox::list::Output),

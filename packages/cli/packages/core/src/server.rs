@@ -2,7 +2,6 @@ use {
 	crate::Cli,
 	std::{
 		ops::ControlFlow,
-		os::fd::AsRawFd as _,
 		path::{Path, PathBuf},
 	},
 	tangram_client::prelude::*,
@@ -623,6 +622,8 @@ impl Process {
 	/// Send a signal to the process through its pidfd.
 	#[cfg(target_os = "linux")]
 	fn signal(&self, signal: libc::c_int) -> std::io::Result<()> {
+		use std::os::fd::AsRawFd as _;
+
 		// SAFETY: The descriptor is an open pidfd, and a null info pointer asks the kernel to fill in the signal's info.
 		let ret = unsafe {
 			libc::syscall(

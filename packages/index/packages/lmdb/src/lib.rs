@@ -299,6 +299,22 @@ impl tangram_index::Index for Index {
 		self.contains_ids(ids).await
 	}
 
+	async fn list_children(
+		&self,
+		args: Vec<tangram_index::list::Arg>,
+		principal: &tg::Principal,
+	) -> tg::Result<Vec<Vec<tangram_index::list::Node>>> {
+		let request = tangram_index::read::Request::ListChildren {
+			args,
+			principal: principal.clone(),
+		};
+		let response = self.send_read_request(request).await?;
+		let tangram_index::read::Response::ListChildren(nodes) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+		Ok(nodes)
+	}
+
 	async fn visible(&self, ids: &[tg::Id], principal: &tg::Principal) -> tg::Result<Vec<bool>> {
 		self.visible(ids, principal).await
 	}

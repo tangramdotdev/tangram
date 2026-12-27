@@ -112,7 +112,7 @@ impl Lookup<'_> {
 			server
 				.components
 				.tag
-				.read_tag_targets(&session, &mut targets)
+				.read_indexed_tag_targets(&session, &mut targets)
 				.await?;
 		}
 

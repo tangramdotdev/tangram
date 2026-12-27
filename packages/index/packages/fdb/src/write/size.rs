@@ -1,3 +1,5 @@
+use tangram_client::prelude::*;
+
 /// The estimated bytes of the key and the value of a record that one ID keys.
 const RECORD: usize = 128;
 
@@ -35,14 +37,14 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		| tangram_index::Write::DeleteOrganization(_)
 		| tangram_index::Write::DeleteSecret(_)
 		| tangram_index::Write::DeleteTag(_)
-		| tangram_index::Write::DeleteUser(_) => RECORD + 4 * RELATION,
+		| tangram_index::Write::DeleteUser(_) => RECORD + 5 * RELATION,
 
 		// A delete of a member and its reverse.
 		tangram_index::Write::DeleteGroupMember(_)
 		| tangram_index::Write::DeleteOrganizationMember(_) => 2 * RELATION,
 
 		// A delete of a permission, its reverse, its expiration, and the update that it enqueues.
-		tangram_index::Write::DeletePermission(_) => 4 * RELATION,
+		tangram_index::Write::DeletePermission(arg) => 4 * RELATION + visibility(&arg.resource),
 
 		// A delete of a runner push and its created at key.
 		tangram_index::Write::DeleteRunnerPush(_) => 2 * RELATION,
@@ -68,10 +70,13 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		// A put of a delegation, its reverse, its expiration, and the update that it enqueues.
 		tangram_index::Write::PutDelegation(_) => DELEGATION,
 
-		// A put of a record and its specifier.
-		tangram_index::Write::PutGroup(_)
-		| tangram_index::Write::PutOrganization(_)
-		| tangram_index::Write::PutUser(_) => RECORD + 2 * RELATION,
+		// A put of a group, its ancestor groups, and their visibility entries.
+		tangram_index::Write::PutGroup(arg) => group(arg),
+
+		// A put of the record, its specifier, and its ordered child entry.
+		tangram_index::Write::PutOrganization(_) | tangram_index::Write::PutUser(_) => {
+			2 * RECORD + 2 * RELATION
+		},
 
 		// A put of a member and its reverse.
 		tangram_index::Write::PutGroupMember(_)
@@ -94,7 +99,7 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		},
 
 		// A put of a permission, its reverse, its expiration, and the update that it enqueues.
-		tangram_index::Write::PutPermission(_) => PERMISSION,
+		tangram_index::Write::PutPermission(arg) => permission(arg),
 
 		tangram_index::Write::PutProcess(arg) => process(arg),
 
@@ -133,21 +138,19 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 
 		// A put of a record, its specifier, its parent's relation, its groups, and its permissions.
 		tangram_index::Write::PutSecret(arg) => {
-			RECORD
+			2 * RECORD
 				+ 4 * RELATION
-				+ arg.groups.len() * (RECORD + 2 * RELATION)
-				+ arg.permissions.len() * PERMISSION
+				+ arg.groups.iter().map(group).sum::<usize>()
+				+ arg.permissions.iter().map(permission).sum::<usize>()
 		},
-
-		// A put of a record and its expiration.
 
 		// A put of a record, its specifier, its relations to its parent and its target, its groups, its permissions, its captures, and the storage entry of its account.
 		tangram_index::Write::PutTag(arg) => {
 			let account = if arg.account.is_some() { ACCOUNT } else { 0 };
-			RECORD
+			2 * RECORD
 				+ 6 * RELATION
-				+ arg.groups.len() * (RECORD + 2 * RELATION)
-				+ arg.permissions.len() * PERMISSION
+				+ arg.groups.iter().map(group).sum::<usize>()
+				+ arg.permissions.iter().map(permission).sum::<usize>()
 				+ captures(&arg.captures)
 				+ account
 		},
@@ -223,6 +226,29 @@ fn process(arg: &tangram_index::process::put::Arg) -> usize {
 		+ arg.permissions.len() * PERMISSION
 		+ captures(&arg.captures)
 		+ account
+}
+
+fn group(arg: &tangram_index::group::put::Arg) -> usize {
+	2 * RECORD
+		+ 2 * RELATION
+		+ arg.groups.iter().map(group).sum::<usize>()
+		+ arg.permissions.iter().map(permission).sum::<usize>()
+}
+
+fn permission(arg: &tangram_index::permission::put::Arg) -> usize {
+	PERMISSION + visibility(&arg.resource)
+}
+
+// Estimate a named resource and one ancestor when the permission does not carry the path.
+fn visibility(resource: &tg::Id) -> usize {
+	match resource.kind() {
+		tg::id::Kind::Group
+		| tg::id::Kind::Organization
+		| tg::id::Kind::Secret
+		| tg::id::Kind::Tag
+		| tg::id::Kind::User => 2 * (RECORD + RELATION),
+		_ => 0,
+	}
 }
 
 #[cfg(test)]

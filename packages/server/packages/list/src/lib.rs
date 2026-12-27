@@ -1,6 +1,5 @@
 use {
 	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::FuturesOrdered},
-	num::ToPrimitive as _,
 	std::{collections::BTreeMap, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
@@ -9,11 +8,11 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::cache,
-		list::{Cursor, Page, PageArg, Scope},
+		list::{Cursor, Kinds, Page, PageArg, Scope},
 	},
-	tangram_server_list_common::{Kinds, item_kind_enabled},
 };
 
+mod local;
 #[cfg(test)]
 mod tests;
 
@@ -61,10 +60,7 @@ impl Component {
 			(None, false) => Scope::Children(None),
 			(None, true) => Scope::All,
 			(Some(node), false) => Scope::Children(Some(tg::Selector::Id(node.clone()))),
-			(Some(node), true) => match self.try_get_local_specifier(session, node).await? {
-				Some(specifier) => Scope::Descendants(specifier),
-				None => Scope::Empty,
-			},
+			(Some(node), true) => Scope::Descendants(node.clone()),
 		};
 
 		// List the page.
@@ -79,7 +75,8 @@ impl Component {
 		let page_arg = PageArg {
 			after,
 			cached: arg.cached,
-			filter: Box::new(move |item| item_kind_enabled(item, &kinds)),
+			key_range: None,
+			kinds,
 			limit,
 			location: arg.location.as_ref(),
 			query: tangram_server_core::list::remote::Query::List(arg.clone()),
@@ -110,16 +107,18 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 
-		// List a page of the local items.
-		let mut pages = Vec::new();
+		// Run local discovery alongside the remote requests.
 		let mut versions = BTreeMap::new();
-		if locations.local.is_some() {
+		let local = async {
+			if locations.local.is_none() {
+				return Ok(None);
+			}
 			let page = self
 				.list_local_page(session, &arg, &mut versions)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to list the local items"))?;
-			pages.push(page);
-		}
+			Ok(Some(page))
+		};
 
 		// List a page of each remote's items, in the order of the remotes' names.
 		let mut remotes = locations.remotes;
@@ -139,12 +138,17 @@ impl Component {
 				}
 			})
 			.collect::<FuturesOrdered<_>>()
-			.try_collect::<Vec<_>>()
-			.await?;
-		pages.extend(remote_pages);
+			.try_collect::<Vec<_>>();
+		let (local, remote_pages) = futures::try_join!(local, remote_pages)?;
 
-		// Merge the pages.
-		let mut page = merge_pages(pages, arg.limit, arg.reverse);
+		// Keep an ordered local page intact when there are no remote pages to merge.
+		let mut page = match local {
+			Some(page) if remote_pages.is_empty() => page,
+			local => {
+				let pages = local.into_iter().chain(remote_pages).collect();
+				merge_pages(pages, arg.limit, arg.reverse)
+			},
+		};
 
 		// Cache the target permissions for the local tags on the returned page.
 		let mut entries = Vec::new();
@@ -168,246 +172,13 @@ impl Component {
 			.server
 			.components
 			.tag
-			.read_tag_targets(session, &mut targets)
+			.read_indexed_tag_targets(session, &mut targets)
 			.await?;
 		for (entry, target) in std::iter::zip(entries, targets) {
 			entry.target = Some(target.value);
 		}
 
 		Ok(page)
-	}
-
-	async fn list_local_page(
-		&self,
-		session: &Session,
-		arg: &PageArg<'_>,
-		versions: &mut BTreeMap<tg::Id, String>,
-	) -> tg::Result<Page> {
-		if matches!(arg.scope, Scope::Empty) {
-			let page = Page {
-				items: Vec::new(),
-				next: None,
-			};
-			return Ok(page);
-		}
-
-		// Read the scope's items in batches, after the key, until one more item than the limit passes the filters or the scope is exhausted.
-		let batch_size = u64::try_from(arg.limit).unwrap() + 1;
-		let reverse = arg.reverse;
-		let mut after = arg.after.clone();
-		let mut items = Vec::new();
-		loop {
-			let rows = session
-				.server
-				.database
-				.run_with_options(db::ConnectionOptions::default(), |transaction| {
-					let after = after.clone();
-					let scope = arg.scope.clone();
-					async move {
-						Self::list_local_page_with_transaction(
-							transaction,
-							&scope,
-							after.as_deref(),
-							reverse,
-							batch_size,
-						)
-						.await
-					}
-					.boxed()
-				})
-				.await?;
-			let exhausted = rows.len().to_u64().unwrap() < batch_size;
-			if let Some((key, _, _, _)) = rows.last() {
-				after = Some(key.clone());
-			}
-			let batch = rows
-				.into_iter()
-				.filter(|(_, _, item, _)| (arg.filter)(item))
-				.map(|(_, id, item, version)| (id, (item, version)))
-				.collect();
-			let batch = self.filter_visible_items(session, batch).await?;
-			for (item, version) in batch {
-				if let Some(version) = version {
-					versions.insert(item.id.clone(), version);
-				}
-				items.push(item);
-			}
-			if items.len() > arg.limit || exhausted {
-				break;
-			}
-		}
-
-		// Create the page, which continues after its last item when more items passed the filters.
-		let more = items.len() > arg.limit;
-		items.truncate(arg.limit);
-		let next = more
-			.then(|| items.last().map(|item| item.specifier().key()))
-			.flatten();
-		let page = Page { items, next };
-
-		Ok(page)
-	}
-
-	async fn list_local_page_with_transaction(
-		transaction: &tangram_server_core::database::Transaction<'_>,
-		scope: &Scope,
-		after: Option<&[u8]>,
-		reverse: bool,
-		length: u64,
-	) -> tg::Result<
-		ControlFlow<
-			Vec<(Vec<u8>, tg::Id, tg::list::Item, Option<String>)>,
-			tangram_server_core::database::Error,
-		>,
-	> {
-		#[derive(db::row::Deserialize)]
-		struct Row {
-			#[tangram_database(as = "db::value::FromStr")]
-			id: tg::Id,
-
-			key: bytes::Bytes,
-
-			#[tangram_database(as = "Option<db::value::FromStr>")]
-			parent: Option<tg::Id>,
-
-			#[tangram_database(as = "db::value::FromStr")]
-			specifier: tg::Specifier,
-
-			target: Option<String>,
-
-			version: Option<String>,
-		}
-
-		// Build the condition for the scope and the key.
-		let p = transaction.p();
-		let mut conditions = Vec::new();
-		let mut params = Vec::new();
-		match scope {
-			Scope::All | Scope::Empty => (),
-			Scope::Children(None) => {
-				conditions.push("coalesce(specifiers.parent, '') = ''".to_owned());
-			},
-			Scope::Children(Some(tg::Selector::Id(parent))) => {
-				params.extend(db::params![parent.to_string()]);
-				conditions.push(format!(
-					"coalesce(specifiers.parent, '') = {p}{}",
-					params.len()
-				));
-			},
-			Scope::Children(Some(tg::Selector::Specifier(parent))) => {
-				params.extend(db::params![parent.to_string()]);
-				conditions.push(format!(
-					"coalesce(specifiers.parent, '') = (select id from specifiers where specifier = {p}{})",
-					params.len()
-				));
-			},
-			Scope::Descendants(specifier) => {
-				let (start, end) = specifier.descendants_key_range();
-				params.extend(db::params![bytes::Bytes::from(start)]);
-				conditions.push(format!("specifiers.key >= {p}{}", params.len()));
-				params.extend(db::params![bytes::Bytes::from(end)]);
-				conditions.push(format!("specifiers.key < {p}{}", params.len()));
-			},
-		}
-		if let Some(after) = after {
-			let operator = if reverse { "<" } else { ">" };
-			params.extend(db::params![bytes::Bytes::copy_from_slice(after)]);
-			conditions.push(format!("specifiers.key {operator} {p}{}", params.len()));
-		}
-		let condition = if conditions.is_empty() {
-			"true".to_owned()
-		} else {
-			conditions.join(" and ")
-		};
-		let direction = if reverse { "desc" } else { "asc" };
-		params.extend(db::params![length.to_i64().unwrap_or(i64::MAX)]);
-		let statement = format!(
-			"
-				select specifiers.id, specifiers.key, specifiers.parent, specifiers.specifier, tags.target, tags.version
-				from specifiers
-				left join tags on tags.id = specifiers.id
-				where {condition}
-				order by specifiers.key {direction}
-				limit {p}{};
-			",
-			params.len()
-		);
-
-		// Execute the query.
-		let result = transaction
-			.query_all_into::<Row>(statement.into(), params)
-			.await;
-		let rows = tangram_server_core::database::retry!(result, "failed to execute the statement");
-
-		// Create the items.
-		let location = tg::Location::Local(tg::location::Local::default());
-		let mut items = Vec::with_capacity(rows.len());
-		for row in rows {
-			let id = row.id;
-			let target = match id.kind() {
-				tg::id::Kind::Group
-				| tg::id::Kind::Organization
-				| tg::id::Kind::Secret
-				| tg::id::Kind::User => None,
-				tg::id::Kind::Tag => {
-					let target = row
-						.target
-						.ok_or_else(|| tg::error!("expected a tag target"))?;
-					let target = tangram_server_tag_common::parse_tag_target(&target)?;
-					let target = Self::tag_target(target);
-					Some(target)
-				},
-				_ => return Err(tg::error!(%id, "invalid list item")),
-			};
-			let item = tg::list::Item {
-				id: id.clone(),
-				location: Some(location.clone()),
-				parent: row.parent,
-				specifier: row.specifier,
-				target,
-			};
-			items.push((row.key.to_vec(), id, item, row.version));
-		}
-
-		Ok(ControlFlow::Break(items))
-	}
-
-	async fn try_get_local_specifier(
-		&self,
-		session: &Session,
-		id: &tg::Id,
-	) -> tg::Result<Option<tg::Specifier>> {
-		let id = id.clone();
-		session
-			.server
-			.database
-			.run_with_options(db::ConnectionOptions::default(), |transaction| {
-				let id = id.clone();
-				async move { Self::try_get_local_specifier_with_transaction(transaction, &id).await }
-					.boxed()
-			})
-			.await
-	}
-
-	async fn try_get_local_specifier_with_transaction(
-		transaction: &tangram_server_core::database::Transaction<'_>,
-		id: &tg::Id,
-	) -> tg::Result<ControlFlow<Option<tg::Specifier>, tangram_server_core::database::Error>> {
-		#[derive(db::row::Deserialize)]
-		struct Row {
-			#[tangram_database(as = "db::value::FromStr")]
-			specifier: tg::Specifier,
-		}
-
-		let p = transaction.p();
-		let statement = format!("select specifier from specifiers where id = {p}1;");
-		let result = transaction
-			.query_optional_into::<Row>(statement.into(), db::params![id.to_string()])
-			.await;
-		let row = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		let specifier = row.map(|row| row.specifier);
-
-		Ok(ControlFlow::Break(specifier))
 	}
 
 	pub(crate) async fn list_local_items(
@@ -433,7 +204,23 @@ impl Component {
 			.await?;
 
 		// Filter the visible items.
-		let items = self.filter_visible_items(session, items).await?;
+		let ids = items.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+		let visible = session
+			.server
+			.index
+			.visible(&ids, &session.context.principal)
+			.await?;
+		let items = items
+			.into_iter()
+			.zip(visible)
+			.map(|((id, item), visible)| (id, item, Some(visible)))
+			.collect();
+		let items = self
+			.filter_visible_items(session, items)
+			.await?
+			.into_iter()
+			.map(|(item, _)| item)
+			.collect();
 
 		Ok(items)
 	}
@@ -475,22 +262,16 @@ impl Component {
 	async fn filter_visible_items<T>(
 		&self,
 		session: &Session,
-		items: Vec<(tg::Id, T)>,
-	) -> tg::Result<Vec<T>> {
-		if items.is_empty() {
-			return Ok(Vec::new());
+		items: Vec<(tg::Id, T, Option<bool>)>,
+	) -> tg::Result<Vec<(T, bool)>> {
+		if items.is_empty() || matches!(session.context.principal, tg::Principal::Root) {
+			return Ok(items.into_iter().map(|(_, item, _)| (item, true)).collect());
 		}
-		let ids = items.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
-		let visible = session
-			.server
-			.index
-			.visible(&ids, &session.context.principal)
-			.await?;
 
-		// Authorize the items in one batch, except the visible tags, which the principal may read because it holds a permission on each tag itself.
+		// A visible tag has a grant on the tag itself. Check the remaining items together across all parents.
 		let mut args = Vec::new();
-		for ((id, _), visible) in std::iter::zip(&items, &visible) {
-			if *visible && id.kind() == tg::id::Kind::Tag {
+		for (id, _, visible) in &items {
+			if *visible == Some(true) && id.kind() == tg::id::Kind::Tag {
 				continue;
 			}
 			let permission = tangram_server_grant_common::read_permission_for_resource(id)?;
@@ -498,27 +279,52 @@ impl Component {
 		}
 		let mut authorizations = session.verify_batch(args).await?.into_iter();
 
-		let mut output = Vec::new();
-		for ((id, item), visible) in std::iter::zip(items, visible) {
-			// Skip an item that is neither visible nor readable, and fail if the search for an item that is not visible exhausted.
-			if visible && id.kind() == tg::id::Kind::Tag {
-				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-				session
-					.cache_permissions(cache::Arg::new(id.clone(), [permission]))
-					.await;
+		// A visible group can lead to a grant without being readable. Save the decision for traversal.
+		let mut checked = Vec::with_capacity(items.len());
+		let mut missing = Vec::new();
+		for (id, item, visible) in items {
+			let readable = if visible == Some(true) && id.kind() == tg::id::Kind::Tag {
+				false
 			} else {
-				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
-				let permissions = tg::authorization::permission::Set::from_permission(permission);
 				let authorization = authorizations
 					.next()
 					.ok_or_else(|| tg::error!("expected an authorization"))?;
-				let authorized = authorization.permissions.contains(permissions);
-				if !authorized && !visible {
-					continue;
-				}
+				authorization.outcome == tangram_server_core::authorization::Outcome::Satisfied
+			};
+			if !readable && visible.is_none() {
+				missing.push(id.clone());
 			}
+			checked.push((id, item, readable, visible));
+		}
 
-			output.push(item);
+		// Check visibility only for unreadable items from unrestricted ranges.
+		let mut fallback = if missing.is_empty() {
+			Vec::new()
+		} else {
+			session
+				.server
+				.index
+				.visible(&missing, &session.context.principal)
+				.await?
+		}
+		.into_iter();
+		let mut output = Vec::new();
+		for (id, item, readable, visible) in checked {
+			if readable {
+				output.push((item, true));
+				continue;
+			}
+			if !visible.unwrap_or_else(|| fallback.next().unwrap()) {
+				continue;
+			}
+			let tag = id.kind() == tg::id::Kind::Tag;
+			if tag {
+				let permission = tangram_server_grant_common::read_permission_for_resource(&id)?;
+				session
+					.cache_permissions(cache::Arg::new(id, [permission]))
+					.await;
+			}
+			output.push((item, tag));
 		}
 
 		Ok(output)

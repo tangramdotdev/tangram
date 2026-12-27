@@ -79,10 +79,12 @@ impl Index {
 		let tag_parent_key = Self::pack(subspace, &tag_parent_key);
 		txn.clear(&tag_parent_key);
 
-		crate::propagate!(
-			Self::delete_node_with_transaction(txn, subspace, &id.clone().into(), &data.specifier)
-				.await
-		);
+		let node = tangram_index::list::Node {
+			id: id.clone().into(),
+			parent: data.parent.clone(),
+			specifier: data.specifier.clone(),
+		};
+		crate::propagate!(Self::delete_node_with_transaction(txn, subspace, &node).await);
 
 		match &data.target {
 			tg::Either::Left(id) => {

@@ -20,13 +20,12 @@ impl Index {
 				.map(tangram_index::organization::Organization::deserialize)
 				.transpose()?;
 			if let Some(organization) = organization {
-				Self::delete_node_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&id.clone().into(),
-					&organization.specifier,
-				)?;
+				let node = tangram_index::list::Node {
+					id: id.clone().into(),
+					parent: None,
+					specifier: organization.specifier.clone(),
+				};
+				Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
 			}
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the organization"))?;

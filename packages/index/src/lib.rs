@@ -11,6 +11,7 @@ pub mod clean;
 pub mod delegation;
 pub mod group;
 pub mod indexer;
+pub mod list;
 pub mod object;
 pub mod organization;
 pub mod permission;
@@ -63,6 +64,12 @@ pub trait Index:
 	}
 
 	fn contains_ids(&self, ids: &[tg::Id]) -> impl Future<Output = tg::Result<Vec<bool>>> + Send;
+
+	fn list_children(
+		&self,
+		args: Vec<list::Arg>,
+		principal: &tg::Principal,
+	) -> impl Future<Output = tg::Result<Vec<Vec<list::Node>>>> + Send;
 
 	fn visible(
 		&self,

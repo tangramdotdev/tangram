@@ -7,6 +7,11 @@ use {
 	tangram_server_core::{Session, authorization::cache, tag::Target, verify},
 };
 
+pub(crate) enum SnapshotSource {
+	Database,
+	Index,
+}
+
 impl Component {
 	pub async fn cache_tag_target_permissions(
 		&self,
@@ -21,19 +26,24 @@ impl Component {
 		if target_id(&snapshot) != *target {
 			return Err(tg::error!(%id, "the tag target does not match"));
 		}
-		let pending =
-			Self::read_tag_targets_attempt(session, std::slice::from_mut(&mut snapshot), vec![0])
-				.await?;
+		let pending = Self::read_tag_targets_attempt(
+			session,
+			std::slice::from_mut(&mut snapshot),
+			vec![0],
+			SnapshotSource::Database,
+		)
+		.await?;
 		if !pending.is_empty() {
 			return Err(tg::error!(%id, "the tag changed during checkout"));
 		}
 		Ok(())
 	}
 
-	pub async fn read_tag_targets(
+	pub(crate) async fn read_tag_targets(
 		&self,
 		session: &Session,
 		targets: &mut [Target],
+		mut source: SnapshotSource,
 	) -> tg::Result<()> {
 		if targets.is_empty() {
 			return Ok(());
@@ -46,7 +56,8 @@ impl Component {
 			.max_tag_read_attempts;
 		let mut pending = (0..targets.len()).collect();
 		for _ in 0..attempts {
-			pending = Self::read_tag_targets_attempt(session, targets, pending).await?;
+			pending = Self::read_tag_targets_attempt(session, targets, pending, source).await?;
+			source = SnapshotSource::Database;
 			if pending.is_empty() {
 				return Ok(());
 			}
@@ -59,6 +70,7 @@ impl Component {
 		session: &Session,
 		targets: &mut [Target],
 		pending: Vec<usize>,
+		source: SnapshotSource,
 	) -> tg::Result<Vec<usize>> {
 		// Verify the caller's read permissions together before exposing any target permissions.
 		let permission =
@@ -81,18 +93,25 @@ impl Component {
 			return Ok(Vec::new());
 		}
 
-		// Wait once for lagging tags and reread only the mismatches.
+		// Reuse the initial index snapshot. Retried targets come from SQL and must match the index again.
 		let ids = readable
 			.iter()
 			.map(|&(i, _)| targets[i].id.clone())
 			.collect::<Vec<_>>();
 		let index = &session.server.index;
-		let indexed = index.try_get_tags(&ids).await?;
-		let mut matches = readable
-			.iter()
-			.zip(indexed)
-			.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
-			.collect::<Vec<_>>();
+		let mut matches = match source {
+			SnapshotSource::Database => {
+				let tags = index.try_get_tags(&ids).await?;
+				readable
+					.iter()
+					.zip(tags)
+					.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
+					.collect::<Vec<_>>()
+			},
+			SnapshotSource::Index => vec![true; readable.len()],
+		};
+
+		// Wait once for lagging tags and reread only the mismatches.
 		let missing = ids
 			.iter()
 			.zip(&matches)
@@ -187,6 +206,7 @@ impl Component {
 			Self::get_tag_targets_with_options(session, ids, db::ConnectionOptions::default())
 				.await?;
 		if targets.len() != ids.len() {
+			// Wait once for lagging tags and reread only the mismatches.
 			let missing = ids
 				.iter()
 				.filter(|id| !targets.contains_key(*id))

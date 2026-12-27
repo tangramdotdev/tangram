@@ -292,6 +292,16 @@ impl Index {
 			tangram_index::read::Request::GetTransactionId => {
 				tangram_index::read::Response::GetTransactionId(transaction.id() as u64)
 			},
+			tangram_index::read::Request::ListChildren { args, principal } => {
+				let nodes = Self::list_children_with_transaction(
+					db,
+					subspace,
+					transaction,
+					&args,
+					&principal,
+				)?;
+				tangram_index::read::Response::ListChildren(nodes)
+			},
 			tangram_index::read::Request::ListProcessesForCreator { arg } => {
 				let output = Self::list_processes_for_principal_with_transaction(
 					db,

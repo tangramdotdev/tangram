@@ -20,13 +20,12 @@ impl Index {
 				.map(tangram_index::group::Group::deserialize)
 				.transpose()?;
 			if let Some(group) = group {
-				Self::delete_node_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&id.clone().into(),
-					&group.specifier,
-				)?;
+				let node = tangram_index::list::Node {
+					id: id.clone().into(),
+					parent: group.parent.clone(),
+					specifier: group.specifier.clone(),
+				};
+				Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
 			}
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the group"))?;

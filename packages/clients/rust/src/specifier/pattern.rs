@@ -102,6 +102,49 @@ impl Pattern {
 		Self::any_in_parent(Some(self.to_specifier()))
 	}
 
+	/// Intersect the constraints in version order, retaining the text tie breaker only for literal names.
+	#[must_use]
+	pub fn key_range(&self) -> (Vec<u8>, Vec<u8>) {
+		let parent = self.parent.as_ref().map_or_default(tg::Specifier::key);
+		let mut start = Vec::new();
+		let mut end = vec![0xff];
+		let bound = |text: &str, upper: bool| {
+			let mut key = parent.clone();
+			super::Component(text.to_owned()).write_version_key(&mut key);
+			if upper {
+				key.push(0xff);
+			}
+			key
+		};
+		for constraint in self.component.as_str().split(',') {
+			if matches!(constraint, "*" | "") {
+				continue;
+			}
+			if let Some(text) = constraint.strip_prefix('^') {
+				start = start.max(bound(text, false));
+				end = end.min(bound(&tg::list::next(text), false));
+			} else if let Some(text) = constraint.strip_prefix(">=") {
+				start = start.max(bound(text, false));
+			} else if let Some(text) = constraint.strip_prefix('>') {
+				start = start.max(bound(text, true));
+			} else if let Some(text) = constraint.strip_prefix("<=") {
+				end = end.min(bound(text, true));
+			} else if let Some(text) = constraint.strip_prefix('<') {
+				end = end.min(bound(text, false));
+			} else if let Some(text) = constraint.strip_prefix('=') {
+				start = start.max(bound(text, false));
+				end = end.min(bound(text, true));
+			} else {
+				let mut key = parent.clone();
+				super::Component(constraint.to_owned()).write_key(&mut key);
+				start = start.max(key.clone());
+				key.push(0xff);
+				end = end.min(key);
+			}
+		}
+		(start, end)
+	}
+
 	#[must_use]
 	pub fn matches(&self, tag: &tg::Tag) -> bool {
 		if self.is_empty() {
@@ -304,6 +347,65 @@ impl From<tg::Specifier> for Pattern {
 		Self {
 			parent: value.parent(),
 			component: Component(value.name().to_owned()),
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn key_range_agrees_with_matching() {
+		for constraint in [
+			"*",
+			"1.2",
+			"=1",
+			">1",
+			"<1",
+			">=1",
+			"<=1",
+			"^1",
+			"^1.2",
+			">1,<=2",
+			">2,<1",
+			"=1,01",
+			"^abc",
+			"=a.b",
+			"^999999999999999999999",
+			">18446744073709551615",
+		] {
+			let pattern = format!("pkg/{constraint}").parse::<Pattern>().unwrap();
+			let (start, end) = pattern.key_range();
+			for value in [
+				"0",
+				"01",
+				"1",
+				"1.0",
+				"1.2",
+				"1-2",
+				"1.10",
+				"2",
+				"2.1",
+				"2.2",
+				"3",
+				"10",
+				"a.b",
+				"a-b",
+				"abc",
+				"abc0",
+				"18446744073709551616",
+				"999999999999999999999",
+				"1000000000000000000000",
+			] {
+				let specifier = format!("pkg/{value}").parse::<tg::Specifier>().unwrap();
+				let key = specifier.key();
+				assert_eq!(
+					key >= start && key < end,
+					pattern.matches_specifier(&specifier),
+					"{pattern} {specifier}"
+				);
+			}
 		}
 	}
 }

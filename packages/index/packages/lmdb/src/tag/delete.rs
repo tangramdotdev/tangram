@@ -56,13 +56,12 @@ impl Index {
 			let key = Self::pack(subspace, &key);
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the tag parent"))?;
-			Self::delete_node_with_transaction(
-				db,
-				subspace,
-				transaction,
-				&id.clone().into(),
-				&data.specifier,
-			)?;
+			let node = tangram_index::list::Node {
+				id: id.clone().into(),
+				parent: data.parent.clone(),
+				specifier: data.specifier.clone(),
+			};
+			Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
 			match &data.target {
 				tg::Either::Left(id) => {
 					Self::schedule_object_accounts_for_cleaning(db, subspace, transaction, id)?;
