@@ -8,7 +8,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::Outcome,
-		config::{VerificationPermissions, verification_search_config},
+		config::{PermissionSearchPhases, VerificationPermissions, verification_search_config},
 		verify::{Arg as VerifyArg, Condition, Output},
 	},
 };
@@ -78,9 +78,20 @@ impl Component {
 				tg::authorization::Subject::Tag(_) => (tg::Principal::Anonymous, Some(subject)),
 				_ => (subject.try_to_principal()?, None),
 			};
-			let settings = (arg.search, arg.syncs, arg.current_sync.clone(), scope);
+			let search = arg.search;
+			let searches = arg.searches.clone();
+			let settings = (arg.syncs, arg.current_sync.clone(), scope);
 			let item = Item::new(arg, principal)?;
 			let unnamed = VerificationPermissions::is_unnamed(item.requested.kind());
+
+			// Use the configured searches unless the arg overrides them.
+			let searches = search.then(|| {
+				searches.unwrap_or_else(|| {
+					let config = &session.server.config.verification.permissions.searches;
+					config.for_kind(item.requested.kind()).clone()
+				})
+			});
+			let settings = (searches, settings);
 			let key = (settings, unnamed);
 			groups
 				.entry(key)
@@ -88,7 +99,7 @@ impl Component {
 				.push((position, item));
 		}
 		let mut outputs = Vec::new();
-		for (((search, syncs, current_sync, subject), _), group) in groups {
+		for (((searches, (syncs, current_sync, subject)), _), group) in groups {
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
 			let results = self
 				.verify_batch_inner(
@@ -96,7 +107,7 @@ impl Component {
 					items,
 					subject.as_ref(),
 					current_sync.as_ref(),
-					search,
+					searches.as_ref(),
 					syncs,
 				)
 				.await?;
@@ -112,12 +123,12 @@ impl Component {
 		mut items: Vec<Item>,
 		subject: Option<&tg::authorization::Subject>,
 		current_sync: Option<&tg::sync::Key>,
-		search: bool,
+		searches: Option<&PermissionSearchPhases>,
 		syncs: bool,
 	) -> tg::Result<Vec<Output>> {
 		self.verify_direct(session, &mut items, subject).await?;
 
-		self.verify_cached(session, &mut items, subject, current_sync, search, syncs)
+		self.verify_cached(session, &mut items, subject, current_sync, searches, syncs)
 			.await?;
 		for item in &items {
 			item.cache_indexed(session, subject).await;
@@ -329,6 +340,9 @@ impl Component {
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
 		let session = lookup.session;
+		let Some(searches) = lookup.searches else {
+			return Ok(());
+		};
 		if positions.is_empty() {
 			return Ok(());
 		}
@@ -354,7 +368,7 @@ impl Component {
 		lookup
 			.verify_principals(items, positions, subject, &named.initial)
 			.await?;
-		let config = verification_search_config(&lookup.searches.initial);
+		let config = verification_search_config(&searches.initial);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;
@@ -372,6 +386,9 @@ impl Component {
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
 		let session = lookup.session;
+		let Some(searches) = lookup.searches else {
+			return Ok(());
+		};
 		let positions = Self::unproven(items);
 		if positions.is_empty() {
 			return Ok(());
@@ -386,7 +403,7 @@ impl Component {
 		lookup
 			.verify_principals(items, &positions, subject, &named.final_)
 			.await?;
-		let config = verification_search_config(&lookup.searches.final_);
+		let config = verification_search_config(&searches.final_);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;

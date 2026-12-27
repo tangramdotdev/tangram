@@ -1,6 +1,5 @@
 use {
-	crate::{Server, Session},
-	futures::{StreamExt as _, TryStreamExt as _},
+	crate::{Server, Session, authorization::Outcome},
 	num::ToPrimitive as _,
 	std::collections::BTreeSet,
 	tangram_cache::permission::{Entry, Key},
@@ -13,9 +12,6 @@ pub use tangram_cache::permission::Condition;
 
 /// The number of children or objects to read from the index at once when a finished process's permissions are indexed.
 const BATCH_SIZE: usize = 1024;
-
-/// The number of objects whose children are read from the index concurrently when a finished process's permissions are indexed.
-const CHILDREN_CONCURRENCY: usize = 16;
 
 pub struct Arg<'a> {
 	condition: Option<Condition>,
@@ -319,8 +315,26 @@ impl Session {
 		let objects = unindexed;
 
 		// Prove the permissions, leaving the index unchanged unless every one is proven.
-		if !self.prove_subtrees(&subject, &objects).await? {
-			return Ok(false);
+		let args = objects
+			.iter()
+			.map(|object| {
+				let arg = crate::verify::Arg::new(object.clone())
+					.required(subtree)
+					.searches(crate::config::PermissionSearchPhases::subtree());
+				(subject.clone(), arg)
+			})
+			.collect::<Vec<_>>();
+		for args in args.chunks(BATCH_SIZE) {
+			let outputs = self
+				.server
+				.verify_batch(self.server.context.origin, args.iter().cloned())
+				.await?;
+			if outputs
+				.iter()
+				.any(|output| output.outcome != Outcome::Satisfied)
+			{
+				return Ok(false);
+			}
 		}
 
 		// Index the permissions.
@@ -341,87 +355,6 @@ impl Session {
 			.collect::<Vec<_>>();
 		for args in args.chunks(BATCH_SIZE) {
 			self.server.index.put_permissions(args).await?;
-		}
-
-		Ok(true)
-	}
-
-	/// Prove a subject's subtree permissions on objects without a search, descending into the objects on which only the node permission is proven, such as a directory that a process created from the objects that it received.
-	async fn prove_subtrees(
-		&self,
-		subject: &tg::authorization::Subject,
-		objects: &BTreeSet<tg::object::Id>,
-	) -> tg::Result<bool> {
-		let node = tg::authorization::permission::Set::Object(
-			tg::authorization::permission::object::Set::NODE,
-		);
-		let subtree = tg::authorization::permission::Set::Object(
-			tg::authorization::permission::object::Set::SUBTREE,
-		);
-		let mut visited = objects.clone();
-		let mut frontier = objects
-			.iter()
-			.map(|object| tg::node::Arg::with_node(object.clone()))
-			.collect::<Vec<_>>();
-		while !frontier.is_empty() {
-			// Verify a batch of the objects, waiting for the syncs that can prove them.
-			let batch = frontier.split_off(frontier.len().saturating_sub(BATCH_SIZE));
-			for object in &batch {
-				crate::checkpoint!(self.server, "permission.evict.prove", object = %object.node)
-					.await;
-			}
-			let args = batch.iter().map(|object| {
-				let arg = crate::verify::Arg::new(object.clone())
-					.required(subtree)
-					.optional(node)
-					.search(false);
-				(subject.clone(), arg)
-			});
-			let outputs = self
-				.server
-				.verify_batch(self.server.context.origin, args)
-				.await?;
-
-			// Add the unvisited children of the objects whose subtrees are not proven.
-			let mut unproven = Vec::new();
-			for (object, output) in std::iter::zip(batch, outputs) {
-				if output.permissions.contains(subtree) {
-					continue;
-				}
-				if !output.permissions.contains(node) {
-					return Ok(false);
-				}
-				unproven.push(object);
-			}
-			let mut children = futures::stream::iter(unproven)
-				.map(|object| async move {
-					let children = self
-						.server
-						.index
-						.try_get_object_children(&object.node)
-						.await?;
-					Ok::<_, tg::Error>((object, children))
-				})
-				.buffered(CHILDREN_CONCURRENCY);
-			while let Some((object, children)) = children.try_next().await? {
-				let Some(children) = children else {
-					return Ok(false);
-				};
-				let mut ancestors = object.ancestors;
-				ancestors.push(object.node.into());
-				let limit = self
-					.server
-					.config
-					.verification
-					.permissions
-					.max_ancestor_hints;
-				ancestors.drain(..ancestors.len().saturating_sub(limit));
-				for child in children {
-					if visited.insert(child.clone()) {
-						frontier.push(tg::node::Arg::new(child, ancestors.clone()));
-					}
-				}
-			}
 		}
 
 		Ok(true)

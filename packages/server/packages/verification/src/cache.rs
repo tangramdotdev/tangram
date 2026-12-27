@@ -15,7 +15,7 @@ pub(super) struct Lookup<'a> {
 	pub component: &'a Component,
 	pub current_sync: Option<&'a tg::sync::Key>,
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
-	pub searches: &'a tangram_server_core::config::PermissionSearchPhases,
+	pub searches: Option<&'a tangram_server_core::config::PermissionSearchPhases>,
 	pub session: &'a Session,
 	pub(super) syncs: bool,
 }
@@ -306,22 +306,17 @@ impl Component {
 		items: &mut [Item],
 		subject: Option<&Subject>,
 		current_sync: Option<&tg::sync::Key>,
-		search: bool,
+		searches: Option<&tangram_server_core::config::PermissionSearchPhases>,
 		syncs: bool,
 	) -> tg::Result<()> {
+		let search = searches.is_some();
+
 		// Apply the cached permissions before looking up permissions in the index.
 		let lookup = Lookup {
 			component: self,
 			current_sync,
 			pending: BTreeSet::new(),
-			// verify_batch groups requests by search policy before checking the cache.
-			searches: session
-				.server
-				.config
-				.verification
-				.permissions
-				.searches
-				.for_kind(items[0].requested.kind()),
+			searches,
 			session,
 			syncs,
 		};

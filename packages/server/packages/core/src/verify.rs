@@ -26,6 +26,7 @@ pub struct Arg {
 	pub required: Option<Set>,
 	pub resource: tg::Selector<tg::Id>,
 	pub search: bool,
+	pub searches: Option<crate::config::PermissionSearchPhases>,
 	pub storage: Option<tg::storage::Set>,
 	pub syncs: bool,
 }
@@ -101,6 +102,7 @@ impl Arg {
 			required: None,
 			resource: resource.node,
 			search: true,
+			searches: None,
 			storage: None,
 			syncs: true,
 		}
@@ -147,6 +149,13 @@ impl Arg {
 	#[must_use]
 	pub fn search(mut self, search: bool) -> Self {
 		self.search = search;
+		self
+	}
+
+	/// Override the configured permission searches.
+	#[must_use]
+	pub fn searches(mut self, searches: crate::config::PermissionSearchPhases) -> Self {
+		self.searches = Some(searches);
 		self
 	}
 

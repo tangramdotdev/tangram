@@ -356,7 +356,7 @@ pub struct PermissionSearchSettings {
 	pub unnamed: PermissionSearchPhases,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PermissionSearchPhases {
 	pub final_: PermissionSearches,
 	pub initial: PermissionSearches,
@@ -372,14 +372,14 @@ pub struct PermissionCache {
 	pub time_to_live: Duration,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PermissionSearches {
 	pub ancestor: PermissionSearch,
 	pub descendant: PermissionSearch,
 	pub subtree: PermissionSubtree,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PermissionSearch {
 	pub max_depth: usize,
 	pub max_edges: usize,
@@ -387,7 +387,7 @@ pub struct PermissionSearch {
 	pub page_size: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PermissionSubtree {
 	pub max_depth: usize,
 	pub max_objects: usize,
@@ -1348,6 +1348,25 @@ impl PermissionSearchPhases {
 		Self {
 			initial: permission_initial_default(),
 			final_: PermissionSearches::default(),
+		}
+	}
+
+	/// Search only for the permissions on a resource and on the items in its subtree, without searching their ancestors.
+	#[must_use]
+	pub fn subtree() -> Self {
+		let searches = PermissionSearches {
+			ancestor: PermissionSearch {
+				max_depth: 0,
+				max_edges: 4096,
+				max_nodes: 4096,
+				page_size: 64,
+			},
+			subtree: PermissionSubtree::default(),
+			..PermissionSearches::disabled()
+		};
+		Self {
+			initial: searches.clone(),
+			final_: searches,
 		}
 	}
 
