@@ -10,7 +10,7 @@ Use simple lowercase, dash-separated branch names, such as `standardize-ttl-nami
 
 Work in the current checkout. Do not create additional Git worktrees.
 
-After merging a pull request, fetch the latest `main` and switch to `main` or detach HEAD at `origin/main`. Delete the merged branch locally and remotely after verifying that it has no unmerged work.
+After merging a pull request, fetch the latest `main`. In the primary worktree, switch to `main`. In a secondary worktree, detach HEAD at `origin/main` so that `main` remains available to the primary worktree. Delete the merged branch locally and remotely after verifying that it has no unmerged work.
 
 Force pushing branches other than `main` is allowed. Never force push `main`.
 
