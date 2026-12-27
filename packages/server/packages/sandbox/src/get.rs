@@ -11,7 +11,7 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 };
 
@@ -109,7 +109,7 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to get the sandbox from a remote"))
 		};
-		let output = await_local_future_over_regions_remotes_futures(
+		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,

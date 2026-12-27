@@ -17,7 +17,7 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
@@ -123,7 +123,7 @@ impl Component {
 					|error| tg::error!(!error, %id, "failed to get the sandbox status from a remote"),
 				)
 		};
-		let stream = await_local_future_over_regions_remotes_futures(
+		let stream = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
@@ -298,7 +298,8 @@ impl Component {
 				.search(exhaustive)
 				.syncs(exhaustive),
 		);
-		let get_future = self.try_get_sandbox_data_local(session, id, deadline, wakeups);
+		let get_future =
+			self.try_get_sandbox_data_local(session, id, deadline, exhaustive, wakeups);
 		let (permissions, output) = future::try_join(authorize_future, get_future).await?;
 
 		if !permissions.permissions.contains(permission) {
@@ -423,7 +424,7 @@ impl Component {
 				(Some(initial), false)
 			} else {
 				let Some(output) = self
-					.try_get_sandbox_data_local(session, id, deadline, wakeups.as_mut())
+					.try_get_sandbox_data_local(session, id, deadline, true, wakeups.as_mut())
 					.await?
 				else {
 					return Ok(());
@@ -456,6 +457,7 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		deadline: tokio::time::Instant,
+		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
 	) -> tg::Result<Option<DataOutput>> {
 		// Subscribe to the sandbox's status if the caller does not follow the sandbox, so that the request is sent again to a holder that starts the sandbox during the read.
@@ -474,7 +476,7 @@ impl Component {
 			session,
 			deadline,
 			tangram_server_core::control::id(),
-			true,
+			exhaustive,
 			wakeups,
 		);
 		let Some(output) = self

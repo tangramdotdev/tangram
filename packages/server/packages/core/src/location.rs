@@ -57,32 +57,6 @@ pub async fn await_first_found_of_local_regions_remotes_futures<T>(
 	}
 }
 
-/// Try the local future alongside the regions and then the remotes, and return the local result if it is found, otherwise the result found by the regions or the remotes, or else the first error in the order of the futures.
-pub async fn await_local_future_over_regions_remotes_futures<T>(
-	local_future: impl Future<Output = tg::Result<Option<T>>>,
-	regions_future: impl Future<Output = tg::Result<Option<T>>>,
-	remotes_future: impl Future<Output = tg::Result<Option<T>>>,
-) -> tg::Result<Option<T>> {
-	let local_future = pin!(local_future);
-	let regions_and_remotes_future = pin!(await_regions_future_then_remotes_future(
-		regions_future,
-		remotes_future
-	));
-	match future::select(local_future, regions_and_remotes_future).await {
-		Either::Left((local, regions_and_remotes_future)) => {
-			if matches!(local, Ok(Some(_))) {
-				return local;
-			}
-			let regions_and_remotes = regions_and_remotes_future.await;
-			combine_results(local, regions_and_remotes)
-		},
-		Either::Right((regions_and_remotes, local_future)) => {
-			let local = local_future.await;
-			combine_results(local, regions_and_remotes)
-		},
-	}
-}
-
 /// Try the regions and then the remotes, and return the first result found, or else the first error in the order of the futures.
 pub async fn await_regions_future_then_remotes_future<T>(
 	regions_future: impl Future<Output = tg::Result<Option<T>>>,

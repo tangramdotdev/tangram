@@ -17,7 +17,7 @@ use {
 	tangram_server_core::{
 		Session,
 		location::{
-			await_local_future_over_regions_remotes_futures,
+			await_first_found_of_local_regions_remotes_futures,
 			await_regions_future_then_remotes_future, combine_results,
 		},
 	},
@@ -274,7 +274,7 @@ impl Component {
 			});
 			Ok(output)
 		};
-		let output = await_local_future_over_regions_remotes_futures(
+		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
