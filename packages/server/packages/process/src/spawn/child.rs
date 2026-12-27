@@ -73,12 +73,12 @@ impl Component {
 			drop(parent_sandbox);
 			if let Some(lease) = lease {
 				let arg = tg::process::cancel::Arg { lease, location };
-				session
+				if let Err(error) = session
 					.cancel_process(&tg::Either::Right(child.clone()), arg)
 					.await
-					.map_err(
-						|error| tg::error!(!error, %child, "failed to release a duplicate child lease"),
-					)?;
+				{
+					tracing::warn!(error = %error.trace(), %child, "failed to release a duplicate child lease");
+				}
 			}
 
 			return Ok(());
