@@ -7,6 +7,7 @@ let remote = server spawn --name remote --now '2026-01-01T00:00:00Z' --config {
 	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
+	indexer: { capture: { delegation_ttl: 60 } }
 	object: { permission_ttl: 60 }
 	scheduler: { runner_ttl: 300 }
 	sync: { permission_ttl: 60 }
@@ -37,11 +38,8 @@ failure (tg --url $remote.url --token $bob.token get --bytes $directory | comple
 # Push the directory, then put the tag again with the same target.
 tg --url $local.url push $directory | ignore
 tg --url $remote.url --token $root_token index
-let written = tg --url $remote.url --token $root_token checkpoint watch capture.written --params $params | from json | get watch
 tg --url $remote.url --token $alice.token tag put later $directory
-tg --url $remote.url --token $root_token index --database
-tg --url $remote.url --token $root_token checkpoint wait --timeout 30s capture.written $written | ignore
-tg --url $remote.url --token $root_token checkpoint unwatch capture.written $written
+tg --url $remote.url --token $root_token index --capture --database
 let after = tg --url $remote.url --token $alice.token tag get later | from json
 assert equal $after.id $before.id
 
