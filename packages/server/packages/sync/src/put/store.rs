@@ -193,7 +193,7 @@ impl Component {
 					.unwrap()
 					.extend_push(&node.id, subject, &data, node.permissions);
 			} else if !state.arg.put.is_empty() {
-				state.roots.lock().unwrap().extend(&node.id, &data);
+				state.extend(&node.id, &data)?;
 			}
 			if node.descendants || (node.subject.is_none() && node.completion.is_some()) {
 				let update = crate::graph::UpdateObjectLocalArg {
@@ -550,12 +550,11 @@ impl Component {
 			} else {
 				&[]
 			};
-			{
-				let mut graph = state.graph.lock().unwrap();
-				for child in children {
-					graph.require_remote_process(&child.process.node.clone().into(), &child_goal);
-				}
-			}
+			let child_nodes = children
+				.iter()
+				.map(|child| tg::Id::from(child.process.node.clone()))
+				.collect::<Vec<_>>();
+			state.require_children(child_nodes.iter(), &child_goal)?;
 			if goal.node_command_objects {
 				objects.extend(
 					output
@@ -597,12 +596,11 @@ impl Component {
 				);
 			}
 			if !state.arg.put.is_empty() {
-				let mut roots = state.roots.lock().unwrap();
-				for child in children {
-					roots.include(child.process.node.clone().into());
+				for id in child_nodes {
+					state.include(id)?;
 				}
 				for (id, _) in &objects {
-					roots.include(id.clone().into());
+					state.include(id.clone().into())?;
 				}
 			}
 			if node.descendants {

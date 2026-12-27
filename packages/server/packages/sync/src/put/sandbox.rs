@@ -98,7 +98,7 @@ impl Component {
 		};
 
 		let id = node.id.clone().into();
-		state.include_children(&id, children.iter());
+		state.include_children(&id, children.iter())?;
 
 		// Send the sandbox.
 		if node.send {

@@ -6,9 +6,13 @@ use {
 	tangram_server_core::sync::Submission,
 };
 
+/// The maximum number of requests that wait at once for their nodes to be included.
+const MAX_DEFERRED_REQUESTS: usize = 65_536;
+
 #[derive(Default)]
 pub(super) struct Roots {
 	completions: BTreeMap<u64, Completion>,
+	deferred: BTreeMap<tg::Id, tg::sync::GetNodeMessage>,
 	demand: BTreeSet<Key>,
 	included: BTreeMap<tg::Id, bool>,
 	next: u64,
@@ -102,6 +106,61 @@ impl State {
 		self.roots.lock().unwrap().included.get(id).copied()
 	}
 
+	/// Keep a request that is out of scope until its node is included, and return whether the request was kept. The sync fails if too many requests wait at once.
+	pub(super) fn try_defer(
+		&self,
+		id: &tg::Id,
+		message: &tg::sync::GetNodeMessage,
+	) -> tg::Result<bool> {
+		let mut roots = self.roots.lock().unwrap();
+		if roots.included.contains_key(id) {
+			return Ok(false);
+		}
+		if roots.deferred.len() >= MAX_DEFERRED_REQUESTS && !roots.deferred.contains_key(id) {
+			return Err(tg::error!(
+				"the peer sent too many requests for nodes that are not in the scope of the sync"
+			));
+		}
+		roots.deferred.insert(id.clone(), message.clone());
+
+		Ok(true)
+	}
+
+	pub(super) fn include(&self, id: tg::Id) -> tg::Result<()> {
+		// Include the node and take its deferred request.
+		let message = {
+			let mut roots = self.roots.lock().unwrap();
+			roots.included.insert(id.clone(), true);
+			roots.deferred.remove(&id)
+		};
+
+		// Enqueue the deferred request.
+		if let Some(message) = message {
+			self.queue.enqueue_root(
+				message.descendants,
+				message.eager,
+				id,
+				message.subject,
+				message.kind,
+			)?;
+		}
+
+		Ok(())
+	}
+
+	pub(super) fn extend(&self, id: &tg::object::Id, data: &tg::object::Data) -> tg::Result<()> {
+		if self.try_scope(&id.clone().into(), None) != Some(true) {
+			return Ok(());
+		}
+		let mut children = BTreeSet::new();
+		data.children(&mut children);
+		for child in children {
+			self.include(child.into())?;
+		}
+
+		Ok(())
+	}
+
 	pub(super) fn prioritize(&self, key: Key, priority: tg::sync::Priority) -> bool {
 		if self
 			.graph
@@ -161,22 +220,7 @@ impl Roots {
 		sequence
 	}
 
-	pub fn include(&mut self, id: tg::Id) {
-		self.included.insert(id, true);
-	}
-
 	pub fn is_empty(&self) -> bool {
 		self.completions.is_empty()
-	}
-
-	pub fn extend(&mut self, id: &tg::object::Id, data: &tg::object::Data) {
-		if self.included.get(&id.clone().into()) != Some(&true) {
-			return;
-		}
-		let mut children = BTreeSet::new();
-		data.children(&mut children);
-		for child in children {
-			self.include(child.into());
-		}
 	}
 }

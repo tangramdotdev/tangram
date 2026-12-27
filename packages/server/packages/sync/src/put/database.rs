@@ -102,7 +102,7 @@ impl Component {
 		};
 
 		if node.descendants {
-			state.include_children(&node.id, output.children.iter());
+			state.include_children(&node.id, output.children.iter())?;
 		}
 
 		// Complete the node in the graph.

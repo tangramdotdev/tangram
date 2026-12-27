@@ -41,20 +41,39 @@ impl State {
 		&self,
 		parent: &tg::Id,
 		children: impl Iterator<Item = &'a tg::Id> + Clone,
-	) {
-		{
-			let mut graph = self.graph.lock().unwrap();
-			let goal = graph.remote_process_goal(parent);
-			for child in children.clone() {
-				graph.require_remote_process(child, &goal);
-			}
-		}
+	) -> tg::Result<()> {
+		let goal = self.graph.lock().unwrap().remote_process_goal(parent);
+		self.require_children(children.clone(), &goal)?;
 		if !self.arg.put.is_empty() {
-			let mut roots = self.roots.lock().unwrap();
 			for child in children {
-				roots.include(child.clone());
+				self.include(child.clone())?;
 			}
 		}
+
+		Ok(())
+	}
+
+	fn require_children<'a>(
+		&self,
+		children: impl Iterator<Item = &'a tg::Id>,
+		goal: &tg::process::Availability,
+	) -> tg::Result<()> {
+		// Merge the goal into the children.
+		let children = {
+			let mut graph = self.graph.lock().unwrap();
+			children
+				.filter(|child| graph.require_remote_process(child, goal))
+				.collect::<Vec<_>>()
+		};
+
+		// Traverse the children of a lazy explicit put again, so that the objects that the stronger goal requires are included.
+		if !self.arg.put.is_empty() && !self.arg.eager {
+			for child in children {
+				self.queue.enqueue(false, child.clone())?;
+			}
+		}
+
+		Ok(())
 	}
 
 	fn missing_object(
@@ -182,7 +201,7 @@ impl Component {
 					.then(|| root.principal.to_subject());
 				state.add_root(&root, subject, &initial.node.ancestors)?;
 			} else {
-				state.roots.lock().unwrap().include(id.clone());
+				state.include(id.clone())?;
 
 				state
 					.queue
