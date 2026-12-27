@@ -1,65 +1,45 @@
 use ../../util/test.nu *
 
-# Two processes that output identical directories race to rename their outputs to the same checkout path. The loser must treat the existing destination as already checked out rather than failing.
-#
-# The destination is only made read-only after the rename, so the loser must be released while the destination is still writable. A rename that is not no-replace reports ENOTEMPTY there rather than the tolerated EEXIST, because the destination is a non-empty directory.
+# Two processes publish identical nonempty directories. The losing rename must handle EEXIST while the winner's directory is still writable, when a plain rename would report ENOTEMPTY.
 
-# A process's output is checked in destructively only when the runner terminated its sandbox, which only a linux backend can do.
+# Only Linux backends can terminate the sandbox before checkin.
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
 }
 
-let local = server spawn --config {
-	checkpoints: true,
-}
-
-# Give the processes the host's programs on Linux, whose sandboxes do not have them otherwise.
-let mounts = if $nu.os-info.name == 'linux' {
-	[/usr /lib /lib64] | where { path exists } | each { |path| [--mount $'($path):($path),ro'] } | flatten
-} else {
-	[]
-}
+let local = server spawn --config { checkpoints: true }
+let mounts = [/usr /lib /lib64] | where { path exists } | each { |path| [--mount $'($path):($path),ro'] } | flatten
 
 def run_background [mounts: list<string>, name: string] {
 	job spawn {
 		let job_id = job id
 		let script = 'mkdir "$TANGRAM_OUTPUT" && printf hello > "$TANGRAM_OUTPUT/a.txt"'
-		let output = tg run --sandbox ...$mounts --executable /bin/sh -- -c $script sh $name | complete
+
+		# Disable the output pipes so the runner can terminate the sandbox before checkin.
+		let output = tg run --sandbox --stdout null --stderr null ...$mounts --executable /bin/sh -- -c $script sh $name | complete
 		$output | job send --tag $job_id 0
 	}
 }
 
-let rename_watch = (
-	tg checkpoint watch checkin.checkout.destructive.rename
-	| from json
-	| get watch
-)
-let renamed_watch = (
-	tg checkpoint watch checkin.checkout.destructive.renamed
-	| from json
-	| get watch
-)
+let rename = checkpoint watch checkin.checkout.destructive.rename
+let renamed = checkpoint watch checkin.checkout.destructive.renamed
 
-let runs = [first second] | each { |name| run_background $mounts $name }
+# Park both checkins in a known order before either can publish the directory.
+let winner = run_background $mounts first
+let first = checkpoint wait $rename
+let loser = run_background $mounts second
+checkpoint wait $rename --after $first.hit | ignore
 
-# Park both checkins before they rename their outputs.
-tg checkpoint wait checkin.checkout.destructive.rename $rename_watch | ignore
-tg checkpoint wait checkin.checkout.destructive.rename $rename_watch --after 0 | ignore
+# Hold the winner after the rename until the loser has finished checking in.
+checkpoint continue $rename $first.hit
+checkpoint wait $renamed | ignore
+checkpoint unwatch $rename
+let loser = job recv --tag $loser --timeout 10sec
+checkpoint unwatch $renamed
+let winner = job recv --tag $winner --timeout 10sec
 
-# Let the winner rename, then hold it before it makes the destination read-only.
-tg checkpoint continue checkin.checkout.destructive.rename $rename_watch 0
-tg checkpoint wait checkin.checkout.destructive.renamed $renamed_watch | ignore
-
-# The loser renames while the destination is still writable.
-tg checkpoint continue checkin.checkout.destructive.rename $rename_watch 1
-
-tg checkpoint continue checkin.checkout.destructive.renamed $renamed_watch 0
-tg checkpoint unwatch checkin.checkout.destructive.renamed $renamed_watch
-tg checkpoint unwatch checkin.checkout.destructive.rename $rename_watch
-
-let outputs = $runs | each { |run| job recv --tag $run --timeout 10sec }
-for output in $outputs {
-	success $output 'the losing destructive checkin should succeed'
-}
-let ids = $outputs | each { |output| $output.stdout | str trim }
-assert equal ($ids | uniq | length) 1 'the processes should output the same artifact'
+success $loser 'the losing destructive checkin should succeed'
+success $winner 'the winning destructive checkin should succeed'
+let id = $winner.stdout | referent node
+assert ($id | str starts-with 'dir_') 'the winner should output a directory'
+assert equal ($loser.stdout | referent node) $id 'the processes should output the same directory'
