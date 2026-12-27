@@ -475,20 +475,22 @@ impl Component {
 			output.location = Some(location);
 		}
 
-		// Let the calling process wait locally for a cached child returned by this runner's scheduler.
+		// Let the calling process wait locally for a child returned by this runner's scheduler, which it created or which the scheduler authorized it to use, and give it the permissions on the objects of the child's outcome.
 		if let Some(output) = &output
-			&& output.cached
+			&& (output.cached || !shortcut)
 			&& matches!(session.context.principal, tg::Principal::Process(_))
 			&& let Some(location @ tg::Location::Remote(_)) = &output.location
 			&& Self::spawn_process_runner_matches_location(session, location)
 			&& let tg::Either::Right(id) = &output.process
 		{
-			let permissions = tangram_server_process_core::permission::cached_process_permissions()
-				.iter()
-				.map(tg::authorization::Permission::Process);
+			let set = tangram_server_process_core::permission::cached_process_permissions();
+			let permissions = set.iter().map(tg::authorization::Permission::Process);
 			session
 				.cache_permissions(cache::Arg::new(id.clone(), permissions))
 				.await;
+			if let Some(outcome) = &output.outcome {
+				Self::cache_process_outcome_permissions(session, id, set, outcome).await?;
+			}
 		}
 
 		// Keep lending the parent's capacity in a task until the process starts, so that the spawn does not wait for it. A cached process that has not finished borrows in place of the process that the spawn would have created.

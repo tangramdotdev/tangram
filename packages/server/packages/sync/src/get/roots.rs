@@ -822,7 +822,7 @@ impl Roots {
 		let permissions = sync_permissions(session, sync, &principal, &key.0, now).await;
 		let mut entries = Vec::new();
 		for entry in permissions {
-			let Some(sync) = &entry.sync else {
+			let Some(condition) = &entry.condition else {
 				continue;
 			};
 			if !entry.authorizes(tg::authorization::Permission::Object(
@@ -840,7 +840,7 @@ impl Roots {
 				self.finish(key.clone(), true, now);
 				return;
 			}
-			if sync.subject != key.1 || sync.root.is_some() {
+			if condition.subject != key.1 || condition.root.is_some() {
 				entries.push(entry);
 			}
 		}
@@ -850,7 +850,7 @@ impl Roots {
 		for id in std::iter::once(&key.0).chain(
 			entries
 				.iter()
-				.filter_map(|entry| entry.sync.as_ref()?.root.as_ref()),
+				.filter_map(|entry| entry.condition.as_ref()?.root.as_ref()),
 		) {
 			self.dependents
 				.entry(id.clone())
@@ -887,7 +887,7 @@ impl Roots {
 		for id in std::iter::once(&key.0).chain(
 			entries
 				.iter()
-				.filter_map(|entry| entry.sync.as_ref()?.root.as_ref()),
+				.filter_map(|entry| entry.condition.as_ref()?.root.as_ref()),
 		) {
 			if let Some(keys) = self.dependents.get_mut(id) {
 				keys.remove(key);
@@ -1038,13 +1038,13 @@ async fn sync_permissions(
 		},
 	};
 	output
-		.syncs
+		.conditions
 		.into_iter()
-		.filter(|entry| &entry.sync == sync && entry.expires_at > now)
+		.filter(|entry| entry.sync.as_ref() == Some(sync) && entry.expires_at > now)
 		.map(|entry| tangram_cache::permission::Entry {
+			condition: Some(entry.to_cache()),
 			expires_at: entry.expires_at,
 			permissions: entry.permissions.iter().collect(),
-			sync: Some(entry.to_cache()),
 		})
 		.collect()
 }

@@ -98,7 +98,7 @@ impl Arg {
 
 		for (resource, entry) in &self.entries {
 			entry.validate(resource)?;
-			if entry.sync.is_some() {
+			if entry.condition.is_some() {
 				return Err(tg::error!("expected a verified permission entry"));
 			}
 		}

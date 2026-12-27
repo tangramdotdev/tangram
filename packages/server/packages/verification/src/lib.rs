@@ -8,8 +8,8 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::Outcome,
-		config::{VerificationPermissions, verification_search_config},
-		verify::{Arg as VerifyArg, Output, Sync},
+		config::{PermissionSearchPhases, VerificationPermissions, verification_search_config},
+		verify::{Arg as VerifyArg, Condition, Output},
 	},
 };
 
@@ -42,6 +42,7 @@ struct Authorization {
 #[derive(Clone)]
 struct Item {
 	ancestors: Vec<tg::Id>,
+	conditions: Vec<Condition>,
 	entries: Vec<Entry>,
 	error: Option<tg::Error>,
 	exhausted: bool,
@@ -54,7 +55,6 @@ struct Item {
 	resource: tg::Selector<tg::Id>,
 	storage: tg::storage::Set,
 	stored: tg::storage::Set,
-	syncs: Vec<Sync>,
 }
 
 impl Component {
@@ -78,9 +78,20 @@ impl Component {
 				tg::authorization::Subject::Tag(_) => (tg::Principal::Anonymous, Some(subject)),
 				_ => (subject.try_to_principal()?, None),
 			};
-			let settings = (arg.search, arg.syncs, arg.current_sync.clone(), scope);
+			let search = arg.search;
+			let searches = arg.searches.clone();
+			let settings = (arg.syncs, arg.current_sync.clone(), scope);
 			let item = Item::new(arg, principal)?;
 			let unnamed = VerificationPermissions::is_unnamed(item.requested.kind());
+
+			// Use the configured searches unless the arg overrides them.
+			let searches = search.then(|| {
+				searches.unwrap_or_else(|| {
+					let config = &session.server.config.verification.permissions.searches;
+					config.for_kind(item.requested.kind()).clone()
+				})
+			});
+			let settings = (searches, settings);
 			let key = (settings, unnamed);
 			groups
 				.entry(key)
@@ -88,7 +99,7 @@ impl Component {
 				.push((position, item));
 		}
 		let mut outputs = Vec::new();
-		for (((search, syncs, current_sync, subject), _), group) in groups {
+		for (((searches, (syncs, current_sync, subject)), _), group) in groups {
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
 			let results = self
 				.verify_batch_inner(
@@ -96,7 +107,7 @@ impl Component {
 					items,
 					subject.as_ref(),
 					current_sync.as_ref(),
-					search,
+					searches.as_ref(),
 					syncs,
 				)
 				.await?;
@@ -112,12 +123,12 @@ impl Component {
 		mut items: Vec<Item>,
 		subject: Option<&tg::authorization::Subject>,
 		current_sync: Option<&tg::sync::Key>,
-		search: bool,
+		searches: Option<&PermissionSearchPhases>,
 		syncs: bool,
 	) -> tg::Result<Vec<Output>> {
 		self.verify_direct(session, &mut items, subject).await?;
 
-		self.verify_cached(session, &mut items, subject, current_sync, search, syncs)
+		self.verify_cached(session, &mut items, subject, current_sync, searches, syncs)
 			.await?;
 		for item in &items {
 			item.cache_indexed(session, subject).await;
@@ -139,15 +150,15 @@ impl Component {
 			.collect::<Vec<_>>();
 		let exhausted = items.iter().map(|item| item.exhausted).collect::<Vec<_>>();
 		let stored = items.iter().map(|item| item.stored).collect();
-		let syncs = items
+		let conditions = items
 			.iter_mut()
-			.map(|item| std::mem::take(&mut item.syncs))
+			.map(|item| std::mem::take(&mut item.conditions))
 			.collect();
 		let outputs = items
 			.iter()
 			.map(|item| item.proofs.output(item.requested))
 			.collect();
-		let outputs = Self::verify_outputs(outputs, stored, syncs, &requirements, &exhausted);
+		let outputs = Self::verify_outputs(outputs, stored, conditions, &requirements, &exhausted);
 
 		Ok(outputs)
 	}
@@ -329,6 +340,9 @@ impl Component {
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
 		let session = lookup.session;
+		let Some(searches) = lookup.searches else {
+			return Ok(());
+		};
 		if positions.is_empty() {
 			return Ok(());
 		}
@@ -354,7 +368,7 @@ impl Component {
 		lookup
 			.verify_principals(items, positions, subject, &named.initial)
 			.await?;
-		let config = verification_search_config(&lookup.searches.initial);
+		let config = verification_search_config(&searches.initial);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;
@@ -372,6 +386,9 @@ impl Component {
 		delegations: &[&delegation::Delegation],
 	) -> tg::Result<()> {
 		let session = lookup.session;
+		let Some(searches) = lookup.searches else {
+			return Ok(());
+		};
 		let positions = Self::unproven(items);
 		if positions.is_empty() {
 			return Ok(());
@@ -386,7 +403,7 @@ impl Component {
 		lookup
 			.verify_principals(items, &positions, subject, &named.final_)
 			.await?;
-		let config = verification_search_config(&lookup.searches.final_);
+		let config = verification_search_config(&searches.final_);
 		delegation::search_index(lookup, items, delegations, config).await?;
 		let (search_positions, args) = Self::search_args(items, &positions, subject);
 		let outputs = batch::search(lookup, args, config).await?;
@@ -726,13 +743,13 @@ impl Component {
 	fn verify_outputs(
 		outputs: Vec<Option<Authorization>>,
 		stored: Vec<tg::storage::Set>,
-		syncs: Vec<Vec<Sync>>,
+		conditions: Vec<Vec<Condition>>,
 		requirements: &[(tg::authorization::permission::Set, tg::storage::Set)],
 		exhausted: &[bool],
 	) -> Vec<Output> {
-		std::iter::zip(std::iter::zip(outputs, stored), syncs)
+		std::iter::zip(std::iter::zip(outputs, stored), conditions)
 			.enumerate()
-			.map(|(position, ((output, storage), syncs))| {
+			.map(|(position, ((output, storage), conditions))| {
 				let (required_permissions, required_storage) = requirements[position];
 				let output = output.unwrap_or(Authorization {
 					expires_at: None,
@@ -747,11 +764,11 @@ impl Component {
 					Outcome::Unsatisfied
 				};
 				Output {
+					conditions,
 					expires_at: output.expires_at,
 					outcome,
 					permissions: output.permissions,
 					storage,
-					syncs,
 				}
 			})
 			.collect()
@@ -792,6 +809,7 @@ impl Item {
 			storage.unwrap_or_else(|| tangram_server_core::verify::empty_storage(requested));
 		let mut item = Self {
 			ancestors,
+			conditions: Vec::new(),
 			entries: Vec::new(),
 			error: None,
 			exhausted: false,
@@ -804,7 +822,6 @@ impl Item {
 			resource,
 			storage,
 			stored: storage.empty_like(),
-			syncs: Vec::new(),
 		};
 
 		// Initialize the empty permission set.
@@ -857,16 +874,16 @@ impl Item {
 		self.permissions().contains(self.required) && self.stored.contains(self.storage)
 	}
 
-	fn insert_sync(&mut self, sync: Sync) {
-		if let Some(entry) = self.syncs.iter_mut().find(|entry| {
-			entry.permissions == sync.permissions
-				&& entry.root == sync.root
-				&& entry.sync == sync.sync
-				&& entry.subject == sync.subject
+	fn insert_condition(&mut self, condition: Condition) {
+		if let Some(entry) = self.conditions.iter_mut().find(|entry| {
+			entry.permissions == condition.permissions
+				&& entry.root == condition.root
+				&& entry.subject == condition.subject
+				&& entry.sync == condition.sync
 		}) {
-			entry.expires_at = entry.expires_at.max(sync.expires_at);
+			entry.expires_at = entry.expires_at.max(condition.expires_at);
 		} else {
-			self.syncs.push(sync);
+			self.conditions.push(condition);
 		}
 	}
 

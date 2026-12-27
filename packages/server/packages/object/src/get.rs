@@ -175,7 +175,7 @@ impl Component {
 		if !proven {
 			let mut output = Self::verify_object_get(session, id, arg, true).await?;
 			let mut verification = verification.lock().unwrap();
-			output.syncs.append(&mut verification.syncs);
+			output.conditions.append(&mut verification.conditions);
 			*verification = output;
 			if !verification.permissions.contains(NODE) {
 				return Ok(None);
@@ -322,7 +322,7 @@ impl Component {
 			return Ok(());
 		}
 		let subtree = verification.permissions.contains(SUBTREE);
-		if !subtree && verification.syncs.is_empty() {
+		if !subtree && verification.conditions.is_empty() {
 			return Ok(());
 		}
 
@@ -338,7 +338,7 @@ impl Component {
 			}
 		}
 		session
-			.cache_object_child_syncs(id, &children, &verification.syncs)
+			.cache_object_child_conditions(id, &children, &verification.conditions)
 			.await;
 
 		Ok(())

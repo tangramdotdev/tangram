@@ -140,9 +140,9 @@ fn entry(
 	(
 		resource,
 		tangram_server_verification::Entry {
+			condition: None,
 			expires_at: i64::MAX,
 			permissions,
-			sync: None,
 		},
 	)
 }

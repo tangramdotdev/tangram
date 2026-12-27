@@ -342,15 +342,15 @@ impl Graph {
 
 	#[must_use]
 	pub fn delegated(&self, id: &Id, entry: &tangram_cache::permission::Entry, now: i64) -> Set {
-		let Some(sync) = &entry.sync else {
+		let Some(condition) = &entry.condition else {
 			return Set::empty();
 		};
-		let subject = &sync.subject;
+		let subject = &condition.subject;
 		if entry.expires_at < now {
 			return Set::empty();
 		}
 		let mut source = self.permissions(id, subject, now);
-		if sync
+		if condition
 			.root
 			.as_ref()
 			.is_some_and(|root| self.permissions(root, subject, now).contains(Set::SUBTREE))

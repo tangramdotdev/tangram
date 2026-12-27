@@ -659,9 +659,9 @@ async fn entries_satisfy_dependencies_and_preserve_expiration() {
 	arg.entries.push((
 		first.into(),
 		tangram_server_verification::Entry {
+			condition: None,
 			expires_at: 90,
 			permissions: vec![subtree],
-			sync: None,
 		},
 	));
 	let outcomes =
@@ -675,9 +675,9 @@ async fn entries_satisfy_dependencies_and_preserve_expiration() {
 	arg.entries.push((
 		second.into(),
 		tangram_server_verification::Entry {
+			condition: None,
 			expires_at: 80,
 			permissions: vec![subtree],
-			sync: None,
 		},
 	));
 	let no_proofs = tangram_server_verification::Arg {
@@ -756,9 +756,9 @@ async fn verification_entries_apply_only_to_their_request() {
 		entries: vec![(
 			resource.clone().into(),
 			tangram_server_verification::Entry {
+				condition: None,
 				expires_at: 80,
 				permissions: vec![subtree],
-				sync: None,
 			},
 		)],
 		requested: subtree.into(),
@@ -841,9 +841,9 @@ async fn process_output_grant_uses_permissions_inherited_on_an_input_descendant(
 		entries: vec![(
 			process.into(),
 			tangram_server_verification::Entry {
+				condition: None,
 				expires_at: 90,
 				permissions: vec![output],
-				sync: None,
 			},
 		)],
 		requested: subtree.into(),
@@ -926,9 +926,9 @@ async fn process_output_aspect_preserves_permanent_descendant_node_permissions()
 		entries: vec![(
 			process.clone().into(),
 			tangram_server_verification::Entry {
+				condition: None,
 				expires_at: 1000,
 				permissions: vec![output],
-				sync: None,
 			},
 		)],
 		requested: node.into(),

@@ -9,11 +9,11 @@ fn exhaustion_is_indistinguishable_from_denial() {
 		tg::authorization::permission::object::Set::empty(),
 	);
 	let denied = Output {
+		conditions: Vec::new(),
 		expires_at: None,
 		outcome: Outcome::Unsatisfied,
 		permissions,
 		storage: super::empty_storage(permissions),
-		syncs: Vec::new(),
 	};
 	let exhausted = Output {
 		outcome: Outcome::Exhausted,

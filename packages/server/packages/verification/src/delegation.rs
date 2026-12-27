@@ -17,7 +17,7 @@ use {
 		prelude::*,
 	},
 	tangram_index::prelude::*,
-	tangram_server_core::{Session, clock::Clock, verify::Sync},
+	tangram_server_core::{Session, clock::Clock, verify::Condition},
 };
 
 type Answer<'a> = (
@@ -34,7 +34,7 @@ pub(super) struct Delegation {
 	resource: tg::Id,
 	root: Option<tg::object::Id>,
 	subject: Subject,
-	sync: tg::sync::Key,
+	sync: Option<tg::sync::Key>,
 	target: tg::Id,
 }
 
@@ -71,8 +71,10 @@ pub(super) async fn verify(
 		.iter()
 		.copied()
 		.filter(|d| {
-			Some(&d.sync) != lookup.current_sync
-				&& !lookup.pending.contains(&(&d.sync, &d.subject, &d.target))
+			d.sync.as_ref().is_some_and(|sync| {
+				Some(sync) != lookup.current_sync
+					&& !lookup.pending.contains(&(sync, &d.subject, &d.target))
+			})
 		})
 		.collect::<Vec<_>>();
 	let ack = tokio::sync::Notify::new();
@@ -106,7 +108,7 @@ pub(super) async fn verify(
 	let lookup = &crate::cache::Lookup {
 		pending: candidates
 			.iter()
-			.map(|d| (&d.sync, &d.subject, &d.target))
+			.filter_map(|d| Some((d.sync.as_ref()?, &d.subject, &d.target)))
 			.collect(),
 		..*lookup
 	};
@@ -215,6 +217,9 @@ impl<'a> SyncVerification<'a> {
 		let mut cancel = vec![Vec::new(); items.len()];
 		let requests = FuturesUnordered::new();
 		for &d in group {
+			let Some(sync) = &d.sync else {
+				continue;
+			};
 			let Some(arg) = d.request(&items[d.position]) else {
 				continue;
 			};
@@ -229,7 +234,7 @@ impl<'a> SyncVerification<'a> {
 					.server
 					.components
 					.sync
-					.request_sync_verification(&d.sync, arg, ack);
+					.request_sync_verification(sync, arg, ack);
 				let response = clock.timeout(duration, request).await.unwrap_or(Ok(None));
 
 				// A sync may have finished between the index wait and the service request.
@@ -247,7 +252,7 @@ impl<'a> SyncVerification<'a> {
 		let mut items = items.to_vec();
 		for item in &mut items {
 			item.entries.clear();
-			item.syncs.clear();
+			item.conditions.clear();
 		}
 		Self {
 			cancel,
@@ -441,8 +446,8 @@ impl<'a> SyncVerification<'a> {
 			if let Some(error) = live.error.take() {
 				item.error = Some(error);
 			}
-			for sync in live.syncs.drain(..) {
-				item.insert_sync(sync);
+			for condition in live.conditions.drain(..) {
+				item.insert_condition(condition);
 			}
 			if item.proven() {
 				for handle in self.cancel[position].drain(..) {
@@ -496,14 +501,15 @@ impl Delegation {
 			return None;
 		}
 		let Entry {
+			condition,
 			expires_at,
 			permissions,
-			sync,
 		} = entry;
-		let sync = sync?;
-		let key = sync.key();
-		let subject = sync.subject;
-		let root = sync.root;
+		let tangram_cache::permission::Condition {
+			root,
+			subject,
+			sync,
+		} = condition?;
 		let principal = if subject.is_public() {
 			tg::Principal::Anonymous
 		} else {
@@ -523,7 +529,7 @@ impl Delegation {
 			resource,
 			root,
 			subject,
-			sync: key,
+			sync,
 			target: target.clone(),
 		})
 	}
@@ -566,9 +572,9 @@ impl Delegation {
 			return;
 		}
 		let entry = Entry {
+			condition: None,
 			expires_at,
 			permissions,
-			sync: None,
 		};
 		item.insert_entry(&entry);
 		if !item.entries.contains(&entry) {
@@ -587,14 +593,14 @@ impl Delegation {
 			return;
 		};
 		let root = self.root.clone().unwrap_or(object);
-		let sync = Sync {
+		let condition = Condition {
 			expires_at,
 			permissions: self.permissions,
 			root: Some(root),
 			subject: self.subject.clone(),
 			sync: self.sync.clone(),
 		};
-		item.insert_sync(sync);
+		item.insert_condition(condition);
 	}
 
 	fn apply_live(
@@ -612,7 +618,7 @@ impl Delegation {
 			},
 		};
 		for (resource, entry) in output.entries() {
-			if resource != &self.target || entry.sync.is_some() {
+			if resource != &self.target || entry.condition.is_some() {
 				return Err(tg::error!(
 					"received an unexpected authorization entry from a sync"
 				));
@@ -886,9 +892,9 @@ pub(super) async fn search_index(
 			continue;
 		}
 		let entry = Entry {
+			condition: None,
 			expires_at,
 			permissions,
-			sync: None,
 		};
 		let arg = crate::Arg {
 			entries: vec![(d.resource.clone(), entry)],
@@ -1064,9 +1070,9 @@ mod tests {
 
 		// Answer the second item through the sync while the first still has a pending request.
 		let entry = Entry {
+			condition: None,
 			expires_at: delegation.expires_at,
 			permissions: vec![subtree],
-			sync: None,
 		};
 		let output = tangram_server_core::sync::service::ObjectOutput {
 			entries: vec![(delegation.target.clone(), entry)],
@@ -1109,8 +1115,8 @@ mod tests {
 				.unwrap()
 				.is_none()
 		);
-		assert!(items[0].syncs.is_empty());
-		assert_eq!(items[1].syncs[0].sync, delegation.sync);
+		assert!(items[0].conditions.is_empty());
+		assert_eq!(items[1].conditions[0].sync, delegation.sync);
 	}
 
 	#[test]
@@ -1119,18 +1125,17 @@ mod tests {
 		let (mut item, delegation) = example(true);
 		let target = delegation.target.clone();
 		let entry = Entry {
+			condition: None,
 			expires_at: 10,
 			permissions: vec![Permission::Object(Object::Node)],
-			sync: None,
 		};
 		let mut contingent = entry.clone();
-		let sync = tangram_cache::permission::Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		let condition = tangram_cache::permission::Condition {
 			root: None,
 			subject: tg::authorization::Subject::Root,
+			sync: None,
 		};
-		contingent.sync = Some(sync);
+		contingent.condition = Some(condition);
 		let mut expired = entry.clone();
 		expired.expires_at = 1;
 		let mut invalid = entry.clone();
@@ -1171,14 +1176,14 @@ mod tests {
 		let node = Permission::Object(Object::Node);
 		delegation.apply(&mut item, &[node], None, 11);
 		assert!(item.permissions().is_empty());
-		assert!(item.syncs.is_empty());
+		assert!(item.conditions.is_empty());
 		delegation.apply(&mut item, &[node], Some(5), 0);
 		assert_eq!(item.permissions(), Set::from_permission(node));
-		assert_eq!(item.syncs[0].expires_at, 5);
-		assert_eq!(item.syncs[0].root.as_ref(), delegation.root.as_ref());
+		assert_eq!(item.conditions[0].expires_at, 5);
+		assert_eq!(item.conditions[0].root.as_ref(), delegation.root.as_ref());
 		delegation.apply(&mut item, &[node], Some(20), 0);
-		assert_eq!(item.syncs.len(), 1);
-		assert_eq!(item.syncs[0].expires_at, 10);
+		assert_eq!(item.conditions.len(), 1);
+		assert_eq!(item.conditions[0].expires_at, 10);
 	}
 
 	#[test]
@@ -1187,7 +1192,7 @@ mod tests {
 		let node = Set::from_permission(Permission::Object(Object::Node));
 		delegation.apply(&mut item, &[Permission::Object(Object::Subtree)], None, 0);
 		assert_eq!(item.permissions(), node);
-		assert!(item.syncs.is_empty());
+		assert!(item.conditions.is_empty());
 	}
 	fn example(subtree: bool) -> (Item, Delegation) {
 		let target = tg::Id::new_uuidv7(tg::id::Kind::File);
@@ -1210,10 +1215,10 @@ mod tests {
 			resource: target.clone(),
 			root: Some(root),
 			subject: principal.to_subject(),
-			sync: tg::sync::Key {
+			sync: Some(tg::sync::Key {
 				nonce: tg::Nonce::new(),
 				principal: tg::Principal::Root,
-			},
+			}),
 			target,
 		};
 		(item, delegation)

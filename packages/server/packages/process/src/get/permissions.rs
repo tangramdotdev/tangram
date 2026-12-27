@@ -106,10 +106,11 @@ impl Component {
 			.verify_batch(session.context.origin, args)
 			.await
 			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))?;
-		for (object, output) in std::iter::zip(objects, outputs) {
+		for (object, mut output) in std::iter::zip(objects, outputs) {
 			let proven =
 				output.permissions.contains(permissions) && output.storage.contains(storage);
 			let arg = if session.context.principal != principal && !proven {
+				output.insert_subject_condition(&principal);
 				cache::Arg::from_verification(object.clone(), &output)
 			} else {
 				cache::Arg::new(object.clone(), output.permissions.iter())

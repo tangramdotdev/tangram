@@ -33,15 +33,16 @@ pub struct Key {
 )]
 pub struct Entry {
 	#[tangram_serialize(id = 0)]
-	pub expires_at: i64,
+	pub condition: Option<Condition>,
 
 	#[tangram_serialize(id = 1)]
-	pub permissions: Vec<tg::authorization::Permission>,
+	pub expires_at: i64,
 
 	#[tangram_serialize(id = 2)]
-	pub sync: Option<Sync>,
+	pub permissions: Vec<tg::authorization::Permission>,
 }
 
+/// The subject whose permission on the resource, or on the root that contains it, makes an entry hold. A sync proves the subject's permission, or this server does if there is no sync.
 #[derive(
 	Clone,
 	Debug,
@@ -54,18 +55,15 @@ pub struct Entry {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-pub struct Sync {
+pub struct Condition {
 	#[tangram_serialize(id = 0)]
-	pub nonce: tg::Nonce,
-
-	#[tangram_serialize(id = 3)]
-	pub principal: tg::Principal,
-
-	#[tangram_serialize(id = 1)]
 	pub root: Option<tg::object::Id>,
 
-	#[tangram_serialize(id = 2)]
+	#[tangram_serialize(id = 1)]
 	pub subject: tg::authorization::Subject,
+
+	#[tangram_serialize(id = 2)]
+	pub sync: Option<tg::sync::Key>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -93,12 +91,12 @@ impl Entry {
 		{
 			return Err(tg::error!("invalid permissions"));
 		}
-		if let Some(sync) = &self.sync {
-			if !sync.subject.is_public() {
-				sync.subject.try_to_principal()?;
+		if let Some(condition) = &self.condition {
+			if !condition.subject.is_public() {
+				condition.subject.try_to_principal()?;
 			}
 			if !resource.kind().is_object() {
-				if sync.root.is_some() {
+				if condition.root.is_some() {
 					return Err(tg::error!("invalid permission root"));
 				}
 				if resource.kind() != tg::id::Kind::Process {
@@ -119,25 +117,14 @@ impl Entry {
 		Ok(())
 	}
 
-	/// Keep the longest expiration for identical permissions with the same sync.
+	/// Keep the longest expiration for identical permissions with the same condition.
 	pub fn merge_into(self, entries: &mut Vec<Self>) {
-		if let Some(entry) = entries
-			.iter_mut()
-			.find(|entry| entry.permissions == self.permissions && entry.sync == self.sync)
-		{
+		if let Some(entry) = entries.iter_mut().find(|entry| {
+			entry.permissions == self.permissions && entry.condition == self.condition
+		}) {
 			entry.expires_at = entry.expires_at.max(self.expires_at);
 		} else {
 			entries.push(self);
-		}
-	}
-}
-
-impl Sync {
-	#[must_use]
-	pub fn key(&self) -> tg::sync::Key {
-		tg::sync::Key {
-			nonce: self.nonce,
-			principal: self.principal.clone(),
 		}
 	}
 }

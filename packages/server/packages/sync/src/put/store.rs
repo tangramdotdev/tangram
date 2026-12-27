@@ -178,12 +178,12 @@ impl Component {
 
 			// Preserve the sync root for the object's children.
 			if let Some(verification) = verification
-				&& !verification.syncs.is_empty()
+				&& !verification.conditions.is_empty()
 			{
 				let mut children = BTreeSet::new();
 				data.children(&mut children);
 				session
-					.cache_object_child_syncs(&node.id, &children, &verification.syncs)
+					.cache_object_child_conditions(&node.id, &children, &verification.conditions)
 					.await;
 			}
 			if let Some(subject) = &node.subject {

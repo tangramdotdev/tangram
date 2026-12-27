@@ -614,6 +614,7 @@ impl Component {
 		};
 
 		let mut process = None;
+		let cache_session = session.clone();
 		let stopper = session.context.stopper.clone();
 		let session = session.clone();
 		let output = output
@@ -628,16 +629,26 @@ impl Component {
 					output.location = Some(location.clone());
 					process = output.process.as_ref().right().cloned();
 				}
-				if matches!(
-					&message,
+				let outcome = match &message {
 					tg::process::attach::ServerMessage::Notification(
-						tg::process::attach::ServerNotification::Outcome(_)
-					)
-				) && let Some(process) = &process
-				{
+						tg::process::attach::ServerNotification::Outcome(outcome),
+					) => process.clone().map(|process| (process, outcome.clone())),
+					_ => None,
+				};
+				if let Some((process, _)) = &outcome {
 					Self::remove_finished_process_child_lease(&session, process);
 				}
-				Ok(message)
+				Ok((message, outcome))
+			})
+			.and_then(move |(message, outcome)| {
+				let session = cache_session.clone();
+				async move {
+					if let Some((process, outcome)) = outcome {
+						Self::cache_attach_outcome_permissions(&session, &process, &outcome)
+							.await?;
+					}
+					Ok(message)
+				}
 			})
 			.with_stopper(stopper)
 			.boxed();
@@ -679,6 +690,7 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
+		let trusted = client.trusted();
 		let mut location = tg::Location::Remote(tg::location::Remote {
 			name: remote.name.clone(),
 			region: None,
@@ -705,6 +717,7 @@ impl Component {
 		};
 
 		let mut process = None;
+		let cache_session = session.clone();
 		let stopper = session.context.stopper.clone();
 		let session = session.clone();
 		let output = output
@@ -729,16 +742,26 @@ impl Component {
 					output.location = Some(location.clone());
 					process = output.process.as_ref().right().cloned();
 				}
-				if matches!(
-					&message,
+				let outcome = match &message {
 					tg::process::attach::ServerMessage::Notification(
-						tg::process::attach::ServerNotification::Outcome(_)
-					)
-				) && let Some(process) = &process
-				{
+						tg::process::attach::ServerNotification::Outcome(outcome),
+					) => process.clone().map(|process| (process, outcome.clone())),
+					_ => None,
+				};
+				if let Some((process, _)) = &outcome {
 					Self::remove_finished_process_child_lease(&session, process);
 				}
-				Ok(message)
+				Ok((message, outcome.filter(|_| trusted)))
+			})
+			.and_then(move |(message, outcome)| {
+				let session = cache_session.clone();
+				async move {
+					if let Some((process, outcome)) = outcome {
+						Self::cache_attach_outcome_permissions(&session, &process, &outcome)
+							.await?;
+					}
+					Ok(message)
+				}
 			})
 			.with_stopper(stopper)
 			.boxed();
@@ -749,6 +772,27 @@ impl Component {
 			sender,
 		};
 		Ok(ControlFlow::Break(Some(forward)))
+	}
+
+	/// Cache the permissions on the objects of an outcome from a region or a trusted remote, limited to the fields that the caller's permissions on the process cover.
+	async fn cache_attach_outcome_permissions(
+		session: &Session,
+		id: &tg::process::Id,
+		outcome: &tg::process::outcome::Data,
+	) -> tg::Result<()> {
+		let permissions = tg::authorization::permission::Set::Process(
+			tangram_server_process_core::permission::cached_process_permissions(),
+		);
+		let arg = tangram_server_core::verify::Arg::new(id.clone())
+			.optional(permissions)
+			.search(false)
+			.syncs(false);
+		let output = session.verify(arg).await?;
+		let tg::authorization::permission::Set::Process(permissions) = output.permissions else {
+			unreachable!()
+		};
+
+		Self::cache_process_outcome_permissions(session, id, permissions, outcome).await
 	}
 
 	fn attach_process_input(

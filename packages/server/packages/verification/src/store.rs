@@ -291,7 +291,7 @@ impl Cache {
 					.and_then(|resources| resources.get(resource))
 					.is_some_and(|resource| {
 						resource.entries.iter().any(|entry| {
-							entry.sync.is_none()
+							entry.condition.is_none()
 								&& entry.expires_at >= expires_at
 								&& entry.permissions == [subtree]
 						})
@@ -304,9 +304,9 @@ impl Cache {
 					resource: resource.clone(),
 				};
 				let entry = Entry {
+					condition: None,
 					expires_at,
 					permissions: vec![subtree],
-					sync: None,
 				};
 				entries.insert(&key, entry, None, now);
 				resources = entries.by_principal.get(principal);
@@ -409,7 +409,7 @@ impl Entries {
 mod tests {
 	use {
 		super::{Cache, Entry, Key, Read, Write},
-		tangram_cache::permission::Sync,
+		tangram_cache::permission::Condition,
 		tangram_client::prelude::*,
 	};
 
@@ -460,11 +460,11 @@ mod tests {
 		let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
 		let child = tg::object::Id::from(tg::blob::Id::new(b"child"));
 		let entry = Entry {
+			condition: None,
 			expires_at: 10,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			sync: None,
 		};
 		for (resource, ancestor) in [(&parent, &root), (&child, &parent), (&child, &root)] {
 			let key = Key {
@@ -522,11 +522,11 @@ mod tests {
 				.into_iter()
 				.map(|k| {
 					vec![Entry {
+						condition: None,
 						expires_at: if k == key { 10 } else { 20 },
 						permissions: vec![tg::authorization::Permission::Object(
 							tg::authorization::permission::object::Permission::Node,
 						)],
-						sync: None,
 					}]
 				})
 				.collect();
@@ -551,21 +551,23 @@ mod tests {
 			..key.clone()
 		};
 		let direct = Entry {
+			condition: None,
 			expires_at: 10,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			sync: None,
 		};
-		let sync = Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		let condition = Condition {
 			root: None,
 			subject: other.principal.to_subject(),
+			sync: Some(tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			}),
 		};
 		let delegated = Entry {
+			condition: Some(condition),
 			expires_at: 20,
-			sync: Some(sync),
 			..direct.clone()
 		};
 		tokio::join!(
@@ -601,18 +603,20 @@ mod tests {
 			..key.clone()
 		};
 		let entry = Entry {
+			condition: None,
 			expires_at: 10,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)],
-			sync: None,
 		};
 		let mut delegated = entry.clone();
-		delegated.sync = Some(Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		delegated.condition = Some(Condition {
 			root: None,
 			subject: other.principal.to_subject(),
+			sync: Some(tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			}),
 		});
 		for (key, entry) in [
 			(&key, &entry),
@@ -647,11 +651,11 @@ mod tests {
 				resource: tg::blob::Id::new(b"shared").into(),
 			};
 			let entry = Entry {
+				condition: None,
 				expires_at: 10 + index,
 				permissions: vec![tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Node,
 				)],
-				sync: None,
 			};
 			cache.insert(key.clone(), entry, None, 0).await;
 			keys.push(key);
@@ -684,11 +688,11 @@ mod tests {
 			..key.clone()
 		};
 		let entry = Entry {
+			condition: None,
 			expires_at: 10,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)],
-			sync: None,
 		};
 
 		// Fill the queue and suspend the next write.
