@@ -131,7 +131,9 @@ impl tg::Instance for Server {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				impl Stream<Item = tg::Result<tg::sync::Message>> + Send + 'static,
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+				+ Send
+				+ 'static,
 			),
 			tg::Error,
 		>,
@@ -170,7 +172,11 @@ impl tg::Instance for Server {
 	async fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,
-	) -> tg::Result<Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static>> {
+	) -> tg::Result<
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>> + Send + 'static,
+		>,
+	> {
 		let session = self.session(&self.context);
 		self.components.read.try_read_stream(&session, arg).await
 	}

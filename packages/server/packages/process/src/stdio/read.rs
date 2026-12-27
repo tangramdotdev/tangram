@@ -28,7 +28,12 @@ type Acks = tokio::sync::watch::Receiver<u64>;
 
 type Attempt = tg::Result<
 	ControlFlow<
-		Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+			>,
+		>,
 		tg::Error,
 	>,
 >;
@@ -61,7 +66,12 @@ impl Component {
 		input: BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>,
 	) -> tg::Result<
 		ControlFlow<
-			Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+				>,
+			>,
 			tg::Error,
 		>,
 	> {
@@ -229,8 +239,14 @@ impl Component {
 		id: &tg::process::Id,
 		arg: &tg::process::stdio::read::Arg,
 		acks: &Acks,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+			>,
+		>,
+	> {
 		let Some(control) = self
 			.try_get_process_control_runner(
 				session,
@@ -264,6 +280,7 @@ impl Component {
 			Ok::<_, tg::Error>(control.control_sender.read(arg, input))
 		})
 		.try_flatten()
+		.map_ok(ControlFlow::Break)
 		.boxed();
 
 		Ok(Some(stream))
@@ -271,8 +288,14 @@ impl Component {
 
 	fn read_process_stdio_protocol(
 		session: &Session,
-		output: BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>,
-	) -> BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>> {
+		output: BoxStream<
+			'static,
+			tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+		>,
+	) -> BoxStream<
+		'static,
+		tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+	> {
 		match session.context.stopper.clone() {
 			Some(stopper) => output
 				.take_until(async move { stopper.wait().await })
@@ -289,8 +312,14 @@ impl Component {
 		acks: &Acks,
 		open: Option<String>,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+			>,
+		>,
+	> {
 		let output = self
 			.try_get_process_local(
 				session,
@@ -354,14 +383,14 @@ impl Component {
 
 				stream
 			},
-			Source::Null => stream::once(futures::future::ok(
+			Source::Null => stream::once(futures::future::ok(ControlFlow::Break(
 				tg::process::stdio::read::ServerMessage::Response(
 					tg::process::stdio::read::Output::End(tg::process::stdio::End {
 						combined_position: 0,
 						stream_positions: arg.streams.iter().map(|stream| (*stream, 0)).collect(),
 					}),
 				),
-			))
+			)))
 			.boxed(),
 			Source::Pipe(streams) => {
 				// Wait for the start of a process that has not started, so that the read of a process that finishes without starting ends, because no runner will write to it.
@@ -481,7 +510,12 @@ impl Component {
 		id: &tg::process::Id,
 		arg: tg::process::stdio::read::Arg,
 		streams: BTreeSet<tg::process::stdio::Stream>,
-	) -> tg::Result<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>> {
+	) -> tg::Result<
+		BoxStream<
+			'static,
+			tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+		>,
+	> {
 		let (sender, receiver) = async_channel::bounded(1);
 		let component = self.clone();
 		let session = session.clone();
@@ -496,7 +530,9 @@ impl Component {
 			}
 		});
 
-		Ok(receiver.attach(task).boxed())
+		let stream = receiver.attach(task).map_ok(ControlFlow::Break).boxed();
+
+		Ok(stream)
 	}
 
 	async fn try_read_process_stdio_log_local_task(
@@ -744,7 +780,10 @@ impl Component {
 		acks: &Acks,
 		open: Option<String>,
 		start: Option<Start>,
-	) -> BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>> {
+	) -> BoxStream<
+		'static,
+		tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+	> {
 		let arg = tg::process::stdio::read::Arg {
 			streams: streams.into_iter().collect(),
 			..arg.clone()
@@ -765,7 +804,10 @@ impl Component {
 				}
 			}
 		});
-		ReceiverStream::new(receiver).attach(task).boxed()
+		ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed()
 	}
 
 	#[expect(clippy::too_many_arguments)]
@@ -1086,7 +1128,9 @@ impl Component {
 				|error| tg::error!(!error, region = %region, "failed to read the process stdio"),
 			)?;
 
-		Ok(ControlFlow::Break(output.map(futures::StreamExt::boxed)))
+		let output = output.map(|stream| stream.map_ok(ControlFlow::Break).boxed());
+
+		Ok(ControlFlow::Break(output))
 	}
 
 	async fn try_read_process_stdio_remotes(
@@ -1148,7 +1192,9 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to read the process stdio"),
 			)?;
 
-		Ok(ControlFlow::Break(output.map(futures::StreamExt::boxed)))
+		let output = output.map(|stream| stream.map_ok(ControlFlow::Break).boxed());
+
+		Ok(ControlFlow::Break(output))
 	}
 
 	fn get_process_stdio_source(
@@ -1262,7 +1308,10 @@ impl Component {
 			},
 		};
 		let content_type = output_encoding.content_type(tangram_content_type);
-		let body = output_encoding.encode(output, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(output),
+			max_frame_size,
+		);
 		let response = http::Response::builder()
 			.header(http::header::CONTENT_TYPE, content_type.to_string())
 			.body(body)

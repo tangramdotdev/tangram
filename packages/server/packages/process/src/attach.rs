@@ -35,8 +35,9 @@ pub mod service;
 type Attempt = tg::Result<ControlFlow<Option<Pending>, tg::Error>>;
 type Input = BoxStream<'static, tg::Result<tg::process::attach::ClientMessage>>;
 type Operation = BoxFuture<'static, (u64, tg::Result<()>)>;
-type Output = BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>;
-type Sender = mpsc::Sender<tg::Result<tg::process::attach::ServerMessage>>;
+type Output =
+	BoxStream<'static, tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>>;
+type Sender = mpsc::Sender<tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>>;
 type WaitFuture = BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>;
 
 enum Pending {
@@ -108,11 +109,11 @@ impl Component {
 			let output = match sender {
 				Some(sender) => output
 					.inspect_ok(move |message| {
-						if let tg::process::attach::ServerMessage::Notification(
+						if let ControlFlow::Break(tg::process::attach::ServerMessage::Notification(
 							tg::process::attach::ServerNotification::Progress(
 								tg::progress::Event::Output(output),
 							),
-						) = message
+						)) = message
 							&& let tg::Either::Right(id) = &output.process
 						{
 							sender.set_process(id.clone(), output.location.clone());
@@ -460,11 +461,11 @@ impl Component {
 			let Some(message) = message else {
 				break;
 			};
-			if let tg::process::attach::ServerMessage::Notification(
+			if let ControlFlow::Break(tg::process::attach::ServerMessage::Notification(
 				tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 					output,
 				)),
-			) = &message
+			)) = &message
 			{
 				notify = None;
 				self.spawn_process_add_child(session, spawn_arg, output, false)
@@ -620,7 +621,12 @@ impl Component {
 		let session = session.clone();
 		let output = output
 			.map(move |message| {
-				let mut message = message?;
+				let mut message = match message? {
+					ControlFlow::Break(message) => message,
+					ControlFlow::Continue(error) => {
+						return Ok((ControlFlow::Continue(error), None));
+					},
+				};
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
@@ -639,7 +645,7 @@ impl Component {
 				if let Some((process, _)) = &outcome {
 					Self::remove_finished_process_child_lease(&session, process);
 				}
-				Ok((message, outcome))
+				Ok((ControlFlow::Break(message), outcome))
 			})
 			.and_then(move |(message, outcome)| {
 				let session = cache_session.clone();
@@ -723,7 +729,12 @@ impl Component {
 		let session = session.clone();
 		let output = output
 			.map(move |message| {
-				let mut message = message?;
+				let mut message = match message? {
+					ControlFlow::Break(message) => message,
+					ControlFlow::Continue(error) => {
+						return Ok((ControlFlow::Continue(error), None));
+					},
+				};
 				if let tg::process::attach::ServerMessage::Notification(
 					tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 						output,
@@ -752,7 +763,7 @@ impl Component {
 				if let Some((process, _)) = &outcome {
 					Self::remove_finished_process_child_lease(&session, process);
 				}
-				Ok((message, outcome.filter(|_| trusted)))
+				Ok((ControlFlow::Break(message), outcome.filter(|_| trusted)))
 			})
 			.and_then(move |(message, outcome)| {
 				let session = cache_session.clone();
@@ -914,7 +925,10 @@ impl Component {
 		};
 
 		// Create the response.
-		let body = output_encoding.encode(output, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(output),
+			max_frame_size,
+		);
 		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
 			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 		let response = http::Response::builder()

@@ -1,12 +1,12 @@
 use {
 	crate::Component,
 	futures::{
-		FutureExt as _, StreamExt as _,
+		FutureExt as _, StreamExt as _, TryStreamExt as _,
 		future::BoxFuture,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
 	num::ToPrimitive as _,
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_client::{authorization::permission::process::Permission, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
@@ -54,7 +54,14 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let timeout = arg.timeout;
 		let output = self
 			.try_get_process_children_stream_inner(session, process, arg)
@@ -63,8 +70,13 @@ impl Component {
 				tangram_server_core::stream::end_after_timeout(
 					stream,
 					timeout,
-					tg::process::children::get::Event::End,
-					|event| matches!(event, tg::process::children::get::Event::End),
+					ControlFlow::Break(tg::process::children::get::Event::End),
+					|event| {
+						matches!(
+							event,
+							ControlFlow::Break(tg::process::children::get::Event::End)
+						)
+					},
 				)
 			});
 
@@ -76,7 +88,14 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::children::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let mut process = process.clone();
 		if self
 			.try_resolve_process(session, &mut process, &mut arg.location, &[])
@@ -171,7 +190,14 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: &tg::process::children::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let Some(runner) = Self::try_get_process_runner_inner(session, id, arg.location.as_ref())
 		else {
 			return Ok(None);
@@ -213,7 +239,9 @@ impl Component {
 		id: &'a tg::process::Id,
 		mut arg: tg::process::children::get::Arg,
 		mut runner: crate::Runner,
-		sender: tokio::sync::mpsc::Sender<tg::Result<tg::process::children::get::Event>>,
+		sender: tokio::sync::mpsc::Sender<
+			tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+		>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
 			let mut position = arg.position.unwrap_or(std::io::SeekFrom::Start(0));
@@ -285,7 +313,9 @@ impl Component {
 						position: start,
 					};
 					if sender
-						.send(Ok(tg::process::children::get::Event::Chunk(chunk)))
+						.send(Ok(ControlFlow::Break(
+							tg::process::children::get::Event::Chunk(chunk),
+						)))
 						.await
 						.is_err()
 					{
@@ -298,7 +328,9 @@ impl Component {
 					|| arg.timeout == Some(Duration::ZERO)
 				{
 					sender
-						.send(Ok(tg::process::children::get::Event::End))
+						.send(Ok(ControlFlow::Break(
+							tg::process::children::get::Event::End,
+						)))
 						.await
 						.ok();
 					return Ok(());
@@ -315,7 +347,14 @@ impl Component {
 		id: &tg::process::Id,
 		arg: tg::process::children::get::Arg,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let permissions = self
 			.authorize_process_get(session, id, true, exhaustive)
 			.await?;
@@ -434,7 +473,10 @@ impl Component {
 			}
 		});
 
-		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed();
 		let stream =
 			Self::cache_process_children_stream(cache_session, permissions.permissions, stream);
 
@@ -444,8 +486,12 @@ impl Component {
 	fn cache_process_children_stream(
 		session: Session,
 		permissions: tg::authorization::permission::Set,
-		stream: BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
-	) -> BoxStream<'static, tg::Result<tg::process::children::get::Event>> {
+		stream: BoxStream<
+			'static,
+			tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+		>,
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>>
+	{
 		let tg::authorization::permission::Set::Process(permissions) = permissions else {
 			unreachable!()
 		};
@@ -453,7 +499,9 @@ impl Component {
 			.then(move |event| {
 				let session = session.clone();
 				async move {
-					if let Ok(tg::process::children::get::Event::Chunk(chunk)) = &event {
+					if let Ok(ControlFlow::Break(tg::process::children::get::Event::Chunk(chunk))) =
+						&event
+					{
 						Self::cache_process_children(&session, &chunk.data, permissions).await;
 					}
 					event
@@ -751,7 +799,14 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		regions: &[String],
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let mut futures = regions
 			.iter()
 			.map(|region| {
@@ -783,7 +838,14 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		region: &str,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let client = session
 			.get_region_session_for_process(region)
 			.await
@@ -799,7 +861,7 @@ impl Component {
 			..arg
 		};
 		let Some(stream) = client
-			.try_get_process_children_stream(process, arg)
+			.try_get_process_children(process, arg)
 			.await
 			.map_err(
 				|error| tg::error!(!error, region = %region, "failed to get the process children"),
@@ -807,8 +869,12 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let stream =
-			Self::update_process_children_stream_locations(session, stream.boxed(), location);
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::process::children::get::Event::Chunk,
+			tg::process::children::get::Event::End,
+		);
+		let stream = Self::update_process_children_stream_locations(session, stream, location);
 		Ok(Some(stream))
 	}
 
@@ -818,7 +884,14 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		remotes: &[tangram_server_core::location::Remote],
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let mut futures = remotes
 			.iter()
 			.map(|remote| {
@@ -850,7 +923,14 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 		remote: &tangram_server_core::location::Remote,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>> {
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let client = session
 			.server
 			.components
@@ -875,7 +955,7 @@ impl Component {
 			..arg
 		};
 		let Some(stream) = client
-			.try_get_process_children_stream(process, arg)
+			.try_get_process_children(process, arg)
 			.await
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the process children"),
@@ -883,21 +963,31 @@ impl Component {
 		else {
 			return Ok(None);
 		};
-		let stream =
-			Self::update_process_children_stream_locations(session, stream.boxed(), location);
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::process::children::get::Event::Chunk,
+			tg::process::children::get::Event::End,
+		);
+		let stream = Self::update_process_children_stream_locations(session, stream, location);
 		Ok(Some(stream))
 	}
 
 	fn update_process_children_stream_locations(
 		session: &Session,
-		stream: BoxStream<'static, tg::Result<tg::process::children::get::Event>>,
+		stream: BoxStream<
+			'static,
+			tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+		>,
 		location: tg::Location,
-	) -> BoxStream<'static, tg::Result<tg::process::children::get::Event>> {
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>>
+	{
 		let session = session.clone();
 		stream
 			.map(move |event| {
 				let mut event = event?;
-				if let tg::process::children::get::Event::Chunk(chunk) = &mut event {
+				if let ControlFlow::Break(tg::process::children::get::Event::Chunk(chunk)) =
+					&mut event
+				{
 					for child in &mut chunk.data {
 						session
 							.server
@@ -952,7 +1042,7 @@ impl Component {
 		session.stream_response(
 			accept.as_ref(),
 			tg::process::children::get::TANGRAM_CONTENT_TYPE,
-			stream,
+			tangram_server_core::http::until_closed(stream),
 		)
 	}
 }

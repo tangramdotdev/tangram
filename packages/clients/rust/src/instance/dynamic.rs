@@ -172,7 +172,9 @@ impl tg::Instance for Instance {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					impl Stream<Item = tg::Result<tg::sync::Message>> + Send + 'static,
+					impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+					+ Send
+					+ 'static,
 				),
 				tg::Error,
 			>,
@@ -222,7 +224,9 @@ impl tg::Instance for Instance {
 		arg: tg::read::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>> + Send + 'static,
+			>,
 		>,
 	> {
 		unsafe {

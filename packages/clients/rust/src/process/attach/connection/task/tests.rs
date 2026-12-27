@@ -1,7 +1,7 @@
-use super::*;
+use {super::*, std::ops::ControlFlow};
 
 struct Fixture {
-	input: mpsc::Sender<tg::Result<ServerMessage>>,
+	input: mpsc::Sender<tg::Result<ControlFlow<ServerMessage, tg::Error>>>,
 	receiver: mpsc::Receiver<tg::Result<ClientMessage>>,
 	session: Session,
 }
@@ -66,7 +66,7 @@ async fn pending_requests_share_a_limit_released_by_responses() {
 	);
 	fixture
 		.input
-		.send(Ok(ServerMessage::Ack(Ack { id: 1 })))
+		.send(Ok(ControlFlow::Break(ServerMessage::Ack(Ack { id: 1 }))))
 		.await
 		.unwrap();
 	assert!(fixture.session.start_request(signal()).await.is_err());
@@ -77,7 +77,7 @@ async fn pending_requests_share_a_limit_released_by_responses() {
 	};
 	fixture
 		.input
-		.send(Ok(ServerMessage::Response(response)))
+		.send(Ok(ControlFlow::Break(ServerMessage::Response(response))))
 		.await
 		.unwrap();
 	responses.remove(0).await.unwrap();
@@ -122,7 +122,7 @@ async fn receipt_does_not_complete_a_request() {
 	assert_eq!(request.id, 1);
 	fixture
 		.input
-		.send(Ok(ServerMessage::Ack(Ack { id: 1 })))
+		.send(Ok(ControlFlow::Break(ServerMessage::Ack(Ack { id: 1 }))))
 		.await
 		.unwrap();
 	let mut response = response;
@@ -134,7 +134,7 @@ async fn receipt_does_not_complete_a_request() {
 	};
 	fixture
 		.input
-		.send(Ok(ServerMessage::Response(output)))
+		.send(Ok(ControlFlow::Break(ServerMessage::Response(output))))
 		.await
 		.unwrap();
 	assert!(matches!(
@@ -169,7 +169,7 @@ async fn responses_progress_while_the_request_body_is_full() {
 	};
 	fixture
 		.input
-		.send(Ok(ServerMessage::Response(output)))
+		.send(Ok(ControlFlow::Break(ServerMessage::Response(output))))
 		.await
 		.unwrap();
 	let output = tokio::time::timeout(std::time::Duration::from_secs(1), response)

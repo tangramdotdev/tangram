@@ -2,6 +2,7 @@ use {
 	super::*,
 	futures::{StreamExt as _, stream::BoxStream},
 	std::{
+		ops::ControlFlow,
 		pin::Pin,
 		task::{Context, Poll},
 	},
@@ -84,7 +85,13 @@ impl Connection {
 		mut arg: Arg,
 		sender: &Sender,
 	) -> tg::Result<
-		ControlFlow<Option<(Header, BoxStream<'static, tg::Result<ServerMessage>>)>, tg::Error>,
+		ControlFlow<
+			Option<(
+				Header,
+				BoxStream<'static, tg::Result<ControlFlow<ServerMessage, tg::Error>>>,
+			)>,
+			tg::Error,
+		>,
 	> {
 		let (lease, input) = sender.attach().await?;
 		if let Some(lease) = lease {

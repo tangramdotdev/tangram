@@ -5,7 +5,7 @@ use {
 		stream::{self, BoxStream},
 	},
 	num::ToPrimitive as _,
-	std::io::SeekFrom,
+	std::{io::SeekFrom, ops::ControlFlow},
 	tangram_futures::{stream::Ext as _, task::Task},
 };
 
@@ -207,12 +207,12 @@ pub trait Ext: tg::Instance {
 
 	fn get_process_status(
 		&self,
-		id: &tg::process::Id,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<impl Stream<Item = tg::Result<tg::process::Status>> + Send + 'static>,
 	> + Send {
-		self.try_get_process_status(id, arg).map(|result| {
+		self.try_get_process_status(process, arg).map(|result| {
 			result.and_then(|option| {
 				option.ok_or_else(|| {
 					tg::error!("failed to find the process, or to prove permission to it")
@@ -223,7 +223,7 @@ pub trait Ext: tg::Instance {
 
 	fn try_get_process_status(
 		&self,
-		id: &tg::process::Id,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<
@@ -232,9 +232,9 @@ pub trait Ext: tg::Instance {
 	> + Send {
 		async move {
 			let instance = self.clone();
-			let id = id.clone();
+			let process = process.clone();
 			let Some(stream) = instance
-				.try_get_process_status_stream(&tg::Either::Right(id.clone()), arg.clone())
+				.try_get_process_status_stream(&process, arg.clone())
 				.await?
 			else {
 				return Ok(None);
@@ -245,10 +245,10 @@ pub trait Ext: tg::Instance {
 				instance.arg().stream_retry,
 				move |arg| {
 					let instance = instance.clone();
-					let id = id.clone();
+					let process = process.clone();
 					async move {
 						let stream = instance
-							.try_get_process_status_stream(&tg::Either::Right(id), arg)
+							.try_get_process_status_stream(&process, arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
@@ -272,14 +272,14 @@ pub trait Ext: tg::Instance {
 
 	fn get_process_children(
 		&self,
-		id: &tg::process::Id,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> impl Future<
 		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::process::children::get::Chunk>> + Send + 'static,
 		>,
 	> + Send {
-		self.try_get_process_children(id, arg).map(|result| {
+		self.try_get_process_children(process, arg).map(|result| {
 			result.and_then(|option| {
 				option.ok_or_else(|| {
 					tg::error!("failed to find the process, or to prove permission to it")
@@ -290,7 +290,7 @@ pub trait Ext: tg::Instance {
 
 	fn try_get_process_children(
 		&self,
-		id: &tg::process::Id,
+		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> impl Future<
 		Output = tg::Result<
@@ -301,9 +301,9 @@ pub trait Ext: tg::Instance {
 	> + Send {
 		async move {
 			let instance = self.clone();
-			let id = id.clone();
+			let process = process.clone();
 			let Some(stream) = instance
-				.try_get_process_children_stream(&tg::Either::Right(id.clone()), arg.clone())
+				.try_get_process_children_stream(&process, arg.clone())
 				.await?
 			else {
 				return Ok(None);
@@ -314,10 +314,10 @@ pub trait Ext: tg::Instance {
 				instance.arg().stream_retry,
 				move |arg| {
 					let instance = instance.clone();
-					let id = id.clone();
+					let process = process.clone();
 					async move {
 						let stream = instance
-							.try_get_process_children_stream(&tg::Either::Right(id), arg)
+							.try_get_process_children_stream(&process, arg)
 							.await?
 							.ok_or_else(|| {
 								tg::error!(
@@ -455,8 +455,12 @@ pub trait Ext: tg::Instance {
 				error: Option<tg::Error>,
 				forward: bool,
 				instance: I,
-				output:
-					Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+				output: Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+					>,
+				>,
 				position: Option<u64>,
 				process: tg::Either<tg::Nonce, tg::process::Id>,
 				retries: tangram_futures::retry::Retries,
@@ -518,8 +522,10 @@ pub trait Ext: tg::Instance {
 					}
 					let message = state.output.as_mut().unwrap().next().await;
 					match message {
-						Some(Ok(tg::process::stdio::read::ServerMessage::Notification(
-							tg::process::stdio::read::Event::Chunk(mut chunk),
+						Some(Ok(ControlFlow::Break(
+							tg::process::stdio::read::ServerMessage::Notification(
+								tg::process::stdio::read::Event::Chunk(mut chunk),
+							),
 						))) => {
 							state.retries.reset();
 							let start = if state.combined {
@@ -592,8 +598,10 @@ pub trait Ext: tg::Instance {
 								);
 							return Ok(Some((notification, state)));
 						},
-						Some(Ok(tg::process::stdio::read::ServerMessage::Notification(
-							tg::process::stdio::read::Event::Position { length, position },
+						Some(Ok(ControlFlow::Break(
+							tg::process::stdio::read::ServerMessage::Notification(
+								tg::process::stdio::read::Event::Position { length, position },
+							),
 						))) => {
 							state.arg.length = length;
 							state.arg.position = Some(SeekFrom::Start(position));
@@ -603,14 +611,16 @@ pub trait Ext: tg::Instance {
 							);
 							return Ok(Some((message, state)));
 						},
-						Some(Ok(tg::process::stdio::read::ServerMessage::Response(output))) => {
+						Some(Ok(ControlFlow::Break(
+							tg::process::stdio::read::ServerMessage::Response(output),
+						))) => {
 							output
 								.validate(&state.arg.streams, state.position.unwrap_or_default())?;
 							state.ended = true;
 							let message = tg::process::stdio::read::ServerMessage::Response(output);
 							return Ok(Some((message, state)));
 						},
-						Some(Err(error)) if error.is_transport() => {
+						Some(Ok(ControlFlow::Continue(error))) => {
 							state.error = Some(error);
 							state.output.take();
 						},
@@ -667,7 +677,9 @@ async fn open_stdio_read<I: tg::Instance>(
 	acks: &tokio::sync::watch::Receiver<u64>,
 ) -> tg::Result<
 	Option<
-		impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
+		impl Stream<Item = tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>>
+		+ Send
+		+ 'static,
 	>,
 > {
 	let options = instance.arg().request_retry;
@@ -678,8 +690,13 @@ async fn open_stdio_read<I: tg::Instance>(
 }
 
 /// Reopen a stream when the connection closes unexpectedly or the server ends the stream before its end event. A failed request or an application error ends the read.
-fn resume<A: Clone, E, T, F: Future<Output = tg::Result<BoxStream<'static, tg::Result<E>>>>>(
-	stream: BoxStream<'static, tg::Result<E>>,
+fn resume<
+	A: Clone,
+	E,
+	T,
+	F: Future<Output = tg::Result<BoxStream<'static, tg::Result<ControlFlow<E, tg::Error>>>>>,
+>(
+	stream: BoxStream<'static, tg::Result<ControlFlow<E, tg::Error>>>,
 	arg: A,
 	options: tangram_futures::retry::Options,
 	open: impl Fn(A) -> F,
@@ -692,16 +709,16 @@ fn resume<A: Clone, E, T, F: Future<Output = tg::Result<BoxStream<'static, tg::R
 		|(mut stream, mut arg, mut retries, open, update, end)| async move {
 			loop {
 				let error = match stream.next().await {
-					Some(Ok(event)) => {
+					Some(Ok(ControlFlow::Break(event))) => {
 						let Some((item, end)) = update(&mut arg, event) else {
 							return Ok(None);
 						};
 						retries.reset();
 						return Ok(Some((item, (stream, arg, retries, open, update, end))));
 					},
-					Some(Err(error)) if !error.is_transport() => return Err(error),
+					Some(Err(error)) => return Err(error),
 					_ if end => return Ok(None),
-					Some(Err(error)) => error,
+					Some(Ok(ControlFlow::Continue(error))) => error,
 					None => tg::error!("the read stream ended before completion"),
 				};
 				drop(stream);

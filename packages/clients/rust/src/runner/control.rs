@@ -1027,7 +1027,9 @@ impl tg::Session {
 		ControlFlow<
 			(
 				tg::runner::control::Header,
-				impl futures::Stream<Item = tg::Result<tg::runner::control::ServerMessage>>
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+				>
 				+ Send
 				+ 'static
 				+ use<>,

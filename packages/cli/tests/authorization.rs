@@ -55,13 +55,14 @@ async fn forward_tag_permissions(session: &tg::Session, secret: Option<&str>) ->
 		Ok(Message::End),
 	];
 	let input = futures::stream::iter(messages).boxed();
-	let (_, mut output) = match session
+	let (_, output) = match session
 		.sync_with_region_secret(tg::sync::Arg::default(), secret, input)
 		.await?
 	{
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut output = output.map(tangram_futures::retry::once);
 	while let Some(message) = output.next().await {
 		message?;
 	}
@@ -98,10 +99,11 @@ async fn syncing_a_tag_does_not_grant_access_to_its_private_target() -> tg::Resu
 		Ok(Message::End),
 	];
 	let input = futures::stream::iter(messages).boxed();
-	let (_, mut output) = match session.sync(tg::sync::Arg::default(), input).await? {
+	let (_, output) = match session.sync(tg::sync::Arg::default(), input).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut output = output.map(tangram_futures::retry::once);
 	while let Some(message) = output.next().await {
 		message?;
 	}

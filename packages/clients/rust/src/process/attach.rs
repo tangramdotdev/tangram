@@ -355,7 +355,13 @@ impl tg::Session {
 		arg: Arg,
 		input: BoxStream<'static, tg::Result<ClientMessage>>,
 	) -> tg::Result<
-		ControlFlow<Option<(Header, BoxStream<'static, tg::Result<ServerMessage>>)>, tg::Error>,
+		ControlFlow<
+			Option<(
+				Header,
+				BoxStream<'static, tg::Result<ControlFlow<ServerMessage, tg::Error>>>,
+			)>,
+			tg::Error,
+		>,
 	> {
 		let max_frame_size = self.client().sync.max_frame_size;
 		let body = tangram_http::frame::encode(input, max_frame_size);

@@ -106,7 +106,11 @@ impl tg::instance::Sandbox for Session {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::sandbox::processes::get::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.server
 			.components
@@ -167,7 +171,11 @@ impl tg::instance::Sandbox for Session {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.server
 			.components
@@ -200,7 +208,10 @@ impl tg::instance::Sandbox for Session {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				> + Send
+				+ 'static,
 			),
 			tg::Error,
 		>,

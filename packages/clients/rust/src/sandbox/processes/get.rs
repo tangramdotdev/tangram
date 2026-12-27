@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, TryStreamExt as _},
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
@@ -141,7 +141,10 @@ impl tg::Session {
 		arg: tg::sandbox::processes::get::Arg,
 	) -> tg::Result<
 		Option<
-			impl Stream<Item = tg::Result<tg::sandbox::processes::get::Event>> + Send + 'static + use<>,
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>>
+			+ Send
+			+ 'static
+			+ use<>,
 		>,
 	> {
 		let method = http::Method::GET;

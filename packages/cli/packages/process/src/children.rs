@@ -55,7 +55,7 @@ pub(crate) async fn run_inner(
 	};
 
 	let stream = client
-		.get_process_children(&id, arg)
+		.get_process_children(&tg::Either::Right(id.clone()), arg)
 		.await
 		.map_err(|error| tg::error!(!error, %id, "failed to get the process children"))?;
 	if options.print.raw {

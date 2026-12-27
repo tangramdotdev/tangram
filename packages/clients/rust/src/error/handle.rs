@@ -193,12 +193,6 @@ impl Error {
 		})
 	}
 
-	/// Determine whether the error is a transport error, which means that the server is unavailable or the connection closed unexpectedly, rather than an application error. An error that wraps a transport error is an application error, so that only the level at which a transport error occurs retries it.
-	#[must_use]
-	pub fn is_transport(&self) -> bool {
-		self.kind() == Some(tg::error::Kind::Unavailable)
-	}
-
 	#[must_use]
 	pub fn code(&self) -> Option<tg::error::Code> {
 		self.state.object().and_then(|object| {
@@ -284,10 +278,6 @@ impl From<Box<dyn std::error::Error + Send + Sync + 'static>> for Error {
 		match value.downcast::<Error>() {
 			Ok(error) => *error,
 			Err(error) => {
-				// A connection that closed unexpectedly is a transport error.
-				let kind = error
-					.is::<tangram_http::error::ConnectionClosed>()
-					.then_some(tg::error::Kind::Unavailable);
 				let source = error.source().map(|s| {
 					let error: Error = s.into();
 
@@ -306,7 +296,7 @@ impl From<Box<dyn std::error::Error + Send + Sync + 'static>> for Error {
 				});
 				let mut object = Object {
 					code: None,
-					kind,
+					kind: None,
 					message: Some(error.to_string()),
 					location: None,
 					stack: None,

@@ -2,7 +2,7 @@ use {
 	super::local::Output,
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
-	std::pin::pin,
+	std::{ops::ControlFlow, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_index::prelude::*,
@@ -164,7 +164,7 @@ impl Component {
 			.create_sandbox_status_stream_local_with_wakeups(session, sandbox, None, Some(wakeups));
 		let destroyed_future = async {
 			while let Some(event) = status_stream.try_next().await? {
-				if let tg::sandbox::status::Event::Status(status) = event {
+				if let ControlFlow::Break(tg::sandbox::status::Event::Status(status)) = event {
 					match status {
 						tg::sandbox::Status::Destroyed | tg::sandbox::Status::Destroying => {
 							return Err(tg::error!(%sandbox, "the sandbox was destroyed"));

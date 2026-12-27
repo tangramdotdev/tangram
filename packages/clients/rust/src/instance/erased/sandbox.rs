@@ -22,7 +22,14 @@ pub trait Sandbox: Send + Sync + 'static {
 		arg: tg::sandbox::processes::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	>;
 
 	fn list_sandboxes(
@@ -52,7 +59,14 @@ pub trait Sandbox: Send + Sync + 'static {
 		&'a self,
 		id: &'a tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>>>;
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>,
+			>,
+		>,
+	>;
 
 	fn try_wait_sandbox_future<'a>(
 		&'a self,
@@ -73,7 +87,10 @@ pub trait Sandbox: Send + Sync + 'static {
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,
@@ -106,7 +123,14 @@ where
 		arg: tg::sandbox::processes::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	> {
 		async move {
 			Ok(self
@@ -165,8 +189,14 @@ where
 		&'a self,
 		id: &'a tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>>>
-	{
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>,
+			>,
+		>,
+	> {
 		async move {
 			Ok(self
 				.try_get_sandbox_status_stream(id, arg)
@@ -186,7 +216,10 @@ where
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,

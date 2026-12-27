@@ -1309,7 +1309,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,

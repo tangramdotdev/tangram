@@ -66,7 +66,7 @@ impl Component {
 		open: &str,
 		streams: &[tg::process::stdio::Stream],
 		input: BoxStream<'static, tg::Result<Data>>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<Output>>>> {
+	) -> tg::Result<Option<super::OutputStream>> {
 		// The relay subjects are scoped to the process, so only the process may feed its own reads.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
@@ -164,7 +164,10 @@ impl Component {
 				sender.send(Err(error)).await.ok();
 			}
 		});
-		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed();
 
 		Ok(Some(stream))
 	}

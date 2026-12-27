@@ -42,7 +42,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::runner::control::Header,
-				BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -90,7 +93,7 @@ impl Component {
 		stream: BoxStream<'static, tg::Result<tg::runner::control::ClientMessage>>,
 	) -> tg::Result<(
 		tg::runner::control::Header,
-		BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+		BoxStream<'static, tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>>,
 	)> {
 		let id = arg.id.clone();
 		let scheduler_time_to_live = arg.scheduler_time_to_live;
@@ -421,7 +424,7 @@ impl Component {
 			.attach(server_messages_task)
 			.attach(scheduler_acknowledgement_task)
 			.attach(control_task)
-			.map(Ok)
+			.map(|message| Ok(ControlFlow::Break(message)))
 			.with_stopper(session.context.stopper.clone())
 			.boxed();
 
@@ -836,7 +839,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::runner::control::Header,
-				BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -879,7 +885,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::runner::control::Header,
-				BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -922,7 +931,8 @@ impl Component {
 			.map({
 				move |result| {
 					let mut message = result?;
-					if let tg::runner::control::ServerMessage::Request(request) = &mut message
+					if let ControlFlow::Break(tg::runner::control::ServerMessage::Request(request)) =
+						&mut message
 						&& let tg::runner::control::ServerRequestArg::OfferBoot(arg) =
 							&mut request.arg
 						&& let Some(process) = &mut arg.process
@@ -996,7 +1006,10 @@ impl Component {
 
 		// Create the body.
 		let content_type = output_encoding.content_type(tangram_content_type);
-		let body = output_encoding.encode(stream, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(stream),
+			max_frame_size,
+		);
 		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
 			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 

@@ -805,7 +805,9 @@ impl tg::Session {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				impl futures::Stream<Item = tg::Result<tg::process::control::ServerMessage>>
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>
 				+ Send
 				+ 'static
 				+ use<>,

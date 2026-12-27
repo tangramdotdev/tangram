@@ -158,7 +158,7 @@ impl Component {
 			location: output.location.clone().map(Into::into),
 			..Default::default()
 		};
-		let process = process.clone();
+		let process = tg::Either::Right(process.clone());
 		let session = session.clone();
 		tokio::spawn(async move {
 			let start = async {

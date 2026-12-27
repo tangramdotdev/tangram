@@ -5,7 +5,7 @@ use {
 		future::{self, BoxFuture},
 		stream::{self, BoxStream, FuturesUnordered},
 	},
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::Ext as _,
@@ -44,7 +44,9 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let timeout = arg.timeout;
 		let output = self
 			.try_get_sandbox_status_stream_inner(session, id, arg)
@@ -53,8 +55,8 @@ impl Component {
 				tangram_server_core::stream::end_after_timeout(
 					stream,
 					timeout,
-					tg::sandbox::status::Event::End,
-					|event| matches!(event, tg::sandbox::status::Event::End),
+					ControlFlow::Break(tg::sandbox::status::Event::End),
+					|event| matches!(event, ControlFlow::Break(tg::sandbox::status::Event::End)),
 				)
 			});
 
@@ -71,7 +73,9 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let runner = self
 			.try_get_sandbox_status_stream_runner(session, id, &arg)
 			.await;
@@ -141,7 +145,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: &tg::sandbox::status::Arg,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let stopper = session.context.stopper.clone();
 		let mut wakeups = if arg.timeout == Some(Duration::ZERO) {
 			None
@@ -172,7 +178,9 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		arg: &tg::sandbox::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let Some(runner) = self
 			.try_get_sandbox_boot_runner(session, id, arg.location.as_ref())
 			.await?
@@ -225,7 +233,9 @@ impl Component {
 		id: &'a tg::sandbox::Id,
 		mut arg: tg::sandbox::status::Arg,
 		mut runner: crate::Runner,
-		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sandbox::status::Event>>,
+		sender: tokio::sync::mpsc::Sender<
+			tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>,
+		>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
 			let mut previous = None;
@@ -248,7 +258,9 @@ impl Component {
 						.ok_or_else(|| tg::error!(%id, "failed to find the sandbox"))?;
 					while let Some(event) = stream.next().await {
 						let event = event?;
-						if let tg::sandbox::status::Event::Status(status) = &event {
+						if let ControlFlow::Break(tg::sandbox::status::Event::Status(status)) =
+							&event
+						{
 							if previous == Some(*status) {
 								continue;
 							}
@@ -262,7 +274,9 @@ impl Component {
 				};
 				if previous != Some(status) {
 					if sender
-						.send(Ok(tg::sandbox::status::Event::Status(status)))
+						.send(Ok(ControlFlow::Break(tg::sandbox::status::Event::Status(
+							status,
+						))))
 						.await
 						.is_err()
 					{
@@ -271,7 +285,10 @@ impl Component {
 					previous = Some(status);
 				}
 				if status.is_destroyed() || arg.timeout == Some(Duration::ZERO) {
-					sender.send(Ok(tg::sandbox::status::Event::End)).await.ok();
+					sender
+						.send(Ok(ControlFlow::Break(tg::sandbox::status::Event::End)))
+						.await
+						.ok();
 					return Ok(());
 				}
 				runner.changed.changed().await.ok();
@@ -325,7 +342,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		initial: Option<tg::sandbox::Data>,
 		wakeups: Option<BoxStream<'static, ()>>,
-	) -> BoxStream<'static, tg::Result<tg::sandbox::status::Event>> {
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>> {
 		let once = wakeups.is_none();
 		let mut previous = None;
 		self.create_sandbox_data_stream_local(session, id, initial, wakeups)
@@ -337,10 +354,12 @@ impl Component {
 						let status = data.status;
 						if previous != Some(status) {
 							previous = Some(status);
-							events.push(Ok(tg::sandbox::status::Event::Status(status)));
+							events.push(Ok(ControlFlow::Break(
+								tg::sandbox::status::Event::Status(status),
+							)));
 						}
 						if once || status.is_destroyed() {
-							events.push(Ok(tg::sandbox::status::Event::End));
+							events.push(Ok(ControlFlow::Break(tg::sandbox::status::Event::End)));
 						}
 					},
 				}
@@ -516,7 +535,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		regions: &[String],
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let mut futures = regions
 			.iter()
 			.map(|region| self.try_get_sandbox_status_stream_region(session, id, region, timeout))
@@ -546,7 +567,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		region: &str,
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
@@ -557,16 +580,19 @@ impl Component {
 			location: Some(location.clone().into()),
 			timeout,
 		};
-		let Some(stream) = client
-			.try_get_sandbox_status_stream(id, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, region = %region, "failed to get the sandbox status"),
-			)?
+		let Some(stream) = client.try_get_sandbox_status(id, arg).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the sandbox status"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::sandbox::status::Event::Status,
+			tg::sandbox::status::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	async fn try_get_sandbox_status_stream_remotes(
@@ -575,7 +601,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		remotes: &[tangram_server_core::location::Remote],
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let mut futures = remotes
 			.iter()
 			.map(|remote| self.try_get_sandbox_status_stream_remote(session, id, remote, timeout))
@@ -605,7 +633,9 @@ impl Component {
 		id: &tg::sandbox::Id,
 		remote: &tangram_server_core::location::Remote,
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>>,
+	> {
 		let client = session
 			.server
 			.components
@@ -624,16 +654,19 @@ impl Component {
 			])),
 			timeout,
 		};
-		let Some(stream) = client
-			.try_get_sandbox_status_stream(id, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, remote = %remote.name, "failed to get the sandbox status"),
-			)?
+		let Some(stream) = client.try_get_sandbox_status(id, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to get the sandbox status"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::sandbox::status::Event::Status,
+			tg::sandbox::status::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	pub(crate) async fn try_get_sandbox_status_stream_request(
@@ -676,7 +709,7 @@ impl Component {
 		session.stream_response(
 			accept.as_ref(),
 			tg::sandbox::status::TANGRAM_CONTENT_TYPE,
-			stream,
+			tangram_server_core::http::until_closed(stream),
 		)
 	}
 }

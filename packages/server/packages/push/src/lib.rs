@@ -1029,18 +1029,16 @@ impl tangram_server_core::push::Component for Component {
 
 /// Forward the messages of a side of a push or pull attempt, continuing if its stream was interrupted before its end message.
 async fn forward(
-	mut stream: BoxStream<'_, tg::Result<tg::sync::Message>>,
+	mut stream: BoxStream<'_, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 	sender: &tokio::sync::mpsc::Sender<tg::sync::Message>,
 	mut handle: impl FnMut(tg::sync::Message) -> Option<tg::sync::Message>,
 ) -> tg::Result<ControlFlow<(), tg::Error>> {
 	let mut completed = false;
 	while let Some(message) = stream.next().await {
-		let message = match message {
-			Ok(message) => message,
-			Err(error) if error.is_transport() && !completed => {
-				return Ok(ControlFlow::Continue(error));
-			},
-			Err(error) => return Err(error),
+		let message = match message? {
+			ControlFlow::Break(message) => message,
+			ControlFlow::Continue(error) if completed => return Err(error),
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 		if completed {
 			return Err(tg::error!("received a sync message after the end message"));

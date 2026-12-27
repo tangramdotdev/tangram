@@ -119,5 +119,6 @@ tangram_vfs = { workspace = true }
 
 [dev-dependencies]
 deser-value = { workspace = true }
+tangram_futures = { workspace = true }
 tangram_server_authentication_common = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["cli"] }

@@ -69,7 +69,10 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				Option<(
 					tg::process::attach::Header,
-					BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -138,7 +141,10 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				Option<(
 					tg::process::control::Header,
-					BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -157,7 +163,14 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>;
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>,
+			>,
+		>,
+	>;
 
 	fn try_get_process_children_stream<'a>(
 		&'a self,
@@ -166,7 +179,14 @@ pub trait Component: crate::Component {
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	>;
 
 	fn try_set_process_tty_size<'a>(
@@ -186,7 +206,12 @@ pub trait Component: crate::Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,
@@ -202,7 +227,12 @@ pub trait Component: crate::Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,

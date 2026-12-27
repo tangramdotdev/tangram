@@ -1,7 +1,10 @@
 use {
-	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
+	futures::{
+		FutureExt as _, StreamExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream,
+	},
 	num::ToPrimitive as _,
 	std::{
+		ops::ControlFlow,
 		panic::AssertUnwindSafe,
 		pin::{Pin, pin},
 	},
@@ -30,7 +33,8 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::read::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>> {
+	) -> tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<tg::read::Event, tg::Error>>>>>
+	{
 		// Create the reader.
 		let ancestor = if arg.blob.ancestors.len()
 			<= session
@@ -99,6 +103,7 @@ impl Component {
 		let stream = receiver
 			.attach(task)
 			.with_stopper(session.context.stopper.clone())
+			.map_ok(ControlFlow::Break)
 			.boxed();
 
 		Ok(Some(stream))
@@ -195,7 +200,7 @@ impl Component {
 			},
 		}
 
-		let mut stream = stream.peekable();
+		let mut stream = tangram_server_core::http::until_closed(stream).peekable();
 
 		let mut position = None;
 		if let Some(Ok(tg::read::Event::Chunk(chunk))) = Pin::new(&mut stream).peek().await {
@@ -273,7 +278,10 @@ impl tangram_server_core::read::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tg::read::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>>> {
+	) -> BoxFuture<
+		'a,
+		tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<tg::read::Event, tg::Error>>>>>,
+	> {
 		self.try_read_stream(session, arg).boxed()
 	}
 

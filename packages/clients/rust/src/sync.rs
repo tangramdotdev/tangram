@@ -888,7 +888,7 @@ impl tg::Session {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				impl Stream<Item = tg::Result<tg::sync::Message>> + Send + use<>,
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
 			),
 			tg::Error,
 		>,
@@ -905,7 +905,7 @@ impl tg::Session {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				impl Stream<Item = tg::Result<tg::sync::Message>> + Send + use<>,
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
 			),
 			tg::Error,
 		>,

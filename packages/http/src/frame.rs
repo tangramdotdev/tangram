@@ -9,9 +9,10 @@ use {
 	},
 	bytes::Bytes,
 	futures::{
-		StreamExt as _, TryStreamExt as _,
+		StreamExt as _,
 		stream::{self, BoxStream},
 	},
+	std::ops::ControlFlow,
 	tangram_futures::{read::Ext as _, stream::Ext as _, task::Task, write::Ext as _},
 	tokio::io::{AsyncReadExt as _, AsyncWriteExt as _},
 	tokio_stream::wrappers::ReceiverStream,
@@ -32,7 +33,7 @@ struct Decoder {
 	trailers: tokio::sync::mpsc::Receiver<http::HeaderMap>,
 }
 
-/// What the stream yields if the connection closes unexpectedly, which ends a request body and fails a response body with a `ConnectionClosed` error.
+/// What happens to a stream if the connection closes unexpectedly, which ends the stream of a request body and continues the stream of a response body with a `ConnectionClosed` error.
 #[derive(Clone, Copy)]
 enum Disconnect {
 	End,
@@ -90,7 +91,7 @@ pub fn decode<T, E>(
 	response: http::Response<Boxed>,
 	content_type: &str,
 	max_frame_size: u64,
-) -> Result<BoxStream<'static, Result<T, E>>>
+) -> Result<BoxStream<'static, Result<ControlFlow<T, E>, E>>>
 where
 	E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
@@ -117,7 +118,7 @@ pub async fn decode_with_header<T, H, E>(
 	content_type: &str,
 	max_header_length: u64,
 	max_frame_size: u64,
-) -> Result<Option<(H, BoxStream<'static, Result<T, E>>)>>
+) -> Result<Option<(H, BoxStream<'static, Result<ControlFlow<T, E>, E>>)>>
 where
 	E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 	H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
@@ -197,7 +198,7 @@ impl Encoding {
 		self,
 		response: http::Response<Boxed>,
 		max_frame_size: u64,
-	) -> BoxStream<'static, Result<T, E>>
+	) -> BoxStream<'static, Result<ControlFlow<T, E>, E>>
 	where
 		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 		T: for<'de> tangram_serialize::Deserialize<'de>
@@ -214,7 +215,7 @@ impl Encoding {
 		response: http::Response<Boxed>,
 		max_header_length: u64,
 		max_frame_size: u64,
-	) -> Result<(H, BoxStream<'static, Result<T, E>>)>
+	) -> Result<(H, BoxStream<'static, Result<ControlFlow<T, E>, E>>)>
 	where
 		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 		H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
@@ -249,7 +250,10 @@ impl Encoding {
 				let context = tangram_serialize::Context::builder()
 					.deny_unknown_fields(true)
 					.build();
-				Decoder::new(request.into_body(), Disconnect::End).binary(max_frame_size, context)
+				Decoder::new(request.into_body(), Disconnect::End)
+					.binary(max_frame_size, context)
+					.map(tangram_futures::retry::once)
+					.boxed()
 			},
 		}
 	}
@@ -324,7 +328,7 @@ impl Decoder {
 		self,
 		encoding: Encoding,
 		max_frame_size: u64,
-	) -> BoxStream<'static, Result<T, E>>
+	) -> BoxStream<'static, Result<ControlFlow<T, E>, E>>
 	where
 		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 		T: for<'de> tangram_serialize::Deserialize<'de>
@@ -334,7 +338,10 @@ impl Decoder {
 	{
 		match encoding {
 			Encoding::Sse => crate::sse::decode(self.reader)
-				.map(|event| T::try_from(event.map_err(body_error)?))
+				.map(|event| match attempt::<_, E>(event.map_err(body_error))? {
+					ControlFlow::Break(event) => Ok(ControlFlow::Break(T::try_from(event)?)),
+					ControlFlow::Continue(error) => Ok(ControlFlow::Continue(error)),
+				})
 				.attach(self.task)
 				.boxed(),
 			Encoding::Tangram => self.binary(max_frame_size, tangram_serialize::Context::default()),
@@ -345,13 +352,13 @@ impl Decoder {
 		self,
 		max_frame_size: u64,
 		context: tangram_serialize::Context,
-	) -> BoxStream<'static, Result<T, E>>
+	) -> BoxStream<'static, Result<ControlFlow<T, E>, E>>
 	where
 		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
 		T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 	{
-		let data_messages =
-			decode_reader(self.reader, max_frame_size, context, self.disconnect).err_into();
+		let data_messages = decode_reader(self.reader, max_frame_size, context, self.disconnect)
+			.map(attempt::<T, E>);
 		let trailer_messages = ReceiverStream::new(self.trailers).map(move |trailers| {
 			let event = Event::from_trailers(&trailers)?;
 			let event = if context.deny_unknown_fields() {
@@ -445,6 +452,18 @@ where
 	});
 
 	stream.boxed()
+}
+
+/// Get the outcome of a read of a body, which continues if the connection closed unexpectedly.
+fn attempt<T, E>(result: Result<T>) -> Result<ControlFlow<T, E>, E>
+where
+	E: From<Error>,
+{
+	match result {
+		Ok(value) => Ok(ControlFlow::Break(value)),
+		Err(error) if error.is::<ConnectionClosed>() => Ok(ControlFlow::Continue(error.into())),
+		Err(error) => Err(error.into()),
+	}
 }
 
 /// Get the error of a failure to read a response body, which is a `ConnectionClosed` error if the connection closed unexpectedly or the body ended in the middle of a message.

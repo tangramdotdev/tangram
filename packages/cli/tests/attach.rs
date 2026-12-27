@@ -583,6 +583,7 @@ impl Attach {
 			ControlFlow::Break(None) => return Err(tg::error!("the process was not found")),
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let stream = stream.map(tangram_futures::retry::once).boxed();
 		let attach = Self {
 			header,
 			next: 1,

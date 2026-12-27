@@ -525,7 +525,7 @@ impl Component {
 					..Default::default()
 				};
 				session
-					.try_get_process_children(&node.id, arg)
+					.try_get_process_children(&tg::Either::Right(node.id.clone()), arg)
 					.await?
 					.ok_or_else(
 						|| tg::error!(process = %node.id, "failed to get the process children"),

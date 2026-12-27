@@ -44,7 +44,12 @@ impl tg::instance::Runner for tg::Session {
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					impl Stream<Item = tg::Result<tg::runner::control::ServerMessage>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::runner::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				),
 				tg::Error,
 			>,

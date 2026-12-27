@@ -76,7 +76,10 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,

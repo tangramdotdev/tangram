@@ -28,7 +28,7 @@ mod relay;
 mod tests;
 
 type InputStream = BoxStream<'static, tg::Result<Data>>;
-type OutputStream = BoxStream<'static, tg::Result<Output>>;
+type OutputStream = BoxStream<'static, tg::Result<ControlFlow<Output, tg::Error>>>;
 type Attempt<T> = tg::Result<ControlFlow<Option<T>, tg::Error>>;
 
 struct PendingWrite {
@@ -314,7 +314,10 @@ impl Component {
 				Ok::<_, tg::Error>(())
 			}
 		});
-		ReceiverStream::new(receiver).attach(task).boxed()
+		ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed()
 	}
 
 	fn validate_process_stdio_write_streams(
@@ -640,7 +643,10 @@ impl Component {
 		};
 		tangram_server_core::checkpoint!(session.server, "process.stdio.write.response", process = %process).await;
 		let content_type = output_encoding.content_type(tangram_content_type);
-		let body = output_encoding.encode(output, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(output),
+			max_frame_size,
+		);
 		let response = http::Response::builder()
 			.header(http::header::CONTENT_TYPE, content_type.to_string())
 			.body(body)
