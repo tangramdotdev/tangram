@@ -720,7 +720,7 @@ impl tg::Session {
 	{
 		let encoding = Encoding::from_response(&response, tangram_content_type)?;
 		let stream = encoding.decode_response(response, self.client().sync.max_frame_size);
-		Ok(stream)
+		Ok(response_items(stream))
 	}
 
 	pub(crate) async fn response_stream_with_header<T, H>(
@@ -893,6 +893,20 @@ fn try_clone_request<B: TryClone>(request: &http::Request<B>) -> Option<http::Re
 	*output.uri_mut() = request.uri().clone();
 	*output.version_mut() = request.version();
 	Some(output)
+}
+
+/// Treat an explicit unavailable event like a 503 after the response headers have been sent.
+pub(crate) fn response_items<T: Send + 'static>(
+	stream: impl futures::Stream<Item = tg::Result<ControlFlow<T, tg::Error>>> + Send + 'static,
+) -> BoxStream<'static, tg::Result<ControlFlow<T, tg::Error>>> {
+	stream
+		.map(|item| match item {
+			Err(error) if error.kind() == Some(tg::error::Kind::Unavailable) => {
+				Ok(ControlFlow::Continue(error))
+			},
+			item => item,
+		})
+		.boxed()
 }
 
 async fn response_attempt(

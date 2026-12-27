@@ -262,7 +262,8 @@ def error_kind(value) -> ErrorKind | None:
     source = as_named(source).node
     if isinstance(source, Error):
         source = source._value
-    return error_kind(source) if isinstance(source, dict) else None
+    inherited = error_kind(source) if isinstance(source, dict) else None
+    return None if inherited == "unavailable" else inherited
 
 
 class ErrorBuilder(Builder[Error]):

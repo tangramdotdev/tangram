@@ -120,10 +120,14 @@ test("transport errors are distinguished from configuration errors", () => {
 		true,
 	);
 	assert.equal(
+		isTransportError(tg.Error.fromData({ kind: "unavailable" })),
+		true,
+	);
+	assert.equal(
 		isTransportError(
 			tg.Error.fromData({ source: { node: { kind: "unavailable" } } }),
 		),
-		true,
+		false,
 	);
 	assert.equal(
 		isTransportError(tg.Error.fromData({ kind: "internal" })),
