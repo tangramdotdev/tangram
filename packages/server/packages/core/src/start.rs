@@ -752,13 +752,6 @@ impl Server {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the VFS"))?;
 
-		// Start the checkout component.
-		self.components
-			.checkout
-			.start(self)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to start the checkout component"))?;
-
 		Ok(())
 	}
 
@@ -769,6 +762,13 @@ impl Server {
 			.start(self)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the indexer"))?;
+
+		// Start checkout after the indexer because the VFS mount probe lists named nodes.
+		self.components
+			.checkout
+			.start(self)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to start the checkout component"))?;
 
 		// Start the scheduler component after the indexer, which it uses.
 		self.components
