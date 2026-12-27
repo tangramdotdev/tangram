@@ -93,7 +93,7 @@ impl Component {
 					{
 						return Err(tg::error!("unexpected sync subject or selector"));
 					}
-					match message.selector {
+					match message.selector.clone() {
 						tg::Selector::Id(id) => {
 							let scope = state.try_scope(&id, message.subject.as_ref());
 							if (has_submissions || !state.arg.put.is_empty()) && scope.is_none() {
@@ -116,7 +116,11 @@ impl Component {
 								{
 									state.queue.promote(&id, (message.priority, message.kind));
 								}
-								continue;
+
+								// Keep a lazy request until its node is included, because the peer sends each request once.
+								if state.arg.eager || state.try_defer(&id, &message)? {
+									continue;
+								}
 							}
 							if message.priority.is_high() {
 								state.queue.promote(&id, (message.priority, message.kind));

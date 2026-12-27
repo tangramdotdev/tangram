@@ -29,24 +29,30 @@ impl Graph {
 		node.local_message.as_ref()
 	}
 
-	/// Revisit descendants when a put gains a requirement after the first traversal.
-	pub fn require_remote_process(&mut self, id: &tg::Id, goal: &tg::process::Availability) {
+	/// Merge a put's requirements and return whether the node's descendants were already requested and must be traversed again for the stronger goal.
+	pub fn require_remote_process(
+		&mut self,
+		id: &tg::Id,
+		goal: &tg::process::Availability,
+	) -> bool {
 		if id.kind().is_object() || !Self::process_any_available(goal) {
-			return;
+			return false;
 		}
 		let current = self.remote_process_goals.entry(id.clone()).or_default();
 		if Self::process_available(current, goal) {
-			return;
+			return false;
 		}
 		current.merge(goal);
 		Self::normalize_process_availability(current);
-		if let Some(node) = self.nodes.get_mut(id) {
-			let descendants = match node {
-				super::Node::Process(node) => &mut node.remote_descendants,
-				_ => &mut node.unwrap_database_mut().remote_descendants,
-			};
-			descendants.requested = false;
-		}
+		let Some(node) = self.nodes.get_mut(id) else {
+			return false;
+		};
+		let descendants = match node {
+			super::Node::Process(node) => &mut node.remote_descendants,
+			_ => &mut node.unwrap_database_mut().remote_descendants,
+		};
+
+		std::mem::replace(&mut descendants.requested, false)
 	}
 
 	#[must_use]

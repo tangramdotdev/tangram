@@ -822,6 +822,205 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 	Ok(())
 }
 
+#[tokio::test]
+async fn overlapping_process_roots_answer_a_request_for_a_child_log() -> tg::Result<()> {
+	use tg::sync::{GetMessage, GetNodeMessage, Message, PutMessage, PutNodeMessage, Root};
+
+	// Start the source.
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
+	let context = tg::Context::new(Some("root".to_owned()));
+	let source = Server::start(config).await?;
+	let session = source.client()?.session(&context);
+
+	// Store a child with a log and its parent.
+	let bytes = tg::blob::Data::Leaf(tg::blob::data::Leaf {
+		bytes: b"log".as_slice().into(),
+	})
+	.serialize()?;
+	let log = tg::blob::Id::new(&bytes);
+	let object = tg::object::Id::from(log.clone());
+	let arg = tg::object::put::Arg {
+		bytes,
+		..Default::default()
+	};
+	session.put_object(&object, arg).await?;
+	let child = tg::process::Id::new();
+	let parent = tg::process::Id::new();
+	for id in [&child, &parent] {
+		let children = if id == &parent {
+			vec![tg::process::data::Child {
+				cached: false,
+				location: None,
+				process: tg::Named::new(child.clone(), tg::Name::default()),
+			}]
+		} else {
+			Vec::new()
+		};
+		let mut data: tg::process::Data = deser_value::from_value(&deser_value::value!({
+			"command": tg::command::Id::new(b"unused").to_string(),
+			"created_at": 0,
+			"finished_at": 0,
+			"host": "test",
+			"id": id.to_string(),
+			"status": "finished"
+		}))
+		.unwrap();
+		data.log = (id == &child).then(|| log.clone());
+		let arg = tg::process::put::Arg {
+			children: Some(children),
+			data,
+			location: None,
+			public: false,
+		};
+		session.put_process(arg).await?;
+	}
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+
+	// Request the child's log before the source sends any process, and after the source sends both processes.
+	for early in [true, false] {
+		// Put the child without its log, and the parent with the logs of its subtree.
+		let logs = tg::process::Availability {
+			subtree: true,
+			subtree_log_objects: true,
+			..Default::default()
+		};
+		let put = [
+			(&child, tg::process::Availability::default()),
+			(&parent, logs),
+		]
+		.into_iter()
+		.map(|(id, goal)| {
+			let node = tg::node::Arg::with_node(tg::Id::from(id.clone()));
+			Root::with_process_availability(node, goal)
+		})
+		.collect();
+		let arg = tg::sync::Arg {
+			eager: false,
+			put,
+			..Default::default()
+		};
+		let (sender, receiver) = mpsc::unbounded();
+		let request = Message::Get(GetMessage::Node(GetNodeMessage {
+			descendants: true,
+			eager: false,
+			kind: None,
+			priority: tg::sync::Priority::default(),
+			process: tg::process::Availability::default(),
+			selector: tg::Selector::Id(object.clone().into()),
+			subject: None,
+		}));
+		if early {
+			sender.unbounded_send(Ok(request.clone())).unwrap();
+		}
+		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+			ControlFlow::Break(output) => output,
+			ControlFlow::Continue(error) => return Err(error),
+		};
+		let mut stream = std::pin::pin!(stream.map(tangram_futures::retry::once));
+
+		// Receive the processes and the log.
+		let mut processes = 0;
+		let mut received = false;
+		while processes < 2 || !received {
+			let message = stream
+				.next()
+				.await
+				.ok_or_else(|| tg::error!("the sync ended early"))??;
+			match message {
+				Message::Put(PutMessage::Node(PutNodeMessage::Process(_))) => {
+					processes += 1;
+					if processes == 2 && !early {
+						sender.unbounded_send(Ok(request.clone())).unwrap();
+					}
+				},
+				Message::Put(PutMessage::Node(PutNodeMessage::Object(message))) => {
+					assert_eq!(message.id, object);
+					received = true;
+				},
+				_ => (),
+			}
+		}
+	}
+	source.stop().await?;
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn too_many_requests_out_of_scope_fail_a_lazy_sync() -> tg::Result<()> {
+	use tg::sync::{GetMessage, GetNodeMessage, Message, Root};
+
+	// Start the source.
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
+	let context = tg::Context::new(Some("root".to_owned()));
+	let source = Server::start(config).await?;
+	let session = source.client()?.session(&context);
+
+	// Store the root.
+	let bytes = tg::blob::Data::Leaf(tg::blob::data::Leaf {
+		bytes: b"root".as_slice().into(),
+	})
+	.serialize()?;
+	let root = tg::object::Id::from(tg::blob::Id::new(&bytes));
+	let arg = tg::object::put::Arg {
+		bytes,
+		..Default::default()
+	};
+	session.put_object(&root, arg).await?;
+
+	// Request one more object outside of the scope of the sync than the source keeps, and leave the stream open.
+	let (sender, receiver) = mpsc::unbounded();
+	for index in 0..=65_536u32 {
+		let id = tg::object::Id::from(tg::blob::Id::new(&index.to_le_bytes()));
+		let request = Message::Get(GetMessage::Node(GetNodeMessage {
+			descendants: true,
+			eager: false,
+			kind: None,
+			priority: tg::sync::Priority::default(),
+			process: tg::process::Availability::default(),
+			selector: tg::Selector::Id(id.into()),
+			subject: None,
+		}));
+		sender.unbounded_send(Ok(request)).unwrap();
+	}
+	let node = tg::node::Arg::with_node(tg::Id::from(root));
+	let arg = tg::sync::Arg {
+		eager: false,
+		put: vec![Root::with_process_availability(
+			node,
+			tg::process::Availability::default(),
+		)],
+		..Default::default()
+	};
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	let mut stream = std::pin::pin!(stream.map(tangram_futures::retry::once));
+
+	// The sync fails instead of dropping a request.
+	let error = loop {
+		match stream.next().await {
+			Some(Ok(_)) => (),
+			Some(Err(error)) => break error,
+			None => return Err(tg::error!("expected the sync to fail")),
+		}
+	};
+	assert!(
+		error.trace().to_string().contains("too many requests"),
+		"{}",
+		error.trace()
+	);
+	source.stop().await?;
+
+	Ok(())
+}
+
 async fn forward_sync(
 	stream: impl futures::Stream<Item = tg::Result<tg::sync::Message>>,
 	sender: mpsc::UnboundedSender<tg::Result<tg::sync::Message>>,
