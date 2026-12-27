@@ -115,8 +115,12 @@ impl Component {
 			value,
 			version,
 		};
-		self.read_tag_targets(session, std::slice::from_mut(&mut target), false)
-			.await?;
+		self.read_tag_targets(
+			session,
+			std::slice::from_mut(&mut target),
+			crate::permissions::SnapshotSource::Database,
+		)
+		.await?;
 		data.target = target.value.into();
 
 		Ok(Some(tg::tag::get::Output {

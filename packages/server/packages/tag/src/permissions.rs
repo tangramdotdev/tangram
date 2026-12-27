@@ -7,6 +7,11 @@ use {
 	tangram_server_core::{Session, authorization::cache, tag::Target, verify},
 };
 
+pub(crate) enum SnapshotSource {
+	Database,
+	Index,
+}
+
 impl Component {
 	pub async fn cache_tag_target_permissions(
 		&self,
@@ -25,7 +30,7 @@ impl Component {
 			session,
 			std::slice::from_mut(&mut snapshot),
 			vec![0],
-			false,
+			SnapshotSource::Database,
 		)
 		.await?;
 		if !pending.is_empty() {
@@ -34,11 +39,11 @@ impl Component {
 		Ok(())
 	}
 
-	pub async fn read_tag_targets(
+	pub(crate) async fn read_tag_targets(
 		&self,
 		session: &Session,
 		targets: &mut [Target],
-		indexed: bool,
+		mut source: SnapshotSource,
 	) -> tg::Result<()> {
 		if targets.is_empty() {
 			return Ok(());
@@ -50,10 +55,9 @@ impl Component {
 			.permissions
 			.max_tag_read_attempts;
 		let mut pending = (0..targets.len()).collect();
-		for attempt in 0..attempts {
-			pending =
-				Self::read_tag_targets_attempt(session, targets, pending, indexed && attempt == 0)
-					.await?;
+		for _ in 0..attempts {
+			pending = Self::read_tag_targets_attempt(session, targets, pending, source).await?;
+			source = SnapshotSource::Database;
 			if pending.is_empty() {
 				return Ok(());
 			}
@@ -66,7 +70,7 @@ impl Component {
 		session: &Session,
 		targets: &mut [Target],
 		pending: Vec<usize>,
-		indexed: bool,
+		source: SnapshotSource,
 	) -> tg::Result<Vec<usize>> {
 		// Verify the caller's read permissions together before exposing any target permissions.
 		let permission =
@@ -95,15 +99,16 @@ impl Component {
 			.map(|&(i, _)| targets[i].id.clone())
 			.collect::<Vec<_>>();
 		let index = &session.server.index;
-		let mut matches = if indexed {
-			vec![true; readable.len()]
-		} else {
-			let tags = index.try_get_tags(&ids).await?;
-			readable
-				.iter()
-				.zip(tags)
-				.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
-				.collect::<Vec<_>>()
+		let mut matches = match source {
+			SnapshotSource::Database => {
+				let tags = index.try_get_tags(&ids).await?;
+				readable
+					.iter()
+					.zip(tags)
+					.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
+					.collect::<Vec<_>>()
+			},
+			SnapshotSource::Index => vec![true; readable.len()],
 		};
 
 		// Wait once for lagging tags and reread only the mismatches.
