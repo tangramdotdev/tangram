@@ -1278,6 +1278,11 @@ impl Config {
 	}
 
 	fn validate_verification(&self) -> tg::Result<()> {
+		if self.verification.permissions.max_tag_read_attempts == 0 {
+			return Err(tg::error!(
+				"the maximum number of tag read attempts must be greater than zero"
+			));
+		}
 		let cache = &self.verification.permissions.cache;
 		if cache.batch_size == 0 || cache.channel_capacity == 0 {
 			return Err(tg::error!(

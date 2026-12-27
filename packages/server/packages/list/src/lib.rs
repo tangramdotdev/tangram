@@ -1,7 +1,7 @@
 use {
 	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::FuturesOrdered},
 	num::ToPrimitive as _,
-	std::{ops::ControlFlow, sync::Arc},
+	std::{collections::BTreeMap, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
@@ -112,9 +112,10 @@ impl Component {
 
 		// List a page of the local items.
 		let mut pages = Vec::new();
+		let mut versions = BTreeMap::new();
 		if locations.local.is_some() {
 			let page = self
-				.list_local_page(session, &arg)
+				.list_local_page(session, &arg, &mut versions)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to list the local items"))?;
 			pages.push(page);
@@ -143,27 +144,28 @@ impl Component {
 		pages.extend(remote_pages);
 
 		// Merge the pages.
-		let page = merge_pages(pages, arg.limit, arg.reverse);
+		let mut page = merge_pages(pages, arg.limit, arg.reverse);
 
 		// Cache the target permissions for the local tags on the returned page.
-		let tags = page.items.iter().filter_map(|item| {
+		let tags = page.items.iter_mut().filter_map(|item| {
 			if !matches!(item.location, Some(tg::Location::Local(_))) {
 				return None;
 			}
-			let target = match item.target.as_ref()? {
-				tg::Either::Left(id) => id.clone().into(),
-				tg::Either::Right(id) => id.clone().into(),
-			};
-			Some((item.id.clone(), target))
+			let value = item.target.take()?;
+			let version = versions.remove(&item.id);
+			Some((item, value, version))
 		});
-		futures::future::try_join_all(tags.map(|(id, target)| async move {
-			let id = tg::tag::Id::try_from(id)?;
-			session
+		futures::future::try_join_all(tags.map(|(item, value, version)| async move {
+			let id = tg::tag::Id::try_from(item.id.clone())?;
+			let version = version.ok_or_else(|| tg::error!(%id, "expected a tag version"))?;
+			let target = tangram_server_core::tag::Target { value, version };
+			let target = session
 				.server
 				.components
 				.tag
-				.cache_tag_target_permissions(session, &id, &target)
+				.read_tag_target(session, &id, target)
 				.await?;
+			item.target = Some(target);
 			Ok::<_, tg::Error>(())
 		}))
 		.await?;
@@ -171,7 +173,12 @@ impl Component {
 		Ok(page)
 	}
 
-	async fn list_local_page(&self, session: &Session, arg: &PageArg<'_>) -> tg::Result<Page> {
+	async fn list_local_page(
+		&self,
+		session: &Session,
+		arg: &PageArg<'_>,
+		versions: &mut BTreeMap<tg::Id, String>,
+	) -> tg::Result<Page> {
 		if matches!(arg.scope, Scope::Empty) {
 			let page = Page {
 				items: Vec::new(),
@@ -206,16 +213,21 @@ impl Component {
 				})
 				.await?;
 			let exhausted = rows.len().to_u64().unwrap() < batch_size;
-			if let Some((key, _, _)) = rows.last() {
+			if let Some((key, _, _, _)) = rows.last() {
 				after = Some(key.clone());
 			}
 			let batch = rows
 				.into_iter()
-				.map(|(_, id, item)| (id, item))
-				.filter(|(_, item)| (arg.filter)(item))
+				.filter(|(_, _, item, _)| (arg.filter)(item))
+				.map(|(_, id, item, version)| (id, (item, version)))
 				.collect();
 			let batch = self.filter_visible_items(session, batch).await?;
-			items.extend(batch);
+			for (item, version) in batch {
+				if let Some(version) = version {
+					versions.insert(item.id.clone(), version);
+				}
+				items.push(item);
+			}
 			if items.len() > arg.limit || exhausted {
 				break;
 			}
@@ -239,7 +251,10 @@ impl Component {
 		reverse: bool,
 		length: u64,
 	) -> tg::Result<
-		ControlFlow<Vec<(Vec<u8>, tg::Id, tg::list::Item)>, tangram_server_core::database::Error>,
+		ControlFlow<
+			Vec<(Vec<u8>, tg::Id, tg::list::Item, Option<String>)>,
+			tangram_server_core::database::Error,
+		>,
 	> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
@@ -255,6 +270,8 @@ impl Component {
 			specifier: tg::Specifier,
 
 			target: Option<String>,
+
+			version: Option<String>,
 		}
 
 		// Build the condition for the scope and the key.
@@ -302,7 +319,7 @@ impl Component {
 		params.extend(db::params![length.to_i64().unwrap_or(i64::MAX)]);
 		let statement = format!(
 			"
-				select specifiers.id, specifiers.key, specifiers.parent, specifiers.specifier, tags.target
+				select specifiers.id, specifiers.key, specifiers.parent, specifiers.specifier, tags.target, tags.version
 				from specifiers
 				left join tags on tags.id = specifiers.id
 				where {condition}
@@ -345,7 +362,7 @@ impl Component {
 				specifier: row.specifier,
 				target,
 			};
-			items.push((row.key.to_vec(), id, item));
+			items.push((row.key.to_vec(), id, item, row.version));
 		}
 
 		Ok(ControlFlow::Break(items))
@@ -451,11 +468,11 @@ impl Component {
 		Ok(ControlFlow::Break(items))
 	}
 
-	async fn filter_visible_items(
+	async fn filter_visible_items<T>(
 		&self,
 		session: &Session,
-		items: Vec<(tg::Id, tg::list::Item)>,
-	) -> tg::Result<Vec<tg::list::Item>> {
+		items: Vec<(tg::Id, T)>,
+	) -> tg::Result<Vec<T>> {
 		if items.is_empty() {
 			return Ok(Vec::new());
 		}

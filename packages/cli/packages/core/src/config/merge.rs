@@ -111,7 +111,7 @@ merge! {
 	super::Billing { stripe: section }
 	super::Secrets { keys }
 	super::Verification { permissions: section, search_delay }
-	super::VerificationPermissions { cache: section, max_ancestor_hints, searches: section, unnamed }
+	super::VerificationPermissions { cache: section, max_ancestor_hints, max_tag_read_attempts, searches: section, unnamed }
 	super::PermissionSearchSettings { named: section, unnamed: section }
 	super::PermissionSearchPhases { final_, initial }
 	super::Checkin { blob: section, checkout: section, copy, hash, solve: section }
