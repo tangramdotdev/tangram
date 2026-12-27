@@ -62,7 +62,6 @@ export class Client {
 	readonly http: HttpConfig;
 	readonly pool: PoolConfig;
 	readonly process: ProcessConfig;
-	readonly connectRetry: RetryConfig;
 	readonly requestRetry: RetryConfig;
 	readonly streamRetry: RetryConfig;
 	readonly version: string;
@@ -74,16 +73,12 @@ export class Client {
 		HttpConfig.validate(this.http);
 		this.process = options.process ?? ProcessConfig.defaultValue();
 		ProcessConfig.validate(this.process);
-		this.connectRetry = options.connectRetry ?? RetryConfig.defaultValue();
 		this.requestRetry = options.requestRetry ?? RetryConfig.defaultValue();
-		this.streamRetry = options.streamRetry ?? RetryConfig.streamDefaultValue();
-		RetryConfig.validate(this.connectRetry);
+		this.streamRetry = options.streamRetry ?? RetryConfig.defaultValue();
 		RetryConfig.validate(this.requestRetry);
 		RetryConfig.validate(this.streamRetry);
 		this.version = options.version ?? defaultVersion;
-		this.#connections = new Connections(this.pool, () =>
-			retry(this.connectRetry, () => this.#createSession(), isTransportError),
-		);
+		this.#connections = new Connections(this.pool, () => this.#createSession());
 	}
 
 	#connections: Connections;
@@ -400,7 +395,19 @@ export class Client {
 		return write(this, argOrBytes, input);
 	}
 
+	/** Send a request. If the server may have processed it, it is sent again only if its method is idempotent. */
 	async send(request: Request): Promise<Response> {
+		let idempotent = isIdempotent(request.method);
+		return await this.#sendWithRetries(request, idempotent);
+	}
+
+	/** Send a request that is safe to repeat even though its method is not idempotent, which is sent again even if the server may have processed it. */
+	async sendIdempotent(request: Request): Promise<Response> {
+		return await this.#sendWithRetries(request, true);
+	}
+
+	/** Attempt to send a request once, for a caller that streams its body and creates it again for each attempt. */
+	async sendAttempt(request: Request): Promise<Response> {
 		try {
 			return await this.#send(request);
 		} catch (error) {
@@ -408,28 +415,21 @@ export class Client {
 		}
 	}
 
-	async sendWithRetry(
+	async #sendWithRetries(
 		request: Request,
-		repeatable = isRepeatable(request.method),
+		idempotent: boolean,
 	): Promise<Response> {
+		// A body that cannot be replayed gets one attempt.
 		if (request.body !== undefined && !request.body.replayable) {
-			throw new Error("cannot retry a request with a streaming body");
+			return await this.sendAttempt(request);
 		}
-		// Also retry a read that failed before its response, which is safe to repeat.
-		try {
-			return await retry(
-				this.requestRetry,
-				() => this.#send(request),
-				(error) =>
-					(error instanceof RequestError && isRetryableError(error.source)) ||
-					(repeatable &&
-						isTransportError(
-							error instanceof RequestError ? error.source : error,
-						)),
-			);
-		} catch (error) {
-			throw error instanceof RequestError ? error.source : error;
-		}
+
+		return await retry(
+			this.requestRetry,
+			() => this.sendAttempt(request),
+			(error) =>
+				isUnprocessedError(error) || (idempotent && isTransportError(error)),
+		);
 	}
 
 	async #send(request: Request): Promise<Response> {
@@ -547,7 +547,7 @@ export class Client {
 			}
 			return (await response).onClose(() => lease.release());
 		} catch (error) {
-			if (isRetryableError(error)) {
+			if (isTransportError(error)) {
 				lease.discard();
 			}
 			lease.release();
@@ -559,7 +559,11 @@ export class Client {
 		try {
 			return await this.#connections.get();
 		} catch (cause) {
-			throw new Error("failed to connect to the server", { cause });
+			let message = "failed to connect to the server";
+			if (isTransportError(cause)) {
+				throw new UnavailableError(message, { cause });
+			}
+			throw new Error(message, { cause });
 		}
 	}
 
@@ -640,8 +644,8 @@ export function isTransportError(error: unknown): boolean {
 		);
 	}
 	if (typeof error !== "object" || error === null) return false;
-	// Treat an error that the HTTP/2 transport reports as a transport failure, whether or not its request can be replayed.
-	if ("retryable" in error && typeof error.retryable === "boolean") {
+	// Treat an error that the HTTP/2 transport reports as a transport failure, whether or not the server processed its request.
+	if ("unprocessed" in error && typeof error.unprocessed === "boolean") {
 		return true;
 	}
 	let code = "code" in error ? error.code : undefined;
@@ -668,26 +672,19 @@ export function isTransportError(error: unknown): boolean {
 	].includes(code as string);
 }
 
-/** Determine whether a request with this method only reads, so it may repeat. */
-export function isRepeatable(method: string): boolean {
-	return method === "GET" || method === "HEAD";
+/** Determine whether a method is idempotent, so that a request with it is safe to repeat. A delete is not, because repeating it reports that the item was not found. */
+export function isIdempotent(method: string): boolean {
+	return method === "GET" || method === "HEAD" || method === "PUT";
 }
 
-function isRetryableError(error: unknown): boolean {
+/** Determine whether a request failed before the server processed it, so that sending it again is safe. */
+export function isUnprocessedError(error: unknown): boolean {
 	if (error instanceof UnavailableError) return true;
 	if (typeof error !== "object" || error === null) return false;
-	if ("retryable" in error && typeof error.retryable === "boolean")
-		return error.retryable;
+	if ("unprocessed" in error && typeof error.unprocessed === "boolean")
+		return error.unprocessed;
 	let code = "code" in error ? error.code : undefined;
-	return [
-		"EPIPE",
-		"ECONNABORTED",
-		"ECONNRESET",
-		"ENOTCONN",
-		"ERR_HTTP2_INVALID_SESSION",
-		"ERR_HTTP2_GOAWAY_SESSION",
-		"ERR_HTTP2_STREAM_CLOSED",
-		"ERR_STREAM_PREMATURE_CLOSE",
-		"ERR_HTTP2_STREAM_CANCEL",
-	].includes(code as string);
+	return ["ERR_HTTP2_GOAWAY_SESSION", "ERR_HTTP2_INVALID_SESSION"].includes(
+		code as string,
+	);
 }

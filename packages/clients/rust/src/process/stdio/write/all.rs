@@ -129,13 +129,21 @@ async fn write<I: tg::Instance>(
 				}
 			},
 			message = async { output.as_mut().unwrap().next().await }, if output.is_some() => {
-				let Some(message) = message else {
-					output = None;
-					sender = None;
-					streams.wait(tg::error!("the process stdio stream ended before completion")).await?;
-					continue;
+				let result = match message {
+					Some(Ok(message)) => Ok(message),
+					Some(Err(error)) if error.is_transport() => Err(error),
+					Some(Err(error)) => return Err(error),
+					None => Err(tg::error!("the process stdio stream ended before completion")),
 				};
-				let Output { closed, position } = message?;
+				let Output { closed, position } = match result {
+					Ok(message) => message,
+					Err(error) => {
+						output = None;
+						sender = None;
+						streams.wait(error).await.map_err(crate::http::interrupted)?;
+						continue;
+					},
+				};
 				streams.reset();
 				written = written.max(position);
 				while pending.front().is_some_and(|pending| {

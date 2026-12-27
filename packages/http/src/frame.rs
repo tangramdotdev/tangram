@@ -2,6 +2,7 @@ use {
 	crate::{
 		Error, Result,
 		body::{BodyStream, Boxed},
+		error::ConnectionClosed,
 		request::Ext as _,
 		response::Ext as _,
 		sse::Event,
@@ -31,7 +32,7 @@ struct Decoder {
 	trailers: tokio::sync::mpsc::Receiver<http::HeaderMap>,
 }
 
-/// A dropped connection ends a retryable attempt but fails a non-resumable stream.
+/// What the stream yields if the connection closes unexpectedly, which ends a request body and fails a response body with a `ConnectionClosed` error.
 #[derive(Clone, Copy)]
 enum Disconnect {
 	End,
@@ -95,7 +96,7 @@ where
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
 	validate_content_type(&response, content_type)?;
-	let decoder = Decoder::new(response.into_body(), Disconnect::End);
+	let decoder = Decoder::new(response.into_body(), Disconnect::Error);
 	let stream = decoder.binary(max_frame_size, tangram_serialize::Context::default());
 	Ok(stream)
 }
@@ -110,7 +111,7 @@ where
 	request.sse().map(|event| T::try_from(event?))
 }
 
-/// Decode a body's header and messages, returning `None` if the body ended before its header, which happens when the connection is lost.
+/// Decode a body's header and messages, returning `None` if the server ended the body or the connection closed unexpectedly before the header.
 pub async fn decode_with_header<T, H, E>(
 	response: http::Response<Boxed>,
 	content_type: &str,
@@ -123,7 +124,7 @@ where
 	T: for<'de> tangram_serialize::Deserialize<'de> + Send + 'static,
 {
 	validate_content_type(&response, content_type)?;
-	let mut decoder = Decoder::new(response.into_body(), Disconnect::End);
+	let mut decoder = Decoder::new(response.into_body(), Disconnect::Error);
 	let Some(header) = header(
 		&mut decoder.reader,
 		max_header_length,
@@ -205,22 +206,6 @@ impl Encoding {
 			+ 'static,
 	{
 		let decoder = Decoder::new(response.into_body(), Disconnect::Error);
-		decoder.response(self, max_frame_size)
-	}
-
-	pub fn decode_response_until_lost<T, E>(
-		self,
-		response: http::Response<Boxed>,
-		max_frame_size: u64,
-	) -> BoxStream<'static, Result<T, E>>
-	where
-		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<Event, Error = E>
-			+ 'static,
-	{
-		let decoder = Decoder::new(response.into_body(), Disconnect::End);
 		decoder.response(self, max_frame_size)
 	}
 
@@ -313,6 +298,7 @@ impl Decoder {
 								tracing::debug!(%error, "failed to read the response body");
 							},
 							Disconnect::Error => {
+								let error = ConnectionClosed::new(std::io::Error::other(error));
 								data_sender
 									.send(Err(std::io::Error::other(error)))
 									.await
@@ -348,7 +334,7 @@ impl Decoder {
 	{
 		match encoding {
 			Encoding::Sse => crate::sse::decode(self.reader)
-				.map(|event| T::try_from(event.map_err(Error::from)?))
+				.map(|event| T::try_from(event.map_err(body_error)?))
 				.attach(self.task)
 				.boxed(),
 			Encoding::Tangram => self.binary(max_frame_size, tangram_serialize::Context::default()),
@@ -393,7 +379,7 @@ fn validate_content_type(response: &http::Response<Boxed>, expected: &str) -> Re
 	Ok(())
 }
 
-/// Read a body's header, returning `None` if the body ended before its header, which happens when the connection is lost.
+/// Read a body's header, returning `None` if the server ended the body or the connection closed unexpectedly before the header.
 async fn header<H, R>(
 	reader: &mut R,
 	max_header_length: u64,
@@ -407,10 +393,11 @@ where
 	match result {
 		Ok(header) => Ok(Some(header)),
 		Err(error)
-			if error
-				.downcast_ref::<std::io::Error>()
-				.is_some_and(|error| error.kind() == std::io::ErrorKind::UnexpectedEof) =>
+			if error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+				error.kind() == std::io::ErrorKind::UnexpectedEof || is_connection_closed(error)
+			}) =>
 		{
+			tracing::debug!(%error, "failed to read the header");
 			Ok(None)
 		},
 		Err(error) => Err(error),
@@ -437,7 +424,7 @@ where
 			{
 				return Ok(None);
 			},
-			Err(error) => return Err(error.into()),
+			Err(error) => return Err(body_error(error)),
 		};
 		if length > max_frame_size {
 			return Err(
@@ -451,11 +438,28 @@ where
 			{
 				return Ok(None);
 			}
-			return Err(error.into());
+			return Err(body_error(error));
 		}
 		let message = tangram_serialize::from_slice_with_context(&bytes, context)?;
 		Ok(Some((message, reader)))
 	});
 
 	stream.boxed()
+}
+
+/// Get the error of a failure to read a response body, which is a `ConnectionClosed` error if the connection closed unexpectedly or the body ended in the middle of a message.
+fn body_error(error: std::io::Error) -> Error {
+	if is_connection_closed(&error) {
+		return error.into_inner().unwrap();
+	}
+	if error.kind() == std::io::ErrorKind::UnexpectedEof {
+		return ConnectionClosed::new(error).into();
+	}
+	error.into()
+}
+
+fn is_connection_closed(error: &std::io::Error) -> bool {
+	error
+		.get_ref()
+		.is_some_and(<dyn std::error::Error + Send + Sync>::is::<ConnectionClosed>)
 }

@@ -140,7 +140,7 @@ impl tg::Session {
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
 		let response = self
-			.send_with_retry(request)
+			.send(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 
@@ -151,7 +151,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream_until_lost(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}

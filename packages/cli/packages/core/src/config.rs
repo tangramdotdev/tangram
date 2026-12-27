@@ -1436,9 +1436,6 @@ pub struct Read {
 #[deser(deny_unknown_fields)]
 pub struct Region {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub connect_retry: Option<Retry>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub name: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -1488,9 +1485,6 @@ pub struct Remote {
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct ServerClient {
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub connect_retry: Option<Retry>,
-
 	/// Configure the client connection pool.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub pool: Option<Pool>,
@@ -1891,10 +1885,6 @@ pub struct Write {
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct Client {
-	/// Configure connection retry options.
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub connect_retry: Option<Retry>,
-
 	/// Configure HTTP behavior.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub http: Option<ClientHttp>,

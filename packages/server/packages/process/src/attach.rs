@@ -404,6 +404,7 @@ impl Component {
 			location: location.clone(),
 			nodes,
 			nonce,
+			retry: None,
 		};
 		let output = self.push_process_objects(session, arg).await?;
 		let result = output

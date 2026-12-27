@@ -61,7 +61,7 @@ impl tg::Session {
 			.empty()
 			.unwrap();
 		let response = self
-			.send_with_retry(request)
+			.send(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {

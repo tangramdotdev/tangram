@@ -395,7 +395,7 @@ impl Component {
 	async fn sync_service_wait(server: Server, id: tg::sync::Key) {
 		let options = tangram_futures::retry::Options {
 			max_retries: u64::MAX,
-			..server.config.sync.retry.clone().into()
+			..Default::default()
 		};
 		let result = tangram_futures::retry::retry(&options, || {
 			let server = server.clone();

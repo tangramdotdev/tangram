@@ -24,7 +24,7 @@ export async function postObjectBatch(
 		uri,
 		headers,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.sendIdempotent(request);
 	if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}

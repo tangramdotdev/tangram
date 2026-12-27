@@ -14,7 +14,7 @@ test("process get verifies the returned process ID", async () => {
 		const client = new Client();
 		const id = "pcs_00081061050r3gg28a1c60t3gf20";
 		const data: { id?: string } = { id };
-		client.sendWithRetry = async () =>
+		client.send = async () =>
 			new tg.Response(
 				200,
 				{ "content-type": "application/json" },

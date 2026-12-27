@@ -19,7 +19,9 @@ class WriteTests(unittest.IsolatedAsyncioTestCase):
             async def send(request):
                 bodies.append(await request.body.collect())
                 if len(bodies) == 1:
-                    raise RequestError(TransportError("graceful shutdown"))
+                    raise RequestError(
+                        TransportError("graceful shutdown", unprocessed=True)
+                    )
                 return Response(200, body=Body.json({"blob": ID}))
 
             client._send = send
@@ -45,7 +47,7 @@ class WriteTests(unittest.IsolatedAsyncioTestCase):
     async def test_buffered_uploads_do_not_retry_terminal_errors(self):
         for error in (
             TimeoutError(),
-            TransportError("protocol error", retryable=False),
+            TransportError("the connection closed"),
         ):
             client = Client(request_retry=RETRY)
             bodies = []

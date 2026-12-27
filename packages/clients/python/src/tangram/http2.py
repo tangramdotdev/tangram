@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 from h2.config import H2Configuration
 from h2.connection import H2Connection
+from h2.errors import ErrorCodes
 from h2.events import (
     ConnectionTerminated,
     DataReceived,
@@ -31,8 +32,8 @@ from .http import Request, Response
 
 
 class TransportError(ConnectionError):
-    def __init__(self, message: str, *, retryable: bool = True):
-        self.retryable = retryable
+    def __init__(self, message: str, *, unprocessed: bool = False):
+        self.unprocessed = unprocessed
         super().__init__(message)
 
 
@@ -127,7 +128,7 @@ class Session:
     async def send(self, request: Request) -> Response:
         while True:
             if self.closed or self.retired:
-                raise TransportError("the HTTP/2 session is closed")
+                raise TransportError("the HTTP/2 session is closed", unprocessed=True)
             self.changed.clear()
             if (
                 self.connection.open_outbound_streams
@@ -237,10 +238,13 @@ class Session:
             while data := await self.reader.read(65536):
                 for event in self.connection.receive_data(data):
                     if isinstance(event, ConnectionTerminated):
-                        raise TransportError(
-                            f"the HTTP/2 session terminated: {event.error_code}",
-                            retryable=event.error_code == 0,
-                        )
+                        # Mark the requests that the server did not process.
+                        message = f"the HTTP/2 session terminated: {event.error_code}"
+                        for stream_id, stream in list(self.streams.items()):
+                            if stream_id > (event.last_stream_id or 0):
+                                error = TransportError(message, unprocessed=True)
+                                self._fail_stream(stream, error)
+                        raise TransportError(message)
                     if isinstance(event, (RemoteSettingsChanged, WindowUpdated)):
                         self.changed.set()
                     stream_id = getattr(event, "stream_id", None)
@@ -287,7 +291,8 @@ class Session:
                             stream,
                             TransportError(
                                 f"the HTTP/2 stream reset: {event.error_code}",
-                                retryable=False,
+                                unprocessed=event.error_code
+                                == ErrorCodes.REFUSED_STREAM,
                             ),
                         )
                         self._release(event.stream_id, stream)

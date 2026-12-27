@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as tg from "../src/index.ts";
-import { isRepeatable, isTransportError } from "../src/client.ts";
+import { isTransportError, isUnprocessedError } from "../src/client.ts";
 import { Http2 } from "../src/config.ts";
 import { Body, Headers } from "../src/http.ts";
 
@@ -116,7 +116,7 @@ test("transport errors are distinguished from configuration errors", () => {
 		true,
 	);
 	assert.equal(
-		isTransportError(Object.assign(new Error(), { retryable: false })),
+		isTransportError(Object.assign(new Error(), { unprocessed: false })),
 		true,
 	);
 	assert.equal(
@@ -131,11 +131,14 @@ test("transport errors are distinguished from configuration errors", () => {
 	);
 });
 
-test("only reads are repeated after a failure before the response", () => {
-	assert.equal(isRepeatable("GET"), true);
-	assert.equal(isRepeatable("HEAD"), true);
-	assert.equal(isRepeatable("POST"), false);
-	assert.equal(isRepeatable("PUT"), false);
-	assert.equal(isRepeatable("PATCH"), false);
-	assert.equal(isRepeatable("DELETE"), false);
+test("a request is known to be unprocessed only if the server cannot have received it", () => {
+	let error = (value: object) => Object.assign(new Error(), value);
+	assert.equal(isUnprocessedError(error({ unprocessed: true })), true);
+	assert.equal(
+		isUnprocessedError(error({ code: "ERR_HTTP2_GOAWAY_SESSION" })),
+		true,
+	);
+	assert.equal(isUnprocessedError(error({ unprocessed: false })), false);
+	assert.equal(isUnprocessedError(error({ code: "ECONNRESET" })), false);
+	assert.equal(isUnprocessedError(error({ code: "ETIMEDOUT" })), false);
 });

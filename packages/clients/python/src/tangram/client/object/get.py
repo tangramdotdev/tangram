@@ -42,7 +42,7 @@ async def try_get_object(
             else options["metadata"],
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

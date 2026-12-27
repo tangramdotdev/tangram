@@ -37,7 +37,7 @@ export async function tryReadSecret(
 		method,
 		uri,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.sendIdempotent(request);
 	if (response.status === 404) {
 		response.close();
 		return null;

@@ -18,13 +18,13 @@ type RequestOptions = {
 
 type SessionEvent =
 	| { kind: "close" }
-	| { kind: "error"; message: string; retryable: boolean };
+	| { kind: "error"; message: string; unprocessed: boolean };
 
 type StreamEvent =
 	| { kind: "close" }
 	| { kind: "data"; bytes: Uint8Array }
 	| { kind: "end" }
-	| { kind: "error"; message: string; retryable: boolean }
+	| { kind: "error"; message: string; unprocessed: boolean }
 	| { kind: "response"; headers: [string, string][] }
 	| { kind: "trailers"; headers: [string, string][] };
 
@@ -180,7 +180,7 @@ export class ClientHttp2Session extends EventEmitter {
 			)) as SessionEvent | null;
 			if (event?.kind === "error") {
 				error = Object.assign(new Error(event.message), {
-					retryable: event.retryable,
+					unprocessed: event.unprocessed,
 				});
 			}
 		} catch (error_) {
@@ -346,7 +346,7 @@ export class ClientHttp2Stream extends EventEmitter {
 					this.emit(
 						"error",
 						Object.assign(new Error(event.message), {
-							retryable: event.retryable,
+							unprocessed: event.unprocessed,
 						}),
 					);
 				} else if (event.kind === "close") {

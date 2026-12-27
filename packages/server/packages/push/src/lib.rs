@@ -6,7 +6,10 @@ use {
 		collections::BTreeSet,
 		ops::ControlFlow,
 		panic::AssertUnwindSafe,
-		sync::{Arc, Mutex},
+		sync::{
+			Arc, Mutex,
+			atomic::{AtomicBool, Ordering},
+		},
 	},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
@@ -28,7 +31,7 @@ struct PushOrPullInnerArg<'a> {
 	nonce: tg::Nonce,
 	process: bool,
 	received_specifiers: Option<Arc<Mutex<BTreeSet<tg::Specifier>>>>,
-	retry: tangram_futures::retry::Options,
+	retry: Option<tangram_futures::retry::Options>,
 	source: tg::Location,
 }
 
@@ -41,7 +44,7 @@ struct PushOrPullTaskArg {
 	process: bool,
 	progress: tg::progress::Handle<tg::push::Output>,
 	received_specifiers: Option<Arc<Mutex<BTreeSet<tg::Specifier>>>>,
-	retry: tangram_futures::retry::Options,
+	retry: Option<tangram_futures::retry::Options>,
 	source: tg::Location,
 	source_session: Option<tg::Session>,
 }
@@ -78,14 +81,13 @@ impl Component {
 		Ok((header, stream))
 	}
 
-	/// Push a process's objects, reusing the destination nonce, and retrying with the given options.
+	/// Push a process's objects, reusing the destination nonce, with the given retries or the default ones.
 	pub(crate) async fn push_for_process(
 		&self,
 		session: &Session,
 		arg: tg::push::Arg,
-
 		nonce: tg::Nonce,
-		retry: tangram_futures::retry::Options,
+		retry: Option<tangram_futures::retry::Options>,
 	) -> tg::Result<(
 		tg::push::Header,
 		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
@@ -125,7 +127,6 @@ impl Component {
 			.cloned()
 			.map(|node| node.map(tg::Selector::Id))
 			.collect();
-		let retry = session.server.config.sync.retry.clone().into();
 		let inner_arg = PushOrPullInnerArg {
 			arg,
 			destination,
@@ -133,7 +134,7 @@ impl Component {
 			nonce: tg::Nonce::new(),
 			process: false,
 			received_specifiers: None,
-			retry,
+			retry: None,
 			source,
 		};
 		self.push_or_pull_inner(session, inner_arg).await
@@ -151,7 +152,6 @@ impl Component {
 		Arc<Mutex<BTreeSet<tg::Specifier>>>,
 	)> {
 		let received_specifiers = Arc::new(Mutex::new(BTreeSet::new()));
-		let retry = session.server.config.sync.retry.clone().into();
 		let inner_arg = PushOrPullInnerArg {
 			arg,
 			destination,
@@ -159,7 +159,7 @@ impl Component {
 			nonce: tg::Nonce::new(),
 			process: false,
 			received_specifiers: Some(received_specifiers.clone()),
-			retry,
+			retry: None,
 			source,
 		};
 		let (_, stream) = self.push_or_pull_inner(session, inner_arg).await?;
@@ -531,7 +531,18 @@ impl Component {
 		} = task_arg;
 		let trust = source_session.as_ref().is_some_and(tg::Session::trusted);
 		let session = session.clone();
-		let output = tangram_futures::retry::retry(&retry, || {
+		let retry = retry.unwrap_or_else(|| {
+			let config = &session.server.config;
+			let client = if source.is_remote() || destination.is_remote() {
+				&config.remotes.client
+			} else {
+				&config.regions.client
+			};
+			client.stream_retry.clone().into()
+		});
+		let mut retries = tangram_futures::retry::Retries::new(retry);
+		let transferred = Arc::new(AtomicBool::new(false));
+		let attempt = || {
 			let arg = arg.clone();
 			let destination = destination.clone();
 			let get = get.clone();
@@ -542,6 +553,7 @@ impl Component {
 			let source = source.clone();
 			let source_session = source_session.clone();
 			let server = session.server.clone();
+			let transferred = transferred.clone();
 			async move {
 				let result = async move {
 					if let Some(received_specifiers) = &received_specifiers {
@@ -697,7 +709,7 @@ impl Component {
 							},
 						)
 						.await?;
-						Ok(Self::push_or_pull_completion(completed, ()))
+						Ok(completed)
 					};
 
 					// Create the destination future.
@@ -745,6 +757,11 @@ impl Component {
 									None
 								},
 								tg::sync::Message::Get(tg::sync::GetMessage::Progress(message)) => {
+									if message.transferred
+										!= tg::sync::ProgressMessageAmounts::default()
+									{
+										transferred.store(true, Ordering::Relaxed);
+									}
 									Self::push_or_pull_increment_progress(&progress, &message);
 									*output.lock().unwrap() += &message;
 									None
@@ -753,7 +770,7 @@ impl Component {
 							},
 						)
 						.await?;
-						Ok(Self::push_or_pull_completion(completed, get_output))
+						Ok(completed.map_break(|()| get_output))
 					};
 
 					let completed = self::join(source_future, destination_future)
@@ -779,9 +796,22 @@ impl Component {
 				}
 				result
 			}
-		})
-		.boxed()
-		.await?;
+		};
+		let output = loop {
+			transferred.store(false, Ordering::Relaxed);
+			let error = match attempt().boxed().await? {
+				ControlFlow::Break(output) => break output,
+				ControlFlow::Continue(error) => error,
+			};
+
+			// Count only consecutive interrupted attempts that transferred nothing.
+			if transferred.load(Ordering::Relaxed) {
+				retries.reset();
+			}
+			retries.wait(error).await.map_err(|error| {
+				tg::error!(!error, "the push or pull failed too many times in a row")
+			})?;
+		};
 
 		if let tg::Location::Remote(remote) = &destination {
 			session
@@ -806,16 +836,6 @@ impl Component {
 		progress.finish("bytes");
 
 		Ok(output)
-	}
-
-	/// Get the output of a side of a push or pull attempt, continuing if its stream ended before its end messages.
-	fn push_or_pull_completion<T>(completed: bool, output: T) -> ControlFlow<T, tg::Error> {
-		if completed {
-			ControlFlow::Break(output)
-		} else {
-			let error = tg::error!("sync ended before receiving all end messages");
-			ControlFlow::Continue(error)
-		}
 	}
 
 	fn push_or_pull_record_received_specifier(
@@ -938,9 +958,8 @@ impl tangram_server_core::push::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: tg::push::Arg,
-
 		nonce: tg::Nonce,
-		retry: tangram_futures::retry::Options,
+		retry: Option<tangram_futures::retry::Options>,
 	) -> BoxFuture<
 		'a,
 		tg::Result<(
@@ -1008,13 +1027,21 @@ impl tangram_server_core::push::Component for Component {
 	}
 }
 
+/// Forward the messages of a side of a push or pull attempt, continuing if its stream was interrupted before its end message.
 async fn forward(
 	mut stream: BoxStream<'_, tg::Result<tg::sync::Message>>,
 	sender: &tokio::sync::mpsc::Sender<tg::sync::Message>,
 	mut handle: impl FnMut(tg::sync::Message) -> Option<tg::sync::Message>,
-) -> tg::Result<bool> {
+) -> tg::Result<ControlFlow<(), tg::Error>> {
 	let mut completed = false;
-	while let Some(message) = stream.try_next().await? {
+	while let Some(message) = stream.next().await {
+		let message = match message {
+			Ok(message) => message,
+			Err(error) if error.is_transport() && !completed => {
+				return Ok(ControlFlow::Continue(error));
+			},
+			Err(error) => return Err(error),
+		};
 		if completed {
 			return Err(tg::error!("received a sync message after the end message"));
 		}
@@ -1026,7 +1053,12 @@ async fn forward(
 			sender.send(message).await.ok();
 		}
 	}
-	Ok(completed)
+	if !completed {
+		let error = tg::error!("sync ended before receiving all end messages");
+		return Ok(ControlFlow::Continue(error));
+	}
+
+	Ok(ControlFlow::Break(()))
 }
 
 async fn join<L, R>(

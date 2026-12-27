@@ -78,18 +78,24 @@ impl Connection {
 		}
 	}
 
-	pub async fn open_stream<I: tg::Instance>(
+	/// Attempt to open the control stream of a connection once, resuming the process if a server already accepted its start. The connection sends its unanswered messages again on the new stream.
+	pub async fn try_open_stream<I: tg::Instance>(
 		instance: &I,
-		arg: Arg,
-		sender: Sender,
-		reconnect: impl FnOnce(&Header) -> I + Send,
+		mut arg: Arg,
+		sender: &Sender,
 	) -> tg::Result<
-		Option<(
-			Header,
-			BoxStream<'static, tg::Result<tg::control::Event<ServerMessage>>>,
-		)>,
+		ControlFlow<Option<(Header, BoxStream<'static, tg::Result<ServerMessage>>)>, tg::Error>,
 	> {
-		task::open_stream(instance, arg, sender, reconnect).await
+		let (lease, input) = sender.attach().await?;
+		if let Some(lease) = lease {
+			arg.mode = Mode::Resume { lease };
+		}
+		let output = instance
+			.try_get_process_control_stream(arg, input)
+			.await?
+			.map_break(|output| output.map(|(header, stream)| (header, stream.boxed())));
+
+		Ok(output)
 	}
 
 	pub async fn recv_event_with_ack(

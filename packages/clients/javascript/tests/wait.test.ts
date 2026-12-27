@@ -44,7 +44,7 @@ test("a wait whose stream fails partway is sent again and returns the outcome", 
 			response('event: outcome\ndata: {"exit":0}\n\nevent: end\ndata: \n\n'),
 		];
 		let sends = 0;
-		client.sendWithRetry = async () => responses[sends++]!;
+		client.sendIdempotent = async () => responses[sends++]!;
 		let outcome = await client.waitProcess(id, {});
 		assert.equal(outcome.exit, 0);
 		assert.equal(sends, 2);
@@ -55,7 +55,7 @@ test("a wait whose server sends an error event fails without being sent again", 
 	await withEncodings(async () => {
 		let client = new Client({ streamRetry });
 		let sends = 0;
-		client.sendWithRetry = async () => {
+		client.sendIdempotent = async () => {
 			sends++;
 			return response('event: error\ndata: {"message":"failed"}\n\n');
 		};

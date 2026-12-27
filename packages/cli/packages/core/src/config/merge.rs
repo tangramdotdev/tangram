@@ -223,7 +223,6 @@ merge! {
 		log: section,
 		permission_time_to_live,
 		permission_time_to_touch,
-		push_retry: section,
 		spawn: section,
 		status_wakeup_interval,
 		stdio: section,
@@ -255,7 +254,7 @@ merge! {
 	super::Progress { interval }
 	super::Read { default_size }
 	super::Retry { backoff, jitter, max_delay, max_retries }
-	super::ServerClient { connect_retry: section, pool: section, request_retry: section, stream_retry: section }
+	super::ServerClient { pool: section, request_retry: section, stream_retry: section }
 	super::RemoteCache { time_to_live }
 	super::Runner {
 		backend,
@@ -346,7 +345,6 @@ merge! {
 		progress_interval,
 		push_channel_capacity,
 		put: section,
-		retry: section,
 		service: section,
 	}
 	super::Service {
@@ -429,7 +427,6 @@ merge! {
 	}
 	super::Write { checkout_pointers }
 	super::Client {
-		connect_retry: section,
 		http: section,
 		pool: section,
 		process: section,

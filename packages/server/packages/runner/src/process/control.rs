@@ -869,8 +869,9 @@ impl Component {
 		let result = session
 			.try_write_process_stdio(&tg::Either::Right(id.clone()), arg, input)
 			.await;
-		let mut output = tangram_futures::retry::once(result)?
+		let output = tangram_futures::retry::once(result)?
 			.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
+		let mut output = crate::reconnect::until_closed(output);
 
 		// Release the kept chunks as the reader acknowledges them.
 		let mut acknowledged = None::<tg::process::stdio::write::Output>;
@@ -982,8 +983,9 @@ impl Component {
 		let result = session
 			.try_read_process_stdio(&tg::Either::Right(id.clone()), arg, input)
 			.await;
-		let mut output = tangram_futures::retry::once(result)?
+		let output = tangram_futures::retry::once(result)?
 			.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
+		let mut output = crate::reconnect::until_closed(output);
 
 		// Write each chunk into the process.
 		let mut written_sender = Some(written_sender);

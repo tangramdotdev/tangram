@@ -36,7 +36,7 @@ let output = timeout 15 node --input-type=module -e '
 	let connections = new Queue();
 	let stdio = new Queue();
 	let requests = [];
-	tg.client.send = async (request) => {
+	tg.client.sendAttempt = async (request) => {
 		requests.push(request.uri.path);
 		let input = request.body.sse();
 		let query = new URLSearchParams(request.uri.query);

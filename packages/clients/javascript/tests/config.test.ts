@@ -14,15 +14,15 @@ test("the default configuration is valid", () => {
 		attach: { maxMessages: 128, maxRequests: 64 },
 	});
 	assert.deepEqual(config.streamRetry, {
-		backoff: 0.01,
+		backoff: 0.015,
 		jitter: 0.01,
 		maxDelay: 1,
-		maxRetries: Number.MAX_SAFE_INTEGER,
+		maxRetries: 5,
 	});
 	let client = new Client(config);
 	assert.equal(client.http.requestTimeout, 60);
 	assert.equal(client.process.attach.maxMessages, 128);
-	assert.equal(client.streamRetry.maxRetries, Number.MAX_SAFE_INTEGER);
+	assert.equal(client.streamRetry.maxRetries, 5);
 });
 
 test("HTTP timeouts must be positive and finite", () => {
@@ -71,14 +71,14 @@ test("the stream retry options are validated", () => {
 	assert.throws(
 		() =>
 			new Client({
-				streamRetry: { ...Retry.streamDefaultValue(), maxRetries: -1 },
+				streamRetry: { ...Retry.defaultValue(), maxRetries: -1 },
 			}),
 		/invalid retry count/,
 	);
 	assert.throws(
 		() =>
 			new Client({
-				streamRetry: { ...Retry.streamDefaultValue(), backoff: -1 },
+				streamRetry: { ...Retry.defaultValue(), backoff: -1 },
 			}),
 		/invalid retry duration/,
 	);

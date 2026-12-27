@@ -295,7 +295,7 @@ async def write_process_stdio_once(client: Client, id, arg):
     )
 
     # Write the request body immediately, without waiting for the response headers.
-    response = asyncio.ensure_future(client.send(request))
+    response = asyncio.ensure_future(client.send_attempt(request))
     response.add_done_callback(
         lambda task: None if task.cancelled() else task.exception()
     )
@@ -365,9 +365,11 @@ def error_from_data(data):
 
 
 def is_retryable_stream_error(error):
-    # Retry an open stream's error unless the server sent it.
+    from tangram.client import is_transport_error
+
+    # Retry a transport error, but not an application error that the server sent.
     return not isinstance(error, (NotFoundError, ProtocolError)) and (
-        not isinstance(error, Error)
+        not isinstance(error, Error) or is_transport_error(error)
     )
 
 

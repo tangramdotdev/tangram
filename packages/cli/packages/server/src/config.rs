@@ -1374,12 +1374,7 @@ fn resolve_read(source: Read) -> server::Read {
 fn resolve_region(source: Region, mut client: server::Client) -> tg::Result<server::Region> {
 	let name = required(source.name, "regions.entries[].name")?;
 	let url = required(source.url, "regions.entries[].url")?;
-	resolve_client_retries(
-		&mut client,
-		source.connect_retry,
-		source.request_retry,
-		source.stream_retry,
-	);
+	resolve_client_retries(&mut client, source.request_retry, source.stream_retry);
 	let target = server::Region { client, name, url };
 
 	Ok(target)
@@ -1434,12 +1429,7 @@ fn resolve_remote(source: Remote) -> tg::Result<server::Remote> {
 
 fn resolve_server_client(source: &ServerClient) -> server::Client {
 	let mut target = server::Client::default();
-	resolve_client_retries(
-		&mut target,
-		source.connect_retry,
-		source.request_retry,
-		source.stream_retry,
-	);
+	resolve_client_retries(&mut target, source.request_retry, source.stream_retry);
 	if let Some(pool) = &source.pool {
 		target.pool = resolve_client_pool(pool);
 	}
@@ -1448,12 +1438,10 @@ fn resolve_server_client(source: &ServerClient) -> server::Client {
 
 fn resolve_client_retries(
 	client: &mut server::Client,
-	connect: Option<Retry>,
 	request: Option<Retry>,
 	stream: Option<Retry>,
 ) {
 	for (source, target) in [
-		(connect, &mut client.connect_retry),
 		(request, &mut client.request_retry),
 		(stream, &mut client.stream_retry),
 	] {
@@ -2177,7 +2165,7 @@ mod tests {
 		let source: Config = deser_value::from_value(&deser_value::value!({
 			"regions": {
 				"primary": "east",
-				"client": { "connect_retry": { "max_retries": 0 }, "request_retry": { "max_retries": 2 } },
+				"client": { "request_retry": { "max_retries": 2 }, "stream_retry": { "max_retries": 0 } },
 				"entries": [{ "name": "east", "url": "http://localhost", "request_retry": { "max_retries": 1 } }],
 			},
 			"remotes": { "client": { "stream_retry": { "max_retries": 4 } } },
@@ -2187,11 +2175,9 @@ mod tests {
 		let region = regions[0].client.arg();
 		let remote = target.remotes.client.arg();
 
-		assert_eq!(region.connect_retry.max_retries, 0);
 		assert_eq!(region.request_retry.max_retries, 1);
-		assert_eq!(region.stream_retry.max_retries, u64::MAX);
-		assert_eq!(remote.connect_retry.max_retries, 3);
-		assert_eq!(remote.request_retry.max_retries, 3);
+		assert_eq!(region.stream_retry.max_retries, 0);
+		assert_eq!(remote.request_retry.max_retries, 5);
 		assert_eq!(remote.stream_retry.max_retries, 4);
 	}
 

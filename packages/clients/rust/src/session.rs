@@ -37,7 +37,6 @@ impl Session {
 	#[must_use]
 	pub fn arg(&self) -> tg::Arg {
 		tg::Arg {
-			connect_retry: self.client.connect_retry.clone(),
 			http: self.client.http,
 			pool: self.client.pool_options,
 			process: self.client.process,

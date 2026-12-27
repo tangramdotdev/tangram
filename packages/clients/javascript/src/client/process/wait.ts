@@ -52,18 +52,14 @@ async function waitProcessLoop(
 	// Wait again after an end without an outcome, or after an early end with backoff.
 	let attempt = 0;
 	while (true) {
-		let { ended, outcome } = await waitProcessOnce(client, id, arg);
-		if (ended) {
+		let { error, outcome } = await waitProcessOnce(client, id, arg);
+		if (error === undefined) {
 			if (outcome !== null) {
 				return outcome;
 			}
 			continue;
 		}
-		await backoff(
-			client.streamRetry,
-			attempt,
-			new Error("the process wait stream ended before its end event"),
-		);
+		await backoff(client.streamRetry, attempt, error);
 		attempt += 1;
 	}
 }
@@ -72,7 +68,7 @@ async function waitProcessOnce(
 	client: Client,
 	id: tg.Process.Nonce | tg.Process.Id,
 	arg: tg.Process.Wait.Arg,
-): Promise<{ ended: boolean; outcome: tg.Process.Outcome | null }> {
+): Promise<{ error?: unknown; outcome: tg.Process.Outcome | null }> {
 	let method = "POST";
 	let uri = `/processes/${percentEncode(id)}/wait`;
 	let headers = {
@@ -89,14 +85,14 @@ async function waitProcessOnce(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 	});
-	let response = await client.sendWithRetry(request, true);
+	let response = await client.sendIdempotent(request);
 	if (response.status === 404) {
 		response.close();
 		throw new Error("failed to find the process, or to prove permission to it");
 	} else if (response.status < 200 || response.status >= 300) {
 		throw await response.error();
 	}
-	// Read the events, which a lost connection ends early and an error event fails.
+	// Read the events, returning the error that interrupted the stream if it has no end event.
 	let outcome: tg.Process.Outcome | null = null;
 	let events = response.sse()[Symbol.asyncIterator]();
 	while (true) {
@@ -105,22 +101,29 @@ async function waitProcessOnce(
 			next = await events.next();
 		} catch (error) {
 			if (isTransportError(error)) {
-				return { ended: false, outcome: null };
+				return { error, outcome: null };
 			}
 			throw error;
 		}
 		if (next.done) {
-			return { ended: false, outcome: null };
+			let error = new Error(
+				"the process wait stream ended before its end event",
+			);
+			return { error, outcome: null };
 		}
 		let event = next.value;
 		if (event.event === "end") {
-			return { ended: true, outcome };
+			return { outcome };
 		} else if (event.event === "outcome") {
 			let data: tg.Process.Outcome.Data = JSON.parse(event.data);
 			outcome = tg.Process.Outcome.fromData(data);
 		} else if (event.event === "error") {
 			let data = JSON.parse(event.data) as tg.Error.Data | tg.Error.Id;
-			throw tg.Error.fromData(data);
+			let error = tg.Error.fromData(data);
+			if (isTransportError(error)) {
+				return { error, outcome: null };
+			}
+			throw error;
 		} else {
 			throw new Error("invalid process wait event");
 		}

@@ -57,7 +57,7 @@ test("a stdio read fails once consecutive reconnects exhaust the stream retry op
 	await withEncodings(async () => {
 		let client = new Client({ streamRetry });
 		let sends = 0;
-		client.send = async () => {
+		client.sendAttempt = async () => {
 			sends++;
 			return response([]);
 		};
@@ -78,7 +78,7 @@ test("a stdio read resets its reconnect attempts when a stream delivers a chunk"
 		let client = new Client({ streamRetry });
 		let responses = [[0], [], [1], [], []];
 		let sends = 0;
-		client.send = async () => response(responses[sends++] ?? []);
+		client.sendAttempt = async () => response(responses[sends++] ?? []);
 		let output = await client.tryReadProcessStdio(id, {
 			streams: ["stdout"],
 		});
@@ -98,7 +98,7 @@ test("a stdio write fails once consecutive reconnects exhaust the stream retry o
 	await withEncodings(async () => {
 		let client = new Client({ streamRetry });
 		let sends = 0;
-		client.send = async () => {
+		client.sendAttempt = async () => {
 			sends++;
 			return new tg.Response(
 				200,
@@ -124,7 +124,7 @@ test("a failed stdio reopen exhausts only the request retries", async () => {
 				streamRetry,
 			});
 			let sends = 0;
-			client.send = async () => {
+			client.sendAttempt = async () => {
 				if (++sends === 1) return response([]);
 				throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
 			};

@@ -1,5 +1,4 @@
 use {
-	super::is_repeatable,
 	crate::prelude::*,
 	std::{
 		sync::{
@@ -8,20 +7,86 @@ use {
 		},
 		time::Duration,
 	},
-	tangram_http::response::{Ext as _, builder::Ext as _},
+	tangram_http::{
+		request::builder::Ext as _,
+		response::{Ext as _, builder::Ext as _},
+	},
 	tower::util::BoxCloneSyncService,
 };
 
 mod frame;
 
-#[test]
-fn only_reads_are_repeated_after_a_failure_before_the_response() {
-	assert!(is_repeatable(&http::Method::GET));
-	assert!(is_repeatable(&http::Method::HEAD));
-	assert!(!is_repeatable(&http::Method::POST));
-	assert!(!is_repeatable(&http::Method::PUT));
-	assert!(!is_repeatable(&http::Method::PATCH));
-	assert!(!is_repeatable(&http::Method::DELETE));
+#[tokio::test]
+async fn a_request_that_the_server_may_have_processed_is_repeated_only_if_idempotent()
+-> tg::Result<()> {
+	for (method, idempotent, expected) in [
+		(http::Method::DELETE, false, 1),
+		(http::Method::GET, false, 3),
+		(http::Method::HEAD, false, 3),
+		(http::Method::POST, false, 1),
+		(http::Method::POST, true, 3),
+		(http::Method::PUT, false, 3),
+	] {
+		let (client, attempts) = client_with_response(|| {
+			Err(super::Error::Timeout(tg::error!("the request timed out")))
+		})?;
+		let session = client.session(&client.context);
+		let request = http::Request::builder().method(method).empty().unwrap();
+		let result = if idempotent {
+			session.send_idempotent(request).await
+		} else {
+			session.send(request).await
+		};
+		assert!(result.is_err());
+		assert_eq!(attempts.load(Ordering::Relaxed), expected);
+	}
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn an_unavailable_server_is_retried_and_other_errors_are_not() -> tg::Result<()> {
+	for (status, expected) in [
+		(http::StatusCode::INTERNAL_SERVER_ERROR, 1),
+		(http::StatusCode::SERVICE_UNAVAILABLE, 3),
+	] {
+		let (client, attempts) = client_with_response(move || {
+			let response = http::Response::builder()
+				.status(status)
+				.empty()
+				.unwrap()
+				.boxed_body();
+			Ok(response)
+		})?;
+		let session = client.session(&client.context);
+		let request = http::Request::builder()
+			.method(http::Method::POST)
+			.empty()
+			.unwrap();
+		session.send(request).await.ok();
+		assert_eq!(attempts.load(Ordering::Relaxed), expected);
+	}
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_failure_to_connect_is_retried_for_any_request() -> tg::Result<()> {
+	let (client, attempts) = client_with_response(|| {
+		Err(super::Error::Connection(tg::error!(
+			unavailable,
+			"failed to connect"
+		)))
+	})?;
+	let session = client.session(&client.context);
+	let request = http::Request::builder()
+		.method(http::Method::POST)
+		.empty()
+		.unwrap();
+	assert!(session.send(request).await.is_err());
+	assert_eq!(attempts.load(Ordering::Relaxed), 3);
+
+	Ok(())
 }
 
 #[test]
@@ -116,4 +181,38 @@ async fn zero_stream_retries_stops_after_the_first_interruption() -> tg::Result<
 	assert_eq!(attempts.load(Ordering::Relaxed), 1);
 
 	Ok(())
+}
+
+/// Create a client that allows two retries at each level and gets each response from the function, and get the number of attempts.
+fn client_with_response<F>(response: F) -> tg::Result<(tg::Client, Arc<AtomicUsize>)>
+where
+	F: Fn() -> Result<http::Response<tangram_http::body::Boxed>, super::Error>
+		+ Clone
+		+ Send
+		+ Sync
+		+ 'static,
+{
+	let options = tangram_futures::retry::Options {
+		backoff: Duration::ZERO,
+		jitter: Duration::ZERO,
+		max_retries: 2,
+		..Default::default()
+	};
+	let arg = tg::Arg {
+		request_retry: options.clone(),
+		stream_retry: options,
+		url: Some("http://localhost".parse().unwrap()),
+		..Default::default()
+	};
+	let mut client = tg::Client::new(arg)?;
+	let attempts = Arc::new(AtomicUsize::new(0));
+	let calls = attempts.clone();
+	let service = tower::service_fn(move |_| {
+		calls.fetch_add(1, Ordering::Relaxed);
+		let response = response();
+		async move { response }
+	});
+	Arc::get_mut(&mut client.0).unwrap().service = BoxCloneSyncService::new(service);
+
+	Ok((client, attempts))
 }

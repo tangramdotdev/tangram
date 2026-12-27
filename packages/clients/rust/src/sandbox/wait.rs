@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream},
+	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
@@ -82,7 +82,7 @@ impl tg::Session {
 			return Ok(None);
 		};
 
-		// Read the events until the end event, and send the request again with backoff when the stream ends before it, which is how a stream reports a lost connection, and which is safe because a wait may be repeated.
+		// Read the events until the end event, and send the request again with backoff when the connection closes unexpectedly or the stream ends before it, which is safe because a wait may be repeated.
 		let session = self.clone();
 		let id = id.clone();
 		let future = async move {
@@ -90,26 +90,23 @@ impl tg::Session {
 			let mut retries = tangram_futures::retry::Retries::new(session.arg().stream_retry);
 			loop {
 				let mut outcome = None;
-				let mut ended = false;
-				while let Some(event) = stream.try_next().await? {
-					match event {
-						Event::End => {
-							ended = true;
-							break;
-						},
-						Event::Outcome(data) => {
+				let error = loop {
+					match stream.next().await {
+						Some(Ok(Event::End)) => return Ok(outcome),
+						Some(Ok(Event::Outcome(data))) => {
 							outcome = Some(data);
 						},
+						Some(Err(error)) if error.is_transport() => break error,
+						Some(Err(error)) => return Err(error),
+						None => {
+							break tg::error!("the sandbox wait stream ended before its end event");
+						},
 					}
-				}
-				if ended {
-					return Ok(outcome);
-				}
+				};
 				retries
-					.wait(tg::error!(
-						"the sandbox wait stream ended before its end event"
-					))
-					.await?;
+					.wait(error)
+					.await
+					.map_err(crate::http::interrupted)?;
 				stream = session
 					.try_wait_sandbox_stream(&id, &arg)
 					.await?
@@ -138,7 +135,7 @@ impl tg::Session {
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
 		let response = self
-			.send_with_retry_inner(request, true)
+			.send_idempotent(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 
@@ -149,7 +146,7 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream_until_lost(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
 
 		Ok(Some(stream))
 	}

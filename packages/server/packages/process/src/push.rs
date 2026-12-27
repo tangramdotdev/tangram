@@ -20,10 +20,11 @@ impl Component {
 			location,
 			nodes,
 			nonce,
+			retry,
 		} = arg;
 
 		let local = tg::Location::Local(tg::location::Local::default());
-		// Push only the nodes, with every option set explicitly because the push defaults include process outputs, errors, and tag targets, reusing the destination nonce, and retrying with the process push retry options.
+		// Push only the nodes, with every option set explicitly because the push defaults include process outputs, errors, and tag targets, and reusing the destination nonce.
 		let arg = tg::push::Arg {
 			ancestors: tg::node::AncestorsPull::default(),
 			destination: Some(location),
@@ -44,7 +45,6 @@ impl Component {
 			tag_targets: false,
 			user_children: false,
 		};
-		let retry = session.server.config.process.push_retry.clone().into();
 		let (header, stream) = session
 			.server
 			.components

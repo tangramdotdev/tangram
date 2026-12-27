@@ -8,7 +8,7 @@ import { Client } from "../src/client.ts";
 const id = "blb_010000000000000000000000000000000000000000000000000000";
 const retry = { backoff: 0, jitter: 0, maxDelay: 0, maxRetries: 2 };
 
-test("buffered uploads replay after a connection failure while streaming uploads fail", async () => {
+test("buffered uploads replay after the server is unavailable while streaming uploads fail", async () => {
 	const utf8 = tg.encoding.utf8;
 	tg.encoding.utf8 = {
 		decode: (value) => new TextDecoder().decode(value),
@@ -30,7 +30,11 @@ test("buffered uploads replay after a connection failure while streaming uploads
 				stream.on("end", () => {
 					bodies.push(Buffer.concat(chunks));
 					if (bodies.length === 1) {
-						stream.session!.destroy();
+						stream.respond({
+							":status": 503,
+							"content-type": "application/json",
+						});
+						stream.end(JSON.stringify({ kind: "unavailable" }));
 						return;
 					}
 					stream.respond({

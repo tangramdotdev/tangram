@@ -162,10 +162,6 @@ impl Cli {
 			.as_ref()
 			.and_then(|config| config.client.as_ref());
 		let defaults = tg::Arg::default();
-		let connect_retry = crate::config::resolve_client_retry(
-			client.and_then(|client| client.connect_retry),
-			defaults.connect_retry,
-		);
 		let request_retry = crate::config::resolve_client_retry(
 			client.and_then(|client| client.request_retry),
 			defaults.request_retry,
@@ -222,7 +218,6 @@ impl Cli {
 			.map_or_default(crate::config::resolve_client_value);
 
 		let arg = tg::Arg {
-			connect_retry,
 			http,
 			pool,
 			process,

@@ -424,7 +424,7 @@ impl Queue {
 		let result = if push.principal.is_some() {
 			self.submit(server, runner, priority, &push).await
 		} else {
-			Self::execute_persisted_push(&session, &push).await
+			Self::complete_push(&session, &push).await
 		};
 		if let Err(error) = &result {
 			if server.shutdown.borrow().is_some() || self.is_stopped() {
@@ -599,7 +599,8 @@ impl Queue {
 		Ok(())
 	}
 
-	async fn execute_persisted_push(
+	/// Complete a persisted push, retrying it until it completes or the destination refuses it.
+	async fn complete_push(
 		session: &Session,
 		push: &tangram_index::runner::push::Push,
 	) -> tg::Result<()> {
@@ -615,6 +616,7 @@ impl Queue {
 				location: push.location.clone(),
 				nodes,
 				nonce: push.nonce,
+				retry: Some(crate::reconnect::options()),
 			};
 			let output = session
 				.server
@@ -660,6 +662,7 @@ impl Queue {
 			location: location.clone(),
 			nodes,
 			nonce,
+			retry: None,
 		};
 		let output = match server
 			.components
@@ -684,7 +687,7 @@ impl Queue {
 		};
 		let put_arg = tangram_index::runner::push::put::Arg {
 			priority,
-			push,
+			push: push.clone(),
 			runner: runner.clone(),
 			sequence,
 		};
@@ -712,6 +715,13 @@ impl Queue {
 			.await
 			.map_err(|error| tg::error!(!error, "the command push task panicked"))
 			.and_then(|result| result);
+		let result = match result {
+			Ok(()) => Ok(()),
+			Err(error) => {
+				tracing::error!(error = %error.trace(), "failed to push the process command");
+				Self::complete_push(&session, &push).await
+			},
+		};
 		match result {
 			Ok(()) => {
 				tangram_server_core::checkpoint!(server, "process.spawn.command.push.finished")
@@ -767,6 +777,7 @@ impl Queue {
 			location: location.clone(),
 			nodes,
 			nonce,
+			retry: None,
 		};
 		let output = match server
 			.components
@@ -792,7 +803,7 @@ impl Queue {
 		};
 		let put_arg = tangram_index::runner::push::put::Arg {
 			priority,
-			push,
+			push: push.clone(),
 			runner: runner.clone(),
 			sequence,
 		};
@@ -809,6 +820,13 @@ impl Queue {
 			.await
 			.map_err(|error| tg::error!(!error, "the command push task panicked"))
 			.and_then(|result| result);
+		let result = match result {
+			Ok(()) => Ok(()),
+			Err(error) => {
+				tracing::error!(error = %error.trace(), "failed to push the process command");
+				Self::complete_push(&session, &push).await
+			},
+		};
 		match &result {
 			Ok(()) => {
 				tangram_server_core::checkpoint!(server, "process.attach.command.push.finished")

@@ -38,7 +38,7 @@ export async function tryGetObject(
 				: tg.Location.Arg.toDataString(arg.location),
 		metadata: arg?.metadata ?? false,
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status === 404) {
 		response.close();
 		return null;

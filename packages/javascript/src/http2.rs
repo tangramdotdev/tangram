@@ -76,7 +76,7 @@ pub struct RequestOptions {
 #[deser(tag = "kind", rename_all = "snake_case")]
 pub enum SessionEvent {
 	Close,
-	Error { message: String, retryable: bool },
+	Error { message: String, unprocessed: bool },
 }
 
 #[derive(Clone, Debug, deser::Serialize)]
@@ -85,7 +85,7 @@ pub enum StreamEvent {
 	Close,
 	Data { bytes: Bytes },
 	End,
-	Error { message: String, retryable: bool },
+	Error { message: String, unprocessed: bool },
 	Response { headers: Vec<(String, String)> },
 	Trailers { headers: Vec<(String, String)> },
 }
@@ -376,7 +376,7 @@ impl Stream {
 			self.event_tx
 				.try_send(StreamEvent::Error {
 					message: message.to_owned(),
-					retryable: false,
+					unprocessed: false,
 				})
 				.ok();
 		}
@@ -480,7 +480,7 @@ where
 				Ok(()) => SessionEvent::Close,
 				Err(error) => SessionEvent::Error {
 					message: error.to_string(),
-					retryable: tangram_http::error::is_retryable(&error),
+					unprocessed: tangram_http::error::is_unprocessed(&error),
 				},
 			};
 			event_tx.send(event).await.ok();
@@ -562,17 +562,17 @@ async fn send_request(
 	event_tx: mpsc::Sender<StreamEvent>,
 ) {
 	let mut sender = session.sender.clone();
-	let mut retryable = false;
+	let mut unprocessed = false;
 	let result = async {
 		sender.ready().await.map_err(|error| {
-			retryable = tangram_http::error::is_retryable(&error);
+			unprocessed = tangram_http::error::is_unprocessed(&error);
 			tg::error!(!error, "failed to ready the HTTP/2 sender")
 		})?;
 		let response = sender.send_request(request).await.map_err(|error| {
-			retryable = tangram_http::error::is_retryable(&error);
+			unprocessed = tangram_http::error::is_unprocessed(&error);
 			tg::error!(!error, "failed to send the HTTP/2 request")
 		})?;
-		send_response_events(response, event_tx.clone(), &mut retryable).await?;
+		send_response_events(response, event_tx.clone(), &mut unprocessed).await?;
 		Ok::<_, tg::Error>(())
 	}
 	.await;
@@ -580,7 +580,7 @@ async fn send_request(
 		event_tx
 			.send(StreamEvent::Error {
 				message: error.to_string(),
-				retryable,
+				unprocessed,
 			})
 			.await
 			.ok();
@@ -591,7 +591,7 @@ async fn send_request(
 async fn send_response_events(
 	response: http::Response<Incoming>,
 	event_tx: mpsc::Sender<StreamEvent>,
-	retryable: &mut bool,
+	unprocessed: &mut bool,
 ) -> tg::Result<()> {
 	let (parts, mut body) = response.into_parts();
 	let mut headers = headers_to_vec(&parts.headers);
@@ -602,7 +602,7 @@ async fn send_response_events(
 		.map_err(|_| tg::error!("the HTTP/2 stream event channel is closed"))?;
 	while let Some(frame) = body.frame().await {
 		let frame = frame.map_err(|error| {
-			*retryable = tangram_http::error::is_retryable(&error);
+			*unprocessed = tangram_http::error::is_unprocessed(&error);
 			tg::error!(!error, "failed to read the HTTP/2 response body")
 		})?;
 		if let Some(data) = frame.data_ref() {

@@ -98,7 +98,12 @@ impl State {
 		let result = self
 			.run_inner(&mut messages, &mut updates, &update_sender)
 			.await;
-		self.disconnect(result.err());
+		let (error, interruption) = match result {
+			Ok(()) => (None, None),
+			Err(error) if error.is_transport() => (None, Some(error)),
+			Err(error) => (Some(error), None),
+		};
+		self.disconnect(error, interruption);
 
 		// Fail requests that arrive after the transport closes.
 		while let Some(message) = messages.recv().await {
@@ -286,16 +291,20 @@ impl State {
 		}
 	}
 
-	fn disconnect(&mut self, error: Option<tg::Error>) {
+	/// Close the session, either with an application error, which ends the connection, or with the transport error that interrupted it, after which the connection opens another session.
+	fn disconnect(&mut self, error: Option<tg::Error>, interruption: Option<tg::Error>) {
 		self.status.send_replace(Status {
 			closed: true,
 			error: error.clone(),
 		});
 		if let Some(progress) = self.progress.take() {
 			progress
-				.try_send(Err(error.clone().unwrap_or_else(|| {
-					tg::error!("the process connection closed before its response")
-				})))
+				.try_send(Err(error
+					.clone()
+					.or_else(|| interruption.clone())
+					.unwrap_or_else(|| {
+						tg::error!("the process connection closed before its response")
+					})))
 				.ok();
 		}
 		for (_, pending) in std::mem::take(&mut self.pending) {
@@ -304,9 +313,9 @@ impl State {
 			}
 		}
 		if self.outcome.borrow().is_none() {
-			self.outcome.send_replace(Some(Err(
-				error.unwrap_or_else(|| tg::error!("the process connection closed"))
-			)));
+			self.outcome.send_replace(Some(Err(error
+				.or(interruption)
+				.unwrap_or_else(|| tg::error!("the process connection closed")))));
 		}
 	}
 }

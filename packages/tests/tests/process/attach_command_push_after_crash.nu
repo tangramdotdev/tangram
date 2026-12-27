@@ -26,7 +26,10 @@ let runner = server spawn --name runner --config {
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
 	checkpoints: true,
-	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } },
+	remotes: {
+		client: { request_retry: { max_retries: 0 } },
+		entries: { default: { token: $alice.token, url: $remote.url } },
+	},
 }
 
 # Store an executable command only on the local server.

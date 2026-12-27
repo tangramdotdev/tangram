@@ -27,7 +27,7 @@ let output = timeout 10 node --input-type=module -e '
 	});
 	let client = tg.client;
 	let connections = 0;
-	client.send = async (request) => {
+	client.sendAttempt = async (request) => {
 		let connection = connections++;
 		let input = request.body.sse();
 		let read = async () => {

@@ -20,7 +20,7 @@ impl tg::Session {
 			.map_err(|error| tg::error!(!error, "failed to serialize the arg"))?
 			.unwrap();
 		let response = self
-			.send_with_retry(request)
+			.send_idempotent(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 		if !response.status().is_success() {

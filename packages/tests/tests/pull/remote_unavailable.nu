@@ -21,6 +21,7 @@ failure $output
 let stderr = $output.stderr | str replace --regex '-> failed to pull\n-> the request failed\n   status = 500 Internal Server Error\n-> failed to start the pull\n' ''
 snapshot --normalize-ids --redact [$remote.url $remote.directory ($remote.directory | path expand)] $stderr '
 	error an error occurred
+	-> the push or pull failed too many times in a row
 	-> failed to create the source stream
 	-> failed to send the request
 	-> failed to resolve the socket path

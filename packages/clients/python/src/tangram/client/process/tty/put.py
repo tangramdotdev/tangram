@@ -53,7 +53,7 @@ async def try_set_process_tty_size(
         {"content-type": "application/json"},
         body,
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

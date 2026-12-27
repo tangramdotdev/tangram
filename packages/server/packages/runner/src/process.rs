@@ -8,6 +8,7 @@ use {
 	},
 	std::{
 		collections::BTreeMap,
+		ops::ControlFlow,
 		path::{Path, PathBuf},
 		sync::Arc,
 	},
@@ -1229,7 +1230,7 @@ impl Component {
 		session: &Session,
 		arg: tg::process::control::Arg,
 		sender: tg::process::control::Sender,
-		boot: &Boot,
+		boot: &Arc<Boot>,
 		stopper: &Stopper,
 	) -> tg::Result<ControlConnection> {
 		let connect = async {
@@ -1248,24 +1249,46 @@ impl Component {
 				..session.context.clone()
 			};
 			let session = session.server.session(&context);
-			let reconnect_server = session.server.clone();
-			let id = arg.id.clone();
-			let reconnect = move |header: &tg::process::control::Header| {
-				let token = header.token.clone().or(context.token.clone());
-				let context = tangram_server_core::context::Context {
-					principal: tg::Principal::Process(id),
-					token,
-					..context
-				};
-				reconnect_server.session(&context)
+
+			// Open the stream.
+			let (header, stream) = crate::reconnect::open(boot, || {
+				Self::try_open_process_control(session.clone(), arg.clone(), sender.clone())
+			})
+			.boxed()
+			.await
+			.map_err(|source| tg::error!(!source, "failed to create the control stream"))?;
+
+			// Keep the stream open as the process, resuming it instead of starting it.
+			let context = tangram_server_core::context::Context {
+				principal: tg::Principal::Process(arg.id.clone()),
+				token: header.token.clone().or(context.token.clone()),
+				..context
 			};
-			let (header, requests) =
-				tg::process::control::Connection::open_stream(&session, arg, sender, reconnect)
-					.boxed()
-					.await
-					.map_err(|source| tg::error!(!source, "failed to create the control stream"))?
-					.ok_or_else(|| tg::error!("expected a control stream"))?;
-			Ok((header, requests.boxed()))
+			let session = session.server.session(&context);
+			let mode = match arg.mode {
+				tg::process::control::Mode::Resume { lease } => {
+					tg::process::control::Mode::Resume { lease }
+				},
+				tg::process::control::Mode::Start(start) => {
+					tg::process::control::Mode::Resume { lease: start.lease }
+				},
+			};
+			let arg = tg::process::control::Arg {
+				mode,
+				proof: None,
+				..arg
+			};
+			let requests = crate::reconnect::stream(boot.clone(), stream, move || {
+				let future =
+					Self::try_open_process_control(session.clone(), arg.clone(), sender.clone());
+				async move {
+					let output = future.await?;
+					Ok(output.map_break(|(_, stream)| stream))
+				}
+				.boxed()
+			});
+
+			Ok((header, requests))
 		};
 		tokio::select! {
 			biased;
@@ -1273,6 +1296,35 @@ impl Component {
 			_ = boot.wait_abandoned() => Err(tg::error!(code = tg::error::Code::Cancellation, "the runner abandoned the process's boot")),
 			() = stopper.wait() => Err(tg::error!(code = tg::error::Code::Cancellation, "stopped before process control connected")),
 		}
+	}
+
+	/// Attempt to open a process's control stream once.
+	async fn try_open_process_control(
+		session: Session,
+		arg: tg::process::control::Arg,
+		sender: tg::process::control::Sender,
+	) -> tg::Result<
+		ControlFlow<
+			(
+				tg::process::control::Header,
+				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+			),
+			tg::Error,
+		>,
+	> {
+		let output =
+			tg::process::control::Connection::try_open_stream(&session, arg, &sender).await?;
+		let output = match output {
+			ControlFlow::Break(Some(output)) => ControlFlow::Break(output),
+			ControlFlow::Break(None) => {
+				return Err(tg::error!(
+					"failed to find the process, or to prove permission to it"
+				));
+			},
+			ControlFlow::Continue(error) => ControlFlow::Continue(error),
+		};
+
+		Ok(output)
 	}
 
 	#[tracing::instrument(name = "process.finish", level = "debug", skip_all, fields(process = %arg.id, sandbox = arg.state.sandbox.as_ref().map(ToString::to_string)), err(level = "debug"))]

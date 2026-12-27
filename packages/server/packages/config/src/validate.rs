@@ -1251,7 +1251,6 @@ impl Config {
 			&self.object.put.concurrent_cache_retry,
 			"object put concurrent cache",
 		)?;
-		validate_retry(&self.process.push_retry, "process push")?;
 		validate_retry(&self.process.stdio.open_retry, "process stdio open")?;
 		validate_retry(&self.process.stdio.relay_retry, "process stdio relay")?;
 		validate_client(&self.regions.client)?;
@@ -1263,7 +1262,6 @@ impl Config {
 		}
 		validate_retry(&self.scheduler.offers.retry, "scheduler offer")?;
 		validate_retry(&self.scheduler.request.retry, "scheduler request")?;
-		validate_retry(&self.sync.retry, "sync")?;
 
 		Ok(())
 	}
@@ -1302,7 +1300,6 @@ impl Config {
 }
 
 fn validate_client(client: &super::Client) -> tg::Result<()> {
-	validate_retry(&client.connect_retry, "client connection")?;
 	validate_retry(&client.request_retry, "client request")?;
 	validate_retry(&client.stream_retry, "client stream")?;
 	Ok(())

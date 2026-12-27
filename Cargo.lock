@@ -11608,6 +11608,7 @@ dependencies = [
 name = "tangram_server_runner"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "bytes",
  "crossterm",
  "dashmap",

@@ -57,7 +57,7 @@ impl tg::Session {
 		let body = tangram_http::body::Bytes::new(bytes);
 		let request = write_request(&arg, body)?;
 		let response = self
-			.send_with_retry(request)
+			.send(request)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the request"))?;
 

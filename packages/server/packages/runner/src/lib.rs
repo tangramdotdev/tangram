@@ -15,6 +15,7 @@ use {
 
 mod assets;
 mod push;
+mod reconnect;
 #[cfg(test)]
 mod tests;
 
@@ -553,14 +554,14 @@ impl Component {
 				Ok(ControlFlow::Break(())) => {
 					tracing::warn!(runner = %id, "the runner control connection ended before a heartbeat interval");
 					let retries = retries.get_or_insert_with(|| {
-						tangram_futures::retry::stream(tg::Arg::default().stream_retry).boxed()
+						tangram_futures::retry::stream(reconnect::options()).boxed()
 					});
 					retries.next().boxed()
 				},
 				Ok(ControlFlow::Continue(error)) => {
 					tracing::warn!(error = %error.trace(), runner = %id, "failed to reach the scheduler");
 					let retries = retries.get_or_insert_with(|| {
-						tangram_futures::retry::stream(tg::Arg::default().stream_retry).boxed()
+						tangram_futures::retry::stream(reconnect::options()).boxed()
 					});
 					retries.next().boxed()
 				},
@@ -1102,7 +1103,7 @@ impl Component {
 				return Ok(ControlFlow::Continue(error));
 			},
 		};
-		let output_stream = output_stream.boxed();
+		let output_stream = reconnect::until_closed(output_stream);
 		let stream = tangram_server_core::control::Stream::new(
 			output_stream,
 			input,

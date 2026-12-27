@@ -39,7 +39,7 @@ export async function tryCancelProcess(
 				? null
 				: tg.Location.Arg.toDataString(arg.location),
 	});
-	let response = await client.sendWithRetry(request);
+	let response = await client.send(request);
 	if (response.status === 404) {
 		response.close();
 		return null;

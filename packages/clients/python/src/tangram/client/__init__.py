@@ -18,7 +18,6 @@ from ..config import (
     default_pool_options,
     default_process_config,
     default_retry_options,
-    default_stream_retry_options,
     normalize_pool_options,
     validate_http_config,
     validate_pool_options,
@@ -128,10 +127,8 @@ class Client:
         validate_http_config(self.http)
         self.process = config.get("process", default_process_config())
         validate_process_config(self.process)
-        self.connect_retry = config.get("connect_retry", default_retry_options())
         self.request_retry = config.get("request_retry", default_retry_options())
-        self.stream_retry = config.get("stream_retry", default_stream_retry_options())
-        validate_retry_options(self.connect_retry)
+        self.stream_retry = config.get("stream_retry", default_retry_options())
         validate_retry_options(self.request_retry)
         validate_retry_options(self.stream_retry)
         self.version = config.get("version", default_version)
@@ -139,7 +136,7 @@ class Client:
         self.token = config.get("token")
         self._connections = Pool(
             self.pool,
-            lambda: retry(self.connect_retry, self._create_session, is_transport_error),
+            lambda: self._create_session(),
         )
 
     def arg(self) -> dict[str, str]:
@@ -168,7 +165,10 @@ class Client:
         try:
             return await self._connections.get()
         except Exception as error:
-            raise RuntimeError("failed to connect to the server") from error
+            message = "failed to connect to the server"
+            if is_transport_error(error):
+                raise UnavailableError(message) from error
+            raise RuntimeError(message) from error
 
     async def _create_session(self) -> Http2Session:
         url = self.url if self.url is not None else os.environ.get("TANGRAM_URL")
@@ -199,38 +199,44 @@ class Client:
         return stringify_value(value)
 
     async def send(self, request: Request) -> Response:
+        """Send a request.
+
+        If the server may have processed it, it is sent again only if its method is
+        idempotent.
+        """
+        idempotent = is_idempotent(request.method)
+        return await self._send_with_retries(request, idempotent)
+
+    async def send_idempotent(self, request: Request) -> Response:
+        """Send a request that is safe to repeat though its method is not idempotent.
+
+        It is sent again even if the server may have processed it.
+        """
+        return await self._send_with_retries(request, True)
+
+    async def send_attempt(self, request: Request) -> Response:
+        """Attempt to send a request once.
+
+        A caller that streams its body creates it again for each attempt.
+        """
         try:
             return await self._send(request)
         except RequestError as error:
             raise error.source from None
 
-    async def send_with_retry(
-        self, request: Request, *, repeatable: bool | None = None
-    ) -> Response:
+    async def _send_with_retries(self, request: Request, idempotent: bool) -> Response:
+        # A body that cannot be replayed gets one attempt.
         if request.body is not None and not request.body.replayable:
-            raise ValueError("cannot retry a request with a streaming body")
-        # Also retry a read that failed before its response, which is safe to repeat.
-        if repeatable is None:
-            repeatable = is_repeatable(request.method)
-        try:
-            return await retry(
-                self.request_retry,
-                lambda: self._send(request),
-                lambda error: (
-                    (
-                        isinstance(error, RequestError)
-                        and is_retryable_error(error.source)
-                    )
-                    or (
-                        repeatable
-                        and is_transport_error(
-                            error.source if isinstance(error, RequestError) else error
-                        )
-                    )
-                ),
-            )
-        except RequestError as error:
-            raise error.source from None
+            return await self.send_attempt(request)
+
+        return await retry(
+            self.request_retry,
+            lambda: self.send_attempt(request),
+            lambda error: (
+                is_unprocessed_error(error)
+                or (idempotent and is_transport_error(error))
+            ),
+        )
 
     async def _send(self, request: Request) -> Response:
         async with asyncio.timeout(self.http["request_timeout"]):
@@ -266,7 +272,7 @@ class Client:
         try:
             return (await session.send(request)).on_close(lease.release)
         except Exception as error:
-            if is_retryable_error(error):
+            if is_transport_error(error):
                 lease.discard()
             lease.release()
             raise RequestError(error) from error
@@ -274,7 +280,7 @@ class Client:
             lease.release()
             raise
 
-    async def _request(
+    async def _request_idempotent(
         self, method, path, *, arg=None, data=None, missing=False, statuses=()
     ):
         headers = {"accept": "application/json"}
@@ -285,7 +291,7 @@ class Client:
         request = Request(method, path, headers, body)
         if arg is not None:
             request.arg(wire_arg(arg))
-        response = await self.send_with_retry(request)
+        response = await self.send_idempotent(request)
         if missing and response.status == 404:
             await response.collect()
             return None
@@ -294,7 +300,7 @@ class Client:
         return response
 
     async def _json(self, method: str, path: str, **options) -> object:
-        response = await self._request(method, path, **options)
+        response = await self._request_idempotent(method, path, **options)
         return None if response is None else response_locations(await response.json())
 
     async def try_get_object(
@@ -405,7 +411,7 @@ class Client:
             {"accept": "text/event-stream", "content-type": "application/json"},
             Body.json(data),
         )
-        response = await self.send_with_retry(request)
+        response = await self.send(request)
         await check_response(response)
         return Stream(progress(response, convert), response.close)
 
@@ -791,22 +797,16 @@ def is_transport_error(error: BaseException) -> bool:
     )
 
 
-def is_repeatable(method: str) -> bool:
-    """Determine whether a request with this method only reads, so it may repeat."""
-    return method in ("GET", "HEAD")
+def is_idempotent(method: str) -> bool:
+    """Determine whether a method is idempotent, so that a request is safe to repeat.
+
+    A delete is not, because repeating it reports that the item was not found.
+    """
+    return method in ("GET", "HEAD", "PUT")
 
 
-def is_retryable_error(error: Exception) -> bool:
+def is_unprocessed_error(error: BaseException) -> bool:
+    """Determine whether a request failed before the server processed it."""
     if isinstance(error, UnavailableError):
         return True
-    if isinstance(error, TransportError):
-        return error.retryable
-    return (
-        isinstance(
-            error,
-            (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, EOFError),
-        )
-        or isinstance(error, OSError)
-        and error.errno
-        in (errno.EPIPE, errno.ECONNABORTED, errno.ECONNRESET, errno.ENOTCONN)
-    )
+    return isinstance(error, TransportError) and error.unprocessed

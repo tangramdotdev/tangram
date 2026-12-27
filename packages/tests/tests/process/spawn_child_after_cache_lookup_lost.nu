@@ -14,13 +14,13 @@ let created = tg --url $remote.url --token $root_token runner create | from json
 # Allow both clients to reconnect during the remote restart.
 let runner = server spawn --name runner --config {
 	checkpoints: true,
-	remotes: { client: { connect_retry: { max_retries: 16 } }, entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
+	remotes: { client: { request_retry: { max_retries: 16 } }, entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	roles: [api indexer runner],
 	runner: { id: $created.data.id, remote: default, token: $created.token.string },
 }
 let alice = tg --url $remote.url login --raw --name alice | from json
 let local = server spawn --name local --config {
-	remotes: { client: { connect_retry: { max_retries: 16 } }, entries: { default: { token: $alice.token, url: $remote.url } } },
+	remotes: { client: { request_retry: { max_retries: 16 } }, entries: { default: { token: $alice.token, url: $remote.url } } },
 }
 let path = artifact {
 	tangram.ts: '
@@ -34,9 +34,11 @@ let path = artifact {
 # Hold the child on the runner and its cache lookup on the remote.
 let run = checkpoint watch runner.process.run --url $runner.url
 let lookup = checkpoint watch process.spawn.cached.local --url $remote.url --token $root_token
+let config = mktemp
+{ client: { request_retry: { max_retries: 16 } } } | to json | save --force $config
 let build = job spawn {
 	let job_id = job id
-	tg --url $local.url build --remote $path | complete | job send --tag $job_id 0
+	with-env { TANGRAM_CONFIG: $config } { tg --url $local.url build --remote $path | complete } | job send --tag $job_id 0
 }
 checkpoint pass $run | ignore
 checkpoint wait $lookup | ignore

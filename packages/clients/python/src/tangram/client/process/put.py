@@ -41,7 +41,7 @@ async def put_process(client: "Client", arg: Put.Arg) -> Put.Output:
         {"accept": "application/json", "content-type": "application/json"},
         body,
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status < 200 or response.status >= 300:
         raise Error.from_data(cast(ErrorData, await response.json()))
     return cast(Put.Output, await response.json())

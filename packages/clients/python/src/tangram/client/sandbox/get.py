@@ -44,7 +44,7 @@ async def try_get_sandbox(
             else LocationArg.to_data_string(location),
         }
     )
-    response = await client.send_with_retry(request)
+    response = await client.send(request)
     if response.status == 404:
         await response.close()
         return None

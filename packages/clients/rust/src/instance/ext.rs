@@ -5,7 +5,7 @@ use {
 		stream::{self, BoxStream},
 	},
 	num::ToPrimitive as _,
-	std::{io::SeekFrom, pin::pin},
+	std::io::SeekFrom,
 	tangram_futures::{stream::Ext as _, task::Task},
 };
 
@@ -366,108 +366,6 @@ pub trait Ext: tg::Instance {
 		}
 	}
 
-	fn get_sandbox_control_stream_all(
-		&self,
-		arg: tg::sandbox::control::Arg,
-		stream: BoxStream<'static, tg::Result<tg::sandbox::control::ClientMessage>>,
-		reconnect: impl FnOnce(&tg::sandbox::control::Header) -> Self + Send,
-	) -> impl Future<
-		Output = tg::Result<(
-			tg::sandbox::control::Header,
-			impl Stream<Item = tg::Result<tg::control::Event<tg::sandbox::control::ServerMessage>>>
-			+ Send
-			+ 'static,
-		)>,
-	> + Send {
-		async move {
-			let instance = self.clone();
-
-			// Create a channel for buffering events from the input.
-			let (input_sender, input_receiver) = async_channel::bounded(1);
-
-			// Create the input task. This will read events from the input stream and write them to the input channel. It is detached so that it forwards the remaining events when the request stream is dropped. It completes when the input stream ends or all of the receivers are dropped.
-			let mut input_task = Task::spawn(move |_| async move {
-				let mut input = pin!(stream);
-				while let Some(event) = input.next().await {
-					if input_sender.send(event).await.is_err() {
-						break;
-					}
-				}
-			});
-			input_task.detach();
-
-			// Get the initial header and stream, retrying with backoff while the request cannot reach a server, which is safe because the arg names the sandbox.
-			let (header, output_stream) =
-				open_sandbox_control(&instance, &arg, &input_receiver).await?;
-			let stream_retry = instance.arg().stream_retry;
-			let instance = reconnect(&header);
-			let arg = tg::sandbox::control::Arg {
-				id: Some(header.id.clone()),
-				..arg
-			};
-
-			// Yield events from the stream, reconnecting with backoff when the stream ends early, which is how a stream reports a lost connection.
-			struct State {
-				ended: bool,
-				retries: tangram_futures::retry::Retries,
-				stream: Option<BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>>,
-			}
-			let state = State {
-				ended: false,
-				retries: tangram_futures::retry::Retries::new(stream_retry),
-				stream: Some(output_stream.boxed()),
-			};
-			let stream = stream::unfold(state, move |mut state| {
-				let instance = instance.clone();
-				let arg = arg.clone();
-				let input_receiver = input_receiver.clone();
-				async move {
-					// End the stream after it yields an error.
-					if state.ended {
-						return None;
-					}
-					loop {
-						if state.stream.is_none() {
-							if let Err(error) = state
-								.retries
-								.wait(tg::error!("the sandbox control stream ended"))
-								.await
-							{
-								state.ended = true;
-								return Some((Err(error), state));
-							}
-							match open_sandbox_control(&instance, &arg, &input_receiver).await {
-								Ok((_, stream)) => {
-									state.stream.replace(stream.boxed());
-									return Some((Ok(tg::control::Event::Reconnect), state));
-								},
-								Err(error) => {
-									state.ended = true;
-									return Some((Err(error), state));
-								},
-							}
-						}
-						match state.stream.as_mut().unwrap().next().await {
-							Some(Ok(event)) => {
-								state.retries.reset();
-								return Some((Ok(tg::control::Event::Message(event)), state));
-							},
-							Some(Err(error)) => {
-								state.ended = true;
-								return Some((Err(error), state));
-							},
-							None => {
-								state.stream.take();
-							},
-						}
-					}
-				}
-			});
-
-			Ok((header, stream))
-		}
-	}
-
 	fn try_read_process_stdio_all(
 		&self,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
@@ -554,6 +452,7 @@ pub trait Ext: tg::Instance {
 				arg: tg::process::stdio::read::Arg,
 				combined: bool,
 				ended: bool,
+				error: Option<tg::Error>,
 				forward: bool,
 				instance: I,
 				output:
@@ -570,6 +469,7 @@ pub trait Ext: tg::Instance {
 				arg,
 				combined,
 				ended: false,
+				error: None,
 				forward,
 				instance,
 				output: Some(output.boxed()),
@@ -583,12 +483,14 @@ pub trait Ext: tg::Instance {
 				}
 				loop {
 					if state.output.is_none() {
+						let error = state.error.take().unwrap_or_else(|| {
+							tg::error!("the process stdio stream ended before completion")
+						});
 						state
 							.retries
-							.wait(tg::error!(
-								"the process stdio stream ended before completion"
-							))
-							.await?;
+							.wait(error)
+							.await
+							.map_err(crate::http::interrupted)?;
 
 						// Resume from the acknowledged position, because the bytes delivered after it may not have reached this reader's own reader.
 						let mut arg = state.arg.clone();
@@ -708,6 +610,10 @@ pub trait Ext: tg::Instance {
 							let message = tg::process::stdio::read::ServerMessage::Response(output);
 							return Ok(Some((message, state)));
 						},
+						Some(Err(error)) if error.is_transport() => {
+							state.error = Some(error);
+							state.output.take();
+						},
 						Some(Err(error)) => return Err(error),
 						None => {
 							state.output.take();
@@ -754,21 +660,6 @@ fn read_process_stdio_acks(
 		.boxed()
 }
 
-async fn open_sandbox_control<I: tg::Instance>(
-	instance: &I,
-	arg: &tg::sandbox::control::Arg,
-	input: &async_channel::Receiver<tg::Result<tg::sandbox::control::ClientMessage>>,
-) -> tg::Result<(
-	tg::sandbox::control::Header,
-	impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
-)> {
-	let options = instance.arg().request_retry;
-	tangram_futures::retry(&options, || {
-		instance.get_sandbox_control_stream(arg.clone(), input.clone().boxed())
-	})
-	.await
-}
-
 async fn open_stdio_read<I: tg::Instance>(
 	instance: &I,
 	process: &tg::Either<tg::Nonce, tg::process::Id>,
@@ -786,7 +677,7 @@ async fn open_stdio_read<I: tg::Instance>(
 	.await
 }
 
-/// Reopen a stream only when it ends before its end event. A failed request or an error event ends the read.
+/// Reopen a stream when the connection closes unexpectedly or the server ends the stream before its end event. A failed request or an application error ends the read.
 fn resume<A: Clone, E, T, F: Future<Output = tg::Result<BoxStream<'static, tg::Result<E>>>>>(
 	stream: BoxStream<'static, tg::Result<E>>,
 	arg: A,
@@ -800,21 +691,27 @@ fn resume<A: Clone, E, T, F: Future<Output = tg::Result<BoxStream<'static, tg::R
 		state,
 		|(mut stream, mut arg, mut retries, open, update, end)| async move {
 			loop {
-				if let Some(event) = stream.try_next().await? {
-					let Some((item, end)) = update(&mut arg, event) else {
-						return Ok(None);
-					};
-					retries.reset();
-					return Ok(Some((item, (stream, arg, retries, open, update, end))));
-				}
-				if end {
-					return Ok(None);
-				}
+				let error = match stream.next().await {
+					Some(Ok(event)) => {
+						let Some((item, end)) = update(&mut arg, event) else {
+							return Ok(None);
+						};
+						retries.reset();
+						return Ok(Some((item, (stream, arg, retries, open, update, end))));
+					},
+					Some(Err(error)) if !error.is_transport() => return Err(error),
+					_ if end => return Ok(None),
+					Some(Err(error)) => error,
+					None => tg::error!("the read stream ended before completion"),
+				};
 				drop(stream);
 				retries
-					.wait(tg::error!("the read stream ended before completion"))
-					.await?;
-				stream = open(arg.clone()).await?;
+					.wait(error)
+					.await
+					.map_err(crate::http::interrupted)?;
+				stream = open(arg.clone())
+					.await
+					.map_err(|error| tg::error!(!error, "failed to reopen the stream"))?;
 			}
 		},
 	)

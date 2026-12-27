@@ -54,7 +54,7 @@ let output = timeout 15 node --input-type=module -e '
 	let query;
 	let events = new Queue();
 	let stdio = new Queue();
-	tg.client.send = async (request) => {
+	tg.client.sendAttempt = async (request) => {
 		requests.push(request.uri.path);
 		if (request.uri.path === "/processes/attach") {
 			input = request.body.sse();

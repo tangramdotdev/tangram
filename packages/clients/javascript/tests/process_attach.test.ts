@@ -7,7 +7,7 @@ import { Channel } from "../src/process/attach/channel.ts";
 import { Session } from "../src/process/attach/session.ts";
 
 test("operations share one pending request limit", async () => {
-	const send = tg.client.send;
+	const send = tg.client.sendAttempt;
 	const utf8 = tg.encoding.utf8;
 	tg.encoding.utf8 = {
 		decode: (value) => new TextDecoder().decode(value),
@@ -18,7 +18,7 @@ test("operations share one pending request limit", async () => {
 		events.push({ event, data: JSON.stringify(value) });
 	let session: Session | undefined;
 	try {
-		tg.client.send = async () =>
+		tg.client.sendAttempt = async () =>
 			new tg.Response(
 				200,
 				{ "content-type": "text/event-stream" },
@@ -71,7 +71,7 @@ test("operations share one pending request limit", async () => {
 	} finally {
 		session?.close();
 		events.close();
-		tg.client.send = send;
+		tg.client.sendAttempt = send;
 		tg.encoding.utf8 = utf8;
 	}
 });

@@ -8,9 +8,14 @@ use {
 
 pub struct PushOrPullForProcessArg<'a> {
 	pub destination: tg::Location,
+
 	pub nonce: tg::Nonce,
+
 	pub push_arg: &'a tg::push::Arg,
-	pub retry: tangram_futures::retry::Options,
+
+	/// The retries of the push, which replace those of the client of the remote or region.
+	pub retry: Option<tangram_futures::retry::Options>,
+
 	pub source: tg::Location,
 }
 
@@ -37,9 +42,8 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: tg::push::Arg,
-
 		nonce: tg::Nonce,
-		retry: tangram_futures::retry::Options,
+		retry: Option<tangram_futures::retry::Options>,
 	) -> BoxFuture<
 		'a,
 		tg::Result<(

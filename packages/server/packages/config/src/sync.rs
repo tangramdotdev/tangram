@@ -1,7 +1,5 @@
 use {
-	super::{
-		Retry, default_time_to_live, default_time_to_touch, service_default, sync_retry_default,
-	},
+	super::{default_time_to_live, default_time_to_touch, service_default},
 	std::time::Duration,
 	tangram_client::prelude::*,
 };
@@ -18,7 +16,6 @@ pub struct Sync {
 	pub progress_interval: Duration,
 	pub push_channel_capacity: usize,
 	pub put: SyncPut,
-	pub retry: Retry,
 	pub service: tangram_messenger::service::Options,
 }
 
@@ -144,7 +141,6 @@ impl Default for Sync {
 			progress_interval: Duration::from_millis(100),
 			push_channel_capacity: 1024,
 			put: SyncPut::default(),
-			retry: sync_retry_default(),
 			service: service_default(),
 		}
 	}

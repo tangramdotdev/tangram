@@ -59,16 +59,12 @@ async def wait_process_loop(client: "Client", id, arg):
     # Wait again after an end without an outcome, or after an early end with backoff.
     attempt = 0
     while True:
-        ended, outcome = await wait_process_once(client, id, arg)
-        if ended:
+        error, outcome = await wait_process_once(client, id, arg)
+        if error is None:
             if outcome is not None:
                 return outcome
             continue
-        await backoff(
-            client.stream_retry,
-            attempt,
-            ConnectionError("the process wait stream ended before its end event"),
-        )
+        await backoff(client.stream_retry, attempt, error)
         attempt += 1
 
 
@@ -85,7 +81,7 @@ async def wait_process_once(client: "Client", id, arg):
             else LocationArg.to_data_string(arg["location"]),
         }
     )
-    response = await client.send_with_retry(request, repeatable=True)
+    response = await client.send_idempotent(request)
     if response.status == 404:
         await response.close()
         raise ValueError("failed to find the process, or to prove permission to it")
@@ -93,26 +89,32 @@ async def wait_process_once(client: "Client", id, arg):
         raise Error.from_data(cast(ErrorData, await response.json()))
     from tangram.client import is_transport_error
 
-    # Read the events, which a lost connection ends early and an error event fails.
+    # Read the events, returning the error if the stream is interrupted.
     outcome = None
     events = response.sse().__aiter__()
     while True:
         try:
             event = await events.__anext__()
         except StopAsyncIteration:
-            return False, None
+            error = ConnectionError(
+                "the process wait stream ended before its end event"
+            )
+            return error, None
         except Exception as error:
             if is_transport_error(error):
-                return False, None
+                return error, None
             raise
         if event.get("event") == "end":
-            return True, outcome
+            return None, outcome
         elif event.get("event") == "outcome":
             outcome = Outcome.from_data(json.loads(event["data"]))
         elif event.get("event") == "error":
             data = json.loads(event["data"])
-            raise (
+            error = (
                 Error.with_id(data) if isinstance(data, str) else Error.from_data(data)
             )
+            if is_transport_error(error):
+                return error, None
+            raise error
         else:
             raise ValueError("invalid process wait event")

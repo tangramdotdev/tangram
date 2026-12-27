@@ -31,7 +31,7 @@ let output = timeout 5 node --input-type=module -e '
 	let sent = 0;
 	let acked = null;
 	let acks = null;
-	tg.client.send = async (request) => {
+	tg.client.sendAttempt = async (request) => {
 	    let input = request.body.sse();
 	    if (request.uri.path.endsWith("/stdio/read")) {
 	        // A client read sends only acknowledgments.

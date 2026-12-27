@@ -9,7 +9,7 @@ from tangram.config import (
     default_config,
     default_http_config,
     default_process_attach_config,
-    default_stream_retry_options,
+    default_retry_options,
     validate_http_config,
     validate_process_attach_config,
 )
@@ -31,12 +31,12 @@ class ConfigTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             config["stream_retry"],
-            {"backoff": 0.01, "jitter": 0.01, "max_delay": 1, "max_retries": 2**64 - 1},
+            {"backoff": 0.015, "jitter": 0.01, "max_delay": 1, "max_retries": 5},
         )
         client = Client(config)
         self.assertEqual(client.http["request_timeout"], 60)
         self.assertEqual(client.process["attach"]["max_messages"], 128)
-        self.assertEqual(client.stream_retry["max_retries"], 2**64 - 1)
+        self.assertEqual(client.stream_retry["max_retries"], 5)
 
     def test_http_timeouts(self):
         for value in (0, -1, math.nan, math.inf, "1"):
@@ -57,9 +57,9 @@ class ConfigTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stream_retry_validation(self):
         with self.assertRaisesRegex(ValueError, "invalid retry count"):
-            Client(stream_retry={**default_stream_retry_options(), "max_retries": -1})
+            Client(stream_retry={**default_retry_options(), "max_retries": -1})
         with self.assertRaisesRegex(ValueError, "invalid retry duration"):
-            Client(stream_retry={**default_stream_retry_options(), "backoff": -1})
+            Client(stream_retry={**default_retry_options(), "backoff": -1})
 
     def test_name_resolution_errors(self):
         self.assertTrue(
