@@ -302,13 +302,32 @@ impl Component {
 		let Some(id) = id else {
 			return;
 		};
+		Self::cache_process_command_permissions(session, id, &authorizations).await;
+		Self::cache_sandbox_command_permissions(session, sandbox, authorizations).await;
+	}
+
+	async fn cache_process_command_permissions(
+		session: &Session,
+		id: &tg::process::Id,
+		authorizations: &[(tg::object::Id, tangram_server_core::verify::Output)],
+	) {
 		let principal = tg::Principal::Process(id.clone());
-		let sandbox = tg::Principal::Sandbox(sandbox.clone());
 		for (object, authorization) in authorizations {
-			let sandbox = object.is_artifact().then_some(&sandbox);
-			for recipient in std::iter::once(&principal).chain(sandbox) {
-				let arg = cache::Arg::from_verification(object.clone(), &authorization);
-				session.server.cache_permissions(recipient, arg).await;
+			let arg = cache::Arg::from_verification(object.clone(), authorization);
+			session.server.cache_permissions(&principal, arg).await;
+		}
+	}
+
+	async fn cache_sandbox_command_permissions(
+		session: &Session,
+		sandbox: &tg::sandbox::Id,
+		authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+	) {
+		let principal = tg::Principal::Sandbox(sandbox.clone());
+		for (object, authorization) in authorizations {
+			if object.is_artifact() {
+				let arg = cache::Arg::from_verification(object, &authorization);
+				session.server.cache_permissions(&principal, arg).await;
 			}
 		}
 	}
@@ -448,6 +467,11 @@ impl Component {
 				)
 				.await?;
 
+			// Give the new process access to its command before the holder can start it.
+			if let Some(id) = id {
+				Self::cache_process_command_permissions(session, id, &authorizations).await;
+			}
+
 			// Send the request to the sandbox's holder, and send it again on each status wakeup, so that it reaches the runner once the sandbox starts.
 			let arg = tangram_server_core::holder::Arg {
 				checkpoint: None,
@@ -513,9 +537,9 @@ impl Component {
 			));
 		}
 
-		// For a remote holder, the reply confirms acceptance.
-		if !authorizations.is_empty() {
-			Self::cache_command_permissions(session, id, sandbox, authorizations).await;
+		// Share the artifacts with the existing sandbox only once the remote holder accepts the spawn.
+		if id.is_some() && !authorizations.is_empty() {
+			Self::cache_sandbox_command_permissions(session, sandbox, authorizations).await;
 		}
 
 		let connected_event = tangram_server_runner_core::process::ConnectedEvent {
