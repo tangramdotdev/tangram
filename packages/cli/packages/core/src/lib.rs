@@ -375,11 +375,12 @@ impl Cli {
 	}
 
 	#[cfg(any(feature = "cpython", feature = "quickjs", feature = "v8"))]
-	pub async fn spawn_thread<F, T>(f: F) -> tg::Result<T>
+	pub fn spawn_thread<F, T>(f: F) -> impl Future<Output = tg::Result<T>>
 	where
 		F: FnOnce() -> tg::Result<T> + Send + 'static,
 		T: Send + 'static,
 	{
+		// Start the thread immediately so callers can send it work before awaiting its result.
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		std::thread::spawn(move || {
 			let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
@@ -393,9 +394,12 @@ impl Cli {
 				.and_then(|result| result);
 			sender.send(result).ok();
 		});
-		receiver
-			.await
-			.map_err(|error| tg::error!(!error, "failed to receive the thread result"))?
+
+		async move {
+			receiver
+				.await
+				.map_err(|error| tg::error!(!error, "failed to receive the thread result"))?
+		}
 	}
 }
 
