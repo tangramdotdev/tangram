@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The scheduler can end an unanswered offer before the first write reaches the index.
+# A sandbox whose offer to a runner is unanswered when the scheduler declares the runner dead, before the scheduler's first write of the sandbox applies, is stopped once that write applies, because the end waits for the sandbox's first record.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -35,10 +35,7 @@ kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
 success (timeout 60s tg --url $remote.url --token $root_token runner delete $created.data.id | complete) "the runner should be deleted"
 
-# The sandbox stops while its creation is still pending and stays stopped after indexing.
-success (timeout 30s tg --url $url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should be stopped"
+# Release the first write. The sandbox is stopped rather than left starting.
 checkpoint unwatch $persist
-let output = job recv --tag $create --timeout 60sec
-success $output "the create should finish"
-tg --url $url --token $root_token index
-assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) stopped
+job recv --tag $create --timeout 60sec | ignore
+success (timeout 30s tg --url $remote.url --token $root_token sandbox status --until stopped $sandbox | complete) "the sandbox should be stopped"

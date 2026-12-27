@@ -503,7 +503,7 @@ impl SchedulerState {
 			self.operations.push(
 				async move {
 					let result = scheduler
-						.end_dead_runner(&runner, queued, Vec::new(), false)
+						.end_dead_runner(&runner, queued, super::runner::Accepted::default(), false)
 						.boxed()
 						.await
 						.map(|()| super::RemoveRunnerResponseOutput { runner });
@@ -774,7 +774,7 @@ impl SchedulerState {
 					boot: request.boot,
 					destroy,
 					error,
-					pending: (request.boot == 0).then_some((&scheduler.id, &request)),
+					persist: None,
 					runner: &runner,
 					sandbox: &request.sandbox,
 					task: Some(&scheduler.holder_sender),
@@ -839,7 +839,7 @@ impl Component {
 					.boxed()
 					.await
 			} else {
-				self.end_runner_boot(server, &id, None, Some(error.clone()))
+				self.end_runner_boot(server, &id, None, None, Some(error.clone()))
 					.boxed()
 					.await
 					.map(|_| ())

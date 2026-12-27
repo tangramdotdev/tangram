@@ -1130,7 +1130,7 @@ impl Scheduler {
 				{
 					entry.enqueue_error = Some(error.clone());
 				}
-				let ids = state.sandboxes.enqueues.remove(&sandbox).unwrap().ids;
+				let ids = state.sandboxes.enqueues.remove(&sandbox).unwrap();
 				self.send_enqueue_responses(ids, result);
 			},
 			Operation::RecordRunnerSandboxDestruction { id, result } => {

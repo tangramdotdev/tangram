@@ -1,15 +1,14 @@
 use {
 	super::{
-		AddRunnerRequestArg, AddRunnerResponseOutput, EnqueueSandboxRequestArg,
-		HeartbeatNotification, Operation, RemoveRunnerRequestArg, RemoveRunnerResponseOutput,
-		Scheduler, SchedulerState, sandbox::State,
+		AddRunnerRequestArg, AddRunnerResponseOutput, HeartbeatNotification, Operation,
+		RemoveRunnerRequestArg, RemoveRunnerResponseOutput, Scheduler, SchedulerState,
+		sandbox::State,
 	},
 	crate::Component,
 	futures::FutureExt as _,
 	std::{
 		collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 		ops::ControlFlow,
-		sync::Arc,
 		time::Duration,
 	},
 	tangram_cache::log,
@@ -24,7 +23,7 @@ pub(super) mod tests;
 /// The sandboxes of a runner that its scheduler ends, because it declared the runner dead or the runner restarted.
 pub(super) struct EndRunnerBootsArg {
 	/// The sandboxes whose boots the runner accepted and that this scheduler forgot, which the end covers although the index may not record them on the runner, because the runner did not write them yet.
-	pub accepted: Vec<Accepted>,
+	pub accepted: Vec<(tg::sandbox::Id, u64)>,
 
 	/// The checkpoint that the routine hits once it has read the runner's sandboxes.
 	pub checkpoint: &'static str,
@@ -53,13 +52,6 @@ pub(super) struct EndRunnerBootsArg {
 	pub written: Vec<tg::sandbox::Id>,
 }
 
-#[derive(Clone)]
-pub(super) struct Accepted {
-	pub boot: u64,
-	pub pending: Option<Arc<EnqueueSandboxRequestArg>>,
-	pub sandbox: tg::sandbox::Id,
-}
-
 /// A boot of a runner that this scheduler declared dead, which the scheduler ends.
 pub(super) struct EndDeadRunnerBootArg<'a> {
 	pub boot: u64,
@@ -70,8 +62,8 @@ pub(super) struct EndDeadRunnerBootArg<'a> {
 	/// The error that the sandbox of the ended boot and its processes record.
 	pub error: tg::error::Data,
 
-	/// The request to end a new boot even before its first write reaches the index.
-	pub pending: Option<(&'a tg::scheduler::Id, &'a EnqueueSandboxRequestArg)>,
+	/// The latest write of the boot's request that this scheduler started, which follows the boot's first record, and whose write and indexing the end waits for, or `None` if the caller read the boot from the index.
+	pub persist: Option<super::sandbox::Write>,
 
 	pub runner: &'a tg::runner::Id,
 
@@ -87,7 +79,7 @@ pub(super) struct Connection {
 	pub abandon: Vec<tg::runner::control::AbandonBoot>,
 
 	/// The boots that the runner accepted and no longer reports, which the end of a restarted runner's boots covers and which the connection forgets.
-	pub accepted: Vec<Accepted>,
+	pub accepted: Accepted,
 
 	/// Whether the connection is the runner's first since it started, or a connection of a runner whose restart this scheduler is still handling.
 	pub first: bool,
@@ -108,6 +100,13 @@ pub(super) struct Connection {
 
 	/// The unanswered offers to a runner that restarted, and the boots that it claimed in its reports to this restarted scheduler, which the connection decides from the index.
 	pub unanswered: Vec<UnansweredOffer>,
+}
+
+/// The accepted boots that the runner no longer reports and the writes to await before indexing them.
+#[derive(Clone, Default)]
+pub(super) struct Accepted {
+	boots: Vec<(tg::sandbox::Id, u64)>,
+	writes: Vec<super::sandbox::Write>,
 }
 
 /// The output of a runner's connection.
@@ -216,6 +215,14 @@ pub(super) fn decide_unanswered_offers(
 			(offer.sandbox.clone(), decision)
 		})
 		.collect()
+}
+
+impl Accepted {
+	async fn wait_for_writes(&self) {
+		for write in &self.writes {
+			write.clone().await.ok();
+		}
+	}
 }
 
 impl Runner {
@@ -417,7 +424,7 @@ impl SchedulerState {
 				.collect::<Vec<_>>();
 			self.sandboxes.ended.forget_runner(&id, &kept);
 		}
-		self.forget_accepted_sandboxes(&id, &accepted);
+		self.forget_accepted_sandboxes(&id, &accepted.boots);
 
 		// Record the runner's report for the recovery of a restarted scheduler, and get the boots that the scheduler rebuilt from the index on the runner.
 		let recovered = self.handle_recovery_report(scheduler, &id, first, &sandboxes, &decided);
@@ -798,7 +805,7 @@ impl SchedulerState {
 		removal: Removal,
 	) {
 		let accepted = self.get_unreported_sandboxes(runner, &[]);
-		let accepted = self.forget_accepted_sandboxes(runner, &accepted);
+		self.forget_accepted_sandboxes(runner, &accepted.boots);
 		let deleted = matches!(removal, Removal::Deleted { .. });
 		if let Some(entry) = self.remove_runner_entry(runner) {
 			self.end_runner_offers(scheduler, runner, entry, deleted);
@@ -900,43 +907,32 @@ impl SchedulerState {
 		&self,
 		id: &tg::runner::Id,
 		reported: &[tg::runner::control::ArgSandbox],
-	) -> Vec<Accepted> {
-		self.sandboxes
-			.entries
-			.iter()
-			.filter(
-				|(_, sandbox)| matches!(&sandbox.state, State::Accepted { runner } if runner.id == *id),
-			)
-			.filter(|(sandbox, entry)| {
-				!reported
+	) -> Accepted {
+		let mut accepted = Accepted::default();
+		for (sandbox, entry) in &self.sandboxes.entries {
+			if !matches!(&entry.state, State::Accepted { runner } if runner.id == *id)
+				|| reported
 					.iter()
-					.any(|reported| reported.id == **sandbox && reported.boot == entry.boot)
-			})
-			.map(|(sandbox, entry)| {
-				let pending = self
-					.sandboxes
-					.enqueues
-					.get(sandbox)
-					.filter(|enqueue| enqueue.request.boot == entry.boot)
-					.map(|enqueue| enqueue.request.clone());
-				Accepted {
-					boot: entry.boot,
-					pending,
-					sandbox: sandbox.clone(),
-				}
-			})
-			.collect()
+					.any(|reported| reported.id == *sandbox && reported.boot == entry.boot)
+			{
+				continue;
+			}
+			accepted.boots.push((sandbox.clone(), entry.boot));
+			if let Some(write) = &entry.persist {
+				accepted.writes.push(write.clone());
+			}
+		}
+
+		accepted
 	}
 
-	/// Forget the boots that a runner accepted and no longer reports, if this scheduler still tracks them on the runner, remember them as ended, and return their sandboxes. The runner held a boot from its acceptance, so a boot that it no longer reports ended on the runner, which reports the end, or was lost with a runner that restarted or is declared dead, whose boots this scheduler ends.
+	/// Forget the boots that a runner accepted and no longer reports, if this scheduler still tracks them on the runner, and remember them as ended. The runner held a boot from its acceptance, so a boot that it no longer reports ended on the runner, which reports the end, or was lost with a runner that restarted or is declared dead, whose boots this scheduler ends.
 	pub(super) fn forget_accepted_sandboxes(
 		&mut self,
 		id: &tg::runner::Id,
-		accepted: &[Accepted],
-	) -> Vec<Accepted> {
-		let mut forgotten = Vec::new();
-		for accepted in accepted {
-			let Accepted { boot, sandbox, .. } = accepted;
+		accepted: &[(tg::sandbox::Id, u64)],
+	) {
+		for (sandbox, boot) in accepted {
 			let tracked = self.sandboxes.entries.get(sandbox).is_some_and(|entry| {
 				entry.boot == *boot
 					&& matches!(&entry.state, State::Accepted { runner } if runner.id == *id)
@@ -946,10 +942,7 @@ impl SchedulerState {
 			}
 			self.remove_ended_boot(sandbox);
 			self.stop_serving_sandbox_holder(sandbox);
-			forgotten.push(accepted.clone());
 		}
-
-		forgotten
 	}
 
 	/// Cancel the boots and processes that a runner reported to this restarted scheduler and that the index does not have, which this scheduler lost before its first write of them. Forget each lost boot and ask the runner to destroy it, which ends the boot and finishes its processes as failed, and send each lost process a kill signal, which its runner finishes it for.
@@ -1069,7 +1062,7 @@ impl SchedulerState {
 		self.queue.wake();
 	}
 
-	/// End the boot of a sandbox whose offer to a runner that this scheduler declared dead is unanswered, because the runner may have accepted the offer, so that the boot is never offered to a second runner while the first may hold it. End it from the request if its first write is pending, remember the boot as ended once the end applies, unless the runner was deleted, so that this scheduler tells the runner when it connects again, and record the runner as the sandbox's runner, so that a later boot is offered only to it. Keep the sandbox's entry until the index has recorded the end, and destroy a sandbox that a dequeue waits for or whose ttl is zero.
+	/// End the boot of a sandbox whose offer to a runner that this scheduler declared dead is unanswered, because the runner may have accepted the offer, so that the boot is never offered to a second runner while the first may hold it. End it after the boot's first record is written and indexed, remember the boot as ended once the end applies, unless the runner was deleted, so that this scheduler tells the runner when it connects again, and record the runner as the sandbox's runner, so that a later boot is offered only to it. Keep the sandbox's entry until the index has recorded the end, and destroy a sandbox that a dequeue waits for or whose ttl is zero.
 	fn end_unanswered_offer(
 		&mut self,
 		scheduler: &Scheduler,
@@ -1088,7 +1081,7 @@ impl SchedulerState {
 		let boot = entry.boot;
 		let dequeue_requests = std::mem::take(&mut entry.dequeue_requests);
 		let destroy = zero || !dequeue_requests.is_empty();
-		let pending = (boot == 0).then(|| entry.request().clone());
+		let persist = entry.persist.clone();
 
 		// End the boot.
 		let error = tg::error!(%sandbox, %runner, "the sandbox's runner is unavailable")
@@ -1113,7 +1106,7 @@ impl SchedulerState {
 					boot,
 					destroy,
 					error,
-					pending: pending.as_ref().map(|request| (&scheduler.id, request)),
+					persist,
 					runner: &runner,
 					sandbox: &sandbox,
 					task: task.as_ref(),
@@ -1281,7 +1274,7 @@ impl Scheduler {
 			..
 		} = connection;
 		let (connection, recovering) = (*connection, *recovering);
-		let accepted = accepted.clone();
+
 		let session = self.server.session(&self.server.context);
 		let runner = self
 			.server
@@ -1314,11 +1307,16 @@ impl Scheduler {
 			.set_runner_scheduler(&session, &request.runner, &self.id)
 			.await?;
 
-		// Await indexing on the runner's first connection and on its first report to this restarted scheduler, because only the index shows whether the runner had accepted an unanswered offer, which boots the runner had on the index, and which reported boots and processes were lost. Fail the connection if indexing cannot be awaited while an offer to the runner is unanswered or the runner reports boots to this restarted scheduler, and read the index as it is otherwise.
+		// Let the scheduler finish recording the boots that the restarted runner accepted before reading them from the index.
+		if request.first {
+			accepted.wait_for_writes().await;
+		}
+
+		// Await indexing on the runner's first connection and on its first report to this restarted scheduler, because only the index shows whether the runner had accepted an unanswered offer, which boots the runner had on the index, and which reported boots and processes were lost. Fail the connection if indexing cannot be awaited while the runner has accepted or unanswered offers or the runner reports boots to this restarted scheduler, and read the index as it is otherwise.
 		if (request.first || recovering)
 			&& let Err(error) = self.index().await
 		{
-			if (request.first && !unanswered.is_empty())
+			if (request.first && (!accepted.boots.is_empty() || !unanswered.is_empty()))
 				|| (recovering && !request.sandboxes.is_empty())
 			{
 				return Err(
@@ -1356,7 +1354,7 @@ impl Scheduler {
 				..Default::default()
 			};
 			let arg = EndRunnerBootsArg {
-				accepted,
+				accepted: accepted.boots.clone(),
 				checkpoint: "scheduler.runner.restarted",
 				deleted: false,
 				ended: None,
@@ -1471,13 +1469,18 @@ impl Scheduler {
 		&self,
 		runner: &tg::runner::Id,
 		queued: Vec<tg::sandbox::Id>,
-		accepted: Vec<Accepted>,
+		accepted: Accepted,
 		deleted: bool,
 	) -> tg::Result<()> {
-		// Await indexing, so that the runner's sandboxes are read with every write that was acknowledged before the runner was declared dead, and read the index as it is if indexing cannot be awaited.
+		// Await the accepted boots' writes before indexing so that the end cannot miss a boot whose runner answered first.
 		tangram_server_core::checkpoint!(self.server, "scheduler.runner.index", %runner).await;
-		if let Err(error) = self.index().await {
-			tracing::warn!(error = %error.trace(), "failed to await indexing");
+		accepted.wait_for_writes().await;
+		while let Err(error) = self.index().await {
+			tracing::warn!(error = %error.trace(), %runner, "failed to await indexing");
+			if accepted.boots.is_empty() {
+				break;
+			}
+			tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
 		}
 
 		// End the runner's boots.
@@ -1492,7 +1495,7 @@ impl Scheduler {
 			..Default::default()
 		};
 		let arg = EndRunnerBootsArg {
-			accepted,
+			accepted: accepted.boots,
 			checkpoint,
 			deleted,
 			ended: (!deleted).then(|| self.holder_sender.clone()),
@@ -1543,7 +1546,7 @@ impl Component {
 			server.index.get_runner_sandboxes(runner).await.map_err(
 				|error| tg::error!(!error, %runner, "failed to get the runner sandboxes"),
 			)?;
-		for Accepted { sandbox, .. } in &accepted {
+		for (sandbox, _) in &accepted {
 			if !sandboxes.contains(sandbox) {
 				sandboxes.push(sandbox.clone());
 			}
@@ -1560,25 +1563,16 @@ impl Component {
 			.get_scheduler_queue(server, scheduler, task.as_ref())
 			.await?;
 		for (sandbox, indexed) in std::iter::zip(sandboxes, indexed) {
-			let accepted = accepted.iter().find(|accepted| accepted.sandbox == sandbox);
-			let (boot, time_to_live, pending) = if let Some(data) =
-				indexed.and_then(|indexed| indexed.data)
-			{
-				(data.data.boot, data.data.time_to_live, None)
-			} else if let Some(request) = accepted.and_then(|accepted| accepted.pending.as_deref())
-			{
-				(
-					request.boot,
-					request.arg.time_to_live,
-					Some((scheduler, request)),
-				)
-			} else {
-				continue;
-			};
+			let data = indexed
+				.and_then(|indexed| indexed.data)
+				.map(|data| data.data);
+			let boot = data.as_ref().map(|data| data.boot);
 
 			// Leave queued boots to the scheduler unless the runner accepted this boot or wrote it before answering its offer.
 			let in_queue = queued.contains(&sandbox) || saved.contains(&sandbox);
-			let accepted = accepted.is_some_and(|accepted| accepted.boot == boot);
+			let accepted = accepted
+				.iter()
+				.any(|(id, number)| id == &sandbox && Some(*number) == boot);
 			if in_queue && !accepted && !written.contains(&sandbox) {
 				continue;
 			}
@@ -1586,21 +1580,25 @@ impl Component {
 			// Skip a sandbox whose recorded boot the runner holds.
 			if held
 				.iter()
-				.any(|held| held.id == sandbox && held.boot == boot)
+				.any(|held| held.id == sandbox && Some(held.boot) == boot)
 			{
 				continue;
 			}
 
 			// Destroy a sandbox with a zero ttl, because its processes are lost, and a sandbox of a deleted runner, because it never starts again, after its boot ends.
+			let time_to_live = data.and_then(|data| data.time_to_live);
 			let zero = time_to_live.is_some_and(|time_to_live| time_to_live.is_zero());
 			let destroy = deleted || zero;
 
 			// End the boot, and destroy a sandbox that cannot stay stopped.
+			let Some(boot) = boot else {
+				continue;
+			};
 			let arg = EndDeadRunnerBootArg {
 				boot,
 				destroy,
 				error: error.clone(),
-				pending,
+				persist: None,
 				runner,
 				sandbox: &sandbox,
 				task: ended.as_ref(),
@@ -1611,7 +1609,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// End a boot of a runner that this scheduler declared dead, which every end of a dead runner's boot by this scheduler goes through. Use the pending request if the end reaches the index first. Write the end numbered zero, which leaves the sandbox stopped, records the runner as the sandbox's runner, and removes the boot from the scheduler's queue, and which the index applies only if the boot has not ended, failing the boot's unfinished processes in the same transaction. Then destroy a sandbox that cannot stay stopped with the destroy of a stopped sandbox, which the index applies only while the sandbox is stopped at the boot or is destroying, so that a start that reserved the next boot wins. Write each again until the index answers it, because the scheduler may remember the boot as ended and its runner then abandons it. Tell the scheduling task of the boot once the end applied, so that it remembers the boot as ended. Return whether the destroy applied.
+	/// End a boot of a runner that this scheduler declared dead, which every end of a dead runner's boot by this scheduler goes through. Wait until the boot's first record is written and indexed, so that the end never reads the index before the record that it ends. Write the end numbered zero, which leaves the sandbox stopped, records the runner as the sandbox's runner, and removes the boot from the scheduler's queue, and which the index applies only if the boot has not ended, failing the boot's unfinished processes in the same transaction. Then destroy a sandbox that cannot stay stopped with the destroy of a stopped sandbox, which the index applies only while the sandbox is stopped at the boot or is destroying, so that a start that reserved the next boot wins. Write each again until the index answers it, because the scheduler may remember the boot as ended and its runner then abandons it. Tell the scheduling task of the boot once the end applied, so that it remembers the boot as ended. Return whether the destroy applied.
 	pub(super) async fn end_dead_runner_boot(
 		&self,
 		server: &Server,
@@ -1620,17 +1618,32 @@ impl Component {
 		let EndDeadRunnerBootArg {
 			boot,
 			destroy,
-			ref error,
-			pending: _,
+			error,
+			persist,
 			runner,
 			sandbox,
 			task,
 		} = arg;
 
+		// Wait until the boot's first record is written and indexed.
+		if let Some(persist) = persist {
+			persist.await.ok();
+			while let Err(error) = super::record::index(server).await {
+				tracing::error!(error = %error.trace(), %sandbox, boot, "failed to await indexing before the end of the boot");
+				tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
+			}
+		}
+
 		// End the boot.
 		let ended = loop {
 			let result = self
-				.end_runner_boot(server, sandbox, Some(&arg), Some(error.clone()))
+				.end_runner_boot(
+					server,
+					sandbox,
+					Some(boot),
+					Some(runner),
+					Some(error.clone()),
+				)
 				.boxed()
 				.await;
 			match result {
@@ -1716,7 +1729,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		error: Option<tg::error::Data>,
 	) -> tg::Result<()> {
-		self.end_runner_boot(server, id, None, error.clone())
+		self.end_runner_boot(server, id, None, None, error.clone())
 			.boxed()
 			.await?;
 		self.put_runner_sandbox_status(
@@ -1738,12 +1751,19 @@ impl Component {
 		&self,
 		server: &Server,
 		id: &tg::sandbox::Id,
-		dead: Option<&EndDeadRunnerBootArg<'_>>,
+		boot: Option<u64>,
+		runner: Option<&tg::runner::Id>,
 		error: Option<tg::error::Data>,
 	) -> tg::Result<bool> {
-		let boot = dead.map(|dead| dead.boot);
 		let ended = self
-			.put_runner_sandbox_status(server, id, boot, dead, error, tg::sandbox::Status::Stopped)
+			.put_runner_sandbox_status(
+				server,
+				id,
+				boot,
+				runner,
+				error,
+				tg::sandbox::Status::Stopped,
+			)
 			.boxed()
 			.await?;
 		if let Some(boot) = ended {
@@ -1761,39 +1781,19 @@ impl Component {
 		server: &Server,
 		id: &tg::sandbox::Id,
 		read_boot: Option<u64>,
-		dead: Option<&EndDeadRunnerBootArg<'_>>,
+		runner: Option<&tg::runner::Id>,
 		error: Option<tg::error::Data>,
 		status: tg::sandbox::Status,
 	) -> tg::Result<Option<u64>> {
 		// Read the sandbox.
 		let now = server.clock.unix_timestamp();
-		let indexed = server.index.try_get_sandbox(id).await.map_err(
+		let Some(mut indexed) = server.index.try_get_sandbox(id).await.map_err(
 			|source| tg::error!(!source, %id, "failed to get the sandbox from the index"),
-		)?;
-		let pending = dead.and_then(|dead| dead.pending);
-		let (account, created_at, mut data) = if let Some(indexed) = indexed
-			&& let Some(data) = indexed.data
-		{
-			(indexed.account, indexed.created_at, data)
-		} else if let Some((_, request)) = pending {
-			// Record the end first so that a late creation cannot put the boot back in the queue.
-			let session = server.session(&server.context);
-			let account = server
-				.components
-				.usage
-				.usage_account(&session, &request.owner)
-				.await?;
-			let location = tg::Location::Local(tg::location::Local {
-				region: server.config.region.clone(),
-			});
-			let data =
-				tangram_server_scheduler_core::sandbox_data(request, tg::sandbox::Status::Starting);
-			let data = tg::sandbox::get::Output {
-				data,
-				location: Some(location),
-			};
-			(account, request.created_at, data)
-		} else {
+		)?
+		else {
+			return Ok(None);
+		};
+		let Some(data) = indexed.data.as_mut() else {
 			return Ok(None);
 		};
 
@@ -1835,7 +1835,7 @@ impl Component {
 			data.data.stopped_at = Some(now);
 		}
 		let account = if server.config.usage.enabled {
-			account
+			indexed.account
 		} else {
 			None
 		};
@@ -1845,21 +1845,18 @@ impl Component {
 			boot,
 			sandbox: id.clone(),
 		};
-		let location = pending.and_then(|_| data.location.clone());
-		let runner = dead.map(|dead| dead.runner.clone());
-		let scheduler = pending.map(|(scheduler, _)| scheduler.clone());
 		let put = tangram_index::sandbox::put::Arg {
 			account,
-			created_at,
-			data: Some(data),
+			created_at: indexed.created_at,
+			data: indexed.data,
 			id: id.clone(),
-			location,
+			location: None,
 			permissions: Vec::new(),
 			principal: tg::Principal::Sandbox(id.clone()),
 			process: None,
 			processes: None,
-			runner,
-			scheduler,
+			runner: indexed.runner.or_else(|| runner.cloned()),
+			scheduler: None,
 			sequence: 0,
 			stopped_boot,
 			stopped_usage: None,

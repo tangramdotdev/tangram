@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# The scheduler can end an accepted boot before the first write reaches the index.
+# The scheduler ends an accepted boot even if the runner dies before either side records it.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -35,13 +35,19 @@ checkpoint wait $connect | ignore
 let pid = server_pid $runner.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the runner must exit"
-success (timeout 60s tg --url $remote.url --token $root_token runner delete $created.data.id | complete) "the runner should be deleted"
+let index = checkpoint watch scheduler.runner.index --params { runner: $created.data.id } --token $root_token --url $url
+let delete = job spawn {
+	let id = job id
+	timeout 60s tg --url $url --token $root_token runner delete $created.data.id | complete | job send --tag $id 0
+}
+checkpoint wait $index | ignore
+checkpoint unwatch $index
 
-# The sandbox is destroyed while its creation is still pending and stays destroyed after indexing.
-success (timeout 30s tg --url $url --token $root_token sandbox status --until destroyed $sandbox | complete) "the sandbox should be destroyed"
-checkpoint unwatch $connect
+# Let the scheduler record the boot after it has declared the runner dead.
 checkpoint unwatch $persist
 let output = job recv --tag $create --timeout 60sec
 success $output "the create should finish"
+success (job recv --tag $delete --timeout 60sec) "the runner should be deleted"
+checkpoint unwatch $connect
 tg --url $url --token $root_token index
 assert equal (tg --url $url --token $root_token sandbox get $sandbox | from json | get status) destroyed
