@@ -5,19 +5,19 @@ use ../../util/test.nu *
 let server = server spawn --config { checkpoints: true }
 let tangram = which tg | where type == external | get path | first
 
-for entry in (['echo output' 'printf output'] | enumerate) {
+for command in ['echo "$s"' 'printf %s "$s"'] {
 	let directory = mktemp -d
 	let fifo = $directory | path join 'fifo'
 	^mkfifo $fifo
 
-	# Run a process whose output fills the pipe to a reader that never reads.
+	# Run a process whose output overfills the pipe to a reader that never reads, but not the runner's buffer, so that the process can finish, and that logs that it wrote its output.
 	let watch = tg checkpoint watch process.wait.attach | from json | get watch
 	let pid_path = $directory | path join 'pid'
 	let reader_path = $directory | path join 'reader'
-	let script = $'while true; do ($entry.item); done'
+	let script = $"s=output; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do s=$s$s; done; for i in 1 2 3 4 5 6 7 8; do ($command); done; echo ready >&2; while true; do true; done"
 	let run = job spawn {
 		let id = job id
-		^bash -c 'sleep 60 < "$1" > /dev/null 2>&1 & echo "$!" > "$2"; echo "$$" > "$3"; exec "$4" run --sandbox --executable /bin/sh -- -c "$5" > "$1"' _ $fifo $reader_path $pid_path $tangram $script
+		^bash -c 'sleep 60 < "$1" > /dev/null 2>&1 & echo "$!" > "$2"; echo "$$" > "$3"; exec "$4" run --sandbox --stderr log --executable /bin/sh -- -c "$5" > "$1"' _ $fifo $reader_path $pid_path $tangram $script
 		| complete
 		| job send --tag $id 0
 	}
@@ -25,6 +25,8 @@ for entry in (['echo output' 'printf output'] | enumerate) {
 	tg checkpoint continue process.wait.attach $watch 0
 	tg checkpoint unwatch process.wait.attach $watch
 	let process = $hit.params.process
+	let output = timeout 30s tg log $process --streams stderr --length 6 | complete
+	assert equal $output.stderr "ready\n" 'the process should write its output'
 
 	# Terminate tg run, which forwards the signal, and wait for the process to finish.
 	let pid = open --raw $pid_path | into int
