@@ -94,3 +94,71 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 		assert_eq!(children[0].id, tg::Id::from(replacement));
 	}
 }
+
+#[tokio::test]
+async fn renaming_a_tag_preserves_grant_visibility() {
+	let (_directory, index) = new_index();
+	let id = tg::tag::Id::new();
+	let group = tg::group::Id::new();
+	let permission =
+		tg::authorization::Permission::Tag(tg::authorization::permission::tag::Permission::Read);
+	let grant = tangram_index::permission::put::Arg {
+		created_at: 0,
+		permissions: tg::authorization::permission::Set::from_permission(permission),
+		resource: id.clone().into(),
+		source: tangram_index::permission::Source::Grant,
+		subject: tg::authorization::Subject::Public,
+		time_to_touch: None,
+		version: None,
+	};
+	let mut tag = tangram_index::tag::put::Arg {
+		account: None,
+		captures: tangram_index::capture::Captures::default(),
+		groups: Vec::new(),
+		id,
+		name: "old".to_owned(),
+		parent: None,
+		permissions: vec![grant],
+		specifier: "old".parse().unwrap(),
+		target: tg::Either::Left(tg::file::Id::new(b"target").into()),
+		touched_at: 0,
+		version: "test".to_owned(),
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutTag(Box::new(tag.clone()))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+
+	// Move the tag without changing its grants.
+	let parent = tangram_index::group::put::Arg {
+		groups: Vec::new(),
+		id: group.clone(),
+		parent: None,
+		permissions: Vec::new(),
+		specifier: "pkg".parse().unwrap(),
+	};
+	tag.groups.push(parent);
+	tag.name = "new".to_owned();
+	tag.parent = Some(group.clone().into());
+	tag.permissions.clear();
+	tag.specifier = "pkg/new".parse().unwrap();
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutTag(Box::new(tag))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+
+	// The grant reveals the new path and no longer reveals the old name.
+	for (parent, expected) in [(None, "pkg"), (Some(group.into()), "pkg/new")] {
+		let arg = tangram_index::list::Arg {
+			end: vec![0xff],
+			limit: 10,
+			parent,
+			reverse: false,
+			start: Vec::new(),
+			subject: Some(tg::authorization::Subject::Public),
+		};
+		let children = index.list_children(arg).await.unwrap();
+		assert_eq!(children.len(), 1);
+		assert_eq!(children[0].specifier.to_string(), expected);
+	}
+}

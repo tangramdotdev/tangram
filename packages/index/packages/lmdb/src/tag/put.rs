@@ -119,8 +119,10 @@ impl Index {
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the old tag parent"))?;
 		}
-		if let Some(tag) = tag.as_ref()
-			&& tag.specifier != arg.specifier
+
+		// Remove the old path while the tag still points to its previous parent.
+		let subjects = if let Some(tag) = tag.as_ref()
+			&& (tag.specifier != arg.specifier || tag.parent != arg.parent)
 		{
 			let node = tangram_index::list::Node {
 				id: arg.id.clone().into(),
@@ -128,7 +130,20 @@ impl Index {
 				specifier: tag.specifier.clone(),
 			};
 			Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
-		}
+			let subjects = Self::get_resource_permission_subjects_with_transaction(
+				db,
+				subspace,
+				transaction,
+				&node.id,
+			)?;
+			let nodes = Self::ancestor_nodes_with_transaction(db, subspace, transaction, &node.id)?;
+			for subject in &subjects {
+				Self::delete_visibility(db, subspace, transaction, &nodes, &node.id, subject)?;
+			}
+			Some(subjects)
+		} else {
+			None
+		};
 
 		let key = Key::Tag(crate::tag::Key::Tag(arg.id.clone()));
 		let key = Self::pack(subspace, &key);
@@ -150,6 +165,14 @@ impl Index {
 			specifier: arg.specifier.clone(),
 		};
 		Self::put_node_with_transaction(db, subspace, transaction, &node)?;
+
+		// Restore the visibility of the existing grants along the new path.
+		if let Some(subjects) = subjects {
+			let nodes = Self::ancestor_nodes_with_transaction(db, subspace, transaction, &node.id)?;
+			for subject in &subjects {
+				Self::put_visibility(db, subspace, transaction, &nodes, &node.id, subject)?;
+			}
+		}
 
 		let target = match &arg.target {
 			tg::Either::Left(id) => id.to_bytes().to_vec(),

@@ -211,26 +211,9 @@ impl Index {
 		// Delete the visibility entries of the ancestors if the subject has no remaining permissions on the resource.
 		let nodes = crate::propagate!(nodes);
 		if empty {
-			for node in nodes {
-				let key = Key::Permission(crate::permission::Key::Visibility {
-					resource: node.id.clone(),
-					subject: entry.subject.clone(),
-					permission_resource: entry.resource.clone(),
-				});
-				let key = Self::pack(subspace, &key);
-				txn.clear(&key);
-				if !crate::propagate!(
-					Self::try_get_visibility_with_transaction(
-						txn,
-						subspace,
-						&node.id,
-						entry.subject
-					)
-					.await
-				) {
-					Self::delete_child(txn, subspace, &node, Some(entry.subject));
-				}
-			}
+			crate::propagate!(
+				Self::delete_visibility(txn, subspace, &nodes, entry.resource, entry.subject).await
+			);
 		}
 
 		Self::update_permission_expiration(
@@ -243,5 +226,29 @@ impl Index {
 			partition_total,
 		);
 		Ok(ControlFlow::Break(changed))
+	}
+
+	pub(crate) async fn delete_visibility(
+		txn: &fdb::Transaction,
+		subspace: &fdbt::Subspace,
+		nodes: &[tangram_index::list::Node],
+		resource: &tg::Id,
+		subject: &tg::authorization::Subject,
+	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
+		for node in nodes {
+			let key = Key::Permission(crate::permission::Key::Visibility {
+				resource: node.id.clone(),
+				subject: subject.clone(),
+				permission_resource: resource.clone(),
+			});
+			let key = Self::pack(subspace, &key);
+			txn.clear(&key);
+			if !crate::propagate!(
+				Self::try_get_visibility_with_transaction(txn, subspace, &node.id, subject).await
+			) {
+				Self::delete_child(txn, subspace, node, Some(subject));
+			}
+		}
+		Ok(ControlFlow::Break(()))
 	}
 }

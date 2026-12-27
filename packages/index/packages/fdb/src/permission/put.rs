@@ -154,16 +154,7 @@ impl Index {
 		let nodes = crate::propagate!(
 			Self::ancestor_nodes_with_transaction(txn, subspace, entry.resource).await
 		);
-		for node in nodes {
-			let key = Key::Permission(crate::permission::Key::Visibility {
-				resource: node.id.clone(),
-				subject: entry.subject.clone(),
-				permission_resource: entry.resource.clone(),
-			});
-			let key = Self::pack(subspace, &key);
-			txn.set(&key, &[]);
-			Self::put_child(txn, subspace, &node, Some(entry.subject))?;
-		}
+		Self::put_visibility(txn, subspace, &nodes, entry.resource, entry.subject)?;
 
 		Ok(ControlFlow::Break(changed))
 	}
@@ -244,5 +235,25 @@ impl Index {
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {},
 		}
+	}
+
+	pub(crate) fn put_visibility(
+		txn: &fdb::Transaction,
+		subspace: &fdbt::Subspace,
+		nodes: &[tangram_index::list::Node],
+		resource: &tg::Id,
+		subject: &tg::authorization::Subject,
+	) -> tg::Result<()> {
+		for node in nodes {
+			let key = Key::Permission(crate::permission::Key::Visibility {
+				resource: node.id.clone(),
+				subject: subject.clone(),
+				permission_resource: resource.clone(),
+			});
+			let key = Self::pack(subspace, &key);
+			txn.set(&key, &[]);
+			Self::put_child(txn, subspace, node, Some(subject))?;
+		}
+		Ok(())
 	}
 }

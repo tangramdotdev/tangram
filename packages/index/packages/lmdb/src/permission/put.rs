@@ -151,17 +151,14 @@ impl Index {
 		// Put the visibility entries of the ancestors.
 		let nodes =
 			Self::ancestor_nodes_with_transaction(db, subspace, transaction, entry.resource)?;
-		for node in nodes {
-			let key = Key::Permission(crate::permission::Key::Visibility {
-				resource: node.id.clone(),
-				subject: entry.subject.clone(),
-				permission_resource: entry.resource.clone(),
-			});
-			let key = Self::pack(subspace, &key);
-			db.put(transaction, &key, &[])
-				.map_err(|error| tg::error!(!error, "failed to put the visibility entry"))?;
-			Self::put_child(db, subspace, transaction, &node, Some(entry.subject))?;
-		}
+		Self::put_visibility(
+			db,
+			subspace,
+			transaction,
+			&nodes,
+			entry.resource,
+			entry.subject,
+		)?;
 
 		Ok(changed)
 	}
@@ -244,6 +241,28 @@ impl Index {
 			| tg::authorization::Permission::Secret(_)
 			| tg::authorization::Permission::Tag(_)
 			| tg::authorization::Permission::User(_) => {},
+		}
+		Ok(())
+	}
+
+	pub(crate) fn put_visibility(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &mut lmdb::RwTxn<'_>,
+		nodes: &[tangram_index::list::Node],
+		resource: &tg::Id,
+		subject: &tg::authorization::Subject,
+	) -> tg::Result<()> {
+		for node in nodes {
+			let key = Key::Permission(crate::permission::Key::Visibility {
+				resource: node.id.clone(),
+				subject: subject.clone(),
+				permission_resource: resource.clone(),
+			});
+			let key = Self::pack(subspace, &key);
+			db.put(transaction, &key, &[])
+				.map_err(|error| tg::error!(!error, "failed to put the visibility entry"))?;
+			Self::put_child(db, subspace, transaction, node, Some(subject))?;
 		}
 		Ok(())
 	}
