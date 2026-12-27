@@ -5,6 +5,13 @@ use {
 
 /// The tag component.
 pub trait Component: crate::Component {
+	fn cache_tag_target_permissions<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::tag::Id,
+		target: &'a tg::Id,
+	) -> BoxFuture<'a, tg::Result<()>>;
+
 	fn delete_tags<'a>(
 		&'a self,
 		session: &'a Session,

@@ -35,13 +35,6 @@ pub trait Component: crate::Component {
 		request: http::Request<BoxBody>,
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>>;
 
-	fn cache_tag_target_permissions<'a>(
-		&'a self,
-		session: &'a Session,
-		id: &'a tg::tag::Id,
-		target: &'a tg::Id,
-	) -> BoxFuture<'a, tg::Result<()>>;
-
 	fn match_tags_for_resolve<'a>(
 		&'a self,
 		session: &'a Session,

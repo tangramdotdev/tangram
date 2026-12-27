@@ -6,7 +6,7 @@ if $nu.os-info.name != 'linux' {
 	return
 }
 
-let local = server spawn --busybox --config { verification: { permissions: { searches: { unnamed: true } } }, vfs: true }
+let local = server spawn --busybox --config { vfs: true }
 
 let target = tg checkin (artifact 'allowed') | referent node
 let foreign = tg checkin (artifact 'foreign') | referent node

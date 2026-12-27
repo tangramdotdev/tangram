@@ -325,7 +325,7 @@ impl Component {
 				session
 					.server
 					.components
-					.get
+					.tag
 					.cache_tag_target_permissions(session, &id, target)
 					.await?;
 				Some(tg::node::Arg::with_node(target_artifact))

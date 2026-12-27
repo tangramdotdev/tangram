@@ -105,6 +105,14 @@ impl Component {
 			return Ok(None);
 		}
 
+		// Cache the permissions that the tag grants on its target.
+		let target = match &data.target {
+			tg::tag::data::Target::Object(id) => id.clone().into(),
+			tg::tag::data::Target::Process(id) => id.clone().into(),
+		};
+		self.cache_tag_target_permissions(session, &data.id, &target)
+			.await?;
+
 		Ok(Some(tg::tag::get::Output {
 			data,
 			location: Some(tg::Location::Local(tg::location::Local::default())),

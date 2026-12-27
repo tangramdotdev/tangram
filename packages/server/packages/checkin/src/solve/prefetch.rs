@@ -518,30 +518,21 @@ impl Component {
 			)
 			.await
 			.map_err(|error| tg::error!(!error, %pattern, "failed to list the items"))?;
-		let mut candidates = output
+		let candidates = output
 			.items
 			.into_iter()
 			.filter_map(|item| {
-				let id = tg::tag::Id::try_from(item.id).ok()?;
 				let object = item.target?.left()?;
-				let pending_tag = match item.location {
-					None | Some(tg::Location::Local(tg::location::Local { region: None })) => {
-						Some(id)
-					},
-					_ => None,
-				};
 				Some(Candidate {
 					index: None,
 					object,
 					tag: item.specifier,
-					pending_tag,
 				})
 			})
 			.collect::<im::Vector<_>>();
 
-		// Verify the tag before fetching its target by ID.
-		if let Some(candidate) = candidates.front_mut() {
-			candidate.cache_tag_permissions(session).await?;
+		// Prefetch the first candidate.
+		if let Some(candidate) = candidates.front() {
 			self.checkin_solve_get_or_spawn_object_task(
 				session,
 				prefetch,

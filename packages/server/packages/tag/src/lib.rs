@@ -6,6 +6,8 @@ use {
 	tangram_server_core::Session,
 };
 
+mod permissions;
+
 pub mod batch;
 pub mod delete;
 pub mod get;
@@ -54,6 +56,16 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::tag::Component for Component {
+	fn cache_tag_target_permissions<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		id: &'a tg::tag::Id,
+		target: &'a tg::Id,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.cache_tag_target_permissions(session, id, target)
+			.boxed()
+	}
+
 	fn delete_tags<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

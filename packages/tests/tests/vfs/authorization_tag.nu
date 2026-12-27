@@ -9,8 +9,6 @@ if $nu.os-info.name != 'linux' {
 let transports = if (fuse_io_uring_available) { [read_write io_uring] } else { [read_write] }
 for io in $transports {
 	let local = server spawn --name local --config {
-		checkpoints: true
-		verification: { permissions: { searches: { unnamed: true } } }
 		vfs: { io: $io, kind: fuse, passthrough: disabled }
 	}
 	let target = tg put 'tg.file("allowed\n")' | referent node
@@ -25,6 +23,7 @@ for io in $transports {
 			export default function (target: string, foreign: string) {
 				return tg.command({
 					args: ["-ec", `
+						if (IFS= read -r value < "$1") 2>/dev/null; then exit 1; fi
 						for entry in /opt/tangram/store/*; do :; done
 						IFS= read -r value < "$1"
 						test "$value" = allowed
@@ -38,10 +37,8 @@ for io in $transports {
 		'
 	}
 	let command = tg build $module --arg-string $target --arg-string $foreign
-	let watch = tg checkpoint watch tag.get.read | from json | get watch
 	let output = timeout 15s tg run $'--sandbox=($sandbox)' $command | complete
-	success $output 'the tag target must be readable through the VFS authorization fallback'
+	success $output 'the tag target must be readable after listing the store'
 	assert equal $output.stdout "ok\n"
-	tg checkpoint unwatch tag.get.read $watch
 	server stop $local
 }

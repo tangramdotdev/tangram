@@ -70,21 +70,6 @@ struct Candidate {
 	index: Option<usize>,
 	object: tg::object::Id,
 	tag: tg::Specifier,
-	pending_tag: Option<tg::tag::Id>,
-}
-
-impl Candidate {
-	async fn cache_tag_permissions(&mut self, session: &Session) -> tg::Result<()> {
-		if let Some(id) = self.pending_tag.take() {
-			session
-				.server
-				.components
-				.get
-				.cache_tag_target_permissions(session, &id, &self.object.clone().into())
-				.await?;
-		}
-		Ok(())
-	}
 }
 
 #[derive(Clone, Debug)]
@@ -669,7 +654,7 @@ impl Component {
 		}
 
 		// Get the next candidate.
-		let Some(mut candidate) = checkpoint.candidates.as_mut().unwrap().pop_front() else {
+		let Some(candidate) = checkpoint.candidates.as_mut().unwrap().pop_front() else {
 			if state.arg.options.unsolved_dependencies {
 				let solution = Solution {
 					referent: None,
@@ -684,9 +669,6 @@ impl Component {
 				"no matching tags were found",
 			));
 		};
-
-		// Backtracking can select a tag whose target was never prefetched.
-		candidate.cache_tag_permissions(session).await?;
 
 		// Create the traversal options.
 		let options = Self::checkin_solve_get_object_options_for_item(checkpoint, item);
@@ -801,7 +783,6 @@ impl Component {
 			index,
 			object: object.clone(),
 			tag,
-			pending_tag: None,
 		};
 		Some(candidate)
 	}

@@ -145,6 +145,29 @@ impl Component {
 		// Merge the pages.
 		let page = merge_pages(pages, arg.limit, arg.reverse);
 
+		// Cache the target permissions for the local tags on the returned page.
+		let tags = page.items.iter().filter_map(|item| {
+			if !matches!(item.location, Some(tg::Location::Local(_))) {
+				return None;
+			}
+			let target = match item.target.as_ref()? {
+				tg::Either::Left(id) => id.clone().into(),
+				tg::Either::Right(id) => id.clone().into(),
+			};
+			Some((item.id.clone(), target))
+		});
+		futures::future::try_join_all(tags.map(|(id, target)| async move {
+			let id = tg::tag::Id::try_from(id)?;
+			session
+				.server
+				.components
+				.tag
+				.cache_tag_target_permissions(session, &id, &target)
+				.await?;
+			Ok::<_, tg::Error>(())
+		}))
+		.await?;
+
 		Ok(page)
 	}
 
