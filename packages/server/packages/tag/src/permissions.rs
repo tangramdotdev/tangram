@@ -1,11 +1,10 @@
 use {
 	crate::Component,
 	futures::FutureExt as _,
-	std::ops::ControlFlow,
+	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_index::prelude::*,
-	tangram_server_core::{Session, authorization::cache, tag::Target},
+	tangram_server_core::{Session, authorization::cache, tag::Target, verify},
 };
 
 impl Component {
@@ -15,120 +14,152 @@ impl Component {
 		id: &tg::tag::Id,
 		target: &tg::Id,
 	) -> tg::Result<()> {
-		let Some(snapshot) = self.try_get_tag_target_state(session, id).await? else {
+		let mut snapshots = Self::get_tag_targets(session, std::slice::from_ref(id)).await?;
+		let Some(mut snapshot) = snapshots.remove(id) else {
 			return Ok(());
 		};
-		if target_id(&snapshot.value) != *target {
+		if target_id(&snapshot) != *target {
 			return Err(tg::error!(%id, "the tag target does not match"));
 		}
-		if self
-			.try_cache_tag_target_permissions(session, id, &snapshot)
-			.await?
-			.is_continue()
-		{
+		let pending =
+			Self::read_tag_targets_attempt(session, std::slice::from_mut(&mut snapshot), vec![0])
+				.await?;
+		if !pending.is_empty() {
 			return Err(tg::error!(%id, "the tag changed during checkout"));
 		}
 		Ok(())
 	}
 
-	pub async fn read_tag_target(
+	pub async fn read_tag_targets(
 		&self,
 		session: &Session,
-		id: &tg::tag::Id,
-		mut target: Target,
-	) -> tg::Result<tg::Either<tg::object::Id, tg::process::Id>> {
+		targets: &mut [Target],
+	) -> tg::Result<()> {
+		if targets.is_empty() {
+			return Ok(());
+		}
 		let attempts = session
 			.server
 			.config
 			.verification
 			.permissions
 			.max_tag_read_attempts;
+		let mut pending = (0..targets.len()).collect();
 		for _ in 0..attempts {
-			match self
-				.try_cache_tag_target_permissions(session, id, &target)
-				.await?
-			{
-				ControlFlow::Break(()) => return Ok(target.value),
-				ControlFlow::Continue(current) => target = current,
+			pending = Self::read_tag_targets_attempt(session, targets, pending).await?;
+			if pending.is_empty() {
+				return Ok(());
 			}
 		}
+		let id = &targets[pending[0]].id;
 		Err(tg::error!(%id, %attempts, "exceeded the maximum number of tag read attempts"))
 	}
 
-	async fn try_cache_tag_target_permissions(
-		&self,
+	async fn read_tag_targets_attempt(
 		session: &Session,
-		id: &tg::tag::Id,
-		snapshot: &Target,
-	) -> tg::Result<ControlFlow<(), Target>> {
-		// Require permission to read the tag before exposing its target permissions.
+		targets: &mut [Target],
+		pending: Vec<usize>,
+	) -> tg::Result<Vec<usize>> {
+		// Verify the caller's read permissions together before exposing any target permissions.
 		let permission =
 			tg::authorization::permission::Set::Tag(tg::authorization::permission::tag::Set::READ);
-		let resource = tg::Selector::<tg::Id>::Id(id.clone().into());
-		let authorization = session
-			.verify(tangram_server_core::verify::Arg::new(resource).required(permission))
-			.await?;
-		if !authorization.permissions.contains(permission) {
-			return Ok(ControlFlow::Break(()));
+		let args = pending
+			.iter()
+			.map(|&i| verify::Arg::new(tg::Id::from(targets[i].id.clone())).required(permission));
+		let authorizations = session.verify_batch(args).await?;
+		let readable = pending
+			.into_iter()
+			.zip(authorizations)
+			.filter_map(|(i, output)| {
+				output
+					.permissions
+					.contains(permission)
+					.then_some((i, output.expires_at))
+			})
+			.collect::<Vec<_>>();
+		if readable.is_empty() {
+			return Ok(Vec::new());
 		}
 
-		// Wait for the index to reach the version read from the database.
-		let matches = |tag: &tangram_index::tag::Tag| {
-			tag.version == snapshot.version && tag.target == snapshot.value
-		};
-		let mut indexed = session.server.index.try_get_tag(id).await?;
-		if !indexed.as_ref().is_some_and(matches) {
+		// Wait once for lagging tags and reread only the mismatches.
+		let ids = readable
+			.iter()
+			.map(|&(i, _)| targets[i].id.clone())
+			.collect::<Vec<_>>();
+		let index = &session.server.index;
+		let indexed = index.try_get_tags(&ids).await?;
+		let mut matches = readable
+			.iter()
+			.zip(indexed)
+			.map(|(&(i, _), tag)| matches_target(&targets[i], tag))
+			.collect::<Vec<_>>();
+		let missing = ids
+			.iter()
+			.zip(&matches)
+			.filter(|(_, found)| !**found)
+			.map(|(id, _)| id.clone())
+			.collect::<Vec<_>>();
+		if !missing.is_empty() {
 			session.wait_for_database_index_writes().await?;
-			indexed = session.server.index.try_get_tag(id).await?;
-		}
-		if !indexed.as_ref().is_some_and(matches) {
-			let Some(current) = self.try_get_tag_target_state(session, id).await? else {
-				return Ok(ControlFlow::Break(()));
-			};
-			return Ok(ControlFlow::Continue(current));
+			let indexed = index.try_get_tags(&missing).await?;
+			let mismatches = readable
+				.iter()
+				.zip(&mut matches)
+				.filter(|(_, found)| !**found);
+			for ((&(i, _), found), tag) in mismatches.zip(indexed) {
+				*found = matches_target(&targets[i], tag);
+			}
 		}
 
-		// Search as the tag subject without using the caller's target permissions.
-		let target = target_id(&snapshot.value);
-		let (requested, time_to_live) = if target.kind().is_object() {
-			let mut permissions = tg::authorization::permission::object::Set::NODE;
-			permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
-			(
-				tg::authorization::permission::Set::Object(permissions),
-				session.server.config.object.permission_time_to_live,
-			)
-		} else if target.kind() == tg::id::Kind::Process {
-			let mut permissions = tg::authorization::permission::process::Set::all();
-			permissions.remove(tg::authorization::permission::process::Set::PARENT);
-			(
-				tg::authorization::permission::Set::Process(permissions),
-				session.server.config.process.permission_time_to_live,
-			)
-		} else {
-			return Err(tg::error!("invalid tag target"));
-		};
-		let subject = tg::authorization::Subject::Tag(id.clone());
-		let arg = tangram_server_core::verify::Arg::new(target.clone()).required(requested);
-		let verified = session
+		// Verify each matching target as its tag, independently of the caller's grants.
+		let args = readable
+			.iter()
+			.zip(&matches)
+			.filter(|(_, found)| **found)
+			.map(|(&(i, _), _)| target_verification(&targets[i]));
+		let mut verified = session
 			.server
-			.verify(session.context.origin, subject, arg)
-			.await?;
+			.verify_batch(session.context.origin, args)
+			.await?
+			.into_iter();
+		tangram_server_core::checkpoint!(session.server, "tag.target.verified").await;
 
-		tangram_server_core::checkpoint!(session.server, "tag.target.verified", id = %id).await;
+		// Recheck the page in one transaction and retry just the changed or unindexed tags.
+		let mut current = Self::get_tag_targets(session, &ids).await?;
+		let mut retry = Vec::new();
+		for ((i, expires_at), found) in readable.into_iter().zip(matches) {
+			let output = found.then(|| verified.next().unwrap());
+			let snapshot = &mut targets[i];
+			let Some(target) = current.remove(&snapshot.id) else {
+				// Preserve the snapshot on deletion without caching permissions.
+				continue;
+			};
+			if !found || target.version != snapshot.version || target.value != snapshot.value {
+				*snapshot = target;
+				retry.push(i);
+				continue;
+			}
+			let output = output.unwrap();
+			if !output.permissions.is_empty() {
+				Self::cache_verified_target(session, snapshot, expires_at, output).await?;
+			}
+		}
 
-		// Discard the verification if the tag changed, keeping the original snapshot on deletion.
-		let Some(current) = self.try_get_tag_target_state(session, id).await? else {
-			return Ok(ControlFlow::Break(()));
+		Ok(retry)
+	}
+
+	async fn cache_verified_target(
+		session: &Session,
+		target: &Target,
+		expires_at: Option<i64>,
+		verified: verify::Output,
+	) -> tg::Result<()> {
+		let config = &session.server.config;
+		let time_to_live = match target.value {
+			tg::Either::Left(_) => config.object.permission_time_to_live,
+			tg::Either::Right(_) => config.process.permission_time_to_live,
 		};
-		if current.version != snapshot.version || current.value != snapshot.value {
-			return Ok(ControlFlow::Continue(current));
-		}
-		if verified.permissions.is_empty() {
-			return Ok(ControlFlow::Break(()));
-		}
-
-		// Cache the permissions until the earliest expiration.
-		let expires_at = session
+		let limit = session
 			.server
 			.clock
 			.unix_timestamp()
@@ -137,87 +168,132 @@ impl Component {
 					.map_err(|error| tg::error!(!error, "invalid permission ttl"))?,
 			)
 			.ok_or_else(|| tg::error!("the permission expiration overflowed"))?;
-		let expires_at = authorization
-			.expires_at
+		let expires_at = expires_at
 			.into_iter()
 			.chain(verified.expires_at)
-			.fold(expires_at, i64::min);
-		let permissions = verified.permissions.iter().collect::<Vec<_>>();
-		session
-			.cache_permissions(cache::Arg::new(target, permissions).expires_at(expires_at))
-			.await;
-		Ok(ControlFlow::Break(()))
+			.fold(limit, i64::min);
+		let arg =
+			cache::Arg::new(target_id(target), verified.permissions.iter()).expires_at(expires_at);
+		session.cache_permissions(arg).await;
+		Ok(())
 	}
 
-	async fn try_get_tag_target_state(
-		&self,
+	async fn get_tag_targets(
 		session: &Session,
-		id: &tg::tag::Id,
-	) -> tg::Result<Option<Target>> {
-		// Read the state from the read connection.
-		let options = db::ConnectionOptions::default();
-		let state = Self::try_get_tag_target_state_with_options(session, id, options).await?;
-		if state.is_some() {
-			return Ok(state);
+		ids: &[tg::tag::Id],
+	) -> tg::Result<BTreeMap<tg::tag::Id, Target>> {
+		// Fall back to the write connection only for tags missing from the read connection.
+		let mut targets =
+			Self::get_tag_targets_with_options(session, ids, db::ConnectionOptions::default())
+				.await?;
+		if targets.len() != ids.len() {
+			let missing = ids
+				.iter()
+				.filter(|id| !targets.contains_key(*id))
+				.cloned()
+				.collect::<Vec<_>>();
+			let options = db::ConnectionOptions {
+				kind: db::ConnectionKind::Write,
+				..Default::default()
+			};
+			targets.extend(Self::get_tag_targets_with_options(session, &missing, options).await?);
 		}
 
-		// Read the state from the write connection, because a new tag may not have reached the read connection.
-		let options = db::ConnectionOptions {
-			kind: db::ConnectionKind::Write,
-			..Default::default()
-		};
-		let state = Self::try_get_tag_target_state_with_options(session, id, options).await?;
-
-		Ok(state)
+		Ok(targets)
 	}
 
-	async fn try_get_tag_target_state_with_options(
+	async fn get_tag_targets_with_options(
 		session: &Session,
-		id: &tg::tag::Id,
+		ids: &[tg::tag::Id],
 		options: db::ConnectionOptions,
-	) -> tg::Result<Option<Target>> {
+	) -> tg::Result<BTreeMap<tg::tag::Id, Target>> {
+		let ids = std::sync::Arc::<[tg::tag::Id]>::from(ids);
 		session
 			.server
 			.database
 			.run_with_options(options, |transaction| {
-				let id = id.clone();
-				async move {
-					Self::try_get_tag_target_state_with_transaction(transaction, &id).await
-				}
-				.boxed()
+				let ids = std::sync::Arc::clone(&ids);
+				async move { Self::get_tag_targets_with_transaction(transaction, &ids).await }
+					.boxed()
 			})
 			.await
 	}
 
-	async fn try_get_tag_target_state_with_transaction(
+	async fn get_tag_targets_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
-		id: &tg::tag::Id,
-	) -> tg::Result<ControlFlow<Option<Target>, tangram_server_core::database::Error>> {
+		ids: &[tg::tag::Id],
+	) -> tg::Result<ControlFlow<BTreeMap<tg::tag::Id, Target>, tangram_server_core::database::Error>>
+	{
 		#[derive(db::row::Deserialize)]
 		struct Row {
+			#[tangram_database(as = "db::value::FromStr")]
+			id: tg::tag::Id,
+
 			#[tangram_database(as = "db::value::FromStr")]
 			target: tg::Either<tg::object::Id, tg::process::Id>,
 
 			version: String,
 		}
-		let p = transaction.p();
-		let statement = format!("select target, version from tags where id = {p}1;");
-		let result = transaction
-			.query_optional_into::<Row>(statement.into(), db::params![id.to_string()])
-			.await;
-		let row =
-			tangram_server_core::database::retry!(result, "failed to get the tag target state");
-		let state = row.map(|row| Target {
-			value: row.target,
-			version: row.version,
-		});
 
-		Ok(ControlFlow::Break(state))
+		// Bound the number of parameters even when the configured page limit is large.
+		let p = transaction.p();
+		let mut targets = BTreeMap::new();
+		for ids in ids.chunks(1024) {
+			let placeholders = (1..=ids.len())
+				.map(|index| format!("{p}{index}"))
+				.collect::<Vec<_>>()
+				.join(", ");
+			let statement =
+				format!("select id, target, version from tags where id in ({placeholders});");
+			let params = ids
+				.iter()
+				.map(ToString::to_string)
+				.map(db::Value::from)
+				.collect();
+			let result = transaction
+				.query_all_into::<Row>(statement.into(), params)
+				.await;
+			let rows =
+				tangram_server_core::database::retry!(result, "failed to read the tag targets");
+			for row in rows {
+				let target = Target {
+					id: row.id,
+					value: row.target,
+					version: row.version,
+				};
+				targets.insert(target.id.clone(), target);
+			}
+		}
+
+		Ok(ControlFlow::Break(targets))
 	}
 }
 
-fn target_id(target: &tg::Either<tg::object::Id, tg::process::Id>) -> tg::Id {
-	match target {
+fn matches_target(target: &Target, tag: Option<tangram_index::tag::Tag>) -> bool {
+	tag.is_some_and(|tag| tag.version == target.version && tag.target == target.value)
+}
+
+fn target_verification(target: &Target) -> (tg::authorization::Subject, verify::Arg) {
+	let requested = match target.value {
+		tg::Either::Left(_) => {
+			let mut permissions = tg::authorization::permission::object::Set::NODE;
+			permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
+			tg::authorization::permission::Set::Object(permissions)
+		},
+		tg::Either::Right(_) => {
+			let mut permissions = tg::authorization::permission::process::Set::all();
+			permissions.remove(tg::authorization::permission::process::Set::PARENT);
+			tg::authorization::permission::Set::Process(permissions)
+		},
+	};
+	let subject = tg::authorization::Subject::Tag(target.id.clone());
+	let arg = verify::Arg::new(target_id(target)).required(requested);
+
+	(subject, arg)
+}
+
+fn target_id(target: &Target) -> tg::Id {
+	match &target.value {
 		tg::Either::Left(id) => id.clone().into(),
 		tg::Either::Right(id) => id.clone().into(),
 	}

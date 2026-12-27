@@ -4,6 +4,7 @@ use {
 };
 
 pub struct Target {
+	pub id: tg::tag::Id,
 	pub value: tg::Either<tg::object::Id, tg::process::Id>,
 	pub version: String,
 }
@@ -55,12 +56,11 @@ pub trait Component: crate::Component {
 		location: Option<tg::location::Arg>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn read_tag_target<'a>(
+	fn read_tag_targets<'a>(
 		&'a self,
 		session: &'a Session,
-		id: &'a tg::tag::Id,
-		target: Target,
-	) -> BoxFuture<'a, tg::Result<tg::Either<tg::object::Id, tg::process::Id>>>;
+		targets: &'a mut [Target],
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn try_get_tag_local<'a>(
 		&'a self,

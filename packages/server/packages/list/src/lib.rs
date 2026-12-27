@@ -147,28 +147,32 @@ impl Component {
 		let mut page = merge_pages(pages, arg.limit, arg.reverse);
 
 		// Cache the target permissions for the local tags on the returned page.
-		let tags = page.items.iter_mut().filter_map(|item| {
+		let mut entries = Vec::new();
+		let mut targets = Vec::new();
+		for item in &mut page.items {
 			if !matches!(item.location, Some(tg::Location::Local(_))) {
-				return None;
+				continue;
 			}
-			let value = item.target.take()?;
-			let version = versions.remove(&item.id);
-			Some((item, value, version))
-		});
-		futures::future::try_join_all(tags.map(|(item, value, version)| async move {
+			let Some(value) = item.target.take() else {
+				continue;
+			};
+			let version = versions
+				.remove(&item.id)
+				.ok_or_else(|| tg::error!(id = %item.id, "expected a tag version"))?;
 			let id = tg::tag::Id::try_from(item.id.clone())?;
-			let version = version.ok_or_else(|| tg::error!(%id, "expected a tag version"))?;
-			let target = tangram_server_core::tag::Target { value, version };
-			let target = session
-				.server
-				.components
-				.tag
-				.read_tag_target(session, &id, target)
-				.await?;
-			item.target = Some(target);
-			Ok::<_, tg::Error>(())
-		}))
-		.await?;
+			let target = tangram_server_core::tag::Target { id, value, version };
+			targets.push(target);
+			entries.push(item);
+		}
+		session
+			.server
+			.components
+			.tag
+			.read_tag_targets(session, &mut targets)
+			.await?;
+		for (entry, target) in std::iter::zip(entries, targets) {
+			entry.target = Some(target.value);
+		}
 
 		Ok(page)
 	}

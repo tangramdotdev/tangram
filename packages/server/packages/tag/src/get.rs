@@ -110,11 +110,14 @@ impl Component {
 			tg::tag::data::Target::Object(id) => tg::Either::Left(id),
 			tg::tag::data::Target::Process(id) => tg::Either::Right(id),
 		};
-		let target = tangram_server_core::tag::Target { value, version };
-		data.target = self
-			.read_tag_target(session, &data.id, target)
-			.await?
-			.into();
+		let mut target = tangram_server_core::tag::Target {
+			id: data.id.clone(),
+			value,
+			version,
+		};
+		self.read_tag_targets(session, std::slice::from_mut(&mut target))
+			.await?;
+		data.target = target.value.into();
 
 		Ok(Some(tg::tag::get::Output {
 			data,
