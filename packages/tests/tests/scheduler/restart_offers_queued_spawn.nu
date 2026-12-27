@@ -29,15 +29,8 @@ let sandbox = tg --url $remote.url --token $root_token sandbox create --wait | r
 
 # Spawn into the sandbox, and hold the scheduler after it records the process and before it offers the process to the sandbox's runner.
 let request = checkpoint watch scheduler.process.spawn --params { sandbox: $sandbox } --token $root_token --url $remote.url
-let url = $remote.url
-job spawn {
-	tg --url $url --token $root_token spawn $'--sandbox=($sandbox)' $command | complete | ignore
-}
+let process = timeout 30s tg --url $remote.url --token $root_token spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint wait $request | ignore
-tg --url $remote.url --token $root_token index
-let queued = tg --url $remote.url --token $root_token ps --status queued | from json
-assert equal ($queued | length) 1 'the process should be queued'
-let process = $queued | first | get id
 
 # Kill the scheduler and restart it with the same ID.
 let pid = server_pid $remote.directory

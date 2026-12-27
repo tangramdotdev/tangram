@@ -252,7 +252,7 @@ impl Component {
 		}
 		sandbox.sequence = sequence;
 
-		// Write the connection's status. The boot's scheduler removed the boot from its queue in its handoff write.
+		// Write the connection's status. The scheduler removes the boot from its saved queue after the connection is announced.
 		let arg = tangram_index::write::Arg {
 			writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox))],
 		};

@@ -439,9 +439,15 @@ impl SchedulerState {
 		})
 	}
 
-	/// Get the live boot of a sandbox that this restarted scheduler rebuilt from the index on a runner that has not reported yet.
+	/// Get the boot that this scheduler recovered from its saved queue or rebuilt on a runner that has not reported yet.
 	pub(super) fn try_get_recovered_boot(&self, sandbox: &tg::sandbox::Id) -> Option<u64> {
 		let recovery = self.recovery.as_ref()?;
+		if let Some(request) = recovery.requests.get(sandbox) {
+			return Some(request.boot);
+		}
+		if let Some(claim) = recovery.claimed.get(sandbox) {
+			return Some(claim.request.boot);
+		}
 		recovery
 			.boots
 			.values()
@@ -607,8 +613,9 @@ impl SchedulerState {
 
 		// Decide the boots that the runners claimed.
 		for (id, claim) in recovery.claimed {
-			let data = statuses
-				.remove(&id)
+			let indexed = statuses.remove(&id);
+			let written = recover_boot(claim.request.boot, indexed.as_ref()).is_written();
+			let data = indexed
 				.and_then(|indexed| indexed.data)
 				.map(|data| data.data);
 			let destroying = data
@@ -633,7 +640,7 @@ impl SchedulerState {
 					self.send_destroy_sandbox(scheduler, destroy);
 				},
 
-				// Treat the runner's report of the boot as its yes, which writes the handoff that this scheduler may not have written before it restarted.
+				// Treat the runner's report of the boot as its yes, and finish the handoff if the runner already wrote the boot.
 				Some(connection) => {
 					let runner = super::placement::RunnerRef {
 						connection,
@@ -641,6 +648,9 @@ impl SchedulerState {
 					};
 					let processes = recovery.processes.get(&id).cloned().unwrap_or_default();
 					self.accept_claimed_sandbox(scheduler, &id, claim.request, processes, runner);
+					if written {
+						self.hand_off_boot(scheduler, &id);
+					}
 				},
 
 				// Record the destruction of a sandbox that is being destroyed and whose runner was declared dead since its report.
@@ -697,7 +707,7 @@ impl SchedulerState {
 		processes: BTreeSet<tg::process::Id>,
 		runner: super::placement::RunnerRef,
 	) {
-		self.remove_ended_boot(scheduler, id);
+		self.remove_ended_boot(id);
 		let boot = request.boot;
 		let parent = request.parent.clone();
 		let state = super::sandbox::State::Accepted {

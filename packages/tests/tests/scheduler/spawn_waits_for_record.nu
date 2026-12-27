@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A spawn into a started sandbox returns once the runner accepts the process, without waiting for the scheduler's record of the process, and the process runs.
+# A process can finish in a started sandbox before the scheduler records it, but the spawn waits for the record.
 
 let root_token = random chars
 let remote = server spawn --name remote --config {
@@ -12,6 +12,7 @@ let remote = server spawn --name remote --config {
 }
 let created = tg --url $remote.url --token $root_token runner create | from json
 let runner = server spawn --name runner --config {
+	checkpoints: true,
 	remotes: { entries: { default: { token: $created.token.string, trusted: true, url: $remote.url } } },
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
@@ -32,12 +33,22 @@ let id = checkin push $remote $path --token $root_token
 let command = tg --url $url --token $root_token build $'($id)#hello'
 let sandbox = tg --url $url --token $root_token sandbox create --wait | referent node
 
-# Hold the scheduler's record of the spawn, and spawn into the sandbox. The spawn returns, and the process runs.
+# Hold the record until the runner finishes the process.
 let record = checkpoint watch scheduler.process.record --params { sandbox: $sandbox } --token $root_token --url $url
-let process = timeout 60s tg --url $url --token $root_token process spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
+let finished = checkpoint watch runner.process.finished --url $runner.url
+let spawn = job spawn {
+	let id = job id
+	tg --url $url --token $root_token process spawn --raw $'--sandbox=($sandbox)' $command | complete | job send --tag $id 0
+}
 checkpoint wait $record | ignore
-let outcome = timeout 60s tg --url $url --token $root_token wait $process | from json
-assert equal $outcome.exit 0 "the process should succeed"
+let process = checkpoint wait $finished | get params.process
+assert equal (try { job recv --tag $spawn --timeout 0sec } catch { null }) null 'the spawn should wait for the record'
 
-# Let the record continue.
+# The spawn returns the process that ran while the write was held.
+checkpoint unwatch $finished
 checkpoint unwatch $record
+let output = job recv --tag $spawn --timeout 30sec
+success $output 'the spawn should finish'
+assert equal ($output.stdout | from json | get process) $process
+let outcome = timeout 60s tg --url $url --token $root_token wait $process | from json
+assert equal $outcome.exit 0 'the process should succeed'

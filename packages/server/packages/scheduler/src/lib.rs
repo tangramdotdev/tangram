@@ -184,7 +184,6 @@ enum Operation {
 		sandbox: tg::sandbox::Id,
 	},
 	PersistSandbox {
-		boot: u64,
 		result: tg::Result<()>,
 		sandbox: tg::sandbox::Id,
 	},
@@ -1127,12 +1126,15 @@ impl Scheduler {
 			} => {
 				state.handle_offer_outcome(self, &sandbox, &placement, outcome);
 			},
-			Operation::PersistSandbox {
-				boot,
-				result,
-				sandbox,
-			} => {
-				state.handle_persist_sandbox_completion(self, &sandbox, boot, result);
+			Operation::PersistSandbox { result, sandbox } => {
+				if let Err(error) = &result
+					&& let Some(entry) = state.sandboxes.entries.get_mut(&sandbox)
+					&& entry.boot == 0
+				{
+					entry.enqueue_error = Some(error.clone());
+				}
+				let ids = state.sandboxes.enqueues.remove(&sandbox).unwrap();
+				self.send_enqueue_responses(ids, result);
 			},
 			Operation::RecordRunnerSandboxDestruction { id, result } => {
 				let result = result.map(ResponseOutput::RecordRunnerSandboxDestruction);

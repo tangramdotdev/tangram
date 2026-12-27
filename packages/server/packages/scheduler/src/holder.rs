@@ -100,17 +100,17 @@ impl SchedulerState {
 			HolderMessage::Connected { sandbox } => {
 				// Drop the request of a sandbox whose runner serves it, and keep serving the spawns into the sandbox, which this scheduler sends to the sandbox's runner. Stop serving a sandbox that this scheduler does not know.
 				let entry = self.sandboxes.entries.get_mut(&sandbox);
-				let held = match entry.map(|entry| (&mut entry.state, &mut entry.request)) {
-					Some((State::Accepted { .. }, request)) => {
-						*request = None;
+				let held = match entry.map(|entry| &mut entry.state) {
+					Some(State::Accepted { .. }) => {
+						self.hand_off_boot(scheduler, &sandbox);
 						self.stop_serving_process_holder(&sandbox);
 						true
 					},
-					Some((State::Offered { connected, .. }, _)) => {
+					Some(State::Offered { connected, .. }) => {
 						*connected = true;
 						true
 					},
-					Some((State::Queued | State::Terminal { .. }, _)) => true,
+					Some(State::Queued | State::Terminal { .. }) => true,
 					None => false,
 				};
 				if !held {

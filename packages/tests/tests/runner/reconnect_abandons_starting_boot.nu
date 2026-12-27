@@ -42,10 +42,10 @@ let connected = checkpoint watch sandbox.control.index.submitted --token $root_t
 let process = tg --url $remote.url --token $root_token spawn --sandbox --ttl 1h --raw $command | from json | get process
 let sandbox = tg --url $remote.url --token $root_token process get $process | from json | get sandbox
 checkpoint wait $take | ignore
-checkpoint pass $handoff | ignore
-checkpoint unwatch $handoff
 checkpoint pass $connected | ignore
 checkpoint unwatch $connected
+checkpoint pass $handoff | ignore
+checkpoint unwatch $handoff
 
 # Hold the runner's heartbeats, and advance the remote's clock past the runner ttl, so that the scheduler declares the runner dead and ends the boot while the runner keeps starting it.
 let heartbeat = checkpoint watch runner.control.heartbeat.received --params { runner: $created.data.id } --token $root_token --url $remote.url

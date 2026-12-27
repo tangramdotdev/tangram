@@ -98,7 +98,7 @@ impl SchedulerState {
 			self.remove_reservation(sandbox, &placement, true);
 			self.accept_sandbox(scheduler, sandbox, runner);
 		}
-		self.remove_ended_boot(scheduler, sandbox);
+		self.remove_ended_boot(sandbox);
 		self.stop_serving_sandbox_holder(sandbox);
 		self.queue.wake();
 	}

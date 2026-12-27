@@ -1,12 +1,8 @@
 use {
 	super::{Operation, Scheduler, SchedulerState},
 	futures::FutureExt as _,
-	std::pin::pin,
 	tangram_client::prelude::*,
-	tangram_server_core::{
-		Server,
-		control::accept::{Accept, Path},
-	},
+	tangram_server_core::Server,
 };
 
 /// A spawn into an existing sandbox, which this scheduler holds from its write of the process's queued record until the sandbox's runner accepts the process, and which this scheduler's saved queue keeps, so that a restarted scheduler offers it again.
@@ -76,53 +72,26 @@ impl SchedulerState {
 }
 
 impl Scheduler {
-	/// Hold a spawn into a sandbox whose boot a runner holds: write the process's queued record with its permissions and its entry in this scheduler's queue, and offer the process to the runner with the boot concurrently, and answer the spawn's sender as soon as either the write or the runner's yes succeeds, so that the spawn does not wait for the write to persist. The runner's yes hands the process off, and every other outcome leaves the process to the runner if it accepted the process and finishes it as failed otherwise.
+	/// Offer the process while recording it, and answer a new spawn as soon as the indexer accepts the record.
 	pub(super) async fn spawn_process(&self, spawn: Spawn, record: bool) -> tg::Result<()> {
 		let held = spawn.arg.process.id.is_some();
-
-		// Write the record and offer the process to the runner concurrently, and answer the spawn's sender once either succeeds, or once both fail.
-		let record = record && held;
-		let mut record_future = pin!(self.record_spawn(&spawn));
-		let mut offer_future = pin!(self.offer_spawn(&spawn));
-		let mut accept = Accept::default();
-		if !record {
-			accept.finish(Path::Queued, Err(tg::error!("the spawn is not recorded")));
-		}
-		let mut recorded = !record;
-		let mut offered = None;
-		while !recorded || offered.is_none() {
-			let decision = tokio::select! {
-				result = &mut record_future, if !recorded => {
-					recorded = true;
-					accept.finish(Path::Queued, result).map(|result| {
-						result.and_then(|()| {
-							let id = spawn
-								.arg
-								.process
-								.id
-								.clone()
-								.ok_or_else(|| tg::error!("expected the process's ID"))?;
-							let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
-								lease: spawn.arg.process.lease,
-								process: id,
-							};
-							Ok(tg::sandbox::control::ClientResponseOutput::SpawnProcess(output))
-						})
-					})
-				},
-				result = &mut offer_future, if offered.is_none() => {
-					let decision = accept
-						.finish(Path::Handled, result.as_ref().map(|_| ()).map_err(Clone::clone))
-						.map(|decision| decision.and_then(|()| result.clone()));
-					offered = Some(result);
-					decision
-				},
+		let (reply, offered) = if record && let Some(process) = &spawn.arg.process.id {
+			let reply = async {
+				let result = self.record_spawn(&spawn).await.map(|()| {
+					let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
+						lease: spawn.arg.process.lease,
+						process: process.clone(),
+					};
+					tg::sandbox::control::ClientResponseOutput::SpawnProcess(output)
+				});
+				self.answer_spawn(&spawn, result).await
 			};
-			if let Some(result) = decision {
-				self.answer_spawn(&spawn, result).await?;
-			}
-		}
-		let offered = offered.unwrap();
+			tokio::join!(reply, self.offer_spawn(&spawn))
+		} else {
+			let offered = self.offer_spawn(&spawn).await;
+			let reply = self.answer_spawn(&spawn, offered.clone()).await;
+			(reply, offered)
+		};
 
 		// Hand the process off on the runner's yes, and otherwise finish it unless the runner accepted it.
 		if held {
@@ -131,6 +100,8 @@ impl Scheduler {
 				Err(error) => self.finish_unaccepted_spawn(&spawn, error).await,
 			}
 		}
+
+		reply?;
 
 		Ok(())
 	}

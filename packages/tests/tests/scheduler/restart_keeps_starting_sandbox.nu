@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 use ../../util/nats.nu *
 
-# A boot that a runner accepted and whose record never reached the index, because its scheduler crashed before its first write of it, is cancelled when the runner reports it to the restarted scheduler, which has the runner destroy it.
+# An acknowledged sandbox survives a scheduler restart before its runner records the boot.
 let nats = spawn_nats
 let root = random chars
 let common = {
@@ -22,29 +22,39 @@ let runner = server spawn --name runner --config {
 }
 wait_for_log $runner 'the runner is ready to accept work'
 
-# Hold the scheduler's writes of the sandbox and the runner's control connection of the boot, and create a sandbox, which returns once the runner accepts it.
-let persist = checkpoint watch scheduler.sandbox.persist --token $root --url $scheduler.url
-let handoff = checkpoint watch scheduler.boot.handoff --token $root --url $scheduler.url
+let path = artifact {
+	tangram.ts: '
+		export function hello() {
+			return tg.command({ args: ["-ec", "echo hello"], executable: "/bin/sh", host: tg.host.current });
+		}
+	',
+}
+let id = checkin push $gateway $path --token $root
+let command = tg --url $gateway.url --token $root build $'($id)#hello'
+
+# Let the scheduler acknowledge the create while the runner's first write is held.
 let connect = checkpoint watch sandbox.control.connect --token $root --url $gateway.url
 let sandbox = tg --url $gateway.url --token $root sandbox create | referent node
 checkpoint wait $connect | ignore
 
-# Hold the runner's next connection, and crash the scheduler before its writes of the sandbox.
+# Hold the runner's next connection, and crash the scheduler after the create returns.
 let connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $created.data.id }
 let pid = server_pid $scheduler.directory
 kill --signal 9 $pid
 wait_for_exit $pid "the scheduler must exit"
 let scheduler = server start $scheduler
 
-# Let the runner report the boot to the restarted scheduler, whose index does not have the boot.
+# Let the runner report the boot to the restarted scheduler.
 let added = checkpoint watch scheduler.runner.added --token $root --url $scheduler.url --params { runner: $created.data.id }
 checkpoint unwatch $connection
 checkpoint pass $added | ignore
 checkpoint unwatch $added
 
-# Let the boot's control connection proceed. The runner ends the boot, and the sandbox is destroyed.
+# Start the boot and run a process in the same sandbox through the restarted scheduler.
 checkpoint unwatch $connect
-success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until destroyed | complete) "the sandbox must be destroyed"
-assert equal (tg --url $gateway.url --token $root sandbox get $sandbox | from json | get status) destroyed
+success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until started | complete) "the sandbox should start"
+let output = timeout 60s tg --url $gateway.url --token $root run $'--sandbox=($sandbox)' $command | complete
+success $output 'the scheduler should accept a spawn into the sandbox'
+assert ($output.stdout | str contains 'hello')
 
 stop_nats $nats
