@@ -194,7 +194,7 @@ pub(crate) async fn run_inner(
 		None
 	};
 
-	// Queue signals during the spawn. Only a non-user-defined signal requests termination if the spawn fails or another such signal arrives.
+	// Queue signals during the spawn. Terminate on the second termination request or on the first if the spawn fails.
 	let mut pending = VecDeque::new();
 	let mut stop = None;
 	let (process, output) = {
@@ -211,7 +211,7 @@ pub(crate) async fn run_inner(
 					biased;
 					signal = signals.recv() => {
 						let signal = signal?;
-						if !is_user_defined(signal) && stop.replace(signal).is_some() {
+						if is_termination_request(signal) && stop.replace(signal).is_some() {
 							terminate_with_signal(signal);
 						}
 						pending.push_back(signal);
@@ -367,7 +367,7 @@ pub(crate) async fn run_inner(
 					result = &mut delivery => break result,
 					received = signals.recv() => {
 						let received = received?;
-						if is_interrupt_or_terminate(received) && pending.iter().copied().any(is_interrupt_or_terminate) {
+						if is_termination_request(received) && pending.iter().copied().any(is_termination_request) {
 							terminate_with_signal(received);
 						}
 						pending.push_back(received);
@@ -535,17 +535,10 @@ impl Signals {
 	}
 }
 
-fn is_interrupt_or_terminate(signal: tg::process::Signal) -> bool {
+fn is_termination_request(signal: tg::process::Signal) -> bool {
 	matches!(
 		signal,
 		tg::process::Signal::SIGINT | tg::process::Signal::SIGTERM
-	)
-}
-
-fn is_user_defined(signal: tg::process::Signal) -> bool {
-	matches!(
-		signal,
-		tg::process::Signal::SIGUSR1 | tg::process::Signal::SIGUSR2
 	)
 }
 
@@ -568,9 +561,9 @@ async fn signal_process<O>(
 		terminate_with_signal(signal);
 	}
 
-	// Release this run's lease on a cacheable process without waiting for other runs to release theirs, unless the signal is user-defined.
+	// Release this run's lease on a cacheable process only for a termination request.
 	if data.cacheable {
-		if is_user_defined(signal) {
+		if !is_termination_request(signal) {
 			return Ok(false);
 		}
 		if process.lease().is_some() {

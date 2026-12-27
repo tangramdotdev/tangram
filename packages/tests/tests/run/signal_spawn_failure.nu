@@ -1,7 +1,7 @@
 use ../../util/test.nu *
 
-# A termination signal takes precedence over a spawn failure, while a user-defined signal leaves the error intact.
-for signal in [TERM USR1] {
+# Only a termination request takes precedence over a spawn failure.
+for signal in [TERM HUP USR1] {
 	let server = server spawn --config { checkpoints: true }
 	let tangram = which tg | where type == external | get path | first
 
