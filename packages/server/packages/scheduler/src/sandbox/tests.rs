@@ -63,7 +63,6 @@ fn offered() -> State {
 		id: tg::runner::Id::new(),
 	};
 	State::Offered {
-		connected: false,
 		offer: String::new(),
 		placement: Placement::Regular { runner },
 		retries: 0,
@@ -102,7 +101,6 @@ fn a_sandbox_that_the_scheduler_does_not_hold_has_no_capacity_to_borrow() {
 	};
 	let terminal = State::Terminal {
 		error: None,
-		indexed: false,
 		status: tg::sandbox::Status::Destroyed,
 	};
 	for held in [State::Accepted { runner }, terminal] {
@@ -158,7 +156,7 @@ fn a_reported_sandbox_that_the_scheduler_does_not_track_is_accepted_and_not_queu
 
 	// The scheduler tracks a sandbox that a runner reports and that it does not know, such as a sandbox that the runner started on the shortcut path, so that it is not placed again.
 	let tracked = scheduler.track_accepted_sandbox_inner(&id, 0, Some(request), runner.clone());
-	assert!(matches!(tracked, Tracked::Inserted { ids } if ids.is_empty()));
+	assert!(matches!(tracked, Tracked::Inserted));
 	assert_eq!(accepted_runner(&scheduler, &id), Some(runner.clone()));
 	assert_eq!(scheduler.queue.len(), 0);
 	assert_eq!(scheduler.parents.0[&parent].children[&id], runner.id);
@@ -215,7 +213,7 @@ fn a_report_of_a_later_boot_replaces_an_accepted_boot() {
 	let runner = runner();
 
 	let tracked = scheduler.track_accepted_sandbox_inner(&id, 1, None, runner.clone());
-	assert!(matches!(tracked, Tracked::Inserted { ids } if ids.is_empty()));
+	assert!(matches!(tracked, Tracked::Inserted));
 	let entry = &scheduler.sandboxes.entries[&id];
 	assert_eq!(entry.boot, 1);
 	assert!(entry.request.is_none());
@@ -227,7 +225,6 @@ fn a_report_of_a_boot_that_the_scheduler_ended_stops_or_destroys_the_sandbox_on_
 	// A boot that the scheduler ended as stopped is left to its runner.
 	let stopped = State::Terminal {
 		error: None,
-		indexed: false,
 		status: tg::sandbox::Status::Stopped,
 	};
 	let (mut scheduler, id) = state(stopped);
@@ -241,7 +238,6 @@ fn a_report_of_a_boot_that_the_scheduler_ended_stops_or_destroys_the_sandbox_on_
 	// A sandbox whose boot the scheduler ended with a destroy is destroyed on the runner that reports it.
 	let destroyed = State::Terminal {
 		error: None,
-		indexed: false,
 		status: tg::sandbox::Status::Destroyed,
 	};
 	let (mut scheduler, id) = state(destroyed);

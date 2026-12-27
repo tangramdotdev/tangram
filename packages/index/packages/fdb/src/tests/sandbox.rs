@@ -131,6 +131,31 @@ async fn check_a_reservation_writes_all_or_nothing(index: &Index) {
 	assert_eq!(sandboxes.len(), 1);
 	assert_eq!(sandboxes[0].id, id);
 	assert_eq!(sandboxes[0].request, b"request".to_vec());
+
+	// The first runner write removes the saved boot and prevents a delayed queue write from putting it back.
+	let mut started = put_arg(&id, 1, tg::sandbox::Status::Started, None);
+	started.runner = Some(tg::runner::Id::new());
+	started.sequence = tangram_index::sandbox::put::FIRST_HOLDER_WRITE;
+	put(index, started).await.unwrap();
+	assert_eq!(index.try_get_sandbox_scheduler(&id).await.unwrap(), None);
+	let request = tangram_index::scheduler::sandbox::put::Arg {
+		boot: 1,
+		request: b"request".to_vec(),
+		sandbox: id.clone(),
+		scheduler: scheduler.clone(),
+	};
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutSchedulerSandbox(Box::new(request))],
+	};
+	index.write(arg).await.unwrap().unwrap();
+	assert!(
+		index
+			.get_scheduler_sandboxes(&scheduler)
+			.await
+			.unwrap()
+			.is_empty()
+	);
+	assert_eq!(status(index, &id).await, (1, tg::sandbox::Status::Started));
 }
 
 /// Run a write in one transaction as the retry of an attempt whose commit may or may not have succeeded.

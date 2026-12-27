@@ -68,6 +68,9 @@ pub struct Arg {
 
 /// The record that a put of a sandbox produces.
 pub struct Merge {
+	/// The saved request to remove when the index first records a runner's write for this boot.
+	pub handoff: Option<crate::scheduler::sandbox::delete::Arg>,
+
 	/// Whether the index puts the arg's permissions.
 	pub permissions: bool,
 
@@ -249,7 +252,23 @@ impl Arg {
 			touched_at,
 			usages,
 		};
+
+		// Remove the saved request with the first runner write to reach the index, even if the request arrives later.
+		let handoff = if let Some(data) = &sandbox.data
+			&& sandbox.try_get_boot_runner(data.data.boot).is_some()
+			&& existing
+				.and_then(|previous| previous.try_get_boot_runner(data.data.boot))
+				.is_none()
+		{
+			Some(crate::scheduler::sandbox::delete::Arg {
+				boot: data.data.boot,
+				sandbox: arg.id.clone(),
+			})
+		} else {
+			None
+		};
 		let merge = Merge {
+			handoff,
 			permissions,
 			sandbox,
 			zero_end,

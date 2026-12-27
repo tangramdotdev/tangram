@@ -120,11 +120,11 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 			RECORD + arg.push.objects.len() * RELATION + RELATION
 		},
 
-		// A put of a record, its clean key, its relations to its principal, runner, and scheduler, its permissions, and the process that it carries.
+		// A put of a record, its clean key, its relations to its principal, runner, and scheduler, the handoff, its permissions, and the process that it carries.
 		tangram_index::Write::PutSandbox(arg) => {
 			let processes = arg.processes.as_ref().map_or(0, Vec::len);
 			2 * RECORD
-				+ 6 * RELATION
+				+ 9 * RELATION
 				+ arg.permissions.len() * PERMISSION
 				+ processes * 2 * RELATION
 				+ arg.process.as_deref().map_or(0, process)

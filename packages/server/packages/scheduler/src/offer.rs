@@ -7,7 +7,7 @@ use {
 	futures::FutureExt as _,
 	std::collections::HashMap,
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, control::accept::Path},
+	tangram_server_core::Session,
 };
 
 pub(super) struct OfferArg<'a> {
@@ -144,7 +144,10 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 	match result {
 		Ok(tg::runner::control::Answer::Ended) => Outcome::Ended,
 		Ok(tg::runner::control::Answer::No) => Outcome::Declined,
-		Ok(tg::runner::control::Answer::Yes) => Outcome::Accepted,
+		Ok(tg::runner::control::Answer::Yes) => {
+			tangram_server_core::checkpoint!(session.server, "scheduler.boot.offer.accepted", sandbox = %request.sandbox).await;
+			Outcome::Accepted
+		},
 		Err(error) => Outcome::Failed(error),
 	}
 }
@@ -208,7 +211,7 @@ pub(super) fn subtract(capacity: &mut tg::runner::Capacity, value: tg::runner::C
 }
 
 impl SchedulerState {
-	/// Record a runner's yes to a boot, which is the answer to an offer or the report of the boot to a restarted scheduler, and write the handoff. Every yes goes through this function, so that no yes is recorded without the handoff. The runner holds the boot from its yes, the sandbox leaves the queue, and the waiting enqueues and dequeues are answered. The scheduler keeps the sandbox's request until its control connection is established.
+	/// Remove the accepted boot from the in-memory queue and keep its saved request until the runner records the boot.
 	pub(super) fn accept_sandbox(
 		&mut self,
 		scheduler: &Scheduler,
@@ -227,12 +230,11 @@ impl SchedulerState {
 		let entry = self.sandboxes.entries.get_mut(id).unwrap();
 		entry.blocked = HashMap::default();
 		let dequeue_requests = std::mem::take(&mut entry.dequeue_requests);
+		entry.request = None;
 		let parent = entry.parent.clone();
-		let request = entry.request().clone();
 		if let Some(parent) = &parent {
 			self.insert_child(parent, id, &runner.id);
 		}
-		let runner_id = runner.id.clone();
 		self.sandboxes.entries.get_mut(id).unwrap().state = State::Accepted { runner };
 		self.stop_serving_process_holder(id);
 
@@ -243,41 +245,8 @@ impl SchedulerState {
 			.sandbox
 			.spawn_publish_sandbox_status_task(&scheduler.server, id);
 
-		// Write the handoff, which is this scheduler's last write of the boot.
-		self.hand_off_boot(scheduler, request, runner_id);
-
-		// Reply to the waiting dequeues that the sandbox was not dequeued, and to the waiting enqueues that the sandbox is enqueued.
+		// Reply to the waiting dequeues that the sandbox was not dequeued.
 		scheduler.send_dequeue_responses(dequeue_requests, false);
-		self.finish_accept(scheduler, id, Path::Handled, Ok(()));
-	}
-
-	/// Write the handoff of a boot that a runner accepted, which removes the boot from this scheduler's queue. Write it again until it applies, because the boot stays in this scheduler's saved queue until the handoff removes it.
-	fn hand_off_boot(
-		&mut self,
-		scheduler: &Scheduler,
-		request: EnqueueSandboxRequestArg,
-		runner: tg::runner::Id,
-	) {
-		let scheduler = scheduler.clone();
-		self.operations.push(
-			async move {
-				loop {
-					let result = scheduler
-						.write_boot_handoff(&request, &runner)
-						.await;
-					let Err(error) = result else {
-						break;
-					};
-					tracing::error!(error = %error.trace(), sandbox = %request.sandbox, %runner, "failed to record the handoff of the sandbox");
-					tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
-				}
-				Operation::Finished {
-					context: "failed to record the handoff of the sandbox",
-					result: Ok(()),
-				}
-			}
-			.boxed(),
-		);
 	}
 
 	/// Handle a runner's answer to an offer of a boot.
@@ -306,20 +275,8 @@ impl SchedulerState {
 		let failure = match decide_offer_outcome(outcome) {
 			// Record that the runner holds the boot.
 			Decision::Accept => {
-				let connected = matches!(
-					sandbox.state,
-					State::Offered {
-						connected: true,
-						..
-					}
-				);
 				self.remove_reservation(id, placement, true);
 				self.accept_sandbox(scheduler, id, runner);
-
-				// Drop the request of a sandbox whose control connection is established, and keep serving the spawns into the sandbox, which this scheduler sends to its runner.
-				if connected {
-					self.sandboxes.entries.get_mut(id).unwrap().request = None;
-				}
 				return;
 			},
 
@@ -511,7 +468,6 @@ impl SchedulerState {
 			self.insert_child(&parent, id, &runner_ref.id);
 		}
 		self.sandboxes.entries.get_mut(id).unwrap().state = State::Offered {
-			connected: false,
 			offer: tangram_server_core::control::id(),
 			placement,
 			retries: 0,

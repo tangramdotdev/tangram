@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn the_first_runner_write_to_arrive_removes_the_saved_boot_once() {
+	let runner = tg::runner::Id::new();
+	let mut queued = arg(data(1, tg::sandbox::Status::Starting, None));
+	queued.runner = Some(runner);
+	let mut started = queued.clone();
+	started.sequence = FIRST_HOLDER_WRITE;
+	started.data.as_mut().unwrap().data.status = tg::sandbox::Status::Started;
+	let mut stopping = started.clone();
+	stopping.sequence += 1;
+	stopping.data.as_mut().unwrap().data.status = tg::sandbox::Status::Stopping;
+
+	// A reservation names the runner before it accepts the boot.
+	let writes = [&queued, &started, &stopping];
+	for order in crate::tests::permutations(writes.len()) {
+		let mut existing = None;
+		let mut handed_off = false;
+		for index in order {
+			let write = writes[index];
+			let merge = write.merge(existing.as_ref(), None).unwrap().unwrap();
+			if !handed_off && write.sequence >= FIRST_HOLDER_WRITE {
+				let handoff = merge.handoff.unwrap();
+				assert_eq!(handoff.sandbox, queued.id);
+				assert_eq!(handoff.boot, 1);
+				handed_off = true;
+			} else {
+				assert!(merge.handoff.is_none());
+			}
+			existing = Some(merge.sandbox);
+		}
+	}
+}
+
+#[test]
 fn a_late_write_does_not_overwrite_a_later_status() {
 	let existing = sandbox(data(0, tg::sandbox::Status::Stopped, None));
 	let merge = arg(data(0, tg::sandbox::Status::Started, None)).merge_data(Some(&existing));

@@ -1,6 +1,6 @@
 use {
-	super::{RecoveredBoot, Recovery, SavedBoot, recover_boot},
-	crate::{SchedulerState, runner::tests::request, sandbox::is_held_by_runner},
+	super::{Claim, RecoveredBoot, Recovery, SavedBoot, recover_boot},
+	crate::{SchedulerState, runner::tests::request, sandbox::is_accepted_or_recovered},
 	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
 	tangram_server_core::clock::Clock,
@@ -197,7 +197,7 @@ fn a_restarted_scheduler_does_not_queue_a_sandbox_whose_boot_a_runner_holds() {
 	let held = |boot| {
 		let entry = scheduler.sandboxes.entries.get(&sandbox);
 		let recovered = scheduler.try_get_recovered_boot(&sandbox);
-		is_held_by_runner(boot, entry, recovered)
+		is_accepted_or_recovered(boot, entry, recovered)
 	};
 
 	// An enqueue of the boot that the index records on a runner that has not reported yet, or of an earlier boot, is answered without queueing the sandbox.
@@ -206,4 +206,23 @@ fn a_restarted_scheduler_does_not_queue_a_sandbox_whose_boot_a_runner_holds() {
 
 	// An enqueue of a later boot is not answered from the rebuilt boot.
 	assert!(!held(2));
+}
+
+#[test]
+fn a_resent_enqueue_is_known_before_and_after_the_runner_claims_the_saved_boot() {
+	let sandbox = tg::sandbox::Id::new();
+	let runner = tg::runner::Id::new();
+	let request = saved(&sandbox, 0);
+	let mut scheduler = SchedulerState::new();
+	let mut recovery = Recovery::default();
+	recovery.requests.insert(sandbox.clone(), request.clone());
+	scheduler.recovery = Some(recovery);
+	assert_eq!(scheduler.try_get_recovered_boot(&sandbox), Some(0));
+
+	// Claim the boot while recovery waits for the other runners.
+	let recovery = scheduler.recovery.as_mut().unwrap();
+	recovery.requests.remove(&sandbox);
+	let claim = Claim { request, runner };
+	recovery.claimed.insert(sandbox.clone(), claim);
+	assert_eq!(scheduler.try_get_recovered_boot(&sandbox), Some(0));
 }

@@ -24,8 +24,7 @@ let runner = server spawn --name runner --config {
 }
 wait_for_log $runner 'the runner is ready to accept work'
 
-# Hold the scheduler's index write and its replies, so that the runner accepts the sandbox while the reply waits.
-let persist = checkpoint watch scheduler.sandbox.persist --token $root --url $scheduler.url
+# Hold the scheduler's reply while the runner accepts the sandbox.
 let reply = checkpoint watch scheduler.response.publish --token $root --url $scheduler.url
 let started = checkpoint watch sandbox.control.index.submitted --token $root --url $scheduler.url
 let url = $api.url
@@ -35,7 +34,7 @@ let create = job spawn {
 }
 checkpoint wait $reply | ignore
 
-# Wait for the index to record the boot, because a restarted scheduler ends a boot that the index does not have.
+# Wait for the runner to record the boot.
 checkpoint pass $started | ignore
 tg --url $api.url --token $root index
 

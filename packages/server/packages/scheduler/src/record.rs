@@ -155,36 +155,6 @@ impl Scheduler {
 		Ok(reserved)
 	}
 
-	/// Write the handoff of a boot to the runner that accepted it, which removes the boot from this scheduler's queue. The runner holds the boot from its yes, and its own first write records it as the sandbox's runner.
-	pub(super) async fn write_boot_handoff(
-		&self,
-		request: &EnqueueSandboxRequestArg,
-		runner: &tg::runner::Id,
-	) -> tg::Result<()> {
-		tangram_server_core::checkpoint!(self.server, "scheduler.boot.handoff", sandbox = %request.sandbox, %runner)
-			.await;
-		let id = &request.sandbox;
-		let delete = tangram_index::scheduler::sandbox::delete::Arg {
-			boot: request.boot,
-			sandbox: id.clone(),
-		};
-		let writes = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
-			delete,
-		))];
-		let arg = tangram_index::write::Arg { writes };
-		self.server
-			.components
-			.indexer
-			.enqueue(
-				&self.server,
-				tangram_server_core::indexer::EnqueueArg::with_index(arg),
-			)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to write the sandbox's handoff"))?;
-
-		Ok(())
-	}
-
 	pub(super) async fn put_sandbox_status(
 		&self,
 		request: &EnqueueSandboxRequestArg,

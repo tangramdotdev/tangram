@@ -24,11 +24,10 @@ let first_runner = server spawn --name first --config {
 }
 wait_for_log $first_runner 'the runner is ready to accept work'
 
-# Hold the scheduler's handoff write, so that the boot stays in the scheduler's saved queue, and let the runner start the sandbox.
-let handoff = checkpoint watch scheduler.boot.handoff --token $root --url $scheduler.url
+# Hold the first runner's write so the scheduler recovers the boot from its saved queue.
+let connect = checkpoint watch sandbox.control.connect --token $root --url $gateway.url
 let sandbox = tg --url $gateway.url --token $root sandbox create | referent node
-checkpoint wait $handoff | ignore
-success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until started | complete) "the sandbox must start"
+checkpoint wait $connect | ignore
 
 # Start a second runner of the scheduler, whose report the restarted scheduler's recovery waits for.
 let second = tg --url $gateway.url --token $root runner create | from json
@@ -38,7 +37,7 @@ let second_runner = server spawn --name second --config {
 }
 wait_for_log $second_runner 'the runner is ready to accept work'
 
-# Hold both runners' next connections, and crash the scheduler before its handoff write.
+# Hold both runners' next connections, and crash the scheduler before the runner records the boot.
 let first_connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $first.data.id }
 let second_connection = checkpoint watch runner.connection.start --token $root --url $gateway.url --params { runner: $second.data.id }
 let pid = server_pid $scheduler.directory
@@ -51,6 +50,13 @@ let added = checkpoint watch scheduler.runner.added --token $root --url $schedul
 checkpoint unwatch $first_connection
 checkpoint pass $added | ignore
 checkpoint unwatch $added
+
+# Let the runner record the boot after it has reported it to the recovering scheduler.
+let submitted = checkpoint watch sandbox.control.index.submitted --token $root --url $gateway.url
+checkpoint unwatch $connect
+checkpoint pass $submitted | ignore
+checkpoint unwatch $submitted
+success (timeout 60s tg --url $gateway.url --token $root sandbox status $sandbox --until started | complete) "the sandbox must start"
 
 # Crash the first runner and start it again before the recovery ends.
 let pid = server_pid $first_runner.directory

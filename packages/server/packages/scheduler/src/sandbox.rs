@@ -10,7 +10,6 @@ use {
 	futures::{FutureExt as _, future},
 	std::collections::{BTreeSet, HashMap},
 	tangram_client::prelude::*,
-	tangram_server_core::control::accept::{Accept, Path},
 };
 
 #[cfg(test)]
@@ -24,6 +23,9 @@ pub(super) type Entries = HashMap<tg::sandbox::Id, Sandbox, tg::id::BuildHasher>
 pub(super) struct Sandboxes {
 	/// The boots that runners held and that ended or that a later boot replaced, which authorize the runners' late reports of them.
 	pub(super) ended: super::report::Ended,
+
+	/// The enqueue requests waiting for the first write of boot zero, which may finish after the boot ends.
+	pub(super) enqueues: HashMap<tg::sandbox::Id, Vec<String>, tg::id::BuildHasher>,
 
 	/// The sandboxes that the scheduler tracks, from their enqueues until the index has recorded their ends or their runners report their ends.
 	pub(super) entries: Entries,
@@ -47,14 +49,12 @@ pub(super) struct Sandboxes {
 	pub(super) written: Vec<(tg::sandbox::Id, u64)>,
 }
 
-/// The tasks that serve the requests to the holders of a sandbox and of its queued process, and observe its control connection.
+/// The tasks that serve the requests to the holders of a sandbox and of its queued process.
 #[expect(
 	dead_code,
 	reason = "the tasks run until they are dropped, so the scheduler keeps them without reading them"
 )]
 pub(super) struct HolderTasks {
-	pub(super) connected: tangram_futures::task::Task<tg::Result<()>>,
-
 	/// The task that serves the requests to the holder of the sandbox's queued process, which stops once a runner holds the process.
 	pub(super) process: Option<tangram_futures::task::Task<tg::Result<()>>>,
 
@@ -69,8 +69,8 @@ pub(super) enum Tracked {
 	/// The scheduler's entry stays as it is.
 	Ignored,
 
-	/// The scheduler tracks the sandbox on the runner, and the enqueue requests that waited for the acceptance of the entry it replaced fail.
-	Inserted { ids: Vec<String> },
+	/// The scheduler tracks the sandbox on the runner.
+	Inserted,
 }
 
 /// A destroy of a sandbox on a runner. The request is present if the sandbox has a record to finish.
@@ -82,18 +82,7 @@ pub(super) struct DestroySandbox {
 	pub(super) sandbox: tg::sandbox::Id,
 }
 
-/// The acceptance of an enqueued sandbox, and the enqueue requests that wait for it.
-#[derive(Default)]
-pub(super) struct Accepting {
-	pub(super) accept: Accept,
-	pub(super) ids: Vec<String>,
-	pub(super) persisted: bool,
-}
-
 pub(super) struct Sandbox {
-	/// The acceptance of the sandbox's enqueue requests, which is present until it is decided and the sandbox's index write is finished.
-	pub(super) accept: Option<Accepting>,
-
 	/// The runners that declined the sandbox, which the scheduler does not offer the boot to again until their next heartbeats.
 	pub(super) blocked: HashMap<tg::runner::Id, Block, tg::id::BuildHasher>,
 
@@ -103,6 +92,9 @@ pub(super) struct Sandbox {
 
 	/// The dequeue requests that wait for the runner's answer to the boot's offer.
 	pub(super) dequeue_requests: Vec<String>,
+
+	/// The error to return on a retry if the first record could not be prepared.
+	pub(super) enqueue_error: Option<tg::Error>,
 
 	/// The number of offers of the sandbox that failed.
 	pub(super) failures: usize,
@@ -119,12 +111,10 @@ pub(super) struct Sandbox {
 	/// The latest write of the boot's request that this scheduler started, which follows the write before it, and which an end of the boot waits for.
 	pub(super) persist: Option<Write>,
 
-	pub(super) persisted: bool,
-
 	/// The processes that the scheduler offered into the boot, which are the boot's initial process and the spawns into it, and which are the only processes that the runner's reports of the boot may finish.
 	pub(super) processes: BTreeSet<tg::process::Id>,
 
-	/// The sandbox's request, which is absent once a runner holds the boot and its control connection is established, and for a sandbox that the scheduler knows only from its runner's report.
+	/// The sandbox's request, which is absent once a runner accepts the boot.
 	pub(super) request: Option<EnqueueSandboxRequestArg>,
 
 	pub(super) retrying: bool,
@@ -146,13 +136,8 @@ pub(super) enum State {
 
 	/// The scheduler offered the boot to a runner, and sends the same offer again until the runner answers. The sandbox keeps its place in the queue.
 	Offered {
-		/// Whether the sandbox's control connection is established, which can precede the runner's answer.
-		connected: bool,
-
 		offer: String,
-
 		placement: Placement,
-
 		retries: u64,
 	},
 
@@ -162,9 +147,6 @@ pub(super) enum State {
 	/// The scheduler ended the boot before a runner accepted it, and holds it until the index has recorded the sandbox's terminal state.
 	Terminal {
 		error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
-
-		/// Whether the index has recorded the terminal state.
-		indexed: bool,
 
 		status: tg::sandbox::Status,
 	},
@@ -181,8 +163,8 @@ pub(super) struct DiscardedSandbox {
 	pub(super) write: Write,
 }
 
-/// Decide whether a runner holds a boot of a sandbox at least as late as an enqueue's, from the scheduler's entry of the sandbox or from the live boot that a restarted scheduler rebuilt from the index, so that the scheduler answers the enqueue without queueing the sandbox.
-pub(super) fn is_held_by_runner(
+/// Check whether a runner accepted this boot or a later one, or the scheduler recovered it from the index.
+pub(super) fn is_accepted_or_recovered(
 	boot: u64,
 	entry: Option<&Sandbox>,
 	recovered: Option<u64>,
@@ -197,6 +179,7 @@ impl Sandboxes {
 	pub(super) fn new() -> Self {
 		Self {
 			ended: super::report::Ended::default(),
+			enqueues: HashMap::default(),
 			entries: HashMap::default(),
 			holders: HashMap::default(),
 			indexing: false,
@@ -222,17 +205,16 @@ impl Sandbox {
 			.into_iter()
 			.collect();
 		Self {
-			accept: None,
 			blocked: HashMap::default(),
 			boot,
 			capacity: tg::runner::Capacity::default(),
 			dequeue_requests: Vec::new(),
+			enqueue_error: None,
 			failures: 0,
 			links: Links::default(),
 			parent,
 			parents: Vec::new(),
 			persist: None,
-			persisted: false,
 			processes,
 			request,
 			retrying: false,
@@ -313,10 +295,25 @@ impl SchedulerState {
 	) {
 		let ids = id.into_iter().collect::<Vec<_>>();
 
-		// Reply to an enqueue of a sandbox whose boot a runner holds at the enqueue's boot or a later one without enqueueing it, including a boot that a restarted scheduler rebuilt from the index and whose runner has not reported yet, so that the scheduler never holds a boot that a runner holds.
+		// Keep a retry with the original enqueue even if the runner already accepted or ended the boot.
+		if request.boot == 0
+			&& let Some(waiting) = self.sandboxes.enqueues.get_mut(&request.sandbox)
+		{
+			waiting.extend(ids);
+			return;
+		}
+
+		// Answer a retry from the tracked boot or the saved request, even while recovery waits for the runner.
 		let entry = self.sandboxes.entries.get(&request.sandbox);
+		if let Some(entry) = entry
+			&& entry.boot == request.boot
+			&& let Some(error) = &entry.enqueue_error
+		{
+			scheduler.send_enqueue_responses(ids, Err(error.clone()));
+			return;
+		}
 		let rebuilt = self.try_get_recovered_boot(&request.sandbox);
-		if is_held_by_runner(request.boot, entry, rebuilt) {
+		if is_accepted_or_recovered(request.boot, entry, rebuilt) {
 			scheduler.send_enqueue_responses(ids, Ok(()));
 			return;
 		}
@@ -325,8 +322,7 @@ impl SchedulerState {
 		if let Some(entry) = self.sandboxes.entries.get(&request.sandbox) {
 			match entry.state {
 				State::Offered { .. } | State::Queued => {
-					let sandbox = request.sandbox;
-					self.finish_enqueue(scheduler, ids, &sandbox, Ok(()));
+					scheduler.send_enqueue_responses(ids, Ok(()));
 					return;
 				},
 				State::Terminal { .. } if request.boot <= entry.boot => {
@@ -335,7 +331,7 @@ impl SchedulerState {
 				},
 				State::Accepted { .. } | State::Terminal { .. } => {
 					if recovered {
-						self.remove_ended_boot(scheduler, &request.sandbox);
+						self.remove_ended_boot(&request.sandbox);
 					}
 				},
 			}
@@ -377,9 +373,29 @@ impl SchedulerState {
 			);
 			return;
 		}
+
+		// Queue the sandbox for placement.
 		let sandbox = request.sandbox.clone();
 		let result = self.enqueue_sandbox(scheduler, request, recovered);
-		self.finish_enqueue(scheduler, ids, &sandbox, result);
+		if recovered || result.is_err() {
+			scheduler.send_enqueue_responses(ids, result);
+			return;
+		}
+
+		// Offer the boot concurrently with its first write, and answer the enqueues once the indexer accepts the write.
+		self.sandboxes.enqueues.insert(sandbox.clone(), ids);
+		let entry = self.sandboxes.entries.get_mut(&sandbox).unwrap();
+		let request = entry.request().clone();
+		let scheduler = scheduler.clone();
+		let persist = async move { scheduler.persist_sandbox(&request, true).await }.boxed();
+		let persist = entry.chain_persist(persist);
+		self.operations.push(
+			async move {
+				let result = persist.await;
+				Operation::PersistSandbox { result, sandbox }
+			}
+			.boxed(),
+		);
 	}
 
 	/// Hold the boot that the start's write reserved, whose record and queue entry the write recorded, or reply that the sandbox is no longer stopped at the boot before it. A write that failed did not apply, because the reservation reads the index after a failed write and reports a write that applied as reserved.
@@ -408,15 +424,11 @@ impl SchedulerState {
 					|| matches!(entry.state, State::Offered { .. } | State::Queued)
 			});
 		match result {
-			Ok(true) if tracked => {
-				let sandbox = request.sandbox;
-				self.finish_enqueue(scheduler, ids, &sandbox, Ok(()));
-			},
+			Ok(true) if tracked => scheduler.send_enqueue_responses(ids, Ok(())),
 			Ok(true) => {
-				self.remove_ended_boot(scheduler, &request.sandbox);
-				let sandbox = request.sandbox.clone();
+				self.remove_ended_boot(&request.sandbox);
 				let result = self.enqueue_sandbox(scheduler, request, true);
-				self.finish_enqueue(scheduler, ids, &sandbox, result);
+				scheduler.send_enqueue_responses(ids, result);
 			},
 			Ok(false) => {
 				scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Superseded);
@@ -427,98 +439,9 @@ impl SchedulerState {
 		}
 	}
 
-	/// Respond to enqueue requests. A request that the scheduling task accepted responds once either its index write is enqueued or a runner accepts the sandbox, whichever is first.
-	pub(super) fn finish_enqueue(
-		&mut self,
-		scheduler: &Scheduler,
-		ids: Vec<String>,
-		sandbox: &tg::sandbox::Id,
-		result: tg::Result<()>,
-	) {
-		if result.is_ok()
-			&& let Some(entry) = self.sandboxes.entries.get_mut(sandbox)
-			&& matches!(entry.state, State::Offered { .. } | State::Queued)
-			&& !entry.persisted
-		{
-			// Write the sandbox to the index queue concurrently with its handoff to a runner.
-			let first = entry.accept.is_none();
-			entry.accept.get_or_insert_default().ids.extend(ids);
-			if first {
-				let boot = entry.boot;
-				let request = entry.request().clone();
-				let persist = {
-					let scheduler = scheduler.clone();
-					async move { scheduler.persist_sandbox(&request, true).await }.boxed()
-				};
-				let persist = entry.chain_persist(persist);
-				let sandbox = sandbox.clone();
-				self.operations.push(
-					async move {
-						let result = persist.await;
-						Operation::PersistSandbox {
-							boot,
-							result,
-							sandbox,
-						}
-					}
-					.boxed(),
-				);
-			}
-			return;
-		}
-		scheduler.send_enqueue_responses(ids, result);
-	}
-
-	/// Record the result of a path of a sandbox's acceptance, and respond to its enqueue requests the first time that the acceptance is decided.
-	pub(super) fn finish_accept(
-		&mut self,
-		scheduler: &Scheduler,
-		sandbox: &tg::sandbox::Id,
-		path: Path,
-		result: tg::Result<()>,
-	) {
-		let Some(entry) = self.sandboxes.entries.get_mut(sandbox) else {
-			return;
-		};
-		let Some(accept) = &mut entry.accept else {
-			return;
-		};
-		let output = accept
-			.accept
-			.finish(path, result)
-			.map(|result| (std::mem::take(&mut accept.ids), result));
-
-		// Remove the acceptance once it is decided and its index write is finished, so that a later enqueue request does not wait for it.
-		if path == Path::Queued {
-			accept.persisted = true;
-		}
-		if accept.accept.decided() && accept.persisted {
-			entry.accept = None;
-		}
-		if let Some((ids, result)) = output {
-			scheduler.send_enqueue_responses(ids, result);
-		}
-	}
-
-	/// Remove the entry of a sandbox that is not in the queue, and fail the enqueue requests that still wait for its acceptance.
-	pub(super) fn remove_sandbox(
-		&mut self,
-		scheduler: &Scheduler,
-		id: &tg::sandbox::Id,
-	) -> Option<Sandbox> {
-		let (sandbox, ids) = self.remove_sandbox_inner(id)?;
-		if !ids.is_empty() {
-			let error =
-				tg::error!(sandbox = %id, "the sandbox was removed before a runner accepted it");
-			scheduler.send_enqueue_responses(ids, Err(error));
-		}
-
-		Some(sandbox)
-	}
-
 	/// Remove the entry of a sandbox whose boot ended or that a later boot replaced, and remember a boot that a runner held as ended, so that the runner's late reports of it are authorized.
-	pub(super) fn remove_ended_boot(&mut self, scheduler: &Scheduler, id: &tg::sandbox::Id) {
-		if let Some(sandbox) = self.remove_sandbox(scheduler, id) {
+	pub(super) fn remove_ended_boot(&mut self, id: &tg::sandbox::Id) {
+		if let Some(sandbox) = self.remove_sandbox(id) {
 			self.remember_ended_entry(id, &sandbox);
 		}
 	}
@@ -536,18 +459,14 @@ impl SchedulerState {
 		self.sandboxes.ended.insert(id.clone(), sandbox.boot, ended);
 	}
 
-	/// Remove the entry of a sandbox that is not in the queue, and return it with the enqueue requests that still wait for its acceptance.
-	fn remove_sandbox_inner(&mut self, id: &tg::sandbox::Id) -> Option<(Sandbox, Vec<String>)> {
-		let mut sandbox = self.sandboxes.entries.remove(id)?;
+	/// Remove the entry of a sandbox that is not in the queue.
+	pub(super) fn remove_sandbox(&mut self, id: &tg::sandbox::Id) -> Option<Sandbox> {
+		let sandbox = self.sandboxes.entries.remove(id)?;
 		if let Some(parent) = &sandbox.parent {
 			self.remove_child(parent, id);
 		}
-		let ids = sandbox
-			.accept
-			.take()
-			.map_or_else(Vec::new, |accept| accept.ids);
 
-		Some((sandbox, ids))
+		Some(sandbox)
 	}
 
 	/// End a boot that this scheduler holds, and write the sandbox's terminal state, numbered as this scheduler's second write of the boot. Keep the sandbox's entry until the index has recorded the terminal state, so that an enqueue of the sandbox that the lagging index sends again does not start it. Return the write, which a response that follows it awaits.
@@ -586,11 +505,7 @@ impl SchedulerState {
 		// End the boot, whose sandbox leaves the queue.
 		self.remove_queued_sandbox(id);
 		let entry = self.sandboxes.entries.get_mut(id).unwrap();
-		entry.state = State::Terminal {
-			error,
-			indexed: false,
-			status,
-		};
+		entry.state = State::Terminal { error, status };
 		let boot = entry.boot;
 		scheduler
 			.server
@@ -599,9 +514,6 @@ impl SchedulerState {
 			.state()
 			.handoffs()
 			.remove(id, boot);
-		let source =
-			tg::error!(sandbox = %id, "the sandbox was removed before a runner accepted it");
-		self.finish_accept(scheduler, id, Path::Handled, Err(source));
 
 		// Report the write, so that the sandbox's entry is removed once the index has recorded the terminal state.
 		let write = write.shared();
@@ -671,7 +583,7 @@ impl SchedulerState {
 		written: bool,
 	) {
 		if !written {
-			self.remove_terminal_sandbox(scheduler, &sandbox, boot);
+			self.remove_terminal_sandbox(&sandbox, boot);
 			return;
 		}
 		self.sandboxes.written.push((sandbox, boot));
@@ -686,7 +598,7 @@ impl SchedulerState {
 	) {
 		self.sandboxes.indexing = false;
 		for (sandbox, boot) in sandboxes {
-			self.remove_terminal_sandbox(scheduler, &sandbox, boot);
+			self.remove_terminal_sandbox(&sandbox, boot);
 		}
 		self.index_terminal_sandboxes(scheduler);
 	}
@@ -712,59 +624,13 @@ impl SchedulerState {
 	}
 
 	/// Remove the entry of a sandbox whose boot this scheduler ended once the index has recorded its terminal state, unless a later boot replaced it.
-	fn remove_terminal_sandbox(
-		&mut self,
-		scheduler: &Scheduler,
-		sandbox: &tg::sandbox::Id,
-		boot: u64,
-	) {
-		if let Some(entry) = self.sandboxes.entries.get_mut(sandbox)
-			&& entry.boot == boot
-			&& let State::Terminal { indexed, .. } = &mut entry.state
-		{
-			*indexed = true;
-			self.try_remove_terminal_sandbox(scheduler, sandbox);
-		}
-	}
-
-	/// Remove the entry of a sandbox whose boot this scheduler ended, if the index has recorded its terminal state and no enqueue request waits for its index write.
-	pub(super) fn try_remove_terminal_sandbox(
-		&mut self,
-		scheduler: &Scheduler,
-		sandbox: &tg::sandbox::Id,
-	) {
-		let remove = self.sandboxes.entries.get(sandbox).is_some_and(|entry| {
-			matches!(entry.state, State::Terminal { indexed: true, .. }) && entry.accept.is_none()
-		});
-		if remove {
-			self.remove_sandbox(scheduler, sandbox);
+	fn remove_terminal_sandbox(&mut self, sandbox: &tg::sandbox::Id, boot: u64) {
+		if self.sandboxes.entries.get(sandbox).is_some_and(|entry| {
+			entry.boot == boot && matches!(entry.state, State::Terminal { .. })
+		}) {
+			self.remove_sandbox(sandbox);
 			self.stop_serving_sandbox_holder(sandbox);
 		}
-	}
-
-	pub(super) fn handle_persist_sandbox_completion(
-		&mut self,
-		scheduler: &Scheduler,
-		id: &tg::sandbox::Id,
-		boot: u64,
-		result: tg::Result<()>,
-	) {
-		if let Err(error) = &result {
-			tracing::error!(error = %error.trace(), sandbox = %id, "failed to record the accepted sandbox");
-		}
-		let Some(sandbox) = self
-			.sandboxes
-			.entries
-			.get_mut(id)
-			.filter(|sandbox| sandbox.boot == boot)
-		else {
-			return;
-		};
-		if result.is_ok() {
-			sandbox.persisted = true;
-		}
-		self.finish_accept(scheduler, id, Path::Queued, result);
-		self.try_remove_terminal_sandbox(scheduler, id);
 	}
 
 	pub(super) fn enqueue_sandbox(
@@ -796,7 +662,6 @@ impl SchedulerState {
 		let parent = request.parent.clone();
 		let mut sandbox = Sandbox::new(request.boot, parent.clone(), Some(request), State::Queued);
 		sandbox.capacity = capacity;
-		sandbox.persisted = recovered;
 
 		// Reject a request that no runner could ever fit if the configuration does not wait for one.
 		if !recovered
@@ -954,7 +819,7 @@ impl SchedulerState {
 		);
 	}
 
-	/// Track a sandbox whose boot a runner holds, which a runner reports when it connects and which a restarted scheduler recovers, so that an enqueue of it or of an older boot is a no-op. The request is present if the sandbox's control connection may not be established. The processes are the ones that this scheduler offered into the boot before it restarted, which it rebuilt from the index.
+	/// Track a sandbox whose boot a runner holds, which a runner reports when it connects and which a restarted scheduler recovers, so that an enqueue of it or of an older boot is a no-op. The processes are the ones that this scheduler offered into the boot before it restarted, which it rebuilt from the index.
 	pub(super) fn track_accepted_sandbox(
 		&mut self,
 		scheduler: &Scheduler,
@@ -967,15 +832,11 @@ impl SchedulerState {
 		match self.track_accepted_sandbox_inner(id, boot, request, runner) {
 			Tracked::Destroy(destroy) => self.send_destroy_sandbox(scheduler, destroy),
 			Tracked::Ignored => {},
-			Tracked::Inserted { ids } => {
+			Tracked::Inserted => {
 				// Remember the processes that this scheduler offered into the boot before it restarted.
 				if let Some(entry) = self.sandboxes.entries.get_mut(id) {
 					entry.processes.extend(processes);
 				}
-
-				// Fail the enqueue requests that waited for the acceptance of the replaced entry.
-				let error = tg::error!(sandbox = %id, "the sandbox was removed before a runner accepted it");
-				scheduler.send_enqueue_responses(ids, Err(error));
 
 				// Serve the spawns into the sandbox, which this scheduler sends to its runner.
 				self.serve_sandbox_holder(scheduler, id, None);
@@ -992,7 +853,6 @@ impl SchedulerState {
 		runner: RunnerRef,
 	) -> Tracked {
 		let mut parent = request.as_ref().and_then(|request| request.parent.clone());
-		let mut ids = Vec::new();
 		if let Some(entry) = self.sandboxes.entries.get_mut(id) {
 			if entry.boot > boot {
 				return Tracked::Ignored;
@@ -1029,9 +889,8 @@ impl SchedulerState {
 
 				// Replace an older boot, which ended, and keep the sandbox's parent if the report does not carry it.
 				State::Accepted { .. } | State::Terminal { .. } => {
-					let (previous, waiting) = self.remove_sandbox_inner(id).unwrap();
+					let previous = self.remove_sandbox(id).unwrap();
 					self.remember_ended_entry(id, &previous);
-					ids = waiting;
 					parent = parent.or(previous.parent);
 				},
 			}
@@ -1042,7 +901,7 @@ impl SchedulerState {
 		let sandbox = Sandbox::new(boot, parent, request, State::Accepted { runner });
 		self.sandboxes.entries.insert(id.clone(), sandbox);
 
-		Tracked::Inserted { ids }
+		Tracked::Inserted
 	}
 
 	/// Add a parent to a sandbox whose boot the scheduler holds, so that the sandbox can borrow the capacity of a sandbox whose process waits for its process after a cache hit, and offer a queued sandbox if the parent already lends its capacity. Reply with the sandbox's capacity, or with none if the scheduler does not hold the sandbox's boot.
