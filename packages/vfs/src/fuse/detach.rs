@@ -2,8 +2,8 @@ use super::*;
 
 // Keep the registered buffers away from the randomized LMDB mappings on the next runner.
 // Use the lower range on machines with fewer virtual address bits.
-const BUFFER_RANGES: [std::ops::Range<usize>; 2] = [
-	(64_usize << 40)..(72_usize << 40),
+pub const BUFFER_RANGES: [std::ops::Range<usize>; 2] = [
+	(65_usize << 40)..(73_usize << 40),
 	(128_usize << 30)..(192_usize << 30),
 ];
 

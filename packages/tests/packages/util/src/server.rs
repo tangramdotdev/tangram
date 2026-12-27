@@ -111,6 +111,7 @@ impl Drop for Server {
 }
 
 async fn start(config: &Config, path: &Path) -> tg::Result<tangram_server::Owned> {
+	tangram_server::initialize_tsrs()?;
 	let config = server_config(config, path)?;
 	let owned = tangram_server::start(config).boxed().await?;
 

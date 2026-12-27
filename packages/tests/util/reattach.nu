@@ -46,6 +46,8 @@ with open("/opt/tangram/store/"+sys.argv[1]+"/input","rb",buffering=0) as file:
 '
 	let process = tg spawn $'--sandbox=($sandbox)' --executable /usr/bin/python3 -a -c -a $script -A $input | referent node
 	assert equal (timeout 30s cat $ready) first
+	let package = artifact { tangram.ts: 'export default function () { return "hello"; }' }
+	success (tg check $package | complete)
 	restart $local $root
 	timeout 30s sh -c 'echo go > "$1"' _ $release
 	let local = server start $local

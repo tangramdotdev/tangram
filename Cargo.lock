@@ -9115,7 +9115,6 @@ version = "0.0.0"
 dependencies = [
  "deser-json",
  "deser-value",
- "foundationdb",
  "futures",
  "rustls",
  "tangram_cli_archive",
@@ -9180,9 +9179,11 @@ dependencies = [
  "tangram_cli_write",
  "tangram_client",
  "tangram_fdb",
+ "tangram_server",
  "tangram_server_authentication_common",
  "tangram_tests_util",
  "tangram_util",
+ "tangram_vfs",
  "tokio",
  "usage-rs",
 ]
@@ -10632,6 +10633,7 @@ name = "tangram_server"
 version = "0.0.0"
 dependencies = [
  "deser-value",
+ "foundationdb",
  "futures",
  "libc",
  "tangram_client",
@@ -10683,6 +10685,7 @@ dependencies = [
  "tangram_tests_util",
  "tangram_util",
  "tokio",
+ "tsrs_core",
 ]
 
 [[package]]
@@ -13104,7 +13107,7 @@ checksum = "fb1626d07cb5c1bb2cf17d94c0be4852e8a7c02b041acec9a8c5bdda99f9d580"
 [[package]]
 name = "tsrs_ast"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "hashbrown 0.17.2",
@@ -13118,7 +13121,7 @@ dependencies = [
 [[package]]
 name = "tsrs_astnav"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "tsrs_ast",
  "tsrs_core",
@@ -13128,7 +13131,7 @@ dependencies = [
 [[package]]
 name = "tsrs_binder"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "rustc-hash 2.1.5",
@@ -13141,7 +13144,7 @@ dependencies = [
 [[package]]
 name = "tsrs_checker"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "hashbrown 0.17.2",
@@ -13166,7 +13169,7 @@ dependencies = [
 [[package]]
 name = "tsrs_compiler"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rayon",
  "rustc-hash 2.1.5",
@@ -13192,7 +13195,7 @@ dependencies = [
 [[package]]
 name = "tsrs_contentmapper"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13208,7 +13211,7 @@ dependencies = [
 [[package]]
 name = "tsrs_core"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "dragonbox_ecma",
  "hashbrown 0.17.2",
@@ -13227,7 +13230,7 @@ dependencies = [
 [[package]]
 name = "tsrs_declarations"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13244,7 +13247,7 @@ dependencies = [
 [[package]]
 name = "tsrs_diagnostics"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
 ]
@@ -13252,7 +13255,7 @@ dependencies = [
 [[package]]
 name = "tsrs_ipc"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_core",
@@ -13261,7 +13264,7 @@ dependencies = [
 [[package]]
 name = "tsrs_ls"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "indexmap",
@@ -13290,7 +13293,7 @@ dependencies = [
 [[package]]
 name = "tsrs_lsproto"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_core",
@@ -13300,7 +13303,7 @@ dependencies = [
 [[package]]
 name = "tsrs_module"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "hashbrown 0.17.2",
@@ -13314,7 +13317,7 @@ dependencies = [
 [[package]]
 name = "tsrs_modulespecifiers"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "regex",
  "rustc-hash 2.1.5",
@@ -13327,7 +13330,7 @@ dependencies = [
 [[package]]
 name = "tsrs_parser"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "rustc-hash 2.1.5",
@@ -13340,7 +13343,7 @@ dependencies = [
 [[package]]
 name = "tsrs_printer"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "rustc-hash 2.1.5",
@@ -13353,7 +13356,7 @@ dependencies = [
 [[package]]
 name = "tsrs_project"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13376,7 +13379,7 @@ dependencies = [
 [[package]]
 name = "tsrs_projectutil"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_core",
@@ -13385,7 +13388,7 @@ dependencies = [
 [[package]]
 name = "tsrs_pseudochecker"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "tsrs_ast",
  "tsrs_core",
@@ -13394,7 +13397,7 @@ dependencies = [
 [[package]]
 name = "tsrs_scanner"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
@@ -13407,7 +13410,7 @@ dependencies = [
 [[package]]
 name = "tsrs_sourcemap"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13418,7 +13421,7 @@ dependencies = [
 [[package]]
 name = "tsrs_spanmap"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "tsrs_core",
@@ -13427,7 +13430,7 @@ dependencies = [
 [[package]]
 name = "tsrs_transformers"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "rustc-hash 2.1.5",
@@ -13443,7 +13446,7 @@ dependencies = [
 [[package]]
 name = "tsrs_tsoptions"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "rustc-hash 2.1.5",
  "tsrs_ast",
@@ -13459,7 +13462,7 @@ dependencies = [
 [[package]]
 name = "tsrs_vfs"
 version = "7.1.0"
-source = "git+https://github.com/tangramdotdev/tsrs#44eeed0dd5b7b54912a08c1547ebca5447a999c6"
+source = "git+https://github.com/tangramdotdev/tsrs#696d47f4ddfc5fe2ff12b8f0c33770eb7d6e3746"
 dependencies = [
  "bitflags 2.13.2",
  "rayon",

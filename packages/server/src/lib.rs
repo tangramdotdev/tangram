@@ -6,6 +6,33 @@ use {
 
 pub use tangram_server_core::{Config, Owned, Shutdown, config};
 
+#[cfg(feature = "tsrs")]
+pub use tsrs_core::ARENA_RANGES;
+
+/// Start the process-wide `FoundationDB` network.
+#[cfg(feature = "foundationdb")]
+pub fn initialize_foundationdb() -> tg::Result<()> {
+	foundationdb::boot()
+		.map_err(|error| tg::error!(!error, "failed to initialize foundationdb"))?;
+	Ok(())
+}
+
+/// Reserve the compiler arena before other subsystems map memory.
+pub fn initialize_tsrs() -> tg::Result<()> {
+	#[cfg(feature = "tsrs")]
+	tsrs_core::try_reserve_arena()
+		.map_err(|error| tg::error!(!error, "failed to reserve the tsrs arena"))?;
+	Ok(())
+}
+
+/// Stop the network permanently after dropping all database handles in the process.
+#[cfg(feature = "foundationdb")]
+pub fn shutdown_foundationdb() -> tg::Result<()> {
+	foundationdb::api::stop_network()
+		.map_err(|error| tg::error!(!error, "failed to stop the foundationdb network"))?;
+	Ok(())
+}
+
 /// Create the components and start a server.
 pub async fn start(config: Config) -> tg::Result<Owned> {
 	let owned = Server::start(config, components).boxed().await?;

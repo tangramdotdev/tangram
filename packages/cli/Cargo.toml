@@ -23,7 +23,7 @@ path = "tests/main.rs"
 default = ["cpython", "lmdb", "sqlite", "tls", "tsrs", "ty", "v8"]
 cpython = ["python", "tangram_cli_builtin/cpython", "tangram_cli_core/cpython"]
 fjall = ["tangram_cli_server/fjall"]
-foundationdb = ["dep:foundationdb", "dep:tangram_fdb", "tangram_cli_server/foundationdb"]
+foundationdb = ["dep:tangram_fdb", "dep:tangram_server", "tangram_cli_server/foundationdb"]
 javascript = ["tangram_cli_server/javascript"]
 lmdb = ["tangram_cli_server/lmdb"]
 nats = ["tangram_cli_server/nats"]
@@ -34,7 +34,7 @@ rocksdb = ["tangram_cli_server/rocksdb"]
 scylla = ["tangram_cli_server/scylla"]
 sqlite = ["tangram_cli_server/sqlite"]
 tls = ["tangram_cli_core/tls", "tangram_cli_server/tls"]
-tsrs = ["javascript", "tangram_cli_server/tsrs"]
+tsrs = ["dep:tangram_server", "javascript", "tangram_cli_server/tsrs"]
 turso = ["tangram_cli_server/turso"]
 ty = ["python", "tangram_cli_server/ty"]
 v8 = ["dep:tangram_cli_repl", "javascript", "tangram_cli_builtin/v8", "tangram_cli_core/v8", "tangram_cli_repl/v8"]
@@ -47,7 +47,6 @@ workspace = true
 tangram_util = { workspace = true }
 deser-json = { workspace = true }
 usage-rs = { workspace = true }
-foundationdb = { workspace = true, optional = true }
 futures = { workspace = true }
 rustls = { workspace = true }
 tangram_cli_archive = { workspace = true }
@@ -112,7 +111,11 @@ tangram_cli_whoami = { workspace = true }
 tangram_cli_write = { workspace = true }
 tangram_client = { workspace = true }
 tangram_fdb = { workspace = true, optional = true }
+tangram_server = { workspace = true, optional = true }
 tokio = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tangram_vfs = { workspace = true }
 
 [dev-dependencies]
 deser-value = { workspace = true }

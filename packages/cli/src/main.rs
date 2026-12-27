@@ -11,6 +11,23 @@ use tangram_fdb as _;
 #[cfg(test)]
 mod tests;
 
+// A detached mount must be restored at its original address.
+#[cfg(all(target_os = "linux", feature = "tsrs"))]
+const _: () = {
+	let mut arenas = tangram_server::ARENA_RANGES;
+	while let [arena, rest @ ..] = arenas {
+		let mut buffers: &[_] = &tangram_vfs::fuse::BUFFER_RANGES;
+		while let [buffer, tail @ ..] = buffers {
+			assert!(
+				arena.end <= buffer.start || buffer.end <= arena.start,
+				"the tsrs arena overlaps a FUSE buffer range"
+			);
+			buffers = tail;
+		}
+		arenas = rest;
+	}
+};
+
 #[derive(Debug, usage::Cli)]
 #[usage(
 	about = "Tangram is a build system and package manager.",
@@ -208,20 +225,16 @@ enum Command {
 }
 
 fn main() -> std::process::ExitCode {
-	// Parse the args.
-	let mut args = Args::parse();
-	if let Command::Run(run) = &mut args.command
-		&& let Some(program) = std::env::args_os().next()
-		&& usage::argv::spec::view_for_program(Args::spec(), &program)
-			.is_some_and(|view| view.id == "tgx")
-	{
-		run.options.spawn.build = true;
+	match main_inner(Args::parse()) {
+		Ok(exit) => exit,
+		Err(error) => {
+			Cli::print_error_basic(error, false);
+			std::process::ExitCode::FAILURE
+		},
 	}
-	if let Err(error) = args.global.apply_env() {
-		Cli::print_error_basic(error, false);
-		return std::process::ExitCode::FAILURE;
-	}
+}
 
+fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
 	// Take the notify socket from the environment, so that the server's child processes do not inherit it.
 	if let Command::Serve(serve_args)
 	| Command::Server(tangram_cli_server::Args {
@@ -235,87 +248,51 @@ fn main() -> std::process::ExitCode {
 		unsafe { std::env::remove_var("NOTIFY_SOCKET") };
 	}
 
+	// Apply the tgx defaults.
+	if let Command::Run(run) = &mut args.command
+		&& let Some(program) = std::env::args_os().next()
+		&& usage::argv::spec::view_for_program(Args::spec(), &program)
+			.is_some_and(|view| view.id == "tgx")
+	{
+		run.options.spawn.build = true;
+	}
+
+	// Apply the environment before dispatching native commands.
+	args.global.apply_env()?;
+
 	// Run native sandbox commands before initializing the runtime.
-	let result = match args.command {
+	let command = match args.command {
 		#[cfg(target_os = "linux")]
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Configure(args),
-		}) => tangram_cli_sandbox::configure::run(args),
+		}) => return tangram_cli_sandbox::configure::run(args),
 		#[cfg(target_os = "linux")]
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Init(args),
-		}) if args.in_process => tangram_cli_sandbox::init::run(args),
+		}) if args.in_process => return tangram_cli_sandbox::init::run(args),
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Run(args),
-		}) => tangram_cli_sandbox::run::run(args),
+		}) => return tangram_cli_sandbox::run::run(args),
 		#[cfg(target_os = "linux")]
 		Command::Sandbox(tangram_cli_sandbox::Args {
 			command: tangram_cli_sandbox::Command::Unshare(args),
-		}) => tangram_cli_sandbox::unshare::run(&args),
-		command => {
-			let runtime = tokio::runtime::Builder::new_current_thread()
-				.enable_all()
-				.build()
-				.unwrap();
-			return runtime.block_on(main_inner(args.global, command));
-		},
-	};
-
-	match result {
-		Ok(exit) => exit,
-		Err(error) => {
-			Cli::print_error_basic(error, false);
-			std::process::ExitCode::FAILURE
-		},
-	}
-}
-
-async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::process::ExitCode {
-	// Create the CLI.
-	let mut cli = Cli::new(args, version());
-
-	// Handle internal commands.
-	let command = match command {
-		Command::Builtin(command_args) => {
-			#[cfg(feature = "v8")]
-			if let tangram_cli_builtin::Command::JavaScript(args) = &command_args.command
-				&& (args.engine.is_auto() || args.engine.is_v_8())
-			{
-				tangram_cli_builtin::javascript::initialize_v8(0);
-			}
-			let result = tangram_cli_builtin::run(&mut cli, command_args).await;
-			return finish_internal_command(&cli, result);
-		},
-
-		Command::Sandbox(tangram_cli_sandbox::Args {
-			command: tangram_cli_sandbox::Command::Serve(command_args),
-			..
-		}) => {
-			Cli::initialize_tracing(None, cli.args.tracing.as_ref(), None);
-			let result = tangram_cli_sandbox::serve::run(command_args).await;
-			return finish_internal_command(&cli, result);
-		},
-
-		Command::Sandbox(tangram_cli_sandbox::Args {
-			command: tangram_cli_sandbox::Command::Init(command_args),
-		}) => {
-			Cli::initialize_tracing(None, cli.args.tracing.as_ref(), None);
-			let result = tangram_cli_sandbox::init::run(command_args).map(|exit| {
-				cli.exit = Some(exit);
-			});
-			return finish_internal_command(&cli, result);
-		},
-
+		}) => return tangram_cli_sandbox::unshare::run(&args),
 		command => command,
 	};
 
+	// Create the CLI.
+	let mut cli = Cli::new(args.global, version());
+	let serve_args = match &command {
+		Command::Serve(args)
+		| Command::Server(tangram_cli_server::Args {
+			command: tangram_cli_server::Command::Run(args),
+			..
+		}) => Some(args),
+		_ => None,
+	};
+
 	// Override args from the serve args.
-	if let Command::Serve(serve_args)
-	| Command::Server(tangram_cli_server::Args {
-		command: tangram_cli_server::Command::Run(serve_args),
-		..
-	}) = &command
-	{
+	if let Some(serve_args) = serve_args {
 		if let Some(config) = serve_args.config.clone() {
 			cli.args.config = Some(config);
 		}
@@ -332,42 +309,27 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 	}
 
 	// Read the config.
-	cli.config = match Cli::try_read_config(cli.args.config.as_deref()) {
-		Ok(config) => config,
-		Err(error) => {
-			Cli::print_error_message("an error occurred");
-			Cli::print_error_basic(error, false);
-			return std::process::ExitCode::FAILURE;
-		},
-	};
-
-	let server = matches!(
+	if !matches!(
 		&command,
-		Command::Serve(_)
-			| Command::Server(tangram_cli_server::Args {
-				command: tangram_cli_server::Command::Run(_),
-				..
+		Command::Builtin(_)
+			| Command::Sandbox(tangram_cli_sandbox::Args {
+				command: tangram_cli_sandbox::Command::Init(_)
+					| tangram_cli_sandbox::Command::Serve(_),
 			})
-	);
+	) {
+		cli.config = Cli::try_read_config(cli.args.config.as_deref())?;
+	}
 
 	// Redirect the server's output to its log.
-	if let Command::Serve(serve_args)
-	| Command::Server(tangram_cli_server::Args {
-		command: tangram_cli_server::Command::Run(serve_args),
-		..
-	}) = &command
-	{
+	if let Some(serve_args) = serve_args {
 		let access = serve_args
 			.access
 			.unwrap_or_else(|| cli.server_config().access);
-		if let Err(error) = cli.initialize_server_log(serve_args.log, access) {
-			Cli::print_error_message("an error occurred");
-			Cli::print_error_basic(error, false);
-			return std::process::ExitCode::FAILURE;
-		}
+		cli.initialize_server_log(serve_args.log, access)?;
 	}
 
 	// Set the file descriptor limit.
+	let server = serve_args.is_some();
 	if server {
 		Cli::set_file_descriptor_limit()
 			.inspect_err(|_| {
@@ -378,54 +340,34 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 			.ok();
 	}
 
+	// Initialize tsrs.
+	#[cfg(feature = "tsrs")]
+	if server {
+		tangram_server::initialize_tsrs()?;
+	}
+
 	// Initialize FoundationDB.
 	#[cfg(feature = "foundationdb")]
-	let _fdb = if server
+	if server
 		&& cli
 			.config
 			.as_ref()
 			.and_then(|config| config.index.as_ref())
 			.is_some_and(|index| matches!(index, tangram_cli_core::config::Index::Fdb(_)))
 	{
-		match foundationdb::boot() {
-			Ok(network) => Some(network),
-			Err(error) => {
-				let error = tg::error!(!error, "failed to initialize foundationdb");
-				Cli::print_error_message("an error occurred");
-				Cli::print_error_basic(error, false);
-				return std::process::ExitCode::FAILURE;
-			},
-		}
-	} else {
-		None
-	};
-
-	// Initialize miette.
-	Cli::initialize_miette();
-
-	// Initialize Rustls.
-	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+		tangram_server::initialize_foundationdb()?;
+	}
 
 	// Initialize V8.
 	#[cfg(feature = "v8")]
-	let initialize_v8 = server || {
-		#[cfg(feature = "v8")]
-		{
-			match &command {
-				Command::Builtin(tangram_cli_builtin::Args {
-					command: tangram_cli_builtin::Command::JavaScript(args),
-				}) => args.engine.is_auto() || args.engine.is_v_8(),
-				Command::Repl(args) => args.engine.is_auto() || args.engine.is_v_8(),
-				_ => false,
-			}
-		}
-		#[cfg(not(feature = "v8"))]
-		{
-			false
-		}
-	};
-	#[cfg(feature = "v8")]
-	if initialize_v8 {
+	if server
+		|| match &command {
+			Command::Builtin(tangram_cli_builtin::Args {
+				command: tangram_cli_builtin::Command::JavaScript(args),
+			}) => args.engine.is_auto() || args.engine.is_v_8(),
+			Command::Repl(args) => args.engine.is_auto() || args.engine.is_v_8(),
+			_ => false,
+		} {
 		let thread_pool_size = cli
 			.config
 			.as_ref()
@@ -434,39 +376,90 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		tangram_cli_builtin::javascript::initialize_v8(thread_pool_size);
 	}
 
-	// Initialize telemetry and tracing.
-	let telemetry = Cli::initialize_telemetry(cli.config.as_ref());
-	Cli::initialize_tracing(
-		cli.config.as_ref(),
-		cli.args.tracing.as_ref(),
-		telemetry.as_ref(),
-	);
-
 	// Run the command.
-	let result = run(&mut cli, command).await;
+	let runtime = tokio::runtime::Builder::new_current_thread()
+		.enable_all()
+		.build()
+		.map_err(|error| tg::error!(!error, "failed to create the tokio runtime"))?;
+	let exit = runtime.block_on(async move {
+		// Handle internal commands.
+		let command = match command {
+			Command::Builtin(command_args) => {
+				let result = tangram_cli_builtin::run(&mut cli, command_args).await;
+				return finish_internal_command(&cli, result);
+			},
 
-	// Handle the result.
-	let exit = match result {
-		Ok(()) => cli.exit.unwrap_or_default(),
-		Err(error) => {
-			Cli::print_error_message("an error occurred");
+			Command::Sandbox(tangram_cli_sandbox::Args {
+				command: tangram_cli_sandbox::Command::Serve(command_args),
+				..
+			}) => {
+				Cli::initialize_tracing(None, cli.args.tracing.as_ref(), None);
+				let result = tangram_cli_sandbox::serve::run(command_args).await;
+				return finish_internal_command(&cli, result);
+			},
 
-			cli.print_error(error).await;
-			cli.exit.unwrap_or(std::process::ExitCode::FAILURE)
-		},
-	};
+			Command::Sandbox(tangram_cli_sandbox::Args {
+				command: tangram_cli_sandbox::Command::Init(command_args),
+			}) => {
+				Cli::initialize_tracing(None, cli.args.tracing.as_ref(), None);
+				let result = tangram_cli_sandbox::init::run(command_args).map(|exit| {
+					cli.exit = Some(exit);
+				});
+				return finish_internal_command(&cli, result);
+			},
 
-	// Drop the client.
-	if let Some(client) = cli.client.take() {
-		client.disconnect().await;
+			command => command,
+		};
+
+		// Initialize miette.
+		Cli::initialize_miette();
+
+		// Initialize Rustls.
+		let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
+		// Initialize telemetry and tracing.
+		let telemetry = Cli::initialize_telemetry(cli.config.as_ref());
+		Cli::initialize_tracing(
+			cli.config.as_ref(),
+			cli.args.tracing.as_ref(),
+			telemetry.as_ref(),
+		);
+
+		// Run the command.
+		let result = run(&mut cli, command).await;
+
+		// Handle the result.
+		let exit = match result {
+			Ok(()) => cli.exit.unwrap_or_default(),
+			Err(error) => {
+				Cli::print_error_message("an error occurred");
+
+				cli.print_error(error).await;
+				cli.exit.unwrap_or(std::process::ExitCode::FAILURE)
+			},
+		};
+
+		// Drop the client.
+		if let Some(client) = cli.client.take() {
+			client.disconnect().await;
+		}
+
+		// Shut down telemetry.
+		if let Some(telemetry) = telemetry {
+			telemetry.shutdown().await;
+		}
+
+		exit
+	});
+	drop(runtime);
+
+	// Stop the network after the server and its runtime have dropped their database handles.
+	#[cfg(feature = "foundationdb")]
+	if server {
+		tangram_server::shutdown_foundationdb()?;
 	}
 
-	// Shut down telemetry.
-	if let Some(telemetry) = telemetry {
-		telemetry.shutdown().await;
-	}
-
-	exit
+	Ok(exit)
 }
 
 fn finish_internal_command(cli: &Cli, result: tg::Result<()>) -> std::process::ExitCode {

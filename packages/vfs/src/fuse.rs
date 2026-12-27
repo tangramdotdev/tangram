@@ -50,7 +50,7 @@ mod startup;
 #[cfg(test)]
 mod tests;
 
-pub use detach::Detached;
+pub use detach::{BUFFER_RANGES, Detached};
 
 pub mod sys;
 
