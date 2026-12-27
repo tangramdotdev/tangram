@@ -172,7 +172,7 @@ let output = timeout 15 node --input-type=module -e '
 	let signal = await next();
 	assert.equal(signal.value.arg.kind, "signal");
 	emit("ack", { id: signal.value.id });
-	events.push(new Error("transport failed"));
+	events.push(Object.assign(new Error("transport failed"), { code: "ECONNRESET" }));
 	await signalError;
 	await tick();
 	assert.equal(query.get("mode"), "run");
