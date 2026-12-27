@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A scheduled child is readable as soon as its link is indexed. If a cache lookup raced the spawn, the link can arrive first and the read must wait for indexing.
+# A scheduled child is readable as soon as its link is indexed. If a cache lookup raced the spawn, the link can arrive first and the scheduler must answer the read.
 if $nu.os-info.name != 'linux' {
 	skip_test 'this test requires linux'
 }
@@ -63,25 +63,17 @@ for candidate in [false true] {
 	checkpoint unwatch $link
 	checkpoint wait $attach | ignore
 
-	# The scheduled child can answer immediately unless the link and the queued data were written separately.
-	let wait = checkpoint watch process.get.index.incomplete --params { process: $process } --url $remote.url --token $root_token
+	# The scheduler answers for the queued child, even if the index has only its link.
 	let read = job spawn {
 		let job_id = job id
 		let output = tg --url $remote.url --token $root_token process get --local $process | complete
 		$output | job send --tag $job_id 0
 	}
 	checkpoint unwatch $attach
-	if $candidate {
-		checkpoint wait $wait | ignore
-		checkpoint unwatch $write
-	}
-	checkpoint unwatch $wait
 	let output = job recv --tag $read --timeout 30sec
 	success $output
 	assert equal ($output.stdout | from json | get status) queued
-	if not $candidate {
-		checkpoint unwatch $write
-	}
+	checkpoint unwatch $write
 
 	# Give the queued child the CPU and verify that both children completed.
 	tg --url $remote.url --token $root_token index

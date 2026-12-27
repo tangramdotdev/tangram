@@ -69,11 +69,8 @@ pub enum State {
 	/// The item lives in a remote, so that the index answers every request, although it does not have everything that a holder's reply does not.
 	Remote,
 
-	/// The item is starting, so that the index answers a read and has everything that a holder's reply does not, and a write waits for the holder.
-	Starting,
-
 	/// The item is starting at a holder that answers every request, and the index has everything that the holder's reply does not.
-	StartingHeld,
+	Starting,
 }
 
 /// An item that has a holder, which is a process or a sandbox.
@@ -157,12 +154,11 @@ pub async fn request<'c, I: Item>(
 				index_future = None;
 				let result = result?;
 
-				// Return the index's answer if it answers the request, or if the index does not have the item and the request is not exhaustive. The index answers every request for an item that is final or that lives in a remote, and a read for a starting item.
+				// Return the index's answer if it answers the request, or if the index does not have the item and the request is not exhaustive. The index answers every request for an item that is final or that lives in a remote.
 				let state = item.state(result.as_ref());
 				let answers = match state {
 					State::Final | State::Remote => true,
-					State::Starting => mode == Mode::Read,
-					State::Held | State::Missing | State::StartingHeld => false,
+					State::Held | State::Missing | State::Starting => false,
 				};
 				if answers || (!exhaustive && state == State::Missing) {
 					let output = Output {
@@ -191,7 +187,7 @@ pub async fn request<'c, I: Item>(
 							},
 						};
 						let complete = match item.state(indexed.as_ref()) {
-							State::Final | State::Starting | State::StartingHeld => true,
+							State::Final | State::Starting => true,
 							State::Held | State::Missing | State::Remote => false,
 						};
 						if complete {

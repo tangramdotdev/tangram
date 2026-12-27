@@ -282,9 +282,7 @@ impl tangram_server_core::holder::Item for Item<'_> {
 				tangram_server_core::holder::State::Final
 			},
 			_ if remote => tangram_server_core::holder::State::Remote,
-			Some(data) if data.status.is_starting() => {
-				tangram_server_core::holder::State::StartingHeld
-			},
+			Some(data) if data.status.is_starting() => tangram_server_core::holder::State::Starting,
 			Some(_) => tangram_server_core::holder::State::Held,
 			None => tangram_server_core::holder::State::Missing,
 		}
