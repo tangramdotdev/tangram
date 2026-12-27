@@ -10,6 +10,8 @@ Use simple lowercase, dash-separated branch names, such as `standardize-ttl-nami
 
 Work in the current checkout. Do not create additional Git worktrees.
 
+After merging a pull request, fetch the latest `main` and switch to `main` or detach HEAD at `origin/main`. Delete the merged branch locally and remotely after verifying that it has no unmerged work.
+
 Force pushing branches other than `main` is allowed. Never force push `main`.
 
 When a change spans several pull requests that build on each other, open them as a GitHub stack, not as separate pull requests with chained bases. Use `gh stack init` and `gh stack submit` to create the stack, or `gh stack link <bottom> ... <top>` to link existing branches or pull requests from bottom to top. Merge a stack with `gh stack merge <stack> --yes --squash`.
