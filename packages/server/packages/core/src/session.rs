@@ -193,6 +193,15 @@ impl Session {
 		Ok(())
 	}
 
+	/// Get whether the end of the client's connection releases the leases that the connection holds. A restart interrupts the requests of the processes in the detached sandboxes, which send the requests again with the same leases to the next runner.
+	#[must_use]
+	pub fn releases_leases_on_disconnect(&self) -> bool {
+		let restarting = *self.server.shutdown.borrow() == Some(crate::Shutdown::Restart);
+		let sandboxed = matches!(self.context.origin, crate::Origin::Sandbox(_));
+
+		!(restarting && sandboxed)
+	}
+
 	pub fn verify_request_from_host(&self) -> tg::Result<()> {
 		if self
 			.server

@@ -45,6 +45,9 @@ impl Drop for LeaseGuard {
 		let Some(lease) = self.lease.take() else {
 			return;
 		};
+		if !self.session.releases_leases_on_disconnect() {
+			return;
+		}
 		let arg = tg::process::cancel::Arg {
 			lease,
 			location: self.location.clone(),

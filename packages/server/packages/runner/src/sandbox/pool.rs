@@ -3,7 +3,7 @@ use {
 	futures::{StreamExt as _, stream::FuturesUnordered},
 	std::{collections::VecDeque, sync::Mutex},
 	tangram_client::prelude::*,
-	tangram_futures::task::Task,
+	tangram_futures::task::{Stopper, Task},
 	tangram_server_core::{Session, temp::Temp},
 	tangram_server_runner_core::sandbox::directory,
 };
@@ -44,6 +44,8 @@ pub struct CreateSandboxOutput {
 
 	pub sandbox: tangram_sandbox::Sandbox,
 
+	pub serve_interrupt: Stopper,
+
 	pub serve_ready: Option<tokio::sync::oneshot::Sender<()>>,
 
 	pub serve_task: Task<()>,
@@ -58,6 +60,7 @@ pub(super) async fn destroy(output: CreateSandboxOutput) -> tg::Result<()> {
 		directory: _,
 		guest_url: _,
 		sandbox,
+		serve_interrupt: _,
 		serve_ready: _,
 		serve_task,
 		mut temp,

@@ -212,6 +212,7 @@ struct RunSandboxTaskArg {
 	process_tasks: JoinSet<tg::Result<()>>,
 	processes: Arc<tangram_server_process_core::Processes>,
 	sandbox: tangram_sandbox::Sandbox,
+	serve_interrupt: Stopper,
 	serve_ready: Option<tokio::sync::oneshot::Sender<()>>,
 	serve_task: Task<()>,
 	state: tg::sandbox::get::Output,
@@ -1950,7 +1951,9 @@ impl Component {
 		} else {
 			(None, None)
 		};
+		let serve_interrupt = Stopper::new();
 		let serve_task = Task::spawn({
+			let interrupt = serve_interrupt.clone();
 			let server = session.server.clone();
 			let listener_config = tangram_server_core::config::HttpListener {
 				tls: None,
@@ -1964,9 +1967,15 @@ impl Component {
 					{
 						return;
 					}
-					server
-						.serve(listener, listener_config, Origin::Sandbox(index), stopper)
-						.await;
+
+					// Serve until the task is stopped or interrupted, and then end the remaining connections and wait for them, so that no guest request is served after the task ends.
+					let mut connections = JoinSet::new();
+					let origin = Origin::Sandbox(index);
+					tokio::select! {
+						() = server.serve_with_connections(listener, listener_config, origin, stopper, &mut connections) => (),
+						() = interrupt.wait() => (),
+					}
+					connections.shutdown().await;
 				}
 				.in_current_span()
 			}
@@ -1982,6 +1991,7 @@ impl Component {
 			directory: id,
 			guest_url,
 			sandbox,
+			serve_interrupt,
 			serve_ready,
 			serve_task,
 			temp,
@@ -2016,6 +2026,7 @@ impl Component {
 			directory,
 			guest_url,
 			sandbox,
+			serve_interrupt,
 			serve_ready,
 			serve_task,
 			temp,
@@ -2036,6 +2047,7 @@ impl Component {
 			process_tasks,
 			processes,
 			sandbox,
+			serve_interrupt,
 			serve_ready,
 			serve_task,
 			state,
@@ -2100,6 +2112,8 @@ impl Component {
 			mut process_tasks,
 			processes,
 			sandbox,
+			#[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
+			serve_interrupt,
 			mut serve_ready,
 			serve_task,
 			state,
@@ -2406,8 +2420,9 @@ impl Component {
 
 		#[cfg(target_os = "linux")]
 		if detached {
-			// Interrupt guest requests so a wait for another detached process reconnects to the next runner.
-			serve_task.abort();
+			// Interrupt the guest requests while the sandbox's state still exists, so that the guest sends them again to the next runner.
+			drop(serve_ready);
+			serve_interrupt.stop();
 			serve_task.wait().await.ok();
 			if let Some(temp) = temp.take() {
 				let _ = temp.persist();
