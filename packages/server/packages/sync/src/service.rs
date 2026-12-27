@@ -580,7 +580,7 @@ impl tangram_messenger::Payload for Response {
 	}
 }
 
-pub(crate) fn error_is_cancellation(error: &tg::Error) -> bool {
+fn error_is_cancellation(error: &tg::Error) -> bool {
 	let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
 	while let Some(error) = current {
 		if error

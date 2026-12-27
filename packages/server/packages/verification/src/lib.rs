@@ -966,15 +966,6 @@ impl tangram_server_core::verify::Component for Component {
 	) -> BoxFuture<'_, ()> {
 		self.cache.insert(key, entry, parent, now).boxed()
 	}
-
-	fn record_failed_sync<'a>(
-		&'a self,
-		server: &'a tangram_server_core::Server,
-		sync: tg::sync::Key,
-	) -> BoxFuture<'a, ()> {
-		self.cache.insert_failed_sync(server, sync).boxed()
-	}
-
 	fn object_ancestors(
 		&self,
 		server: &tangram_server_core::Server,

@@ -288,10 +288,6 @@ impl Component {
 		}
 		.boxed()
 		.await;
-
-		if let Err(error) = &result {
-			Self::sync_record_failure(session, &state.arg, &state.id, error).await;
-		}
 		completion.result = result.clone();
 		result
 	}

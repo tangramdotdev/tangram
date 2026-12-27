@@ -530,18 +530,7 @@ impl Component {
 		let (put_input_sender, put_input_receiver) =
 			tokio::sync::mpsc::channel::<tg::sync::GetMessage>(capacity);
 		let mut input_task = Task::spawn(|_| async move {
-			loop {
-				// A sync whose connection breaks is cancelled, because the sender may resume it.
-				let message = stream.try_next().await.map_err(|error| {
-					tg::error!(
-						!error,
-						code = tg::error::Code::Cancellation,
-						"failed to receive the message"
-					)
-				})?;
-				let Some(message) = message else {
-					break;
-				};
+			while let Some(message) = stream.try_next().await? {
 				match message {
 					tg::sync::Message::Get(message) => {
 						if receiving {
@@ -604,26 +593,12 @@ impl Component {
 			Ok::<_, tg::Error>(())
 		};
 
-		// Create the input future.
-		let input_future = async {
-			let result = input_task
-				.wait()
-				.await
-				.map_err(|error| tg::error!(!error, "the input task panicked"))
-				.flatten();
-			if let Err(error) = &result {
-				Self::sync_record_failure(session, &arg, &key, error).await;
-			}
-			result
-		};
-
 		// Create the get future.
 		let get_future = {
 			let component = self.clone();
 			let session = session.clone();
 			let arg = arg.clone();
 			let graph = graph.clone();
-			let key = key.clone();
 			let stream = ReceiverStream::new(get_input_receiver).boxed();
 			let sender = get_output_sender.clone();
 			async move {
@@ -658,7 +633,6 @@ impl Component {
 			let session = session.clone();
 			let arg = arg.clone();
 			let graph = graph.clone();
-			let key = key.clone();
 			let stream = ReceiverStream::new(put_input_receiver).boxed();
 			let sender = put_output_sender.clone();
 			async move {
@@ -667,21 +641,13 @@ impl Component {
 				}
 				let result = Box::pin(
 					component
-						.sync_put(
-							&session,
-							arg.clone(),
-							graph,
-							stream,
-							put_output_sender,
-							put_roots,
-						)
+						.sync_put(&session, arg, graph, stream, put_output_sender, put_roots)
 						.instrument(tracing::debug_span!("put")),
 				)
 				.await;
 				match result {
 					Ok(()) => Ok(()),
 					Err(error) => {
-						Self::sync_record_failure(&session, &arg, &key, &error).await;
 						sender.send(Err(error.clone())).await.ok();
 						Err(error)
 					},
@@ -689,38 +655,19 @@ impl Component {
 			}
 		};
 
-		// Await the futures, and record that the sync failed if one panics.
-		let future = future::try_join4(input_future, output_future, get_future, put_future);
-		match AssertUnwindSafe(future.boxed()).catch_unwind().await {
-			Ok(result) => {
-				result?;
-			},
-			Err(payload) => {
-				let error = tg::error!("the task panicked");
-				Self::sync_record_failure(session, &arg, &key, &error).await;
-				std::panic::resume_unwind(payload);
-			},
-		}
+		// Await the futures.
+		let future = future::try_join4(
+			input_task
+				.wait()
+				.map_err(|error| tg::error!(!error, "the input task panicked"))
+				.and_then(future::ready),
+			output_future,
+			get_future,
+			put_future,
+		);
+		future.boxed().await?;
 
 		Ok(())
-	}
-
-	/// Record that a sync failed before its caller receives the error, so that the caller's next request does not use the permissions that depend on the sync. A cancelled sync may resume, and a runner resumes its sync after every error.
-	async fn sync_record_failure(
-		session: &Session,
-		arg: &tg::sync::Arg,
-		key: &tg::sync::Key,
-		error: &tg::Error,
-	) {
-		if service::error_is_cancellation(error) || arg.runner.is_some() {
-			return;
-		}
-		session
-			.server
-			.components
-			.verify
-			.record_failed_sync(&session.server, key.clone())
-			.await;
 	}
 
 	fn authenticate_region(headers: &http::HeaderMap, secret: Option<&str>) -> tg::Result<bool> {

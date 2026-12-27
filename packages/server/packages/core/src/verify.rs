@@ -65,14 +65,6 @@ pub trait Component: crate::Component {
 		parent: Option<tg::object::Id>,
 		now: i64,
 	) -> BoxFuture<'_, ()>;
-
-	/// Record that a sync failed, so that no verification uses a permission that depends on it.
-	fn record_failed_sync<'a>(
-		&'a self,
-		server: &'a Server,
-		sync: tg::sync::Key,
-	) -> BoxFuture<'a, ()>;
-
 	fn object_ancestors(
 		&self,
 		server: &Server,

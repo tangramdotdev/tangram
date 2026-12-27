@@ -70,14 +70,8 @@ pub struct Sync {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Write {
-	/// Delete the permissions of a principal.
 	DeletePrincipal(tg::Principal),
-
-	/// Put an entry with a principal's permissions for a resource.
 	Put(Key, Entry),
-
-	/// Record until the expiration that a sync failed, so that no permission that depends on it is used.
-	PutFailedSync(tg::sync::Key, i64),
 }
 
 impl Entry {

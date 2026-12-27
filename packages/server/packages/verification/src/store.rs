@@ -14,7 +14,6 @@ use {
 
 pub struct Cache {
 	entries: Mutex<Entries>,
-	failed_syncs: Mutex<FailedSyncs>,
 	reader: OnceLock<async_channel::Sender<Read>>,
 	sender: OnceLock<async_channel::Sender<Write>>,
 }
@@ -30,13 +29,6 @@ struct Entries {
 	expirations: BTreeSet<(i64, Key)>,
 }
 
-/// The syncs that are known to have failed, with the expirations of their records.
-struct FailedSyncs {
-	by_sync: BTreeMap<tg::sync::Key, i64>,
-	capacity: u64,
-	expirations: BTreeSet<(i64, tg::sync::Key)>,
-}
-
 #[derive(Default)]
 struct Resource {
 	entries: Vec<Entry>,
@@ -47,10 +39,8 @@ impl Cache {
 	#[must_use]
 	pub fn new(capacity: u64) -> Self {
 		let entries = Mutex::new(Entries::new(capacity));
-		let failed_syncs = Mutex::new(FailedSyncs::new(capacity));
 		Self {
 			entries,
-			failed_syncs,
 			reader: OnceLock::new(),
 			sender: OnceLock::new(),
 		}
@@ -276,77 +266,6 @@ impl Cache {
 		Ok(entries)
 	}
 
-	/// Record that a sync failed, and return once the other servers can read the record.
-	pub async fn insert_failed_sync(&self, server: &Server, sync: tg::sync::Key) {
-		// Keep the record for twice the ttl of an entry, because an entry that depends on the sync can be cached shortly after the sync failed.
-		let config = &server.config.verification.permissions.cache;
-		let time_to_live = config.named_time_to_live.max(config.time_to_live);
-		let now = server.clock.unix_timestamp();
-		let expires_at = now.saturating_add_unsigned(time_to_live.as_secs().saturating_mul(2));
-		self.failed_syncs
-			.lock()
-			.unwrap()
-			.insert(sync.clone(), expires_at, now);
-		if !self.shared() {
-			return;
-		}
-		let result = retry::retry(&retry::Options::default(), || async {
-			let writes = vec![Write::PutFailedSync(sync.clone(), expires_at)];
-			match server.cache.write_permissions_batch(writes, now).await {
-				Ok(()) => Ok(ControlFlow::Break(())),
-				Err(error) => Ok(ControlFlow::Continue(error)),
-			}
-		})
-		.await;
-		if let Err(error) = result {
-			tracing::error!(error = %error.trace(), %sync, "failed to record the failed sync");
-		}
-	}
-
-	/// Check whether this server knows that a sync failed.
-	pub fn is_failed_sync(&self, sync: &tg::sync::Key, now: i64) -> bool {
-		self.failed_syncs.lock().unwrap().contains(sync, now)
-	}
-
-	/// Get the syncs that failed, reading the shared cache for those that this server does not know.
-	pub async fn get_failed_syncs(
-		&self,
-		server: &Server,
-		syncs: BTreeSet<tg::sync::Key>,
-	) -> BTreeSet<tg::sync::Key> {
-		let now = server.clock.unix_timestamp();
-		let (mut failed, unknown): (BTreeSet<_>, Vec<_>) = {
-			let mut known = self.failed_syncs.lock().unwrap();
-			let (failed, unknown): (Vec<_>, Vec<_>) = syncs
-				.into_iter()
-				.partition(|sync| known.contains(sync, now));
-			(failed.into_iter().collect(), unknown)
-		};
-		if unknown.is_empty() || !self.shared() {
-			return failed;
-		}
-		let result = server
-			.cache
-			.get_failed_syncs_batch(unknown.clone(), now)
-			.await;
-		let expirations = match result {
-			Ok(expirations) => expirations,
-			Err(error) => {
-				tracing::warn!(error = %error.trace(), "failed to read the failed syncs");
-				return failed;
-			},
-		};
-		let mut known = self.failed_syncs.lock().unwrap();
-		for (sync, expires_at) in unknown.into_iter().zip(expirations) {
-			if let Some(expires_at) = expires_at {
-				known.insert(sync.clone(), expires_at, now);
-				failed.insert(sync);
-			}
-		}
-
-		failed
-	}
-
 	pub fn insert_dependencies(
 		&self,
 		principal: &tg::Principal,
@@ -410,46 +329,6 @@ impl Cache {
 				.lock()
 				.unwrap()
 				.insert(&key, entry, parent, now);
-		}
-	}
-}
-
-impl FailedSyncs {
-	fn new(capacity: u64) -> Self {
-		Self {
-			by_sync: BTreeMap::new(),
-			capacity,
-			expirations: BTreeSet::new(),
-		}
-	}
-
-	fn contains(&mut self, sync: &tg::sync::Key, now: i64) -> bool {
-		self.expire(now);
-		self.by_sync.contains_key(sync)
-	}
-
-	fn insert(&mut self, sync: tg::sync::Key, expires_at: i64, now: i64) {
-		self.expire(now);
-		if let Some(previous) = self.by_sync.insert(sync.clone(), expires_at) {
-			self.expirations.remove(&(previous, sync.clone()));
-		}
-		self.expirations.insert((expires_at, sync));
-
-		// Remove the records that expire first when there are too many.
-		while self.by_sync.len() as u64 > self.capacity {
-			let Some((_, sync)) = self.expirations.pop_first() else {
-				break;
-			};
-			self.by_sync.remove(&sync);
-		}
-	}
-
-	fn expire(&mut self, now: i64) {
-		while let Some((expires_at, _)) = self.expirations.first()
-			&& *expires_at <= now
-		{
-			let (_, sync) = self.expirations.pop_first().unwrap();
-			self.by_sync.remove(&sync);
 		}
 	}
 }

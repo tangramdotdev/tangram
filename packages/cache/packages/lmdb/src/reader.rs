@@ -116,13 +116,6 @@ impl Cache {
 				let output = Self::get_archive_queue_items_with_transaction(db, transaction, &arg)?;
 				crate::read::Response::GetArchiveQueueItems(output)
 			},
-			crate::read::Request::GetFailedSyncsBatch(syncs, now) => {
-				let output = syncs
-					.iter()
-					.map(|sync| Self::get_failed_sync_with_transaction(db, transaction, sync, now))
-					.collect::<tg::Result<_>>()?;
-				crate::read::Response::GetFailedSyncsBatch(output)
-			},
 			crate::read::Request::GetIndexQueueItems(arg) => {
 				let output = Self::get_index_queue_items_with_transaction(db, transaction, &arg)?;
 				crate::read::Response::GetIndexQueueItems(output)
