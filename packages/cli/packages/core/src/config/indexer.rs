@@ -167,6 +167,10 @@ pub struct IndexerCapture {
 	#[deser(alias = "delegation_ttl", default, skip_serializing_if = Option::is_none)]
 	pub delegation_time_to_live: Option<Duration>,
 
+	/// The maximum number of nodes whose permissions one capture verifies.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub max_nodes: Option<usize>,
+
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub poll_interval: Option<Duration>,

@@ -96,10 +96,18 @@ pub struct IndexerCache {
 #[derive(Clone, Debug)]
 pub struct IndexerCapture {
 	pub batch_size: usize,
+
 	pub concurrency: usize,
+
 	pub delegation_time_to_live: Duration,
+
 	pub enabled: bool,
+
+	/// The maximum number of nodes whose permissions one capture verifies.
+	pub max_nodes: usize,
+
 	pub poll_interval: Duration,
+
 	pub retry_delay: Duration,
 }
 
@@ -269,6 +277,7 @@ impl Default for IndexerCapture {
 			concurrency: 4,
 			delegation_time_to_live: Duration::from_hours(168),
 			enabled: true,
+			max_nodes: 65_536,
 			poll_interval: Duration::from_secs(1),
 			retry_delay: Duration::from_secs(1),
 		}

@@ -18,7 +18,11 @@ impl Indexer {
 		partition_end: u64,
 		stopper: &Stopper,
 	) -> tg::Result<()> {
-		if config.concurrency == 0 || config.batch_size == 0 || config.poll_interval.is_zero() {
+		if config.batch_size == 0
+			|| config.concurrency == 0
+			|| config.max_nodes == 0
+			|| config.poll_interval.is_zero()
+		{
 			return Err(tg::error!("invalid capture task configuration"));
 		}
 		if partition_start == partition_end {
@@ -146,13 +150,23 @@ impl Indexer {
 		let mut visited = BTreeMap::new();
 
 		// Capture the permissions of each root, and descend into its children unless its permissions cover its subtree or its search is exhausted, in which case the capture keeps what the search found.
+		let max_nodes = self.server.config.indexer.capture.max_nodes;
 		let mut error = None;
+		let mut nodes = 0;
 		while let Some(root) = stack.pop() {
 			// Check another path to a shared node without repeating the permission search.
 			let previous = visited.get(&root.node).copied();
 			let Some(verification) = capture_verification(&root, previous)? else {
 				continue;
 			};
+
+			// End the capture with what it found once it has verified the maximum number of nodes.
+			if nodes == max_nodes {
+				tracing::error!(resource = %arg.resource, %max_nodes, "the capture reached the maximum number of nodes, so it ends with the permissions that it found");
+				break;
+			}
+			nodes += 1;
+
 			let output = match self
 				.server
 				.verify(self.server.context.origin, subject.clone(), verification)
