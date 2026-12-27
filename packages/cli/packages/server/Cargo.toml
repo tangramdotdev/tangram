@@ -22,7 +22,7 @@ rocksdb = ["tangram_server/rocksdb"]
 scylla = ["tangram_server/scylla"]
 sqlite = ["tangram_server/sqlite"]
 tls = ["tangram_server/tls"]
-tsrs = ["javascript", "tangram_server/tsrs"]
+tsrs = ["dep:tsrs_core", "javascript", "tangram_server/tsrs"]
 turso = ["tangram_server/turso"]
 ty = ["python", "tangram_server/ty"]
 vsock = ["tangram_server/vsock"]
@@ -51,3 +51,4 @@ tangram_uri = { workspace = true }
 tangram_util = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+tsrs_core = { workspace = true, optional = true }

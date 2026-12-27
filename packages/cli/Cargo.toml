@@ -114,6 +114,9 @@ tangram_client = { workspace = true }
 tangram_fdb = { workspace = true, optional = true }
 tokio = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tangram_vfs = { workspace = true }
+
 [dev-dependencies]
 deser-value = { workspace = true }
 tangram_server_authentication_common = { workspace = true }

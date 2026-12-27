@@ -11,6 +11,23 @@ use tangram_fdb as _;
 #[cfg(test)]
 mod tests;
 
+// A detached mount must be restored at its original address.
+#[cfg(all(target_os = "linux", feature = "tsrs"))]
+const _: () = {
+	let mut arenas = tangram_cli_server::ARENA_RANGES;
+	while let [arena, rest @ ..] = arenas {
+		let mut buffers: &[_] = &tangram_vfs::fuse::BUFFER_RANGES;
+		while let [buffer, tail @ ..] = buffers {
+			assert!(
+				arena.end <= buffer.start || buffer.end <= arena.start,
+				"the tsrs arena overlaps a FUSE buffer range"
+			);
+			buffers = tail;
+		}
+		arenas = rest;
+	}
+};
+
 #[derive(Debug, usage::Cli)]
 #[usage(
 	about = "Tangram is a build system and package manager.",
@@ -210,6 +227,22 @@ enum Command {
 fn main() -> std::process::ExitCode {
 	// Parse the args.
 	let mut args = Args::parse();
+
+	// Reserve the arena before creating a runtime or initializing other libraries.
+	let server = matches!(
+		&args.command,
+		Command::Serve(_)
+			| Command::Server(tangram_cli_server::Args {
+				command: tangram_cli_server::Command::Run(_),
+				..
+			})
+	);
+	if server && let Err(error) = tangram_cli_server::initialize_tsrs() {
+		Cli::print_error_basic(error, false);
+		return std::process::ExitCode::FAILURE;
+	}
+
+	// Apply the command defaults and environment.
 	if let Command::Run(run) = &mut args.command
 		&& let Some(program) = std::env::args_os().next()
 		&& usage::argv::spec::view_for_program(Args::spec(), &program)
@@ -257,7 +290,18 @@ fn main() -> std::process::ExitCode {
 				.enable_all()
 				.build()
 				.unwrap();
-			return runtime.block_on(main_inner(args.global, command));
+			let exit = runtime.block_on(main_inner(args.global, command, server));
+			drop(runtime);
+
+			// Stop the network after the server and its runtime have dropped their database handles.
+			#[cfg(feature = "foundationdb")]
+			if server && let Err(error) = foundationdb::api::stop_network() {
+				let error = tg::error!(!error, "failed to stop the foundationdb network");
+				Cli::print_error_basic(error, false);
+				return std::process::ExitCode::FAILURE;
+			}
+
+			return exit;
 		},
 	};
 
@@ -270,7 +314,11 @@ fn main() -> std::process::ExitCode {
 	}
 }
 
-async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::process::ExitCode {
+async fn main_inner(
+	args: tangram_cli_core::Args,
+	command: Command,
+	server: bool,
+) -> std::process::ExitCode {
 	// Create the CLI.
 	let mut cli = Cli::new(args, version());
 
@@ -341,15 +389,6 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 		},
 	};
 
-	let server = matches!(
-		&command,
-		Command::Serve(_)
-			| Command::Server(tangram_cli_server::Args {
-				command: tangram_cli_server::Command::Run(_),
-				..
-			})
-	);
-
 	// Redirect the server's output to its log.
 	if let Command::Serve(serve_args)
 	| Command::Server(tangram_cli_server::Args {
@@ -380,25 +419,19 @@ async fn main_inner(args: tangram_cli_core::Args, command: Command) -> std::proc
 
 	// Initialize FoundationDB.
 	#[cfg(feature = "foundationdb")]
-	let _fdb = if server
+	if server
 		&& cli
 			.config
 			.as_ref()
 			.and_then(|config| config.index.as_ref())
 			.is_some_and(|index| matches!(index, tangram_cli_core::config::Index::Fdb(_)))
+		&& let Err(error) = foundationdb::boot()
 	{
-		match foundationdb::boot() {
-			Ok(network) => Some(network),
-			Err(error) => {
-				let error = tg::error!(!error, "failed to initialize foundationdb");
-				Cli::print_error_message("an error occurred");
-				Cli::print_error_basic(error, false);
-				return std::process::ExitCode::FAILURE;
-			},
-		}
-	} else {
-		None
-	};
+		let error = tg::error!(!error, "failed to initialize foundationdb");
+		Cli::print_error_message("an error occurred");
+		Cli::print_error_basic(error, false);
+		return std::process::ExitCode::FAILURE;
+	}
 
 	// Initialize miette.
 	Cli::initialize_miette();
