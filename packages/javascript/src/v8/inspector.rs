@@ -174,3 +174,10 @@ impl Inspector {
 		Ok(id)
 	}
 }
+
+impl Drop for Inspector {
+	fn drop(&mut self) {
+		// Disconnect the session while the inspector and its channel are still alive.
+		self.session.take();
+	}
+}
