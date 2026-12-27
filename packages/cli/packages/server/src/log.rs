@@ -24,8 +24,6 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	cli.refuse_url()?;
-
 	// Get the log directory, and fail with a hint for where to find the log if the server writes none.
 	let directory = cli.server_log_directory_path()?;
 	let is_directory = tokio::fs::metadata(&directory)

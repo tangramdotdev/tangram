@@ -177,6 +177,11 @@ impl Cli {
 			args.push("--trusted-remotes".to_owned());
 			args.push(remotes.join(","));
 		}
+		if let Some(url) = &self.args.url {
+			let url = Self::absolute_url(url)?;
+			args.push("-u".to_owned());
+			args.push(url.to_string());
+		}
 		if let Some(tracing) = &self.args.tracing {
 			args.push("--tracing".to_owned());
 			args.push(tracing.clone());
@@ -267,19 +272,6 @@ impl Cli {
 		}
 
 		Ok(())
-	}
-
-	/// Refuse a server URL for a command that acts on the server's directory, because the server at the URL may not be the one in the directory.
-	pub fn refuse_url(&self) -> tg::Result<()> {
-		let Some(url) = &self.args.url else {
-			return Ok(());
-		};
-		let hint = "pass `--directory` to choose the server's directory, instead of `--url` or `TANGRAM_URL`";
-		Err(tg::error!(
-			%hint,
-			%url,
-			"the command acts on the server's directory and does not accept a server URL"
-		))
 	}
 
 	/// Get the manager that starts and stops the server, which the config declares if it is running, or on macOS, the Tangram app if this executable is in an app bundle.

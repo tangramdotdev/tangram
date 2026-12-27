@@ -71,8 +71,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 }
 
 pub async fn run_force(cli: &mut Cli) -> tg::Result<()> {
-	cli.refuse_url()?;
-
 	let path = cli.server_directory_path()?;
 	let store_path = path.join("store");
 
