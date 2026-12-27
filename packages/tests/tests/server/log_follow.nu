@@ -21,7 +21,7 @@ let fifos = mktemp --directory
 let output_fifo = $fifos | path join 'output'
 let ready = $fifos | path join 'ready'
 ^mkfifo $output_fifo $ready
-let script = 'output="$1"; shift; tangram "$@" server log -f > "$output" & pid=$!; { grep -m1 -F /tags/marker-start > /dev/null; echo ready > "$READY"; tee "$SEEN" | grep -m1 -F /tags/marker-20 > /dev/null; } < "$output"; status=$?; kill $pid; wait $pid 2> /dev/null; exit $status'
+let script = 'output="$1"; shift; tangram "$@" server log -f > "$output" & pid=$!; { grep -m1 -F /tags/marker-start > /dev/null; echo ready > "$READY"; sed "/\/tags\/marker-20\"/q" > "$SEEN"; } < "$output"; status=$?; kill $pid; wait $pid 2> /dev/null; exit $status'
 let seen = $directory | path join 'seen'
 let follower = job spawn {
 	let job_id = job id
