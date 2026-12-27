@@ -235,23 +235,13 @@ fn main() -> std::process::ExitCode {
 }
 
 fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
-	// Initialize tsrs before the runtime and other libraries map memory.
-	let serve_args = match &mut args.command {
-		Command::Serve(args)
-		| Command::Server(tangram_cli_server::Args {
-			command: tangram_cli_server::Command::Run(args),
-			..
-		}) => Some(args),
-		_ => None,
-	};
-	let server = serve_args.is_some();
-	#[cfg(feature = "tsrs")]
-	if server {
-		tangram_server::initialize_tsrs()?;
-	}
-
 	// Take the notify socket from the environment, so that the server's child processes do not inherit it.
-	if let Some(serve_args) = serve_args {
+	if let Command::Serve(serve_args)
+	| Command::Server(tangram_cli_server::Args {
+		command: tangram_cli_server::Command::Run(serve_args),
+		..
+	}) = &mut args.command
+	{
 		serve_args.notify_socket =
 			std::env::var_os("NOTIFY_SOCKET").filter(|socket| !socket.is_empty());
 		// SAFETY: The process is single-threaded here, because no runtime has been created and no thread has been spawned.
@@ -339,6 +329,7 @@ fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
 	}
 
 	// Set the file descriptor limit.
+	let server = serve_args.is_some();
 	if server {
 		Cli::set_file_descriptor_limit()
 			.inspect_err(|_| {
@@ -347,6 +338,12 @@ fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
 				}
 			})
 			.ok();
+	}
+
+	// Initialize tsrs.
+	#[cfg(feature = "tsrs")]
+	if server {
+		tangram_server::initialize_tsrs()?;
 	}
 
 	// Initialize FoundationDB.
