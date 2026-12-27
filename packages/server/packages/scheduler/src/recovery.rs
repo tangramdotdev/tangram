@@ -774,7 +774,7 @@ impl SchedulerState {
 					boot: request.boot,
 					destroy,
 					error,
-					persist: None,
+					pending: (request.boot == 0).then_some((&scheduler.id, &request)),
 					runner: &runner,
 					sandbox: &request.sandbox,
 					task: Some(&scheduler.holder_sender),
@@ -839,7 +839,7 @@ impl Component {
 					.boxed()
 					.await
 			} else {
-				self.end_runner_boot(server, &id, None, None, Some(error.clone()))
+				self.end_runner_boot(server, &id, None, Some(error.clone()))
 					.boxed()
 					.await
 					.map(|_| ())

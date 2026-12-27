@@ -8,7 +8,10 @@ use {
 		record::failed_sandbox_status,
 	},
 	futures::{FutureExt as _, future},
-	std::collections::{BTreeSet, HashMap},
+	std::{
+		collections::{BTreeSet, HashMap},
+		sync::Arc,
+	},
 	tangram_client::prelude::*,
 };
 
@@ -25,7 +28,7 @@ pub(super) struct Sandboxes {
 	pub(super) ended: super::report::Ended,
 
 	/// The enqueue requests waiting for the first write of boot zero, which may finish after the boot ends.
-	pub(super) enqueues: HashMap<tg::sandbox::Id, Vec<String>, tg::id::BuildHasher>,
+	pub(super) enqueues: HashMap<tg::sandbox::Id, Enqueue, tg::id::BuildHasher>,
 
 	/// The sandboxes that the scheduler tracks, from their enqueues until the index has recorded their ends or their runners report their ends.
 	pub(super) entries: Entries,
@@ -47,6 +50,11 @@ pub(super) struct Sandboxes {
 
 	/// The sandboxes whose boots the scheduler ended, with the boots, whose terminal states are written and which the next await of indexing covers.
 	pub(super) written: Vec<(tg::sandbox::Id, u64)>,
+}
+
+pub(super) struct Enqueue {
+	pub(super) ids: Vec<String>,
+	pub(super) request: Arc<EnqueueSandboxRequestArg>,
 }
 
 /// The tasks that serve the requests to the holders of a sandbox and of its queued process.
@@ -108,7 +116,7 @@ pub(super) struct Sandbox {
 	/// The sandboxes that the sandbox can borrow capacity from while the scheduler holds it, which are the sandbox that created it and each sandbox whose process waits for its process after a cache hit, with the sandbox's links in each one's queue.
 	pub(super) parents: Vec<ParentLinks>,
 
-	/// The latest write of the boot's request that this scheduler started, which follows the write before it, and which an end of the boot waits for.
+	/// The latest write of the boot's request, which the next update follows.
 	pub(super) persist: Option<Write>,
 
 	/// The processes that the scheduler offered into the boot, which are the boot's initial process and the spawns into it, and which are the only processes that the runner's reports of the boot may finish.
@@ -299,7 +307,7 @@ impl SchedulerState {
 		if request.boot == 0
 			&& let Some(waiting) = self.sandboxes.enqueues.get_mut(&request.sandbox)
 		{
-			waiting.extend(ids);
+			waiting.ids.extend(ids);
 			return;
 		}
 
@@ -383,9 +391,13 @@ impl SchedulerState {
 		}
 
 		// Offer the boot concurrently with its first write, and answer the enqueues once the indexer accepts the write.
-		self.sandboxes.enqueues.insert(sandbox.clone(), ids);
 		let entry = self.sandboxes.entries.get_mut(&sandbox).unwrap();
-		let request = entry.request().clone();
+		let request = Arc::new(entry.request().clone());
+		let enqueue = Enqueue {
+			ids,
+			request: request.clone(),
+		};
+		self.sandboxes.enqueues.insert(sandbox.clone(), enqueue);
 		let scheduler = scheduler.clone();
 		let persist = async move { scheduler.persist_sandbox(&request, true).await }.boxed();
 		let persist = entry.chain_persist(persist);

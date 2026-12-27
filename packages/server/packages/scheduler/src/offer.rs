@@ -144,7 +144,10 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 	match result {
 		Ok(tg::runner::control::Answer::Ended) => Outcome::Ended,
 		Ok(tg::runner::control::Answer::No) => Outcome::Declined,
-		Ok(tg::runner::control::Answer::Yes) => Outcome::Accepted,
+		Ok(tg::runner::control::Answer::Yes) => {
+			tangram_server_core::checkpoint!(session.server, "scheduler.boot.offer.accepted", sandbox = %request.sandbox).await;
+			Outcome::Accepted
+		},
 		Err(error) => Outcome::Failed(error),
 	}
 }
