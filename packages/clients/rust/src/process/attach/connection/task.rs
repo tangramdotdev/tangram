@@ -13,7 +13,7 @@ mod tests;
 pub(super) struct State {
 	config: tg::process::attach::Config,
 	high: VecDeque<ClientMessage>,
-	input: BoxStream<'static, tg::Result<ServerMessage>>,
+	input: BoxStream<'static, tg::Result<ControlFlow<ServerMessage, tg::Error>>>,
 	next_id: u64,
 	outcome: watch::Sender<Option<tg::Result<tg::process::outcome::Data>>>,
 	output: watch::Sender<Option<tg::process::spawn::Output>>,
@@ -99,8 +99,8 @@ impl State {
 			.run_inner(&mut messages, &mut updates, &update_sender)
 			.await;
 		let (error, interruption) = match result {
-			Ok(()) => (None, None),
-			Err(error) if error.is_transport() => (None, Some(error)),
+			Ok(ControlFlow::Break(())) => (None, None),
+			Ok(ControlFlow::Continue(error)) => (None, Some(error)),
 			Err(error) => (Some(error), None),
 		};
 		self.disconnect(error, interruption);
@@ -123,7 +123,7 @@ impl State {
 		messages: &mut mpsc::Receiver<Message>,
 		updates: &mut mpsc::UnboundedReceiver<Update>,
 		update_sender: &mpsc::UnboundedSender<Update>,
-	) -> tg::Result<()> {
+	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		let mut writable = true;
 		loop {
 			let next = self.next_message();
@@ -131,8 +131,12 @@ impl State {
 				biased;
 				Some(update) = updates.recv() => self.handle_update(update),
 				message = self.input.try_next() => {
-					let Some(message) = message? else {
-						break;
+					let message = match message? {
+						Some(ControlFlow::Break(message)) => message,
+						Some(ControlFlow::Continue(error)) => {
+							return Ok(ControlFlow::Continue(error));
+						},
+						None => break,
 					};
 					self.handle_server_message(message).await?;
 				},
@@ -151,7 +155,8 @@ impl State {
 				},
 			}
 		}
-		Ok(())
+
+		Ok(ControlFlow::Break(()))
 	}
 
 	fn handle_message(&mut self, message: Message, updates: &mpsc::UnboundedSender<Update>) {

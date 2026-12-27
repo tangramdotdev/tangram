@@ -1,8 +1,9 @@
 use {
 	crate::prelude::*,
+	futures::TryStreamExt as _,
 	std::{
 		sync::{
-			Arc,
+			Arc, Mutex,
 			atomic::{AtomicUsize, Ordering},
 		},
 		time::Duration,
@@ -179,6 +180,64 @@ async fn zero_stream_retries_stops_after_the_first_interruption() -> tg::Result<
 		.unwrap();
 	assert!(wait.await.is_err());
 	assert_eq!(attempts.load(Ordering::Relaxed), 1);
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_blob_read_resumes_after_its_connection_closes() -> tg::Result<()> {
+	// Close the connection of the first read after three bytes, and answer the second read with the rest.
+	let mut arg = tg::Arg {
+		url: Some("http://localhost".parse().unwrap()),
+		..Default::default()
+	};
+	arg.stream_retry.max_retries = 1;
+	let mut client = tg::Client::new(arg)?;
+	let requests = Arc::new(Mutex::new(Vec::new()));
+	let service = tower::service_fn({
+		let requests = requests.clone();
+		move |request: http::Request<tangram_http::body::Boxed>| {
+			let mut requests = requests.lock().unwrap();
+			requests.push(request.uri().to_string());
+			let first = requests.len() == 1;
+			async move {
+				let (bytes, position) = if first { ("abc", 0) } else { ("def", 3) };
+				let data = hyper::body::Frame::data(bytes::Bytes::from(bytes));
+				let last = if first {
+					Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset))
+				} else {
+					let event = tangram_http::sse::Event::new(Some("end"), String::new());
+					Ok(hyper::body::Frame::trailers(event.into_trailers().unwrap()))
+				};
+				let stream = futures::stream::iter([Ok(data), last]);
+				let response = http::Response::builder()
+					.header("x-tg-position", position)
+					.body(tangram_http::body::Boxed::with_stream(stream))
+					.unwrap();
+				Ok(response)
+			}
+		}
+	});
+	Arc::get_mut(&mut client.0).unwrap().service = BoxCloneSyncService::new(service);
+
+	let bytes = bytes::Bytes::from("abcdef");
+	let blob = tg::blob::Id::new(&bytes);
+	let arg = tg::read::Arg {
+		blob: tg::node::Arg::with_node(blob),
+		options: tg::read::Options::default(),
+	};
+	let chunks = client.read(arg).await?.try_collect::<Vec<_>>().await?;
+	let output = chunks
+		.iter()
+		.flat_map(|chunk| chunk.bytes.iter().copied())
+		.collect::<Vec<_>>();
+	assert_eq!(output, b"abcdef");
+
+	// The second read starts where the first stopped.
+	let requests = requests.lock().unwrap();
+	assert_eq!(requests.len(), 2);
+	assert_ne!(requests[0], requests[1]);
+	assert!(requests[1].contains("position"));
 
 	Ok(())
 }

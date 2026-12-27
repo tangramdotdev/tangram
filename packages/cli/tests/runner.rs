@@ -413,6 +413,7 @@ async fn destroy_sandbox(
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let stream = stream.map(tangram_futures::retry::once);
 	let mut stream = std::pin::pin!(stream);
 
 	// Send a heartbeat, so that the scheduler considers the runner ready, and wait for the scheduler to ask the runner to remove the sandbox's directory.
@@ -539,6 +540,7 @@ async fn send_runner_requests(
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let stream = stream.map(tangram_futures::retry::once);
 	let mut stream = std::pin::pin!(stream);
 
 	// Send each request, and wait for its response.
@@ -656,6 +658,7 @@ async fn start_runner_with_sandbox() -> tg::Result<(
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let stream = stream.map(tangram_futures::retry::once);
 
 	// Connect a sandbox on the runner, and wait for the index to record it.
 	let arg = sandbox_control_arg(&runner.data.id, Some(&runner.data.id));
@@ -766,10 +769,11 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = futures::channel::mpsc::unbounded();
-		let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let mut stream = stream.map(tangram_futures::retry::once);
 		let root = tg::sync::PutRootMessage {
 			availability: tg::object::Availability { subtree: true },
 			id: id.clone(),
@@ -870,10 +874,11 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 		..Default::default()
 	};
 	let (sender, receiver) = futures::channel::mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
 	let mut completed = 0;
 	let mut requested = Vec::new();

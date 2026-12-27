@@ -59,7 +59,10 @@ impl Component {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -78,7 +81,10 @@ impl Component {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -113,7 +119,10 @@ impl Component {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -448,7 +457,7 @@ impl Component {
 			.attach(request_task)
 			.attach(response_task)
 			.attach(service)
-			.map(Ok)
+			.map(|message| Ok(ControlFlow::Break(message)))
 			.with_stopper(process_session.context.stopper.clone())
 			.boxed();
 
@@ -840,7 +849,10 @@ impl Component {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -888,7 +900,10 @@ impl Component {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -1103,7 +1118,10 @@ impl Component {
 
 		// Create the body.
 		let content_type = output_encoding.content_type(tangram_content_type);
-		let body = output_encoding.encode(stream, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(stream),
+			max_frame_size,
+		);
 		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
 			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 

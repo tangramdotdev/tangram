@@ -13,7 +13,12 @@ use {
 
 type Connecting = BoxFuture<
 	'static,
-	tg::Result<ControlFlow<Option<BoxStream<'static, tg::Result<Output>>>, tg::Error>>,
+	tg::Result<
+		ControlFlow<
+			Option<BoxStream<'static, tg::Result<ControlFlow<Output, tg::Error>>>>,
+			tg::Error,
+		>,
+	>,
 >;
 
 struct Pending {
@@ -72,7 +77,7 @@ async fn write<I: tg::Instance>(
 	let mut combined_position = stream_positions.values().sum();
 	let mut connecting = None::<Connecting>;
 	let mut input_ended = false;
-	let mut output = None::<BoxStream<'static, tg::Result<Output>>>;
+	let mut output = None::<BoxStream<'static, tg::Result<ControlFlow<Output, tg::Error>>>>;
 	let mut pending = VecDeque::<Pending>::new();
 	let mut requests = tangram_futures::retry::Retries::new(instance.arg().request_retry);
 	let mut sender = None::<tokio::sync::mpsc::Sender<tg::Result<Data>>>;
@@ -129,15 +134,13 @@ async fn write<I: tg::Instance>(
 				}
 			},
 			message = async { output.as_mut().unwrap().next().await }, if output.is_some() => {
-				let result = match message {
-					Some(Ok(message)) => Ok(message),
-					Some(Err(error)) if error.is_transport() => Err(error),
-					Some(Err(error)) => return Err(error),
-					None => Err(tg::error!("the process stdio stream ended before completion")),
-				};
-				let Output { closed, position } = match result {
-					Ok(message) => message,
-					Err(error) => {
+				let message = message.unwrap_or_else(|| {
+					let error = tg::error!("the process stdio stream ended before completion");
+					Ok(ControlFlow::Continue(error))
+				});
+				let Output { closed, position } = match message? {
+					ControlFlow::Break(message) => message,
+					ControlFlow::Continue(error) => {
 						output = None;
 						sender = None;
 						streams.wait(error).await.map_err(crate::http::interrupted)?;

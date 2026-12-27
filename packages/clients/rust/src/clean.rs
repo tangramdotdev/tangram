@@ -1,4 +1,8 @@
-use {crate::prelude::*, futures::Stream, tangram_http::request::builder::Ext as _};
+use {
+	crate::prelude::*,
+	futures::{Stream, StreamExt as _},
+	tangram_http::request::builder::Ext as _,
+};
 
 pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.clean";
 
@@ -67,7 +71,9 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self
+			.response_stream(response, TANGRAM_CONTENT_TYPE)?
+			.map(tangram_futures::retry::once);
 		Ok(stream)
 	}
 }

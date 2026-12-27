@@ -37,8 +37,9 @@ where
 	) -> impl Future<
 		Output = tg::Result<
 			Option<
-				impl futures::Stream<Item = tg::Result<tg::sandbox::processes::get::Event>>
-				+ Send
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				> + Send
 				+ 'static,
 			>,
 		>,
@@ -128,7 +129,10 @@ where
 	) -> impl Future<
 		Output = tg::Result<
 			Option<
-				impl futures::Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static,
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 		>,
 	> {
@@ -153,8 +157,11 @@ where
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					impl futures::Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>>
-					+ Send
+					impl futures::Stream<
+						Item = tg::Result<
+							ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
 					+ 'static,
 				),
 				tg::Error,

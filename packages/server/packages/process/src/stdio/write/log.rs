@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{collections::BTreeSet, mem},
+	std::{collections::BTreeSet, mem, ops::ControlFlow},
 	tangram_cache::log,
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
@@ -22,7 +22,7 @@ impl Component {
 		streams: &[tg::process::stdio::Stream],
 		input: BoxStream<'static, tg::Result<Data>>,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<Output>>>> {
+	) -> tg::Result<Option<super::OutputStream>> {
 		// Only the process itself may write its logged output.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
@@ -112,7 +112,10 @@ impl Component {
 				}
 			}
 		});
-		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed();
 
 		Ok(Some(stream))
 	}

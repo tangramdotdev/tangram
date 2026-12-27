@@ -314,7 +314,7 @@ impl Component {
 						})?;
 					}
 					let message = tg::process::attach::ServerMessage::Notification(tg::process::attach::ServerNotification::Progress(event.map_output(Option::unwrap)));
-					sender.send(Ok(message)).await.map_err(|_| tg::error!("the process connection closed"))?;
+					sender.send(Ok(ControlFlow::Break(message))).await.map_err(|_| tg::error!("the process connection closed"))?;
 				},
 			}
 		};
@@ -342,11 +342,11 @@ impl Component {
 
 		// Preserve the upstream ordering.
 		while let Some(mut message) = stream.try_next().await? {
-			if let tg::process::attach::ServerMessage::Notification(
+			if let ControlFlow::Break(tg::process::attach::ServerMessage::Notification(
 				tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(
 					selected,
 				)),
-			) = &mut message
+			)) = &mut message
 			{
 				selected.cached = output.cached;
 				selected.outcome = output.outcome.clone();
@@ -418,7 +418,7 @@ impl Component {
 		let message = tg::process::attach::ServerMessage::Notification(notification);
 		state
 			.high
-			.send(Ok(message))
+			.send(Ok(ControlFlow::Break(message)))
 			.await
 			.map_err(|_| tg::error!("the process connection closed"))?;
 		Ok(())
@@ -577,7 +577,7 @@ impl Component {
 	pub(super) async fn send_process_attach_ack(sender: &Sender, id: u64) -> tg::Result<()> {
 		let message = tg::process::attach::ServerMessage::Ack(tg::process::attach::Ack { id });
 		sender
-			.send(Ok(message))
+			.send(Ok(ControlFlow::Break(message)))
 			.await
 			.map_err(|_| tg::error!("the process connection closed"))?;
 		Ok(())
@@ -594,7 +594,9 @@ impl Component {
 		};
 		let response = tg::process::attach::ServerResponse { error, id, output };
 		sender
-			.send(Ok(tg::process::attach::ServerMessage::Response(response)))
+			.send(Ok(ControlFlow::Break(
+				tg::process::attach::ServerMessage::Response(response),
+			)))
 			.await
 			.map_err(|_| tg::error!("the process connection closed"))?;
 		Ok(())
@@ -620,7 +622,7 @@ impl Component {
 			tg::process::attach::ServerNotification::Progress(tg::progress::Event::Output(output)),
 		);
 		sender
-			.send(Ok(message))
+			.send(Ok(ControlFlow::Break(message)))
 			.await
 			.map_err(|_| tg::error!("the process connection closed"))?;
 		Ok(())

@@ -37,7 +37,10 @@ pub trait Runner: Send + Sync + 'static {
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,
@@ -89,7 +92,10 @@ where
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,

@@ -218,7 +218,9 @@ pub trait Instance:
 			ControlFlow<
 				(
 					tg::sync::Header,
-					impl Stream<Item = tg::Result<tg::sync::Message>> + Send + 'static,
+					impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+					+ Send
+					+ 'static,
 				),
 				tg::Error,
 			>,
@@ -302,7 +304,9 @@ pub trait Instance:
 		arg: tg::read::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>> + Send + 'static,
+			>,
 		>,
 	> + Send;
 
@@ -415,7 +419,9 @@ impl tg::Instance for tg::Client {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				impl Stream<Item = tg::Result<tg::sync::Message>> + Send + 'static,
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+				+ Send
+				+ 'static,
 			),
 			tg::Error,
 		>,
@@ -450,7 +456,11 @@ impl tg::Instance for tg::Client {
 	async fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,
-	) -> tg::Result<Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static>> {
+	) -> tg::Result<
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>> + Send + 'static,
+		>,
+	> {
 		self.session(&self.context).try_read_blob_stream(arg).await
 	}
 

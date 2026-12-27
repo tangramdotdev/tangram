@@ -2,7 +2,7 @@ use {
 	super::*,
 	crate::process::stdio::{End, Stream, read::Output},
 	futures::TryStreamExt as _,
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 };
 
 struct MockConnection {
@@ -65,7 +65,9 @@ async fn header_does_not_wait_for_input_or_process_selection() {
 	connection.attach(&id).await;
 	assert!(matches!(
 		output.try_next().await.unwrap().unwrap(),
-		ServerMessage::Notification(ServerNotification::Progress(tg::progress::Event::Output(_)))
+		ControlFlow::Break(ServerMessage::Notification(ServerNotification::Progress(
+			tg::progress::Event::Output(_)
+		)))
 	));
 }
 

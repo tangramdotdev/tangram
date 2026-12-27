@@ -597,7 +597,9 @@ impl tg::Session {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				impl futures::Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>>
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				>
 				+ Send
 				+ 'static
 				+ use<>,

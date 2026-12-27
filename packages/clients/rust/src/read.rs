@@ -3,6 +3,7 @@ use {
 	bytes::Bytes,
 	futures::{Stream, TryStreamExt as _, stream},
 	num::ToPrimitive as _,
+	std::ops::ControlFlow,
 	tangram_http::body::BodyStream,
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
@@ -49,8 +50,14 @@ impl tg::Session {
 	pub async fn try_read_blob_stream(
 		&self,
 		arg: Arg,
-	) -> tg::Result<Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static + use<>>>
-	{
+	) -> tg::Result<
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>>
+			+ Send
+			+ 'static
+			+ use<>,
+		>,
+	> {
 		let method = http::Method::GET;
 		let uri = Uri::builder().path("/read").build().unwrap();
 		let request = http::request::Builder::default()
@@ -83,12 +90,14 @@ impl tg::Session {
 		let stream = stream::try_unfold(
 			(position, frames),
 			|(mut position, mut frames)| async move {
-				let Some(frame) = frames
-					.try_next()
-					.await
-					.map_err(|error| tg::error!(!error, "failed to read body"))?
-				else {
-					return Ok(None);
+				let frame = match frames.try_next().await {
+					Ok(Some(frame)) => frame,
+					Ok(None) => return Ok(None),
+					Err(error) => {
+						let error = tg::error!(!error, "failed to read the body");
+						let state = (position, frames);
+						return Ok(Some((ControlFlow::Continue(error), state)));
+					},
 				};
 				let event = match frame.into_data() {
 					Ok(bytes) => {
@@ -109,7 +118,7 @@ impl tg::Session {
 						tangram_http::sse::Event::from_trailers(&trailers)?.try_into()?
 					},
 				};
-				Ok(Some((event, (position, frames))))
+				Ok(Some((ControlFlow::Break(event), (position, frames))))
 			},
 		);
 		Ok(Some(stream))

@@ -197,7 +197,7 @@ impl tangram_server_core::sandbox::Component for Component {
 		id: &'a tg::sandbox::Id,
 		initial: Option<tg::sandbox::Data>,
 		wakeups: Option<BoxStream<'static, ()>>,
-	) -> BoxStream<'static, tg::Result<tg::sandbox::status::Event>> {
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>> {
 		self.create_sandbox_status_stream_local_with_wakeups(session, id, initial, wakeups)
 	}
 
@@ -345,7 +345,14 @@ impl tangram_server_core::sandbox::Component for Component {
 		arg: tg::sandbox::processes::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	> {
 		self.try_get_sandbox_processes_stream(session, id, arg)
 			.boxed()
@@ -402,8 +409,14 @@ impl tangram_server_core::sandbox::Component for Component {
 		session: &'a tangram_server_core::Session,
 		id: &'a tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>>>
-	{
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>,
+			>,
+		>,
+	> {
 		self.try_get_sandbox_status_stream(session, id, arg).boxed()
 	}
 
@@ -430,7 +443,10 @@ impl tangram_server_core::sandbox::Component for Component {
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,

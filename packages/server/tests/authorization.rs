@@ -37,10 +37,11 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	sender
 		.unbounded_send(Ok(Message::Get(GetMessage::End)))
 		.unwrap();
@@ -115,10 +116,11 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	sender
 		.unbounded_send(Ok(Message::Get(GetMessage::End)))
 		.unwrap();
@@ -210,10 +212,11 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	sender
 		.unbounded_send(Ok(Message::Put(PutMessage::EndRoots)))
 		.unwrap();

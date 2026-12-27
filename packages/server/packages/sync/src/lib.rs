@@ -95,7 +95,7 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				BoxStream<'static, tg::Result<tg::sync::Message>>,
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			),
 			tg::Error,
 		>,
@@ -116,7 +116,7 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				BoxStream<'static, tg::Result<tg::sync::Message>>,
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			),
 			tg::Error,
 		>,
@@ -164,7 +164,7 @@ impl Component {
 		authenticated_region: bool,
 	) -> tg::Result<(
 		tg::sync::Header,
-		BoxStream<'static, tg::Result<tg::sync::Message>>,
+		BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 	)> {
 		// Check that the caller may submit roots for this runner.
 		if let Some(runner) = &arg.runner
@@ -328,6 +328,7 @@ impl Component {
 			.take_while_inclusive(|message| {
 				future::ready(!matches!(message, Err(_) | Ok(tg::sync::Message::End)))
 			})
+			.map_ok(ControlFlow::Break)
 			.attach(task);
 
 		Ok((header, stream.boxed()))
@@ -344,7 +345,7 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				BoxStream<'static, tg::Result<tg::sync::Message>>,
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			),
 			tg::Error,
 		>,
@@ -393,7 +394,7 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sync::Header,
-				BoxStream<'static, tg::Result<tg::sync::Message>>,
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			),
 			tg::Error,
 		>,
@@ -475,6 +476,7 @@ impl Component {
 			arg,
 			..Default::default()
 		};
+		let input = input.map(tangram_futures::retry::once).boxed();
 		self.sync_task(session, arg, input, sender, key, Some(roots))
 			.await?;
 		Ok(())
@@ -746,7 +748,10 @@ impl Component {
 
 		// Create the response body.
 		let content_type = output_encoding.content_type(tg::sync::CONTENT_TYPE);
-		let body = output_encoding.encode(stream, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(stream),
+			max_frame_size,
+		);
 		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
 			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 
@@ -831,7 +836,7 @@ impl tangram_server_core::sync::Component for Component {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,
@@ -851,7 +856,7 @@ impl tangram_server_core::sync::Component for Component {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,

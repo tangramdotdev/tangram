@@ -1,6 +1,6 @@
 use {
 	crate::Component,
-	futures::{FutureExt as _, StreamExt as _, stream::BoxStream},
+	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
@@ -20,8 +20,12 @@ impl Component {
 		id: &tg::process::Id,
 		arg: tg::process::stdio::read::Arg,
 		input: BoxStream<'static, tg::Result<ClientMessage>>,
-	) -> tg::Result<ControlFlow<Option<BoxStream<'static, tg::Result<ServerMessage>>>, tg::Error>>
-	{
+	) -> tg::Result<
+		ControlFlow<
+			Option<BoxStream<'static, tg::Result<ControlFlow<ServerMessage, tg::Error>>>>,
+			tg::Error,
+		>,
+	> {
 		if arg.streams.as_slice() != [tg::process::stdio::Stream::Stdin] {
 			return Err(tg::error!("expected only the stdin stream"));
 		}
@@ -96,7 +100,7 @@ impl Component {
 		id: &tg::process::Id,
 		open: String,
 		input: BoxStream<'static, tg::Result<ClientMessage>>,
-	) -> tg::Result<BoxStream<'static, tg::Result<ServerMessage>>> {
+	) -> tg::Result<BoxStream<'static, tg::Result<ControlFlow<ServerMessage, tg::Error>>>> {
 		// The relay subjects are scoped to the process, so only the process may read its own stdin.
 		match &session.context.principal {
 			tg::Principal::Process(process) if process == id => (),
@@ -117,7 +121,10 @@ impl Component {
 				}
 			}
 		});
-		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed();
 
 		Ok(stream)
 	}

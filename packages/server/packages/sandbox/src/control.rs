@@ -124,7 +124,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -158,7 +161,7 @@ impl Component {
 		stream: BoxStream<'static, tg::Result<tg::sandbox::control::ClientMessage>>,
 	) -> tg::Result<(
 		tg::sandbox::control::Header,
-		BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+		BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>>,
 	)> {
 		self.get_sandbox_control_stream_local_inner(session, arg, stream)
 			.boxed()
@@ -172,7 +175,7 @@ impl Component {
 		stream: BoxStream<'static, tg::Result<tg::sandbox::control::ClientMessage>>,
 	) -> tg::Result<(
 		tg::sandbox::control::Header,
-		BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+		BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>>,
 	)> {
 		// Authenticate the connection as its sandbox, or as a runner that proves that it derived the sandbox's ID, which receives the sandbox's token.
 		let id = arg
@@ -509,7 +512,7 @@ impl Component {
 			.attach(control_task)
 			.attach(ended_task)
 			.attach(service)
-			.map(Ok)
+			.map(|message| Ok(ControlFlow::Break(message)))
 			.with_stopper(session.context.stopper.clone())
 			.boxed();
 
@@ -635,7 +638,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -680,7 +686,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,
@@ -718,7 +727,9 @@ impl Component {
 				let trusted = client.trusted();
 				let stream = stream.map_ok(move |mut message| {
 					if !trusted
-						&& let tg::sandbox::control::ServerMessage::Request(request) = &mut message
+						&& let ControlFlow::Break(tg::sandbox::control::ServerMessage::Request(
+							request,
+						)) = &mut message
 						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(arg) =
 							&mut request.arg
 					{
@@ -857,7 +868,10 @@ impl Component {
 
 		// Create the body.
 		let content_type = output_encoding.content_type(tangram_content_type);
-		let body = output_encoding.encode(stream, max_frame_size);
+		let body = output_encoding.encode(
+			tangram_server_core::http::until_closed(stream),
+			max_frame_size,
+		);
 		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
 			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 

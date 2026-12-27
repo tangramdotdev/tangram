@@ -3,7 +3,7 @@ use rustls_platform_verifier::BuilderVerifierExt as _;
 use tangram_http::body::Ext as _;
 use {
 	crate::prelude::*,
-	futures::stream::BoxStream,
+	futures::{StreamExt as _, stream::BoxStream},
 	std::{
 		ops::ControlFlow,
 		path::Path,
@@ -711,7 +711,7 @@ impl tg::Session {
 		&self,
 		response: http::Response<Boxed>,
 		tangram_content_type: &str,
-	) -> tg::Result<BoxStream<'static, tg::Result<T>>>
+	) -> tg::Result<BoxStream<'static, tg::Result<ControlFlow<T, tg::Error>>>>
 	where
 		T: for<'de> tangram_serialize::Deserialize<'de>
 			+ Send
@@ -743,6 +743,7 @@ impl tg::Session {
 				self.client().sync.max_frame_size,
 			)
 			.await
+			.map(|(header, stream)| (header, stream.map(tangram_futures::retry::once).boxed()))
 			.map_err(|error| tg::error!(!error, "failed to deserialize the header"))
 	}
 

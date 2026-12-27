@@ -252,7 +252,7 @@ impl Component {
 			.await;
 		let (_, output) = tangram_futures::retry::once(result)
 			.map_err(|error| tg::error!(!error, "failed to start the primary region sync"))?;
-		let mut output = std::pin::pin!(output);
+		let mut output = std::pin::pin!(output.map(tangram_futures::retry::once));
 		let mut get_end_received = false;
 		let mut end_received = false;
 		while let Some(message) = output.try_next().await? {

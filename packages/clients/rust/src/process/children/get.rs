@@ -1,7 +1,7 @@
 use {
 	crate::prelude::*,
 	futures::{Stream, StreamExt as _, TryStreamExt as _, stream},
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
@@ -116,7 +116,7 @@ impl<O> tg::Process<O> {
 			));
 		};
 		Ok(instance
-			.try_get_process_children(id, arg)
+			.try_get_process_children(&tg::Either::Right(id.clone()), arg)
 			.await?
 			.map(|stream| {
 				stream
@@ -141,7 +141,10 @@ impl tg::Session {
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<
 		Option<
-			impl Stream<Item = tg::Result<tg::process::children::get::Event>> + Send + 'static + use<>,
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>>
+			+ Send
+			+ 'static
+			+ use<>,
 		>,
 	> {
 		// Send the request.

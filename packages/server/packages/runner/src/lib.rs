@@ -1103,7 +1103,7 @@ impl Component {
 				return Ok(ControlFlow::Continue(error));
 			},
 		};
-		let output_stream = reconnect::until_closed(output_stream);
+		let output_stream = tangram_server_core::http::until_closed(output_stream);
 		let stream = tangram_server_core::control::Stream::new(
 			output_stream,
 			input,
@@ -1654,7 +1654,10 @@ impl tangram_server_core::runner::Component for Component {
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					BoxStream<'static, tg::Result<tg::runner::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,

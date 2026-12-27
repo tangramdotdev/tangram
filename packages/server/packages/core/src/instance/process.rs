@@ -14,7 +14,10 @@ impl tg::instance::Process for Server {
 		ControlFlow<
 			Option<(
 				tg::process::attach::Header,
-				BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -99,7 +102,10 @@ impl tg::instance::Process for Server {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				impl Stream<Item = tg::Result<tg::process::control::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				> + Send
+				+ 'static,
 			)>,
 			tg::Error,
 		>,
@@ -128,7 +134,11 @@ impl tg::instance::Process for Server {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::status::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		let session = self.session(&self.context);
 		self.components
@@ -142,7 +152,11 @@ impl tg::instance::Process for Server {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::children::get::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		let session = self.session(&self.context);
 		self.components
@@ -169,7 +183,12 @@ impl tg::instance::Process for Server {
 	) -> tg::Result<
 		ControlFlow<
 			Option<
-				impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<
+						ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>,
+					>,
+				> + Send
+				+ 'static,
 			>,
 			tg::Error,
 		>,
@@ -189,7 +208,10 @@ impl tg::instance::Process for Server {
 	) -> tg::Result<
 		ControlFlow<
 			Option<
-				impl Stream<Item = tg::Result<tg::process::stdio::write::Output>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 			tg::Error,
 		>,

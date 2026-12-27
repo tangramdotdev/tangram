@@ -51,7 +51,10 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<
 		Output = tg::Result<
 			Option<
-				impl Stream<Item = tg::Result<tg::sandbox::processes::get::Event>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 		>,
 	> + Send;
@@ -117,7 +120,11 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::sandbox::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>
+				+ Send
+				+ 'static,
+			>,
 		>,
 	> + Send;
 
@@ -158,7 +165,12 @@ pub trait Sandbox: Clone + Unpin + Send + Sync + 'static {
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				),
 				tg::Error,
 			>,
@@ -187,7 +199,11 @@ impl tg::instance::Sandbox for tg::Client {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::sandbox::processes::get::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.session(&self.context)
 			.try_get_sandbox_processes_stream(id, arg)
@@ -232,7 +248,11 @@ impl tg::instance::Sandbox for tg::Client {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.session(&self.context)
 			.try_get_sandbox_status_stream(id, arg)
@@ -261,7 +281,10 @@ impl tg::instance::Sandbox for tg::Client {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				> + Send
+				+ 'static,
 			),
 			tg::Error,
 		>,

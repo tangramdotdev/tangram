@@ -52,7 +52,12 @@ pub trait Runner: Clone + Unpin + Send + Sync + 'static {
 			ControlFlow<
 				(
 					tg::runner::control::Header,
-					impl Stream<Item = tg::Result<tg::runner::control::ServerMessage>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::runner::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				),
 				tg::Error,
 			>,
@@ -103,7 +108,10 @@ impl tg::instance::Runner for tg::Client {
 		ControlFlow<
 			(
 				tg::runner::control::Header,
-				impl Stream<Item = tg::Result<tg::runner::control::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::runner::control::ServerMessage, tg::Error>>,
+				> + Send
+				+ 'static,
 			),
 			tg::Error,
 		>,

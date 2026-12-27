@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::Stream,
+	futures::{Stream, StreamExt as _},
 	std::{path::PathBuf, pin::pin},
 	tangram_futures::stream::TryExt as _,
 	tangram_http::request::builder::Ext as _,
@@ -227,7 +227,9 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self
+			.response_stream(response, TANGRAM_CONTENT_TYPE)?
+			.map(tangram_futures::retry::once);
 		Ok(stream)
 	}
 }

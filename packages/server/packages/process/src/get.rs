@@ -958,7 +958,7 @@ impl Component {
 			..Default::default()
 		};
 		let children = session
-			.try_get_process_children(&data.id, arg)
+			.try_get_process_children(&tg::Either::Right(data.id.clone()), arg)
 			.await?
 			.ok_or_else(|| tg::error!("expected the process to exist"))?
 			.map_ok(|chunk| stream::iter(chunk.data).map(Ok::<_, tg::Error>))

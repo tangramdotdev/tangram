@@ -1,6 +1,7 @@
 use {
 	crate::prelude::*,
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
+	std::ops::ControlFlow,
 	tangram_http::request::builder::Ext as _,
 	tangram_uri::Uri,
 };
@@ -146,11 +147,11 @@ impl tg::Session {
 				let mut outcome = None;
 				let error = loop {
 					match stream.next().await {
-						Some(Ok(Event::End)) => return Ok(outcome),
-						Some(Ok(Event::Outcome(data))) => {
+						Some(Ok(ControlFlow::Break(Event::End))) => return Ok(outcome),
+						Some(Ok(ControlFlow::Break(Event::Outcome(data)))) => {
 							outcome = Some(data);
 						},
-						Some(Err(error)) if error.is_transport() => break error,
+						Some(Ok(ControlFlow::Continue(error))) => break error,
 						Some(Err(error)) => return Err(error),
 						None => {
 							break tg::error!("the process wait stream ended before its end event");
@@ -177,7 +178,7 @@ impl tg::Session {
 		&self,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: &tg::process::wait::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<Event>>>> {
+	) -> tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<Event, tg::Error>>>>> {
 		// Repeat the wait safely even if the server handled the previous request.
 		let path = format!("/processes/{process}/wait");
 		let uri = Uri::builder().path(&path).build().unwrap();

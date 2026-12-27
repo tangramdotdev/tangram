@@ -1,12 +1,12 @@
 use {
 	crate::Component,
 	futures::{
-		FutureExt as _, StreamExt as _,
+		FutureExt as _, StreamExt as _, TryStreamExt as _,
 		future::BoxFuture,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
 	num::ToPrimitive as _,
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{
@@ -54,8 +54,14 @@ impl Component {
 		session: &Session,
 		sandbox: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let timeout = arg.timeout;
 		let output = self
 			.try_get_sandbox_processes_stream_inner(session, sandbox, arg)
@@ -64,8 +70,13 @@ impl Component {
 				tangram_server_core::stream::end_after_timeout(
 					stream,
 					timeout,
-					tg::sandbox::processes::get::Event::End,
-					|event| matches!(event, tg::sandbox::processes::get::Event::End),
+					ControlFlow::Break(tg::sandbox::processes::get::Event::End),
+					|event| {
+						matches!(
+							event,
+							ControlFlow::Break(tg::sandbox::processes::get::Event::End)
+						)
+					},
 				)
 			});
 
@@ -84,8 +95,14 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let runner = self
 			.try_get_sandbox_processes_runner(session, id, &arg)
 			.await;
@@ -159,8 +176,14 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		arg: &tg::sandbox::processes::get::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let Some(runner) = self
 			.try_get_sandbox_boot_runner(session, id, arg.location.as_ref())
 			.await?
@@ -213,7 +236,9 @@ impl Component {
 		id: &'a tg::sandbox::Id,
 		mut arg: tg::sandbox::processes::get::Arg,
 		mut runner: crate::Runner,
-		sender: tokio::sync::mpsc::Sender<tg::Result<tg::sandbox::processes::get::Event>>,
+		sender: tokio::sync::mpsc::Sender<
+			tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+		>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
 			let mut position = arg.position.unwrap_or(std::io::SeekFrom::Start(0));
@@ -275,7 +300,9 @@ impl Component {
 						position: start,
 					};
 					if sender
-						.send(Ok(tg::sandbox::processes::get::Event::Chunk(chunk)))
+						.send(Ok(ControlFlow::Break(
+							tg::sandbox::processes::get::Event::Chunk(chunk),
+						)))
 						.await
 						.is_err()
 					{
@@ -288,7 +315,9 @@ impl Component {
 					|| arg.timeout == Some(Duration::ZERO)
 				{
 					sender
-						.send(Ok(tg::sandbox::processes::get::Event::End))
+						.send(Ok(ControlFlow::Break(
+							tg::sandbox::processes::get::Event::End,
+						)))
 						.await
 						.ok();
 					return Ok(());
@@ -305,8 +334,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let resource = id.clone();
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
@@ -432,7 +467,10 @@ impl Component {
 			}
 		});
 
-		let stream = ReceiverStream::new(receiver).attach(task).boxed();
+		let stream = ReceiverStream::new(receiver)
+			.attach(task)
+			.map_ok(ControlFlow::Break)
+			.boxed();
 
 		Ok(Some(stream))
 	}
@@ -659,8 +697,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 		regions: &[String],
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let mut futures = regions
 			.iter()
 			.map(|region| self.try_get_sandbox_processes_region(session, id, arg.clone(), region))
@@ -690,8 +734,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 		region: &str,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let client = session.get_region_session(region).await.map_err(
 			|error| tg::error!(!error, region = %region, "failed to get the region client"),
 		)?;
@@ -703,16 +753,19 @@ impl Component {
 			location: Some(location.clone().into()),
 			..arg
 		};
-		let Some(stream) = client
-			.try_get_sandbox_processes_stream(id, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, region = %region, "failed to get the sandbox processes"),
-			)?
+		let Some(stream) = client.try_get_sandbox_processes(id, arg).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the sandbox processes"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::sandbox::processes::get::Event::Chunk,
+			tg::sandbox::processes::get::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	async fn try_get_sandbox_processes_remotes(
@@ -721,8 +774,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 		remotes: &[tangram_server_core::location::Remote],
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let mut futures = remotes
 			.iter()
 			.map(|remote| self.try_get_sandbox_processes_remote(session, id, arg.clone(), remote))
@@ -752,8 +811,14 @@ impl Component {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::processes::get::Arg,
 		remote: &tangram_server_core::location::Remote,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>
-	{
+	) -> tg::Result<
+		Option<
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+			>,
+		>,
+	> {
 		let client = session
 			.server
 			.components
@@ -772,16 +837,19 @@ impl Component {
 			])),
 			..arg
 		};
-		let Some(stream) = client
-			.try_get_sandbox_processes_stream(id, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, remote = %remote.name, "failed to get the sandbox processes"),
-			)?
+		let Some(stream) = client.try_get_sandbox_processes(id, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to get the sandbox processes"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::sandbox::processes::get::Event::Chunk,
+			tg::sandbox::processes::get::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	pub(crate) async fn try_get_sandbox_processes_stream_request(
@@ -824,7 +892,7 @@ impl Component {
 		session.stream_response(
 			accept.as_ref(),
 			tg::sandbox::processes::get::TANGRAM_CONTENT_TYPE,
-			stream,
+			tangram_server_core::http::until_closed(stream),
 		)
 	}
 }

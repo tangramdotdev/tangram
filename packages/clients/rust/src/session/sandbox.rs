@@ -27,7 +27,10 @@ impl tg::instance::Sandbox for tg::Session {
 	) -> impl Future<
 		Output = tg::Result<
 			Option<
-				impl Stream<Item = tg::Result<tg::sandbox::processes::get::Event>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 		>,
 	> {
@@ -71,7 +74,11 @@ impl tg::instance::Sandbox for tg::Session {
 		arg: tg::sandbox::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>
+				+ Send
+				+ 'static,
+			>,
 		>,
 	> {
 		self.try_get_sandbox_status_stream(id, arg)
@@ -100,7 +107,12 @@ impl tg::instance::Sandbox for tg::Session {
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					impl Stream<Item = tg::Result<tg::sandbox::control::ServerMessage>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				),
 				tg::Error,
 			>,

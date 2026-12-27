@@ -467,6 +467,7 @@ impl Control {
 			},
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let stream = stream.map(tangram_futures::retry::once);
 
 		// Answer the server's get requests, and pass the other messages to the test.
 		let data = Arc::new(Mutex::new(data));
@@ -752,6 +753,7 @@ async fn write(
 		ControlFlow::Break(None) => return Err(tg::error!("the process was not found")),
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let stream = stream.map(tangram_futures::retry::once);
 	let mut stream = std::pin::pin!(stream);
 	let output = tokio::time::timeout(Duration::from_secs(10), stream.next())
 		.await
@@ -798,6 +800,7 @@ async fn reader(
 		ControlFlow::Break(None) => return Err(tg::error!("the process was not found")),
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let stream = stream.map(tangram_futures::retry::once);
 	let reader = Reader {
 		_close: close,
 		stream: stream.boxed(),

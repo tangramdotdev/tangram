@@ -5,7 +5,7 @@ use {
 		future::{self, BoxFuture},
 		stream::{self, BoxStream, FuturesUnordered},
 	},
-	std::{sync::Mutex, time::Duration},
+	std::{ops::ControlFlow, sync::Mutex, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::{
 		stream::Ext as _,
@@ -46,7 +46,9 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let timeout = arg.timeout;
 		let output = self
 			.try_get_process_status_stream_inner(session, process, arg)
@@ -55,8 +57,8 @@ impl Component {
 				tangram_server_core::stream::end_after_timeout(
 					stream,
 					timeout,
-					tg::process::status::Event::End,
-					|event| matches!(event, tg::process::status::Event::End),
+					ControlFlow::Break(tg::process::status::Event::End),
+					|event| matches!(event, ControlFlow::Break(tg::process::status::Event::End)),
 				)
 			});
 
@@ -77,7 +79,9 @@ impl Component {
 		session: &Session,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		mut arg: tg::process::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let mut process = process.clone();
 		if self
 			.try_resolve_process(session, &mut process, &mut arg.location, &[])
@@ -172,7 +176,9 @@ impl Component {
 		id: &tg::process::Id,
 		arg: &tg::process::status::Arg,
 		exhaustive: bool,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let stopper = session.context.stopper.clone();
 		let mut wakeups = if arg.timeout == Some(Duration::ZERO) {
 			None
@@ -203,7 +209,9 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: &tg::process::status::Arg,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let Some(runner) = Self::try_get_process_runner_inner(session, id, arg.location.as_ref())
 		else {
 			return Ok(None);
@@ -254,7 +262,9 @@ impl Component {
 		id: &'a tg::process::Id,
 		mut arg: tg::process::status::Arg,
 		mut runner: crate::Runner,
-		sender: tokio::sync::mpsc::Sender<tg::Result<tg::process::status::Event>>,
+		sender: tokio::sync::mpsc::Sender<
+			tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>,
+		>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		async move {
 			let mut previous = None;
@@ -270,7 +280,9 @@ impl Component {
 						.ok_or_else(|| tg::error!(%id, "failed to find the process"))?;
 					while let Some(event) = stream.next().await {
 						let event = event?;
-						if let tg::process::status::Event::Status(status) = &event {
+						if let ControlFlow::Break(tg::process::status::Event::Status(status)) =
+							&event
+						{
 							if previous == Some(*status) {
 								continue;
 							}
@@ -284,7 +296,9 @@ impl Component {
 				};
 				if previous != Some(status) {
 					if sender
-						.send(Ok(tg::process::status::Event::Status(status)))
+						.send(Ok(ControlFlow::Break(tg::process::status::Event::Status(
+							status,
+						))))
 						.await
 						.is_err()
 					{
@@ -293,7 +307,10 @@ impl Component {
 					previous = Some(status);
 				}
 				if status.is_finished() || arg.timeout == Some(Duration::ZERO) {
-					sender.send(Ok(tg::process::status::Event::End)).await.ok();
+					sender
+						.send(Ok(ControlFlow::Break(tg::process::status::Event::End)))
+						.await
+						.ok();
 					return Ok(());
 				}
 				runner.changed.changed().await.ok();
@@ -391,7 +408,7 @@ impl Component {
 		id: &tg::process::Id,
 		initial: Option<tg::process::Data>,
 		wakeups: Option<BoxStream<'static, ()>>,
-	) -> BoxStream<'static, tg::Result<tg::process::status::Event>> {
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>> {
 		let once = wakeups.is_none();
 		let mut previous = None;
 		self.create_process_data_stream_local(session, id, initial, wakeups)
@@ -403,10 +420,12 @@ impl Component {
 						let status = data.status;
 						if previous != Some(status) {
 							previous = Some(status);
-							events.push(Ok(tg::process::status::Event::Status(status)));
+							events.push(Ok(ControlFlow::Break(
+								tg::process::status::Event::Status(status),
+							)));
 						}
 						if once || status.is_finished() {
-							events.push(Ok(tg::process::status::Event::End));
+							events.push(Ok(ControlFlow::Break(tg::process::status::Event::End)));
 						}
 					},
 				}
@@ -579,7 +598,9 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		regions: &[String],
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let mut futures = regions
 			.iter()
 			.map(|region| {
@@ -611,7 +632,9 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		region: &str,
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let client = session
 			.get_region_session_for_process(region)
 			.await
@@ -625,16 +648,19 @@ impl Component {
 			location: Some(location.clone().into()),
 			timeout,
 		};
-		let Some(stream) = client
-			.try_get_process_status_stream(process, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, region = %region, "failed to get the process status"),
-			)?
+		let Some(stream) = client.try_get_process_status(process, arg).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the process status"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::process::status::Event::Status,
+			tg::process::status::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	async fn try_get_process_status_stream_remotes(
@@ -643,7 +669,9 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		remotes: &[tangram_server_core::location::Remote],
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let mut futures = remotes
 			.iter()
 			.map(|remote| {
@@ -675,7 +703,9 @@ impl Component {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		remote: &tangram_server_core::location::Remote,
 		timeout: Option<Duration>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>> {
+	) -> tg::Result<
+		Option<BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>>,
+	> {
 		let client = session
 			.server
 			.components
@@ -694,16 +724,19 @@ impl Component {
 			])),
 			timeout,
 		};
-		let Some(stream) = client
-			.try_get_process_status_stream(process, arg)
-			.await
-			.map_err(
-				|error| tg::error!(!error, remote = %remote.name, "failed to get the process status"),
-			)?
+		let Some(stream) = client.try_get_process_status(process, arg).await.map_err(
+			|error| tg::error!(!error, remote = %remote.name, "failed to get the process status"),
+		)?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(stream.boxed()))
+		let stream = tangram_server_core::stream::forward(
+			stream,
+			tg::process::status::Event::Status,
+			tg::process::status::Event::End,
+		);
+
+		Ok(Some(stream))
 	}
 
 	pub(crate) async fn try_get_process_status_stream_request(
@@ -746,7 +779,7 @@ impl Component {
 		session.stream_response(
 			accept.as_ref(),
 			tg::process::status::TANGRAM_CONTENT_TYPE,
-			stream,
+			tangram_server_core::http::until_closed(stream),
 		)
 	}
 }

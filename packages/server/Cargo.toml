@@ -93,5 +93,6 @@ tsrs_core = { workspace = true, optional = true }
 [dev-dependencies]
 deser-value = { workspace = true }
 libc = { workspace = true }
+tangram_futures = { workspace = true }
 tangram_tests_util = { workspace = true, features = ["server"] }
 tokio = { workspace = true }

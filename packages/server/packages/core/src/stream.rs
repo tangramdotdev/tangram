@@ -1,9 +1,9 @@
 use {
 	futures::{
-		StreamExt as _,
+		Stream, StreamExt as _, TryStreamExt as _,
 		stream::{self, BoxStream},
 	},
-	std::time::Duration,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::stream::Ext as _,
 };
@@ -30,5 +30,23 @@ where
 			let done = matches!(result, Ok(event) if is_end(event));
 			std::future::ready(!done)
 		})
+		.boxed()
+}
+
+/// Get the events of a stream that this server reads from another location, whose reader opens the stream again when its connection closes, and which ends only once it is complete.
+pub fn forward<T, E>(
+	stream: impl Stream<Item = tg::Result<T>> + Send + 'static,
+	event: fn(T) -> E,
+	end: E,
+) -> BoxStream<'static, tg::Result<ControlFlow<E, tg::Error>>>
+where
+	T: Send + 'static,
+	E: Send + 'static,
+{
+	stream
+		.map_ok(event)
+		.chain(stream::once(async move { Ok(end) }))
+		.take_while_inclusive(|result| std::future::ready(result.is_ok()))
+		.map_ok(ControlFlow::Break)
 		.boxed()
 }

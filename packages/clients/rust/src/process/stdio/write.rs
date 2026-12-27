@@ -119,7 +119,9 @@ impl tg::Session {
 	) -> tg::Result<
 		ControlFlow<
 			Option<
-				impl futures::Stream<Item = tg::Result<tg::process::stdio::write::Output>>
+				impl futures::Stream<
+					Item = tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+				>
 				+ Send
 				+ 'static
 				+ use<>,

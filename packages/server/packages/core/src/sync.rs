@@ -26,7 +26,7 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,
@@ -57,7 +57,7 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,

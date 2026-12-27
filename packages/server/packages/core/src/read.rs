@@ -1,6 +1,7 @@
 use {
 	crate::Session,
 	futures::{future::BoxFuture, stream::BoxStream},
+	std::ops::ControlFlow,
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 };
@@ -21,7 +22,10 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: tg::read::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>>>;
+	) -> BoxFuture<
+		'a,
+		tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<tg::read::Event, tg::Error>>>>>,
+	>;
 
 	fn request<'a>(
 		&'a self,

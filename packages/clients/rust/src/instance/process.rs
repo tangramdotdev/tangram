@@ -12,7 +12,10 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<
 		Output = tg::Result<(
 			tg::process::attach::Header,
-			BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+			BoxStream<
+				'static,
+				tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+			>,
 		)>,
 	> + Send {
 		async move {
@@ -33,7 +36,10 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 			ControlFlow<
 				Option<(
 					tg::process::attach::Header,
-					BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -187,7 +193,12 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 			ControlFlow<
 				Option<(
 					tg::process::control::Header,
-					impl Stream<Item = tg::Result<tg::process::control::ServerMessage>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::process::control::ServerMessage, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				)>,
 				tg::Error,
 			>,
@@ -218,7 +229,11 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		arg: tg::process::status::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::process::status::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>
+				+ Send
+				+ 'static,
+			>,
 		>,
 	> + Send;
 
@@ -229,7 +244,10 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 	) -> impl Future<
 		Output = tg::Result<
 			Option<
-				impl Stream<Item = tg::Result<tg::process::children::get::Event>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 		>,
 	> + Send;
@@ -264,8 +282,11 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		Output = tg::Result<
 			ControlFlow<
 				Option<
-					impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>>
-					+ Send
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>,
+						>,
+					> + Send
 					+ 'static,
 				>,
 				tg::Error,
@@ -280,7 +301,9 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		input: BoxStream<'static, tg::Result<tg::process::stdio::write::Data>>,
 	) -> impl Future<
 		Output = tg::Result<
-			impl Stream<Item = tg::Result<tg::process::stdio::write::Output>> + Send + 'static,
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>>
+			+ Send
+			+ 'static,
 		>,
 	> + Send {
 		async move {
@@ -301,7 +324,12 @@ pub trait Process: Clone + Unpin + Send + Sync + 'static {
 		Output = tg::Result<
 			ControlFlow<
 				Option<
-					impl Stream<Item = tg::Result<tg::process::stdio::write::Output>> + Send + 'static,
+					impl Stream<
+						Item = tg::Result<
+							ControlFlow<tg::process::stdio::write::Output, tg::Error>,
+						>,
+					> + Send
+					+ 'static,
 				>,
 				tg::Error,
 			>,
@@ -366,7 +394,10 @@ impl tg::instance::Process for tg::Client {
 		ControlFlow<
 			Option<(
 				tg::process::attach::Header,
-				BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+				>,
 			)>,
 			tg::Error,
 		>,
@@ -447,7 +478,10 @@ impl tg::instance::Process for tg::Client {
 		ControlFlow<
 			Option<(
 				tg::process::control::Header,
-				impl Stream<Item = tg::Result<tg::process::control::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+				> + Send
+				+ 'static,
 			)>,
 			tg::Error,
 		>,
@@ -472,7 +506,11 @@ impl tg::instance::Process for tg::Client {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::status::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.session(&self.context)
 			.try_get_process_status_stream(process, arg)
@@ -484,7 +522,11 @@ impl tg::instance::Process for tg::Client {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::children::get::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::children::get::Event>> + Send + 'static>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>>
+			+ Send
+			+ 'static,
+		>,
 	> {
 		self.session(&self.context)
 			.try_get_process_children_stream(process, arg)
@@ -509,7 +551,12 @@ impl tg::instance::Process for tg::Client {
 	) -> tg::Result<
 		ControlFlow<
 			Option<
-				impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<
+						ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>,
+					>,
+				> + Send
+				+ 'static,
 			>,
 			tg::Error,
 		>,
@@ -527,7 +574,10 @@ impl tg::instance::Process for tg::Client {
 	) -> tg::Result<
 		ControlFlow<
 			Option<
-				impl Stream<Item = tg::Result<tg::process::stdio::write::Output>> + Send + 'static,
+				impl Stream<
+					Item = tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+				> + Send
+				+ 'static,
 			>,
 			tg::Error,
 		>,

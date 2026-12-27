@@ -131,7 +131,7 @@ pub trait Instance:
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,
@@ -161,7 +161,10 @@ pub trait Instance:
 	fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,
-	) -> BoxFuture<'_, tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>>>;
+	) -> BoxFuture<
+		'_,
+		tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<tg::read::Event, tg::Error>>>>>,
+	>;
 
 	fn write<'a>(
 		&'a self,
@@ -290,7 +293,7 @@ where
 			ControlFlow<
 				(
 					tg::sync::Header,
-					BoxStream<'static, tg::Result<tg::sync::Message>>,
+					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				),
 				tg::Error,
 			>,
@@ -332,7 +335,10 @@ where
 	fn try_read_stream(
 		&self,
 		arg: tg::read::Arg,
-	) -> BoxFuture<'_, tg::Result<Option<BoxStream<'static, tg::Result<tg::read::Event>>>>> {
+	) -> BoxFuture<
+		'_,
+		tg::Result<Option<BoxStream<'static, tg::Result<ControlFlow<tg::read::Event, tg::Error>>>>>,
+	> {
 		self.try_read_stream(arg)
 			.map_ok(|option| option.map(futures::StreamExt::boxed))
 			.boxed()

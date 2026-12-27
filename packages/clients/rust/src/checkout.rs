@@ -166,7 +166,9 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		let stream = self.response_stream(response, TANGRAM_CONTENT_TYPE)?;
+		let stream = self
+			.response_stream(response, TANGRAM_CONTENT_TYPE)?
+			.map(tangram_futures::retry::once);
 		Ok(stream)
 	}
 }

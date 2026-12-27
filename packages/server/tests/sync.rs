@@ -55,6 +55,7 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let control = control.map(tangram_futures::retry::once);
 	let arg = tg::sync::Arg {
 		eager: false,
 		nonce: header.sync,
@@ -63,10 +64,11 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 	};
 	let (sender, receiver) = mpsc::unbounded();
 	let nonce = arg.nonce;
-	let (header, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (header, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	assert_eq!(header.nonce, nonce);
 
 	// A runner cannot push as root, even when the connection was opened by the server.
@@ -171,13 +173,14 @@ async fn sync_requires_exactly_one_end_of_roots_before_the_put_end() -> tg::Resu
 				.into_iter()
 				.map(|message| Ok(Message::Put(message))),
 		);
-		let (_, mut stream) = match session
+		let (_, stream) = match session
 			.sync(tg::sync::Arg::default(), input.boxed())
 			.await?
 		{
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let mut stream = stream.map(tangram_futures::retry::once);
 		loop {
 			if let Err(error) = stream.next().await.expect("expected a sync error") {
 				let message = error.trace().to_string();
@@ -226,10 +229,11 @@ async fn initial_roots_complete_independently_after_end_roots() -> tg::Result<()
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
 	send(PutMessage::EndRoots);
 
@@ -316,10 +320,11 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	sender
 		.unbounded_send(Ok(Message::Get(GetMessage::End)))
 		.unwrap();
@@ -387,13 +392,14 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session
+	let (_, stream) = match session
 		.sync(tg::sync::Arg::default(), receiver.boxed())
 		.await?
 	{
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	sender
 		.unbounded_send(Ok(Message::Get(GetMessage::End)))
 		.unwrap();
@@ -501,10 +507,11 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = mpsc::unbounded();
-		let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let mut stream = stream.map(tangram_futures::retry::once);
 		sender
 			.unbounded_send(Ok(Message::Get(GetMessage::End)))
 			.unwrap();
@@ -615,10 +622,11 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = mpsc::unbounded();
-		let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let mut stream = stream.map(tangram_futures::retry::once);
 		let send = |message| sender.unbounded_send(Ok(Message::Get(message))).unwrap();
 		sender
 			.unbounded_send(Ok(Message::Put(PutMessage::EndRoots)))
@@ -784,10 +792,12 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let source_stream = source_stream.map(tangram_futures::retry::once);
 		let (_, destination_stream) = match peer.sync(get, from_source.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		let destination_stream = destination_stream.map(tangram_futures::retry::once);
 
 		futures::try_join!(
 			forward_sync(source_stream, to_destination),

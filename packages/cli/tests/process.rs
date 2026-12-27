@@ -395,7 +395,7 @@ async fn claim_process_status(
 		.try_get_process_status_stream(&process, tg::process::status::Arg::default())
 		.await?
 		.ok_or_else(|| tg::error!("expected the process status"))?;
-	let mut stream = std::pin::pin!(stream);
+	let mut stream = std::pin::pin!(stream.map(tangram_futures::retry::once));
 	if let Some(event) = stream.next().await {
 		event?;
 	}

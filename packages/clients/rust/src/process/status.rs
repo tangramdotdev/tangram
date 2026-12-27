@@ -1,5 +1,5 @@
 use {
-	crate::prelude::*, futures::Stream, std::time::Duration,
+	crate::prelude::*, futures::Stream, std::ops::ControlFlow, std::time::Duration,
 	tangram_http::request::builder::Ext as _, tangram_uri::Uri,
 };
 
@@ -115,7 +115,7 @@ impl<O> tg::Process<O> {
 			));
 		};
 		instance
-			.try_get_process_status(id, arg)
+			.try_get_process_status(&tg::Either::Right(id.clone()), arg)
 			.await
 			.map(|option| option.map(futures::StreamExt::boxed))
 	}
@@ -127,7 +127,12 @@ impl tg::Session {
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::process::status::Event>> + Send + 'static + use<>>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>
+			+ Send
+			+ 'static
+			+ use<>,
+		>,
 	> {
 		// Send the request.
 		let path = format!("/processes/{process}/status");

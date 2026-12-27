@@ -2,6 +2,7 @@ use {
 	crate::prelude::*,
 	bytes::Bytes,
 	futures::{StreamExt as _, TryStreamExt as _},
+	std::ops::ControlFlow,
 	tangram_http::{
 		body::Boxed,
 		frame::{decode, decode_with_header, encode},
@@ -58,12 +59,15 @@ async fn decode_with_header_preserves_error_trailers() {
 			.unwrap();
 
 	assert_eq!(header, 42);
-	assert_eq!(stream.try_next().await.unwrap(), Some(7));
+	assert!(matches!(
+		stream.try_next().await.unwrap(),
+		Some(ControlFlow::Break(7))
+	));
 	assert!(stream.try_next().await.is_err());
 }
 
 #[tokio::test]
-async fn decode_reports_a_connection_that_closes_as_a_transport_error() {
+async fn decode_continues_after_a_connection_closes() {
 	for tail in [
 		Bytes::new(),
 		Bytes::from_static(&[0x80]),
@@ -77,8 +81,14 @@ async fn decode_reports_a_connection_that_closes_as_a_transport_error() {
 		let body = Boxed::with_data_stream(stream);
 		let mut stream = decode::<u64, tg::Error>(response(body), CONTENT_TYPE, 1024).unwrap();
 
-		assert_eq!(stream.try_next().await.unwrap(), Some(7));
-		assert!(stream.try_next().await.unwrap_err().is_transport());
+		assert!(matches!(
+			stream.try_next().await.unwrap(),
+			Some(ControlFlow::Break(7))
+		));
+		assert!(matches!(
+			stream.try_next().await.unwrap(),
+			Some(ControlFlow::Continue(_))
+		));
 	}
 }
 
@@ -165,7 +175,7 @@ async fn binary_unknown_fields_follow_the_receiver() {
 	let mut output =
 		decode::<ServerMessage, tg::Error>(response(body()), CONTENT_TYPE, 1024).unwrap();
 	assert!(
-		matches!(output.try_next().await.unwrap(), Some(ServerMessage::Ack(ack)) if ack.id == 42)
+		matches!(output.try_next().await.unwrap(), Some(ControlFlow::Break(ServerMessage::Ack(ack))) if ack.id == 42)
 	);
 }
 
@@ -201,7 +211,7 @@ async fn a_server_request_accepts_new_binary_fields() {
 	let mut stream =
 		decode::<ServerMessage, tg::Error>(response(body), CONTENT_TYPE, 1024).unwrap();
 	assert!(
-		matches!(stream.try_next().await.unwrap(), Some(ServerMessage::Request(request)) if request.id == "request")
+		matches!(stream.try_next().await.unwrap(), Some(ControlFlow::Break(ServerMessage::Request(request))) if request.id == "request")
 	);
 }
 
@@ -245,7 +255,8 @@ async fn progress_streams_preserve_headers_outputs_and_errors() {
 			.unwrap();
 
 		assert_eq!(header.nodes, std::slice::from_ref(&id));
-		let Some(Event::Output(output)) = stream.try_next().await.unwrap() else {
+		let Some(ControlFlow::Break(Event::Output(output))) = stream.try_next().await.unwrap()
+		else {
 			panic!("expected an output");
 		};
 		assert_eq!(output.nodes, [id]);
@@ -262,7 +273,7 @@ async fn progress_streams_preserve_headers_outputs_and_errors() {
 }
 
 #[tokio::test]
-async fn non_resumable_streams_report_transport_errors_and_truncated_frames() {
+async fn truncated_frames_continue() {
 	use tangram_http::frame::Encoding;
 
 	for tail in [
@@ -281,12 +292,15 @@ async fn non_resumable_streams_report_transport_errors_and_truncated_frames() {
 				http::Response::new(body),
 				1024,
 			);
-		assert!(stream.try_next().await.is_err());
+		assert!(matches!(
+			stream.try_next().await.unwrap(),
+			Some(ControlFlow::Continue(_))
+		));
 	}
 }
 
 #[tokio::test]
-async fn response_streams_report_a_connection_that_closes_as_a_transport_error() {
+async fn response_streams_continue_after_a_connection_closes_but_not_after_an_error_event() {
 	use tangram_http::frame::Encoding;
 
 	for encoding in [Encoding::Sse, Encoding::Tangram] {
@@ -295,7 +309,20 @@ async fn response_streams_report_a_connection_that_closes_as_a_transport_error()
 		let response = http::Response::new(body);
 		let mut stream =
 			encoding.decode_response::<tg::process::wait::Event, tg::Error>(response, 1024);
-		assert!(stream.try_next().await.unwrap_err().is_transport());
+		assert!(matches!(
+			stream.try_next().await.unwrap(),
+			Some(ControlFlow::Continue(_))
+		));
+
+		// An unavailable error that the server sends is an application error.
+		let messages = futures::stream::iter([Err::<tg::process::wait::Event, _>(tg::error!(
+			unavailable,
+			"the test stream failed"
+		))]);
+		let response = http::Response::new(encoding.encode(messages.boxed(), 1024));
+		let mut stream =
+			encoding.decode_response::<tg::process::wait::Event, tg::Error>(response, 1024);
+		assert!(stream.try_next().await.is_err());
 	}
 }
 

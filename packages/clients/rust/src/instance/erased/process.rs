@@ -15,7 +15,10 @@ pub trait Process: Send + Sync + 'static {
 			ControlFlow<
 				Option<(
 					tg::process::attach::Header,
-					BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -76,7 +79,10 @@ pub trait Process: Send + Sync + 'static {
 			ControlFlow<
 				Option<(
 					tg::process::control::Header,
-					BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -93,7 +99,14 @@ pub trait Process: Send + Sync + 'static {
 		&'a self,
 		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>;
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>,
+			>,
+		>,
+	>;
 
 	fn try_get_process_children_stream<'a>(
 		&'a self,
@@ -101,7 +114,14 @@ pub trait Process: Send + Sync + 'static {
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	>;
 
 	fn try_set_process_tty_size<'a>(
@@ -119,7 +139,12 @@ pub trait Process: Send + Sync + 'static {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,
@@ -134,7 +159,12 @@ pub trait Process: Send + Sync + 'static {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,
@@ -170,7 +200,10 @@ where
 			ControlFlow<
 				Option<(
 					tg::process::attach::Header,
-					BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -249,7 +282,10 @@ where
 			ControlFlow<
 				Option<(
 					tg::process::control::Header,
-					BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -274,8 +310,14 @@ where
 		&'a self,
 		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>
-	{
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>,
+			>,
+		>,
+	> {
 		self.try_get_process_status_stream(process, arg)
 			.map_ok(|option| option.map(futures::StreamExt::boxed))
 			.boxed()
@@ -287,7 +329,14 @@ where
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	> {
 		self.try_get_process_children_stream(process, arg)
 			.map_ok(|option| option.map(futures::StreamExt::boxed))
@@ -311,7 +360,12 @@ where
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,
@@ -330,7 +384,12 @@ where
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,

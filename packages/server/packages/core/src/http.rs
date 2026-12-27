@@ -3,8 +3,9 @@ use {
 		Context, Origin, Server, Session,
 		context::{Client, Credentials},
 	},
-	futures::{FutureExt as _, StreamExt as _, future},
+	futures::{FutureExt as _, StreamExt as _, future, stream::BoxStream},
 	std::{
+		ops::ControlFlow,
 		path::Path,
 		pin::{Pin, pin},
 		task::Poll,
@@ -51,6 +52,28 @@ pub fn not_found() -> http::Response<BoxBody> {
 		.bytes("not found")
 		.unwrap()
 		.boxed_body()
+}
+
+/// Get the messages of a stream that a server forwards, ending the stream early if its connection closes unexpectedly, so that the reader opens it again.
+pub fn until_closed<T>(
+	stream: impl futures::Stream<Item = tg::Result<ControlFlow<T, tg::Error>>> + Send + 'static,
+) -> BoxStream<'static, tg::Result<T>>
+where
+	T: Send + 'static,
+{
+	stream
+		.scan((), |(), result| {
+			let output = match result {
+				Ok(ControlFlow::Break(message)) => Some(Ok(message)),
+				Ok(ControlFlow::Continue(error)) => {
+					tracing::warn!(error = %error.trace(), "the stream was interrupted");
+					None
+				},
+				Err(error) => Some(Err(error)),
+			};
+			future::ready(output)
+		})
+		.boxed()
 }
 
 impl Server {
@@ -1026,5 +1049,16 @@ mod tests {
 			panic!("expected https listener to be rejected without the tls feature");
 		};
 		assert_eq!(error.to_string(), "tls is not enabled");
+	}
+	#[tokio::test]
+	async fn a_forwarded_stream_ends_early_after_its_connection_closes() {
+		let stream = futures::stream::iter([
+			Ok(ControlFlow::Break(1)),
+			Ok(ControlFlow::Continue(tg::error!("the connection closed"))),
+			Ok(ControlFlow::Break(2)),
+		]);
+		let mut stream = super::until_closed(stream);
+		assert_eq!(stream.next().await.unwrap().unwrap(), 1);
+		assert!(stream.next().await.is_none());
 	}
 }

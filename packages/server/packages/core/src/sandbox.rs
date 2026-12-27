@@ -55,7 +55,14 @@ pub trait Component: crate::Component {
 		arg: tg::sandbox::processes::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::processes::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::processes::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	>;
 
 	fn list_sandboxes<'a>(
@@ -99,7 +106,14 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		id: &'a tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::sandbox::status::Event>>>>>;
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>,
+			>,
+		>,
+	>;
 
 	fn try_wait_sandbox_future<'a>(
 		&'a self,
@@ -122,7 +136,10 @@ pub trait Component: crate::Component {
 			ControlFlow<
 				(
 					tg::sandbox::control::Header,
-					BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+					>,
 				),
 				tg::Error,
 			>,
@@ -152,7 +169,7 @@ pub trait Component: crate::Component {
 		id: &'a tg::sandbox::Id,
 		initial: Option<tg::sandbox::Data>,
 		wakeups: Option<BoxStream<'static, ()>>,
-	) -> BoxStream<'static, tg::Result<tg::sandbox::status::Event>>;
+	) -> BoxStream<'static, tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>;
 
 	fn create_sandbox_status_wakeup_stream<'a>(
 		&'a self,

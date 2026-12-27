@@ -4346,7 +4346,10 @@ impl Component {
 		ControlFlow<
 			(
 				tg::sandbox::control::Header,
-				BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::sandbox::control::ServerMessage, tg::Error>>,
+				>,
 			),
 			tg::Error,
 		>,

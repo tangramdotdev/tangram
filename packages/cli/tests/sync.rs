@@ -96,10 +96,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 		..Default::default()
 	};
 	let (mut sender, receiver) = mpsc::unbounded();
-	let (header, mut stream) = match alice.sync(arg, receiver.boxed()).await? {
+	let (header, stream) = match alice.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once).boxed();
 	// Alice can use the cached permission while her upload is in progress.
 	let arg = tg::object::get::Arg {
 		..Default::default()
@@ -231,10 +232,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 				..Default::default()
 			};
 			let (sender, receiver) = mpsc::unbounded();
-			let (_, mut stream) = match alice.sync(arg, receiver.boxed()).await? {
+			let (_, stream) = match alice.sync(arg, receiver.boxed()).await? {
 				ControlFlow::Break(output) => output,
 				ControlFlow::Continue(error) => return Err(error),
 			};
+			let mut stream = stream.map(tangram_futures::retry::once);
 			let name = "verification.index.wait";
 			let wait = server
 				.watch_checkpoint(root, name, deser_value::value!({}))
@@ -279,10 +281,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 		};
 		let (next, receiver) = mpsc::unbounded();
 		sender = next;
-		(_, stream) = match alice.sync(arg, receiver.boxed()).await? {
+		let (_, output) = match alice.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
+		stream = output.map(tangram_futures::retry::once).boxed();
 	}
 
 	// Wait for the empty graph to retain the request before allowing the index write.
@@ -353,10 +356,11 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, mut stream) = match session.sync(arg, receiver.boxed()).await? {
+	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
+	let mut stream = stream.map(tangram_futures::retry::once);
 	let request = loop {
 		if let Message::Get(GetMessage::Node(request)) = stream.next().await.unwrap()? {
 			break request;

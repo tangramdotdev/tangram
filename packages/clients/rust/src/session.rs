@@ -188,7 +188,9 @@ impl tg::Instance for tg::Session {
 			ControlFlow<
 				(
 					tg::sync::Header,
-					impl Stream<Item = tg::Result<tg::sync::Message>> + Send + 'static,
+					impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+					+ Send
+					+ 'static,
 				),
 				tg::Error,
 			>,
@@ -230,7 +232,9 @@ impl tg::Instance for tg::Session {
 		arg: tg::read::Arg,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<impl Stream<Item = tg::Result<tg::read::Event>> + Send + 'static>,
+			Option<
+				impl Stream<Item = tg::Result<ControlFlow<tg::read::Event, tg::Error>>> + Send + 'static,
+			>,
 		>,
 	> {
 		self.try_read_blob_stream(arg)

@@ -645,7 +645,10 @@ impl tangram_server_core::process::Component for Component {
 			ControlFlow<
 				Option<(
 					tg::process::attach::Header,
-					BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::attach::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -735,7 +738,10 @@ impl tangram_server_core::process::Component for Component {
 			ControlFlow<
 				Option<(
 					tg::process::control::Header,
-					BoxStream<'static, tg::Result<tg::process::control::ServerMessage>>,
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::control::ServerMessage, tg::Error>>,
+					>,
 				)>,
 				tg::Error,
 			>,
@@ -767,8 +773,14 @@ impl tangram_server_core::process::Component for Component {
 		session: &'a tangram_server_core::Session,
 		process: &'a tg::Either<tg::Nonce, tg::process::Id>,
 		arg: tg::process::status::Arg,
-	) -> BoxFuture<'a, tg::Result<Option<BoxStream<'static, tg::Result<tg::process::status::Event>>>>>
-	{
+	) -> BoxFuture<
+		'a,
+		tg::Result<
+			Option<
+				BoxStream<'static, tg::Result<ControlFlow<tg::process::status::Event, tg::Error>>>,
+			>,
+		>,
+	> {
 		async move {
 			let output = self
 				.try_get_process_status_stream(session, process, arg)
@@ -786,7 +798,14 @@ impl tangram_server_core::process::Component for Component {
 		arg: tg::process::children::get::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<Option<BoxStream<'static, tg::Result<tg::process::children::get::Event>>>>,
+		tg::Result<
+			Option<
+				BoxStream<
+					'static,
+					tg::Result<ControlFlow<tg::process::children::get::Event, tg::Error>>,
+				>,
+			>,
+		>,
 	> {
 		async move {
 			let output = self
@@ -817,7 +836,12 @@ impl tangram_server_core::process::Component for Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::read::ServerMessage, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,
@@ -842,7 +866,12 @@ impl tangram_server_core::process::Component for Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				Option<BoxStream<'static, tg::Result<tg::process::stdio::write::Output>>>,
+				Option<
+					BoxStream<
+						'static,
+						tg::Result<ControlFlow<tg::process::stdio::write::Output, tg::Error>>,
+					>,
+				>,
 				tg::Error,
 			>,
 		>,

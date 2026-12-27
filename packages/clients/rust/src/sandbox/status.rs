@@ -1,5 +1,5 @@
 use {
-	crate::prelude::*, futures::Stream, std::time::Duration,
+	crate::prelude::*, futures::Stream, std::ops::ControlFlow, std::time::Duration,
 	tangram_http::request::builder::Ext as _, tangram_uri::Uri,
 };
 
@@ -81,7 +81,12 @@ impl tg::Session {
 		id: &tg::sandbox::Id,
 		arg: tg::sandbox::status::Arg,
 	) -> tg::Result<
-		Option<impl Stream<Item = tg::Result<tg::sandbox::status::Event>> + Send + 'static + use<>>,
+		Option<
+			impl Stream<Item = tg::Result<ControlFlow<tg::sandbox::status::Event, tg::Error>>>
+			+ Send
+			+ 'static
+			+ use<>,
+		>,
 	> {
 		let method = http::Method::GET;
 		let path = format!("/sandboxes/{id}/status");
