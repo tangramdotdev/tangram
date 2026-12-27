@@ -9,7 +9,7 @@ use {
 	},
 	tangram_server_core::{
 		Session,
-		list::{Page, PageArg, Scope, remote::Query},
+		list::{Page, PageArg, Scope},
 	},
 };
 
@@ -260,12 +260,8 @@ impl Search<'_> {
 			.collect::<BTreeMap<_, _>>();
 
 		// Users may read themselves without an explicit grant.
-		let users = match &self.arg.query {
-			Query::List(arg) => arg.users,
-			Query::Match(arg) => arg.users,
-		};
 		if query.parent.is_none()
-			&& (self.recursive || users)
+			&& (self.recursive || self.arg.kinds.users)
 			&& let tg::Principal::User(user) = &self.session.context.principal
 		{
 			let id = tg::Id::from(user.clone());
@@ -292,7 +288,7 @@ impl Search<'_> {
 	}
 
 	fn include(&self, item: &tg::list::Item) -> bool {
-		(self.arg.filter)(item)
+		self.arg.kinds.includes(item)
 			&& self.arg.after.as_ref().is_none_or(|after| {
 				if self.arg.reverse {
 					item.specifier.key() < *after

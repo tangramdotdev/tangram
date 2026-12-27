@@ -8,9 +8,8 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::cache,
-		list::{Cursor, Page, PageArg, Scope},
+		list::{Cursor, Kinds, Page, PageArg, Scope},
 	},
-	tangram_server_list_common::{Kinds, item_kind_enabled},
 };
 
 mod local;
@@ -76,8 +75,8 @@ impl Component {
 		let page_arg = PageArg {
 			after,
 			cached: arg.cached,
-			filter: Box::new(move |item| item_kind_enabled(item, &kinds)),
 			key_range: None,
+			kinds,
 			limit,
 			location: arg.location.as_ref(),
 			query: tangram_server_core::list::remote::Query::List(arg.clone()),
@@ -141,10 +140,15 @@ impl Component {
 			.collect::<FuturesOrdered<_>>()
 			.try_collect::<Vec<_>>();
 		let (local, remote_pages) = futures::try_join!(local, remote_pages)?;
-		let pages = local.into_iter().chain(remote_pages).collect();
 
-		// Merge the pages.
-		let mut page = merge_pages(pages, arg.limit, arg.reverse);
+		// Keep an ordered local page intact when there are no remote pages to merge.
+		let mut page = match local {
+			Some(page) if remote_pages.is_empty() => page,
+			local => {
+				let pages = local.into_iter().chain(remote_pages).collect();
+				merge_pages(pages, arg.limit, arg.reverse)
+			},
+		};
 
 		// Cache the target permissions for the local tags on the returned page.
 		let mut entries = Vec::new();

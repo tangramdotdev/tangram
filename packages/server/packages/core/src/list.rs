@@ -12,17 +12,24 @@ pub enum Cursor {
 	V0 { after: Vec<u8> },
 }
 
+pub struct Kinds {
+	pub groups: bool,
+	pub organizations: bool,
+	pub secrets: bool,
+	pub tags: bool,
+	pub users: bool,
+}
+
 pub struct PageArg<'a> {
 	/// The key to continue after.
 	pub after: Option<Vec<u8>>,
 
 	pub cached: bool,
 
-	/// The filter that the local items must pass, in addition to visibility.
-	pub filter: Box<dyn Fn(&tg::list::Item) -> bool + Send + Sync + 'a>,
-
 	/// The inclusive lower and exclusive upper bounds of a match.
 	pub key_range: Option<(Vec<u8>, Vec<u8>)>,
+
+	pub kinds: Kinds,
 
 	pub limit: usize,
 
@@ -82,4 +89,18 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 	) -> BoxFuture<'a, tg::Result<Vec<tg::list::Item>>>;
+}
+
+impl Kinds {
+	#[must_use]
+	pub fn includes(&self, item: &tg::list::Item) -> bool {
+		match item.kind() {
+			tg::id::Kind::Group => self.groups,
+			tg::id::Kind::Organization => self.organizations,
+			tg::id::Kind::Secret => self.secrets,
+			tg::id::Kind::Tag => self.tags,
+			tg::id::Kind::User => self.users,
+			_ => false,
+		}
+	}
 }
