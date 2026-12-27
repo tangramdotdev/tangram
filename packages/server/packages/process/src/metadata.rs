@@ -7,7 +7,7 @@ use {
 	},
 	tangram_index::prelude::*,
 	tangram_server_core::{
-		Server, Session, location::await_local_future_over_regions_remotes_futures,
+		Server, Session, location::await_first_found_of_local_regions_remotes_futures,
 	},
 };
 
@@ -75,7 +75,7 @@ impl Component {
 					tg::error!(!error, "failed to get the process metadata from a remote")
 				})
 		};
-		let metadata = await_local_future_over_regions_remotes_futures(
+		let metadata = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
@@ -93,13 +93,21 @@ impl Component {
 		node: Option<tg::process::Metadata>,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::Metadata>> {
-		let metadata = match node {
+		let mut metadata = match node {
 			Some(node) => Some(node),
 			None => {
 				self.try_get_process_metadata_local_inner(&session.server, id)
 					.await?
 			},
 		};
+
+		// Read the index again once it has a new process.
+		if metadata.is_none() && exhaustive && self.wait_for_new_process(session, id).await? {
+			metadata = self
+				.try_get_process_metadata_local_inner(&session.server, id)
+				.await?;
+		}
+
 		let Some(metadata) = metadata else {
 			return Ok(None);
 		};

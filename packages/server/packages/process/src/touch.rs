@@ -1,14 +1,11 @@
 use {
 	crate::Component,
-	futures::{StreamExt as _, stream::FuturesUnordered},
+	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
 	tangram_client::prelude::*,
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_server_core::{
-		Session,
-		location::{await_regions_future_then_remotes_future, combine_results},
-	},
+	tangram_server_core::{Session, location::await_first_found_of_local_regions_remotes_futures},
 };
 
 impl Component {
@@ -25,18 +22,38 @@ impl Component {
 
 		// Touch the process locally.
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
-		let local = if current {
-			self.try_touch_process_local(session, id)
-				.await
-				.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))
+		let permissions = if current {
+			Self::authorize_process_touch(session, id).await
 		} else {
 			Ok(None)
 		};
+		let local = match &permissions {
+			Ok(Some(permissions)) => {
+				self.try_touch_process_local(session, id, *permissions)
+					.await
+			},
+			Ok(None) => Ok(None),
+			Err(error) => Err(error.clone()),
+		};
+		let local = local.map_err(|error| tg::error!(!error, %id, "failed to touch the process"));
 		if matches!(local, Ok(Some(()))) {
 			return local;
 		}
 
-		// Try the regions and then the remotes.
+		// Wait for a new process and touch it locally while trying the regions and then the remotes.
+		let local_future = async {
+			// Return the error of the first touch, because another touch would only repeat it.
+			local?;
+			let Some(permissions) = permissions? else {
+				return Ok(None);
+			};
+			if !self.wait_for_new_process(session, id).await? {
+				return Ok(None);
+			}
+			self.try_touch_process_local(session, id, permissions)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))
+		};
 		let regions_future = async {
 			let Some(local) = &locations.local else {
 				return Ok(None);
@@ -52,18 +69,22 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, %id, "failed to touch the process in a remote"))
 		};
-		let output = await_regions_future_then_remotes_future(regions_future, remotes_future).await;
-		let output = combine_results(local, output)?;
+		let output = await_first_found_of_local_regions_remotes_futures(
+			local_future,
+			regions_future,
+			remotes_future,
+		)
+		.boxed()
+		.await?;
 
 		Ok(output)
 	}
 
-	async fn try_touch_process_local(
-		&self,
+	/// Authorize the node permission, and get it with the other process permissions that the caller holds.
+	async fn authorize_process_touch(
 		session: &Session,
 		id: &tg::process::Id,
-	) -> tg::Result<Option<()>> {
-		// Authorize the node permission, and get the other process permissions that the caller holds.
+	) -> tg::Result<Option<tg::authorization::permission::Set>> {
 		let permission = tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
 		);
@@ -80,17 +101,23 @@ impl Component {
 		if !output.permissions.contains(permission) {
 			return Ok(None);
 		}
-		let permissions = output.permissions;
 
-		// Touch the process.
+		Ok(Some(output.permissions))
+	}
+
+	async fn try_touch_process_local(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		permissions: tg::authorization::permission::Set,
+	) -> tg::Result<Option<()>> {
 		let Some(_) = self
 			.touch_authorized_processes(
 				session,
 				std::slice::from_ref(id),
 				std::slice::from_ref(&permissions),
 			)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to touch the process"))?
+			.await?
 			.pop()
 			.unwrap()
 		else {
