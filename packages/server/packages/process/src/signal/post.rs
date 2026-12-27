@@ -126,6 +126,8 @@ impl Component {
 		}
 
 		// Send the request to the runner. A runner that no longer holds the process has finished it, so there is nothing left to signal.
+		tangram_server_core::checkpoint!(session.server, "process.signal.runner", process = %id)
+			.await;
 		let request = tg::process::control::ServerRequestArg::Signal(
 			tg::process::control::SignalServerRequestArg { signal: arg.signal },
 		);
