@@ -661,7 +661,7 @@ pub trait Ext: tg::Instance {
 			let output = self
 				.try_read_process_stdio_all_inner(process, arg, None)
 				.await?;
-			let output = output.map(|stream| {
+			let output = output.map(|(stream, _)| {
 				stream.try_filter_map(|message| {
 					future::ready(Ok(match message {
 						tg::process::stdio::read::ServerMessage::Notification(
@@ -678,7 +678,7 @@ pub trait Ext: tg::Instance {
 		}
 	}
 
-	/// Read the process's stdio, reconnecting from the acknowledged position. The reader acknowledges each chunk as it yields it, unless `acks` reports the positions that its own reader has acknowledged.
+	/// Read the process's stdio, reconnecting from the acknowledged position, and return the stream with the error of its first open if it could not reach a server, which the stream retries. The reader acknowledges each chunk as it yields it, unless `acks` reports the positions that its own reader has acknowledged.
 	fn try_read_process_stdio_all_inner(
 		&self,
 		process: &tg::Either<tg::Nonce, tg::process::Id>,
@@ -686,9 +686,10 @@ pub trait Ext: tg::Instance {
 		acks: Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ClientMessage>>>,
 	) -> impl Future<
 		Output = tg::Result<
-			Option<
+			Option<(
 				impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
-			>,
+				Option<tg::Error>,
+			)>,
 		>,
 	> + Send {
 		async move {
@@ -752,6 +753,7 @@ pub trait Ext: tg::Instance {
 				stream_retry: tangram_futures::retry::Options,
 			}
 			let stream_retry = instance.arg().stream_retry;
+			let open_error = error.clone();
 			let state = State {
 				ack_receiver,
 				ack_sender,
@@ -923,7 +925,7 @@ pub trait Ext: tg::Instance {
 				Some(task) => stream.attach(task).left_stream(),
 				None => stream.right_stream(),
 			};
-			Ok(Some(stream))
+			Ok(Some((stream, open_error)))
 		}
 	}
 

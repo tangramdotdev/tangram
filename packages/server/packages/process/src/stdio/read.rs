@@ -1,7 +1,7 @@
 use {
 	crate::Component,
 	futures::{
-		FutureExt as _, StreamExt as _, TryStreamExt as _, future,
+		FutureExt as _, Stream, StreamExt as _, TryStreamExt as _, future,
 		stream::{self, BoxStream, FuturesUnordered},
 	},
 	num::ToPrimitive as _,
@@ -16,7 +16,7 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_attempts, combine_attempts},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 	tokio_util::task::AbortOnDropHandle,
@@ -25,6 +25,13 @@ use {
 mod relay;
 
 type Acks = tokio::sync::watch::Receiver<u64>;
+
+type Attempt = tg::Result<
+	ControlFlow<
+		Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+		tg::Error,
+	>,
+>;
 
 /// A future that waits for a queued process to leave the queued status, and resolves to whether it started.
 pub(crate) type Start = future::Shared<future::BoxFuture<'static, tg::Result<bool>>>;
@@ -113,12 +120,14 @@ impl Component {
 			}
 		});
 
-		let Some(source) = self
+		let source = match self
 			.try_read_process_stdio_source(session, id.as_ref(), process, arg.clone(), &acks, open)
 			.boxed()
 			.await?
-		else {
-			return Ok(ControlFlow::Break(None));
+		{
+			ControlFlow::Break(Some(source)) => source,
+			ControlFlow::Break(None) => return Ok(ControlFlow::Break(None)),
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 		let stream = Self::read_process_stdio_protocol(session, source)
 			.attach(ack_task)
@@ -135,8 +144,7 @@ impl Component {
 		arg: tg::process::stdio::read::Arg,
 		acks: &Acks,
 		open: Option<String>,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> Attempt {
 		let runner = match id {
 			Some(id) => {
 				self.try_read_process_stdio_runner(session, id, &arg, acks)
@@ -144,9 +152,10 @@ impl Component {
 			},
 			None => Ok(None),
 		};
-		if matches!(runner, Ok(Some(_))) {
-			return runner;
-		}
+		let runner = match runner {
+			Ok(Some(stream)) => return Ok(ControlFlow::Break(Some(stream))),
+			runner => runner.map(ControlFlow::Break),
+		};
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
@@ -161,25 +170,27 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to read local process stdio")),
 			_ => Ok(None),
 		};
-		if matches!(local, Ok(Some(_))) {
-			return local;
-		}
+		let local = match local {
+			Ok(Some(stream)) => return Ok(ControlFlow::Break(Some(stream))),
+			local => local.map(|_| ()),
+		};
 
-		// Search locally before trying the regions and then the remotes, because another location may accept the read without having the process's bytes.
-		let local = async {
+		// Search locally while trying the regions and then the remotes.
+		let local_attempt = async {
 			let (true, Some(id)) = (current, id) else {
-				return Ok(None);
+				return Ok(ControlFlow::Break(None));
 			};
 			// Return the error of the pass without a search, because the search would only repeat it.
 			local?;
-			self.try_read_process_stdio_local(session, id, arg.clone(), acks, open, true)
+			let stream = self
+				.try_read_process_stdio_local(session, id, arg.clone(), acks, open, true)
 				.await
-				.map_err(|error| tg::error!(!error, "failed to read local process stdio"))
-		}
-		.await;
-		let regions_future = async {
+				.map_err(|error| tg::error!(!error, "failed to read local process stdio"))?;
+			Ok(ControlFlow::Break(stream))
+		};
+		let regions_attempt = async {
 			let Some(local) = &locations.local else {
-				return Ok(None);
+				return Ok(ControlFlow::Break(None));
 			};
 			self.try_read_process_stdio_regions(session, process, arg.clone(), &local.regions, acks)
 				.await
@@ -187,27 +198,29 @@ impl Component {
 					tg::error!(!error, "failed to read process stdio from another region")
 				})
 		};
-		let remotes_future = async {
-			self.try_read_process_stdio_remotes(
-				session,
-				process,
-				arg.clone(),
-				&locations.remotes,
-				acks,
-			)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to read process stdio from a remote"))
+		let remotes_attempt = async {
+			let result = self
+				.try_read_process_stdio_remotes(
+					session,
+					process,
+					arg.clone(),
+					&locations.remotes,
+					acks,
+				)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to read process stdio from a remote"));
+			tangram_server_core::checkpoint!(session.server, "process.stdio.read.remotes", process = %process).await;
+			result
 		};
-		let stream = await_first_found_of_local_regions_remotes_futures(
-			future::ready(local),
-			regions_future,
-			remotes_future,
+		let result = await_first_found_of_local_regions_remotes_attempts(
+			local_attempt,
+			regions_attempt,
+			remotes_attempt,
 		)
 		.boxed()
 		.await;
-		let stream = combine_results(runner, stream)?;
 
-		Ok(stream)
+		combine_attempts(runner, result)
 	}
 
 	async fn try_read_process_stdio_runner(
@@ -312,6 +325,12 @@ impl Component {
 			}
 			return Err(tg::error!(unauthorized, "unauthorized"));
 		}
+		if !self
+			.can_read_process_stdio(session, id, &output.data, &source, exhaustive)
+			.await?
+		{
+			return Ok(None);
+		}
 		let mut arg = arg;
 		if arg.size == Some(0) {
 			return Err(tg::error!("expected a nonzero stdio chunk size"));
@@ -320,8 +339,20 @@ impl Component {
 		arg.size = Some(arg.size.unwrap_or(max).min(max));
 		let stream = match source {
 			Source::Log(streams) => {
-				self.try_read_process_stdio_log_local(session, id, arg, streams)
-					.await?
+				let mut stream = self
+					.try_read_process_stdio_log_local(session, id, arg, streams)
+					.await?;
+
+				// Wait for the log index to open before accepting a finished log, then replay the initial position.
+				if output.data.status.is_finished() && output.data.log.is_some() {
+					let position = stream
+						.try_next()
+						.await?
+						.ok_or_else(|| tg::error!("expected the initial log position"))?;
+					stream = stream::once(future::ok(position)).chain(stream).boxed();
+				}
+
+				stream
 			},
 			Source::Null => stream::once(futures::future::ok(
 				tg::process::stdio::read::ServerMessage::Response(
@@ -345,6 +376,63 @@ impl Component {
 		};
 
 		Ok(Some(stream))
+	}
+
+	/// Check whether a finished process has a readable log or pipe on this server.
+	async fn can_read_process_stdio(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		data: &tg::process::Data,
+		source: &Source,
+		exhaustive: bool,
+	) -> tg::Result<bool> {
+		if !data.status.is_finished() {
+			return Ok(true);
+		}
+		match source {
+			Source::Log(_) => {
+				let Some(log) = &data.log else {
+					return Ok(true);
+				};
+				let id = tg::object::Id::from(log.clone());
+				let object = &session.server.components.object;
+				if exhaustive {
+					let output = object
+						.try_get_object(session, &id, tg::object::get::Arg::default())
+						.await?;
+					return Ok(output.is_some());
+				}
+
+				// Check the local bytes and permission without searching.
+				if object
+					.try_get_object_local_with_server(&session.server, &id, false)
+					.await?
+					.is_none()
+				{
+					return Ok(false);
+				}
+				let permission = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Node,
+				);
+				let arg = tangram_server_core::verify::Arg::object_read(id)
+					.search(false)
+					.syncs(false);
+				let authorized = session.verify(arg).await?;
+
+				Ok(authorized.permissions.contains(permission))
+			},
+			Source::Null => Ok(true),
+			Source::Pipe(_) => {
+				if data.started_at.is_none() {
+					return Ok(true);
+				}
+
+				// Skip a copy of the process because only the holder records its boot.
+				let (process, _) = self.get_process_with_data_from_index(session, id).await?;
+				Ok(process.boot.is_some())
+			},
+		}
 	}
 
 	async fn authorize_process_stdio_read(
@@ -950,23 +1038,18 @@ impl Component {
 		arg: tg::process::stdio::read::Arg,
 		regions: &[String],
 		acks: &Acks,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> Attempt {
 		let mut futures = regions
 			.iter()
 			.map(|region| {
 				self.try_read_process_stdio_region(session, process, arg.clone(), region, acks)
 			})
 			.collect::<FuturesUnordered<_>>();
-		let mut result = Ok(None);
+		let mut result = Ok(ControlFlow::Break(None));
 		while let Some(next) = futures.next().await {
-			match next {
-				Ok(Some(stream)) => {
-					result = Ok(Some(stream));
-					break;
-				},
-				Ok(None) => (),
-				Err(error) => result = Err(error),
+			result = combine_attempts(result, next);
+			if matches!(result, Ok(ControlFlow::Break(Some(_)))) {
+				break;
 			}
 		}
 
@@ -980,8 +1063,7 @@ impl Component {
 		arg: tg::process::stdio::read::Arg,
 		region: &str,
 		acks: &Acks,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> Attempt {
 		let client = session
 			.get_region_session_for_process(region)
 			.await
@@ -997,15 +1079,16 @@ impl Component {
 			..arg
 		};
 		let acks = read_process_stdio_acks(acks);
-		let stream = client
+		let output = client
 			.try_read_process_stdio_all_inner(process, arg, Some(acks))
 			.await
 			.map_err(
 				|error| tg::error!(!error, region = %region, "failed to read the process stdio"),
-			)?
-			.map(futures::StreamExt::boxed);
+			)?;
 
-		Ok(stream)
+		Ok(create_process_stdio_read_attempt(output).map_continue(
+			|error| tg::error!(!error, region = %region, "failed to read the process stdio"),
+		))
 	}
 
 	async fn try_read_process_stdio_remotes(
@@ -1015,23 +1098,18 @@ impl Component {
 		arg: tg::process::stdio::read::Arg,
 		remotes: &[tangram_server_core::location::Remote],
 		acks: &Acks,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> Attempt {
 		let mut futures = remotes
 			.iter()
 			.map(|remote| {
 				self.try_read_process_stdio_remote(session, process, arg.clone(), remote, acks)
 			})
 			.collect::<FuturesUnordered<_>>();
-		let mut result = Ok(None);
+		let mut result = Ok(ControlFlow::Break(None));
 		while let Some(next) = futures.next().await {
-			match next {
-				Ok(Some(stream)) => {
-					result = Ok(Some(stream));
-					break;
-				},
-				Ok(None) => (),
-				Err(error) => result = Err(error),
+			result = combine_attempts(result, next);
+			if matches!(result, Ok(ControlFlow::Break(Some(_)))) {
+				break;
 			}
 		}
 
@@ -1045,8 +1123,7 @@ impl Component {
 		arg: tg::process::stdio::read::Arg,
 		remote: &tangram_server_core::location::Remote,
 		acks: &Acks,
-	) -> tg::Result<Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>>
-	{
+	) -> Attempt {
 		let client = session
 			.server
 			.components
@@ -1066,15 +1143,16 @@ impl Component {
 			..arg
 		};
 		let acks = read_process_stdio_acks(acks);
-		let stream = client
+		let output = client
 			.try_read_process_stdio_all_inner(process, arg, Some(acks))
 			.await
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to read the process stdio"),
-			)?
-			.map(futures::StreamExt::boxed);
+			)?;
 
-		Ok(stream)
+		Ok(create_process_stdio_read_attempt(output).map_continue(
+			|error| tg::error!(!error, remote = %remote.name, "failed to read the process stdio"),
+		))
 	}
 
 	fn get_process_stdio_source(
@@ -1233,6 +1311,23 @@ impl crate::holder::StreamMethod for ReadProcessStdioRelay<'_> {
 
 	fn position(&self) -> u64 {
 		self.position
+	}
+}
+
+/// Accept the stream only if the first attempt reached the server.
+fn create_process_stdio_read_attempt(
+	output: Option<(
+		impl Stream<Item = tg::Result<tg::process::stdio::read::ServerMessage>> + Send + 'static,
+		Option<tg::Error>,
+	)>,
+) -> ControlFlow<
+	Option<BoxStream<'static, tg::Result<tg::process::stdio::read::ServerMessage>>>,
+	tg::Error,
+> {
+	match output {
+		Some((_, Some(error))) => ControlFlow::Continue(error),
+		Some((stream, None)) => ControlFlow::Break(Some(stream.boxed())),
+		None => ControlFlow::Break(None),
 	}
 }
 

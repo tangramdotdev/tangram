@@ -1,7 +1,7 @@
 use {
 	crate::{Server, Session, config},
 	futures::{
-		StreamExt as _,
+		StreamExt as _, TryFutureExt as _,
 		future::{self, Either},
 		stream::FuturesOrdered,
 	},
@@ -34,25 +34,47 @@ pub async fn await_first_found_of_local_regions_remotes_futures<T>(
 	regions_future: impl Future<Output = tg::Result<Option<T>>>,
 	remotes_future: impl Future<Output = tg::Result<Option<T>>>,
 ) -> tg::Result<Option<T>> {
-	let local_future = pin!(local_future);
-	let regions_and_remotes_future = pin!(await_regions_future_then_remotes_future(
-		regions_future,
-		remotes_future
-	));
-	match future::select(local_future, regions_and_remotes_future).await {
-		Either::Left((local, regions_and_remotes_future)) => {
-			if matches!(local, Ok(Some(_))) {
+	let output = await_first_found_of_local_regions_remotes_attempts(
+		local_future.map_ok(ControlFlow::Break),
+		regions_future.map_ok(ControlFlow::Break),
+		remotes_future.map_ok(ControlFlow::Break),
+	)
+	.await?;
+	match output {
+		ControlFlow::Break(output) => Ok(output),
+		ControlFlow::Continue(error) => Err(error),
+	}
+}
+
+/// Try the local attempt alongside the regions and then the remotes, and return the first result found, or else the first error in the order of the attempts, or else the first error that the caller may retry.
+pub async fn await_first_found_of_local_regions_remotes_attempts<T>(
+	local_attempt: impl Future<Output = tg::Result<ControlFlow<Option<T>, tg::Error>>>,
+	regions_attempt: impl Future<Output = tg::Result<ControlFlow<Option<T>, tg::Error>>>,
+	remotes_attempt: impl Future<Output = tg::Result<ControlFlow<Option<T>, tg::Error>>>,
+) -> tg::Result<ControlFlow<Option<T>, tg::Error>> {
+	let local_attempt = pin!(local_attempt);
+	let regions_and_remotes_attempt = pin!(async {
+		let regions = regions_attempt.await;
+		if matches!(regions, Ok(ControlFlow::Break(Some(_)))) {
+			return regions;
+		}
+		let remotes = remotes_attempt.await;
+		combine_attempts(regions, remotes)
+	});
+	match future::select(local_attempt, regions_and_remotes_attempt).await {
+		Either::Left((local, regions_and_remotes_attempt)) => {
+			if matches!(local, Ok(ControlFlow::Break(Some(_)))) {
 				return local;
 			}
-			let regions_and_remotes = regions_and_remotes_future.await;
-			combine_results(local, regions_and_remotes)
+			let regions_and_remotes = regions_and_remotes_attempt.await;
+			combine_attempts(local, regions_and_remotes)
 		},
-		Either::Right((regions_and_remotes, local_future)) => {
-			if matches!(regions_and_remotes, Ok(Some(_))) {
+		Either::Right((regions_and_remotes, local_attempt)) => {
+			if matches!(regions_and_remotes, Ok(ControlFlow::Break(Some(_)))) {
 				return regions_and_remotes;
 			}
-			let local = local_future.await;
-			combine_results(local, regions_and_remotes)
+			let local = local_attempt.await;
+			combine_attempts(local, regions_and_remotes)
 		},
 	}
 }
