@@ -9,7 +9,7 @@ let local = server spawn --name local --config {
 	remotes: { entries: { default: { url: $remote.url } } },
 }
 
-# Read stdout through the local server, let the pass without a search miss, and hold the search.
+# Read stdout through the local server, let the pass without a search miss, and hold every later read, so that only the remote can answer whether or not the search reached its read before the remote answered.
 def read_during_search [process: string] {
 	let watch = checkpoint watch process.get.index --params { process: $process } --url $local.url
 	let url = $local.url
@@ -18,7 +18,6 @@ def read_during_search [process: string] {
 		timeout 20s tg --url $url process stdio read --no-timeout --streams stdout $process | complete | job send --tag $id 0
 	}
 	checkpoint pass $watch | ignore
-	checkpoint wait $watch --after 0 | ignore
 	{ read: $read, watch: $watch }
 }
 
