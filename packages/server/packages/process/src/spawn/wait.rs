@@ -430,17 +430,29 @@ impl Component {
 				tg::Location::Local(tg::location::Local { region })
 				if region.as_deref().is_none_or(|region| Some(region) == session.server.config.region.as_deref())
 			) {
-			match location {
+			let result = match location {
 				tg::Location::Local(tg::location::Local {
 					region: Some(region),
 				}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
 					self.try_get_cached_process_region(session, arg, region)
-						.await?
+						.await
 				},
 				tg::Location::Local(_) => unreachable!(),
 				tg::Location::Remote(tg::location::Remote { name, region }) => {
 					self.try_get_cached_process_remote(session, arg, name, region.as_deref())
-						.await?
+						.await
+				},
+			};
+
+			// Treat a failed lookup at another location as a miss, because the candidate can run without it.
+			match result {
+				Ok(output) => output,
+				Err(error) => {
+					tracing::debug!(
+						error = %error.trace(),
+						"failed to get a cached process from another region or remote"
+					);
+					None
 				},
 			}
 		} else {
