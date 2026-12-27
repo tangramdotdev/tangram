@@ -71,7 +71,7 @@ snapshot --normalize-ids --redact $checksum_path $checksum_output.stderr '
 	-> the process failed
 	   id = pcs_0000000000000000000000000000
 	-> failed to deserialize the arg
-	-> invalid algorithm at line 1 column 58
+	-> InvalidValue: invalid value: invalid algorithm at line 1 column 53
 
 '
 

@@ -67,7 +67,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "is_false")]
 	pub retry: bool,
 
-	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[deser(as = Option<tangram_util::deser::ObjectOrString>, default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 9, skip_serializing_if = "Option::is_none")]
 	pub sandbox: Option<tg::Either<tg::sandbox::create::Arg, tg::sandbox::Id>>,
 

@@ -46,6 +46,7 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Vec::is_empty")]
 	pub open: Vec<tg::process::stdio::Stream>,
 
+	#[deser(as = tangram_util::deser::ObjectOrString)]
 	#[tangram_serialize(id = 3)]
 	pub process: tg::Either<Box<tg::process::spawn::Arg>, tg::process::Id>,
 
