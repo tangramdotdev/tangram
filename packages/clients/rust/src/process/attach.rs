@@ -46,6 +46,11 @@ pub struct Arg {
 	#[tangram_serialize(default, id = 8, skip_serializing_if = "Vec::is_empty")]
 	pub open: Vec<tg::process::stdio::Stream>,
 
+	/// Wait for the forwarding server to select this connection before taking the lease.
+	#[deser(default, skip_serializing_if = is_false)]
+	#[tangram_serialize(default, id = 9, skip_serializing_if = "is_false")]
+	pub pending: bool,
+
 	#[deser(as = tangram_util::deser::ObjectOrString)]
 	#[tangram_serialize(id = 3)]
 	pub process: tg::Either<Box<tg::process::spawn::Arg>, tg::process::Id>,
@@ -158,6 +163,9 @@ pub struct Ack {
 pub enum ClientNotification {
 	#[tangram_serialize(id = 1)]
 	Ready,
+
+	#[tangram_serialize(id = 2)]
+	Selected,
 }
 
 #[derive(
@@ -320,6 +328,7 @@ impl<O: 'static> tg::Process<O> {
 			mode: Mode::Run,
 			nonce: None,
 			open: Vec::new(),
+			pending: false,
 			process: tg::Either::Right(id.clone()),
 			push: false,
 		};

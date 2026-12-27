@@ -596,6 +596,7 @@ impl<O: 'static> tg::Process<O> {
 			mode: options.mode,
 			nonce,
 			open,
+			pending: false,
 			process: tg::Either::Left(Box::new(arg)),
 			push: false,
 		};

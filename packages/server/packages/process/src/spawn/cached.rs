@@ -1,12 +1,13 @@
 use {
+	super::lease::LeaseGuard,
 	crate::Component,
-	futures::{FutureExt as _, StreamExt as _, stream::FuturesUnordered},
+	futures::{FutureExt as _, Stream, StreamExt as _, stream::FuturesUnordered},
 	num::ToPrimitive as _,
 	std::pin::pin,
 	tangram_client::prelude::*,
 	tangram_index::prelude::*,
 	tangram_server_core::{
-		Session, authorization::cache, location::await_regions_future_then_remotes_future,
+		Session, authorization::cache, location::await_first_found_of_local_regions_remotes_futures,
 	},
 };
 
@@ -18,13 +19,13 @@ enum CandidateOutcome {
 	Success,
 }
 
-pub(super) struct LocalOutput {
-	pub data: tg::process::Data,
-	pub lease: Option<tg::process::Lease>,
+struct LocalOutput {
+	data: tg::process::Data,
+	lease: Option<LeaseGuard>,
 }
 
 pub(super) struct Output {
-	guard: Option<super::lease::LeaseGuard>,
+	guard: Option<LeaseGuard>,
 
 	inner: tg::process::spawn::Output,
 
@@ -44,7 +45,11 @@ struct TryGetCachedProcessWithMismatchedChecksumLocalArg<'a> {
 impl LocalOutput {
 	pub fn into_output(self) -> tg::Result<tg::process::spawn::Output> {
 		let outcome = self.try_outcome()?;
-		let lease = if outcome.is_some() { None } else { self.lease };
+		let lease = if outcome.is_some() {
+			None
+		} else {
+			self.lease.map(LeaseGuard::into_lease)
+		};
 		let output = tg::process::spawn::Output {
 			cached: true,
 			command: None,
@@ -76,7 +81,7 @@ impl LocalOutput {
 
 impl Output {
 	pub fn new(session: &Session, output: tg::process::spawn::Output) -> Self {
-		let guard = super::lease::LeaseGuard::new(session, &output);
+		let guard = LeaseGuard::new(session, &output);
 		Self {
 			guard,
 			inner: output,
@@ -97,7 +102,7 @@ impl Output {
 }
 
 impl Component {
-	pub(super) async fn try_get_cached_process_local(
+	async fn try_get_cached_process_local(
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
@@ -262,6 +267,9 @@ impl Component {
 					.boxed()
 					.await?
 				{
+					if output.lease.is_some() {
+						tangram_server_core::checkpoint!(session.server, "process.spawn.cached.lease.acquire", process = %id).await;
+					}
 					if !self.put_cached_process_account(session, id).await? {
 						continue;
 					}
@@ -466,11 +474,32 @@ impl Component {
 	async fn acquire_cached_process_lease(
 		&self,
 		session: &Session,
-		mut output: LocalOutput,
+		output: LocalOutput,
 	) -> tg::Result<Option<LocalOutput>> {
 		if output.data.status.is_finished() {
 			return Ok(Some(output));
 		}
+
+		// Finish an outstanding acquisition even if another location wins, so the guard can release the lease.
+		let component = self.clone();
+		let session = session.clone();
+		let task = tokio::spawn(async move {
+			component
+				.acquire_cached_process_lease_task(&session, output)
+				.await
+		});
+		let output = task
+			.await
+			.map_err(|error| tg::error!(!error, "the lease acquisition task failed"))??;
+
+		Ok(output)
+	}
+
+	async fn acquire_cached_process_lease_task(
+		&self,
+		session: &Session,
+		mut output: LocalOutput,
+	) -> tg::Result<Option<LocalOutput>> {
 		let id = output.data.id.clone();
 
 		let request = tg::process::control::ServerRequestArg::AcquireLease(
@@ -577,13 +606,9 @@ impl Component {
 			.map_err(|_| tg::error!("expected an acquire process lease response"))?;
 		response.data.validate_id(&id)?;
 		output.data = response.data;
-		output.lease = response.lease;
-		tangram_server_core::checkpoint!(
-			session.server,
-			"process.spawn.cached.lease.acquire",
-			process = %id,
-		)
-		.await;
+		output.lease = response
+			.lease
+			.map(|lease| LeaseGuard::with_lease(session, id.clone(), lease, Some(location)));
 		if !output.data.cacheable || (!output.data.status.is_finished() && output.lease.is_none()) {
 			return Ok(None);
 		}
@@ -764,11 +789,24 @@ impl Component {
 		Ok(LocalOutput { data, lease: None })
 	}
 
-	pub(super) async fn try_get_cached_process_regions_and_remotes(
+	/// Search the other locations alongside the local cache for a cache-only spawn, or after the local miss for a spawn that may create a process.
+	pub(super) async fn try_get_cached_process(
 		&self,
 		session: &Session,
 		arg: &tg::process::spawn::Arg,
+		command: Option<&tg::command::Id>,
 	) -> tg::Result<Option<Output>> {
+		let local_future = async {
+			let Some(command) = command else {
+				return Ok(None);
+			};
+			tangram_server_core::checkpoint!(session.server, "process.spawn.cached.local", command = %command).await;
+			self.try_get_cached_process_local_with_lease(session, arg, command, None, None)
+				.await
+		};
+		if !Self::spawn_process_is_cacheable(arg) {
+			return local_future.await;
+		}
 		let locations = session
 			.locations(arg.cache_location.as_ref())
 			.await
@@ -786,8 +824,44 @@ impl Component {
 				.await
 				.map_err(|error| tg::error!(!error, "failed to get a cached process from a remote"))
 		};
-		let output =
-			await_regions_future_then_remotes_future(regions_future, remotes_future).await?;
+		let output = await_first_found_of_local_regions_remotes_futures(
+			local_future,
+			regions_future,
+			remotes_future,
+		)
+		.await?;
+
+		Ok(output)
+	}
+
+	pub(super) async fn try_get_cached_process_local_with_lease(
+		&self,
+		session: &Session,
+		arg: &tg::process::spawn::Arg,
+		command: &tg::command::Id,
+		location: Option<&tg::Location>,
+		exclude: Option<&tg::process::Id>,
+	) -> tg::Result<Option<Output>> {
+		let output = self
+			.try_get_cached_process_local(session, arg, command, exclude)
+			.boxed()
+			.await
+			.map_err(|error| tg::error!(!error, "failed to get a cached process"))?
+			.map(|output| -> tg::Result<_> {
+				let sandbox = output
+					.data
+					.sandbox
+					.clone()
+					.filter(|_| output.data.status.is_queued());
+				let mut output = output.into_output()?;
+				if let Some(location) = location {
+					output.location = Some(location.clone());
+				}
+				let mut output = Output::new(session, output);
+				output.sandbox = sandbox;
+				Ok(output)
+			})
+			.transpose()?;
 
 		Ok(output)
 	}
@@ -840,16 +914,7 @@ impl Component {
 			.try_spawn_process(arg)
 			.await
 			.map_err(|error| tg::error!(!error, %region, "failed to get the cached process"))?;
-		let mut stream = pin!(stream);
-		while let Some(event) = stream.next().await {
-			let event = event?;
-			let Some(mut output) = event.try_unwrap_output().ok().flatten() else {
-				continue;
-			};
-			output.location = Some(location);
-			return Ok(Some(Output::new(session, output)));
-		}
-		Ok(None)
+		Self::try_get_cached_process_from_stream(session, stream, location).await
 	}
 
 	pub(super) async fn try_get_cached_process_remotes(
@@ -908,24 +973,44 @@ impl Component {
 			.try_spawn_process(arg)
 			.await
 			.map_err(|error| tg::error!(!error, %remote, "failed to get the cached process"))?;
-		let mut stream = pin!(stream);
-		while let Some(event) = stream.next().await {
-			let event = event?;
-			let Some(mut output) = event.try_unwrap_output().ok().flatten() else {
-				continue;
-			};
-			let region = match output.location.take() {
-				Some(tg::Location::Local(local)) => local.region,
-				Some(tg::Location::Remote(remote)) => remote.region,
-				None => None,
-			};
-			let location = tg::Location::Remote(tg::location::Remote {
-				name: remote.to_owned(),
-				region,
-			});
-			output.location = Some(location);
-			return Ok(Some(Output::new(session, output)));
-		}
-		Ok(None)
+		let location = tg::Location::Remote(tg::location::Remote {
+			name: remote.to_owned(),
+			region: region.map(ToOwned::to_owned),
+		});
+		Self::try_get_cached_process_from_stream(session, stream, location).await
+	}
+
+	async fn try_get_cached_process_from_stream(
+		session: &Session,
+		stream: impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::process::spawn::Output>>>>
+		+ Send
+		+ 'static,
+		mut location: tg::Location,
+	) -> tg::Result<Option<Output>> {
+		// Drain an opened lookup even if it loses, so a lease in the response is released.
+		let session = session.clone();
+		let task = tokio::spawn(async move {
+			let mut stream = pin!(stream);
+			while let Some(event) = stream.next().await {
+				let Some(mut output) = event?.try_unwrap_output().ok().flatten() else {
+					continue;
+				};
+				if let tg::Location::Remote(remote) = &mut location {
+					remote.region = match output.location.take() {
+						Some(tg::Location::Local(local)) => local.region,
+						Some(tg::Location::Remote(remote)) => remote.region,
+						None => None,
+					};
+				}
+				output.location = Some(location);
+				return Ok::<_, tg::Error>(Some(Output::new(&session, output)));
+			}
+			Ok(None)
+		});
+		let output = task
+			.await
+			.map_err(|error| tg::error!(!error, "the cache lookup task failed"))??;
+
+		Ok(output)
 	}
 }

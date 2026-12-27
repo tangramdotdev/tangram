@@ -289,6 +289,7 @@ impl Session {
 			mode: Mode::Run,
 			nonce: None,
 			open: Vec::new(),
+			pending: false,
 			process: tg::Either::Right(id),
 			push: false,
 		})

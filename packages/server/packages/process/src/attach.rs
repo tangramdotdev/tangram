@@ -20,7 +20,10 @@ use {
 		request::Ext as _,
 		response::{Ext as _, builder::Ext as _},
 	},
-	tangram_server_core::{Session, location::combine_attempts},
+	tangram_server_core::{
+		Session,
+		location::{await_first_found_of_local_regions_remotes_attempts, combine_attempts},
+	},
 	tokio::sync::{mpsc, oneshot},
 	tokio_stream::wrappers::ReceiverStream,
 };
@@ -29,11 +32,23 @@ mod connection;
 
 pub mod service;
 
+type Attempt = tg::Result<ControlFlow<Option<Pending>, tg::Error>>;
 type Input = BoxStream<'static, tg::Result<tg::process::attach::ClientMessage>>;
 type Operation = BoxFuture<'static, (u64, tg::Result<()>)>;
 type Output = BoxStream<'static, tg::Result<tg::process::attach::ServerMessage>>;
 type Sender = mpsc::Sender<tg::Result<tg::process::attach::ServerMessage>>;
 type WaitFuture = BoxFuture<'static, tg::Result<Option<tg::process::outcome::Data>>>;
+
+enum Pending {
+	Forward(Forward),
+	Local(WaitFuture, tg::Location),
+}
+
+struct Forward {
+	header: tg::process::attach::Header,
+	output: Output,
+	sender: oneshot::Sender<Input>,
+}
 
 struct Options {
 	arg: tg::process::attach::Arg,
@@ -47,6 +62,15 @@ struct AttachProcessSpawnTaskArg<'a> {
 	push: Option<oneshot::Receiver<tg::Result<()>>>,
 	spawn_arg: &'a tg::process::spawn::Arg,
 	spawned: &'a AtomicBool,
+}
+
+impl Forward {
+	fn start(self, input: Input) -> tg::Result<(tg::process::attach::Header, Output)> {
+		self.sender
+			.send(input)
+			.map_err(|_| tg::error!("the process connection closed"))?;
+		Ok((self.header, self.output))
+	}
 }
 
 impl Component {
@@ -111,11 +135,42 @@ impl Component {
 		sender: Option<&crate::attach::service::Sender>,
 	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
 		// Resolve the destination.
-		let mut input = Some(input);
-		if arg.process.is_right() {
-			return self
-				.try_get_process_attach_stream_inner(session, arg, &mut input)
-				.await;
+		if let tg::Either::Right(id) = &arg.process {
+			let pending = match self
+				.try_get_process_attach_stream_inner(session, id, &arg)
+				.await?
+			{
+				ControlFlow::Break(Some(pending)) => pending,
+				ControlFlow::Break(None) => return Ok(ControlFlow::Break(None)),
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			};
+
+			// Give only the selected connection the input and the responsibility for the lease.
+			let output = match pending {
+				Pending::Forward(forward) => {
+					let input = if arg.lease.is_some() && !arg.pending {
+						let selected = tg::process::attach::ClientMessage::Notification(
+							tg::process::attach::ClientNotification::Selected,
+						);
+						futures::stream::once(futures::future::ok(selected))
+							.chain(input)
+							.boxed()
+					} else {
+						input
+					};
+					forward.start(input)?
+				},
+				Pending::Local(future, location) => {
+					let options = Options {
+						arg,
+						prepare_output: None,
+						wait_future: Some((future, location)),
+					};
+					self.get_process_attach_stream_local(session, options, input)
+						.await?
+				},
+			};
+			return Ok(ControlFlow::Break(Some(output)));
 		}
 
 		// A spawn selects one destination, using the same preparation and routing as spawn.
@@ -138,17 +193,22 @@ impl Component {
 			{
 				prepare_output.open = Some(sender.open(nonce, &arg.open));
 			}
+			let options = Options {
+				arg,
+				prepare_output: Some(prepare_output),
+				wait_future: None,
+			};
 			let output = self
-				.try_get_process_attach_stream_local(session, arg, &mut input, Some(prepare_output))
+				.get_process_attach_stream_local(session, options, input)
 				.await?;
-			return Ok(ControlFlow::Break(output));
+			return Ok(ControlFlow::Break(Some(output)));
 		}
 		// Tell the attach service the location of the server that the attach goes to, whose attach service answers for the nonce in its place.
 		if let Some(sender) = sender {
 			sender.set_location(location.clone());
 		}
 		let output = self
-			.attach_process_spawn(session, arg, input.take().unwrap(), prepare_output)
+			.attach_process_spawn(session, arg, input, prepare_output)
 			.boxed()
 			.await?;
 
@@ -217,13 +277,12 @@ impl Component {
 		});
 
 		// Attach to the destination.
-		let mut input = Some(input);
-		let (header, output) = match location.clone() {
+		let forward = match location.clone() {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) => {
 				let result = self
-					.try_get_process_attach_stream_region(session, arg, &mut input, &region)
+					.try_get_process_attach_stream_region(session, arg, &region)
 					.await;
 				tangram_futures::retry::once(result)?
 			},
@@ -234,12 +293,14 @@ impl Component {
 					regions: remote.region.map(|region| vec![region]),
 				};
 				let result = self
-					.try_get_process_attach_stream_remote(session, arg, &mut input, &remote)
+					.try_get_process_attach_stream_remote(session, arg, &remote)
 					.await;
 				tangram_futures::retry::once(result)?
 			},
 		}
 		.ok_or_else(|| tg::error!("failed to find the process"))?;
+
+		let (header, output) = forward.start(input)?;
 
 		// Register the child and return the connection messages, failing the connection if the push fails.
 		let capacity = session.server.config.process.attach.spawn_channel_capacity;
@@ -427,139 +488,107 @@ impl Component {
 	async fn try_get_process_attach_stream_inner(
 		&self,
 		session: &Session,
-		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
-	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
-		// Attach to the process if this server's runner holds it.
-		let mut result = Ok(ControlFlow::Break(None));
-		if let tg::Either::Right(process) = &arg.process {
-			let wait_arg = tg::process::wait::Arg {
-				lease: None,
-				location: arg.location.clone(),
-			};
-			match self
-				.try_wait_process_runner(session, process, &wait_arg)
-				.await
-			{
-				Ok(Some(wait_future)) => {
-					let options = Options {
-						arg,
-						prepare_output: None,
-						wait_future: Some(wait_future),
-					};
-					let output = self
-						.get_process_attach_stream_local(session, options, input.take().unwrap())
-						.await?;
-					return Ok(ControlFlow::Break(Some(output)));
-				},
-				Ok(None) => (),
-				Err(error) => result = Err(error),
-			}
-		}
+		id: &tg::process::Id,
+		arg: &tg::process::attach::Arg,
+	) -> Attempt {
+		// Try the runner first.
+		let wait_arg = tg::process::wait::Arg {
+			lease: None,
+			location: arg.location.clone(),
+		};
+		let runner = match self.try_wait_process_runner(session, id, &wait_arg).await {
+			Ok(Some((future, location))) => {
+				return Ok(ControlFlow::Break(Some(Pending::Local(future, location))));
+			},
+			Ok(None) => Ok(ControlFlow::Break(None)),
+			Err(error) => Err(error),
+		};
 		let locations = session
 			.locations(arg.location.as_ref())
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
+		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		// Try one location at a time, and stop once a location has taken the input.
-		if let Some(local) = &locations.local {
-			if local.current {
-				let local = self
-					.try_get_process_attach_stream_local(session, arg.clone(), input, None)
-					.await
-					.map(ControlFlow::Break)
-					.map_err(|error| tg::error!(!error, "failed to attach to the local process"));
-				if input.is_none() {
-					return local;
-				}
-				result = combine_attempts(result, local);
+		// Try the local process without a search.
+		let local = if current {
+			self.try_get_process_attach_stream_local(session, id, false)
+				.await
+		} else {
+			Ok(None)
+		};
+		let local = match local {
+			Ok(Some(pending)) => return Ok(ControlFlow::Break(Some(pending))),
+			Ok(None) => Ok(()),
+			Err(error) => Err(error),
+		};
+
+		// Search locally while trying the regions and then the remotes.
+		let local = async {
+			if !current {
+				return Ok(ControlFlow::Break(None));
 			}
-			let regions = self
-				.try_get_process_attach_stream_regions(session, arg.clone(), input, &local.regions)
+			local?;
+			self.try_get_process_attach_stream_local(session, id, true)
+				.await
+				.map(ControlFlow::Break)
+		};
+		let regions = async {
+			let Some(local) = &locations.local else {
+				return Ok(ControlFlow::Break(None));
+			};
+			self.try_get_process_attach_stream_regions(session, arg, &local.regions)
 				.await
 				.map_err(|error| {
 					tg::error!(!error, "failed to attach to the process in another region")
-				});
-			if input.is_none() {
-				return regions;
-			}
-			result = combine_attempts(result, regions);
-		}
-		let remotes = self
-			.try_get_process_attach_stream_remotes(session, arg, input, &locations.remotes)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to attach to the process on a remote"));
-		let output = combine_attempts(result, remotes)?;
+				})
+		};
+		let remotes = async {
+			self.try_get_process_attach_stream_remotes(session, arg, &locations.remotes)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to attach to the process on a remote"))
+		};
+		let result =
+			await_first_found_of_local_regions_remotes_attempts(local, regions, remotes).await;
 
-		Ok(output)
+		combine_attempts(runner, result)
 	}
 
 	async fn try_get_process_attach_stream_local(
 		&self,
 		session: &Session,
-		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
-		prepare_output: Option<spawn::PrepareOutput>,
-	) -> tg::Result<Option<(tg::process::attach::Header, Output)>> {
-		let wait_future = if let tg::Either::Right(id) = &arg.process {
-			let Some(wait_future) = self.try_wait_process_local(session, id, true).await? else {
-				return Ok(None);
-			};
-			let location = tg::Location::Local(tg::location::Local {
-				region: session.server.config.region.clone(),
-			});
-			Some((wait_future, location))
-		} else {
-			None
-		};
-		let options = Options {
-			arg,
-			prepare_output,
-			wait_future,
-		};
-		let output = self
-			.get_process_attach_stream_local(session, options, input.take().unwrap())
-			.await?;
-		Ok(Some(output))
+		id: &tg::process::Id,
+		exhaustive: bool,
+	) -> tg::Result<Option<Pending>> {
+		let future = self
+			.try_wait_process_local(session, id, exhaustive)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to attach to the local process"))?;
+		let location = tg::Location::Local(tg::location::Local {
+			region: session.server.config.region.clone(),
+		});
+		Ok(future.map(|future| Pending::Local(future, location)))
 	}
 
 	async fn try_get_process_attach_stream_regions(
 		&self,
 		session: &Session,
-		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
+		arg: &tg::process::attach::Arg,
 		regions: &[String],
-	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
-		// A connection owns its lease, so only one successful attempt may remain open.
-		let mut result = Ok(ControlFlow::Break(None));
-		for region in regions {
-			match self
-				.try_get_process_attach_stream_region(session, arg.clone(), input, region)
-				.await
-			{
-				Err(error) => result = Err(error),
-				Ok(ControlFlow::Break(None)) => (),
-				Ok(ControlFlow::Break(Some(output))) => {
-					return Ok(ControlFlow::Break(Some(output)));
-				},
-				Ok(ControlFlow::Continue(error)) => {
-					if result.is_ok() {
-						result = Ok(ControlFlow::Continue(error));
-					}
-				},
-			}
-		}
-		let output = result?;
-		Ok(output)
+	) -> Attempt {
+		first_attach(
+			regions.iter().map(|region| {
+				self.try_get_process_attach_stream_region(session, arg.clone(), region)
+			}),
+		)
+		.await
 	}
 
 	async fn try_get_process_attach_stream_region(
 		&self,
 		session: &Session,
 		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
 		region: &str,
-	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
+	) -> tg::Result<ControlFlow<Option<Forward>, tg::Error>> {
 		let client = session
 			.get_region_session_for_process(region)
 			.await
@@ -583,10 +612,6 @@ impl Component {
 				return Ok(ControlFlow::Continue(error));
 			},
 		};
-		if let Err(stream) = sender.send(input.take().unwrap()) {
-			*input = Some(stream);
-			return Err(tg::error!("the process connection closed"));
-		}
 
 		let mut process = None;
 		let stopper = session.context.stopper.clone();
@@ -617,45 +642,34 @@ impl Component {
 			.with_stopper(stopper)
 			.boxed();
 
-		Ok(ControlFlow::Break(Some((header, output))))
+		let forward = Forward {
+			header,
+			output,
+			sender,
+		};
+		Ok(ControlFlow::Break(Some(forward)))
 	}
 
 	async fn try_get_process_attach_stream_remotes(
 		&self,
 		session: &Session,
-		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
+		arg: &tg::process::attach::Arg,
 		remotes: &[tangram_server_core::location::Remote],
-	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
-		let mut result = Ok(ControlFlow::Break(None));
-		for remote in remotes {
-			match self
-				.try_get_process_attach_stream_remote(session, arg.clone(), input, remote)
-				.await
-			{
-				Err(error) => result = Err(error),
-				Ok(ControlFlow::Break(None)) => (),
-				Ok(ControlFlow::Break(Some(output))) => {
-					return Ok(ControlFlow::Break(Some(output)));
-				},
-				Ok(ControlFlow::Continue(error)) => {
-					if result.is_ok() {
-						result = Ok(ControlFlow::Continue(error));
-					}
-				},
-			}
-		}
-		let output = result?;
-		Ok(output)
+	) -> Attempt {
+		first_attach(
+			remotes.iter().map(|remote| {
+				self.try_get_process_attach_stream_remote(session, arg.clone(), remote)
+			}),
+		)
+		.await
 	}
 
 	async fn try_get_process_attach_stream_remote(
 		&self,
 		session: &Session,
 		arg: tg::process::attach::Arg,
-		input: &mut Option<Input>,
 		remote: &tangram_server_core::location::Remote,
-	) -> tg::Result<ControlFlow<Option<(tg::process::attach::Header, Output)>, tg::Error>> {
+	) -> tg::Result<ControlFlow<Option<Forward>, tg::Error>> {
 		let client = session
 			.server
 			.components
@@ -689,10 +703,6 @@ impl Component {
 				return Ok(ControlFlow::Continue(error));
 			},
 		};
-		if let Err(stream) = sender.send(input.take().unwrap()) {
-			*input = Some(stream);
-			return Err(tg::error!("the process connection closed"));
-		}
 
 		let mut process = None;
 		let stopper = session.context.stopper.clone();
@@ -733,7 +743,12 @@ impl Component {
 			.with_stopper(stopper)
 			.boxed();
 
-		Ok(ControlFlow::Break(Some((header, output))))
+		let forward = Forward {
+			header,
+			output,
+			sender,
+		};
+		Ok(ControlFlow::Break(Some(forward)))
 	}
 
 	fn attach_process_input(
@@ -749,6 +764,9 @@ impl Component {
 		})
 		.try_flatten();
 		let mut arg = arg;
+		if arg.process.is_right() && arg.lease.is_some() {
+			arg.pending = true;
+		}
 		Self::update_attach_process_arg_for_location(&mut arg, &location);
 		let input = input
 			.map_ok(move |mut message| {
@@ -866,4 +884,21 @@ impl Component {
 
 		Ok(response)
 	}
+}
+
+async fn first_attach(
+	attempts: impl IntoIterator<
+		Item = impl Future<Output = tg::Result<ControlFlow<Option<Forward>, tg::Error>>>,
+	>,
+) -> Attempt {
+	let mut attempts = attempts.into_iter().collect::<FuturesUnordered<_>>();
+	let mut result = Ok(ControlFlow::Break(None));
+	while let Some(next) = attempts.next().await {
+		result = combine_attempts(result, next);
+		if matches!(result, Ok(ControlFlow::Break(Some(_)))) {
+			break;
+		}
+	}
+
+	Ok(result?.map_break(|output| output.map(Pending::Forward)))
 }

@@ -94,6 +94,16 @@ impl Component {
 			wait_future,
 		} = options;
 
+		// Wait for the routing server to select this connection before taking the lease.
+		if arg.pending {
+			let Some(tg::process::attach::ClientMessage::Notification(
+				tg::process::attach::ClientNotification::Selected,
+			)) = input.try_next().await?
+			else {
+				return Err(tg::error!("expected the connection to be selected"));
+			};
+		}
+
 		// Buffer requests while spawning.
 		let mut pending = VecDeque::new();
 
@@ -155,6 +165,7 @@ impl Component {
 				mode,
 				nonce: None,
 				open: Vec::new(),
+				pending: false,
 				process: tg::Either::Right(output.process.as_ref().unwrap_right().clone()),
 				push: false,
 			};
@@ -426,6 +437,9 @@ impl Component {
 			tg::process::attach::ClientMessage::Notification(
 				tg::process::attach::ClientNotification::Ready,
 			) => state.ready = true,
+			tg::process::attach::ClientMessage::Notification(
+				tg::process::attach::ClientNotification::Selected,
+			) => return Err(tg::error!("unexpected connection selection")),
 			tg::process::attach::ClientMessage::Request(request) => {
 				return self
 					.handle_process_attach_request(session, state, request)
