@@ -57,7 +57,7 @@ pub enum Manager {
 }
 
 impl Lock {
-	/// Parse the content of a lock file, returning `None` if it is empty or invalid, because no server holds the lock.
+	/// Parse the content of a lock file, returning `None` if it is empty or invalid, because no server holds the lock, or its holder is a server that is starting or stopping or a command that is cleaning the directory.
 	#[must_use]
 	pub fn try_parse(bytes: &[u8]) -> Option<Self> {
 		deser_json::from_slice(bytes).ok()

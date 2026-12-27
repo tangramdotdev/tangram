@@ -333,7 +333,8 @@ fn is_absent(client: &tg::Client) -> bool {
 }
 
 /// Check whether the client's server is local, so that the CLI can start it.
-fn is_local(client: &tg::Client) -> bool {
+#[must_use]
+pub fn is_local(client: &tg::Client) -> bool {
 	client.url().scheme() == Some("http+unix")
 		|| matches!(client.url().host_raw(), Some("localhost" | "0.0.0.0"))
 }

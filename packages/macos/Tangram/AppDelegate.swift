@@ -997,7 +997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
 	// Read the server's lock file, returning nil if it is missing, empty, or invalid, or if no process holds its lock, because the server that wrote it exited without truncating it.
 	private func readHeldServerLock() throws -> ServerLock? {
-		// Read the lock file.
+		// Open the lock file.
 		let fd = open(pidFile.path(), O_RDONLY | O_CLOEXEC)
 		if fd < 0 {
 			let error = errno
@@ -1010,21 +1010,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 		defer {
 			try? handle.close()
 		}
-		let data = try handle.readToEnd() ?? Data()
-		guard let lock = try? JSONDecoder().decode(ServerLock.self, from: data), lock.pid > 0 else {
+
+		// Check whether a process holds the server's lock by trying to take a shared lock, and release it at once. A starting server waits briefly for the lock, so the check cannot make it fail.
+		if flock(fd, LOCK_SH | LOCK_NB) == 0 {
+			_ = flock(fd, LOCK_UN)
 			return nil
 		}
-
-		// Check whether a process holds the server's flock lock without taking it, with F_GETLK, which reports flock locks on macOS, so that the check cannot make a starting server fail to take the lock.
-		var probe = flock()
-		probe.l_start = 0
-		probe.l_len = 0
-		probe.l_type = Int16(F_WRLCK)
-		probe.l_whence = Int16(SEEK_SET)
-		if fcntl(fd, F_GETLK, &probe) != 0 {
-			throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+		let error = errno
+		if error != EWOULDBLOCK {
+			throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
 		}
-		guard probe.l_type != Int16(F_UNLCK) else {
+
+		// Read the contents of the lock file.
+		let data = try handle.readToEnd() ?? Data()
+		guard let lock = try? JSONDecoder().decode(ServerLock.self, from: data), lock.pid > 0 else {
 			return nil
 		}
 

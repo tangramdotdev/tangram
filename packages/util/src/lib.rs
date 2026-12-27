@@ -9,6 +9,7 @@ pub mod io;
 pub mod iter;
 pub mod javascript;
 pub mod json;
+pub mod lock;
 pub mod notify;
 pub mod path;
 pub mod read;

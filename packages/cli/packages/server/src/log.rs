@@ -3,7 +3,7 @@ use {
 		io::{Seek as _, Write},
 		path::Path,
 	},
-	tangram_cli_core::{Cli, log::Watcher},
+	tangram_cli_core::{Cli, log::Watcher, server::LockState},
 	tangram_client::prelude::*,
 	usage_rs as usage,
 };
@@ -31,10 +31,10 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		.is_ok_and(|metadata| metadata.is_dir());
 	if !is_directory {
 		let manager = cli
-			.try_read_server_lock_if_readable()
-			.await
+			.try_get_server_lock_state()
 			.ok()
 			.flatten()
+			.and_then(LockState::lock)
 			.and_then(|lock| lock.manager)
 			.or_else(|| cli.server_manager());
 		return Err(no_log_error(manager, &directory));
