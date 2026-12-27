@@ -224,7 +224,8 @@ Use an increasing `--build-number` when running `tg run .#release` with the macO
 - A method that moves a sequence of data to or from live state is a holder stream, such as a stdio read and a stdio write, while a method with one request and one reply is a holder request. A holder stream opens at the holder, which accepts the open while others reply that they are not the holder; streams with acknowledgments; reopens from the last acknowledged position after a handoff or a failure, so that no byte is delivered twice or lost; and ends on a terminal state, after which a read continues from the stored log and a write has nothing left to do.
 - Open and reopen a process's holder stream with `stream_process_holder`, whose loop is `tangram_server_core::holder::stream`, and implement `StreamMethod` for the method's data. The holder answers the open through `serve_process_holder`. Do not write another way to open a relay at a holder.
 - A stdio write follows the same lookup order as a stdio read. It uses `first_write` to select the first successful `PendingWrite` and passes the input only to that write.
-- Only attach tries one location at a time, because each connection holds a lease.
+- An attach by process ID follows the same lookup order as a stdio read. Only the first connection found receives the input. A forwarded connection with a lease waits for `Selected` before taking the lease, so losing attempts cannot cancel the process.
+- A cache-only spawn searches locally alongside the regions and then the remotes and releases unused leases. For an existing sandbox without a specified location, find the sandbox with the usual concurrent lookup and send the spawn only to its location. A spawn that may create a sandbox tries one location at a time.
 
 ### Compatibility
 

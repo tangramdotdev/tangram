@@ -12,12 +12,27 @@ impl LeaseGuard {
 	pub fn new(session: &Session, output: &tg::process::spawn::Output) -> Option<Self> {
 		let lease = output.lease?;
 		let id = output.process.as_ref().right()?.clone();
-		Some(Self {
+		let location = output.location.clone().map(Into::into);
+		Some(Self::with_lease(session, id, lease, location))
+	}
+
+	#[must_use]
+	pub(super) fn with_lease(
+		session: &Session,
+		id: tg::process::Id,
+		lease: tg::process::Lease,
+		location: Option<tg::location::Arg>,
+	) -> Self {
+		Self {
 			id,
 			lease: Some(lease),
-			location: output.location.clone().map(Into::into),
+			location,
 			session: session.clone(),
-		})
+		}
+	}
+
+	pub(super) fn into_lease(mut self) -> tg::process::Lease {
+		self.lease.take().unwrap()
 	}
 
 	pub fn disarm(&mut self) {

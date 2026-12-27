@@ -70,6 +70,7 @@ async fn attach_cached() -> tg::Result<()> {
 		mode: tg::process::attach::Mode::Run,
 		nonce: None,
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Left(Box::new(spawn)),
 		push: false,
 	};
@@ -231,6 +232,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 			mode: tg::process::attach::Mode::Run,
 			nonce: None,
 			open: Vec::new(),
+			pending: false,
 			process: tg::Either::Left(Box::new(spawn)),
 			push: false,
 		};
@@ -735,6 +737,7 @@ fn attach_arg(
 		mode: tg::process::attach::Mode::Run,
 		nonce: None,
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Right(id.clone()),
 		push: false,
 	};
@@ -781,6 +784,7 @@ async fn attach_with_nonce(
 		mode: tg::process::attach::Mode::Run,
 		nonce: Some(nonce),
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Left(Box::new(spawn)),
 		push: false,
 	};

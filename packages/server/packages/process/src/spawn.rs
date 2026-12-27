@@ -168,6 +168,27 @@ impl Component {
 				.map(|process| process.sandbox.clone())
 		});
 
+		// Find the existing sandbox before sending a single spawn to its location.
+		if arg.location.is_none()
+			&& parent_sandbox.is_none()
+			&& arg.cached != Some(true)
+			&& let Some(tg::Either::Right(id)) = &arg.sandbox
+		{
+			let output = session
+				.server
+				.components
+				.sandbox
+				.try_get_sandbox(session, id, tg::sandbox::get::Arg::default())
+				.await?
+				.ok_or_else(|| {
+					tg::error!(
+						missing,
+						"failed to find the sandbox, or to prove permission to it"
+					)
+				})?;
+			arg.location = output.location.map(Into::into);
+		}
+
 		let parent_indexed = authenticated_process
 			.as_ref()
 			.is_some_and(|process| process.indexed);
@@ -620,19 +641,14 @@ impl Component {
 		// Look up an existing process or prepare a new process for the runner.
 		let (output, sandbox) = if arg.cached == Some(true) {
 			let Some(output) = self
-				.try_get_cached_process_local(session, &arg, &command, None)
+				.try_get_cached_process(session, &arg, Some(&command))
 				.boxed()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get a cached process"))?
+				.await?
 			else {
 				return Ok(None);
 			};
-			let sandbox = output
-				.data
-				.sandbox
-				.clone()
-				.filter(|_| output.data.status.is_queued());
-			(Some(output.into_output()?), sandbox)
+			let sandbox = output.sandbox.clone();
+			(Some(output.into_output()), sandbox)
 		} else {
 			let (host, command_data) = self.spawn_process_get_command(session, &arg).await?;
 			let create_arg = local::SpawnProcessLocalCreateProcessArg {

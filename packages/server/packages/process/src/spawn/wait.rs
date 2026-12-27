@@ -20,8 +20,7 @@ impl Component {
 	) -> tg::Result<Option<(tg::process::spawn::Output, Option<tg::sandbox::Id>)>> {
 		// Spawn the process on this server, and return its output if the spawn cannot get a cached process from another region or remote.
 		let command = Self::spawn_process_resolve_command(session, &mut arg)?;
-		let cacheable =
-			Self::spawn_process_is_cacheable(&arg) && matches!(arg.cached, None | Some(true));
+		let cacheable = Self::spawn_process_is_cacheable(&arg) && arg.cached.is_none();
 		let enqueue_stopper = cacheable.then(Stopper::new);
 		let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
 		let mut local_future = self
@@ -39,8 +38,7 @@ impl Component {
 		if !cacheable {
 			return local_future.await;
 		}
-		let mut fan_out_future =
-			pin!(self.try_get_cached_process_regions_and_remotes(session, &arg));
+		let mut fan_out_future = pin!(self.try_get_cached_process(session, &arg, None));
 
 		// Wait for the local spawn to return or for its cache lookup to miss.
 		let mut candidate = None;
@@ -164,20 +162,19 @@ impl Component {
 				let cached = match fan_out_future.await {
 					Ok(Some(cached)) => cached,
 					Ok(None) => return Ok(None),
-					Err(error) if arg.cached != Some(true) => {
+					Err(error) => {
 						tracing::debug!(
 							error = %error.trace(),
 							"failed to get a cached process from another region or remote"
 						);
 						return Ok(None);
 					},
-					Err(error) => return Err(error),
 				};
 				break 'cached cached;
 			};
 
 			// Return a finished local process, or a local process whose spawn does not get a cached process from another region or remote.
-			if output.outcome.is_some() || !(missed || arg.cached == Some(true)) {
+			if output.outcome.is_some() || !missed {
 				return Ok(Some((output, sandbox)));
 			}
 
@@ -447,25 +444,8 @@ impl Component {
 				},
 			}
 		} else {
-			self.try_get_cached_process_local(session, arg, command, exclude)
-				.boxed()
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get a cached process"))?
-				.map(|output| -> tg::Result<_> {
-					let sandbox = output
-						.data
-						.sandbox
-						.clone()
-						.filter(|_| output.data.status.is_queued());
-					let mut output = output.into_output()?;
-					if let Some(location) = location {
-						output.location = Some(location.clone());
-					}
-					let mut output = cached::Output::new(session, output);
-					output.sandbox = sandbox;
-					Ok(output)
-				})
-				.transpose()?
+			self.try_get_cached_process_local_with_lease(session, arg, command, location, exclude)
+				.await?
 		};
 		if let Some(output) = output
 			&& output

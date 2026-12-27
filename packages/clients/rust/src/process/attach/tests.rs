@@ -49,6 +49,7 @@ async fn header_does_not_wait_for_input_or_process_selection() {
 		mode: Mode::Run,
 		nonce: None,
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Right(id.clone()),
 		push: false,
 	};
@@ -79,6 +80,7 @@ async fn handles_preserve_not_found() {
 		mode: Mode::Run,
 		nonce: None,
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Right(tg::process::Id::new()),
 		push: false,
 	};
@@ -158,6 +160,7 @@ fn opening_metadata_roundtrips() {
 		mode: Mode::Run,
 		nonce: None,
 		open: Vec::new(),
+		pending: false,
 		process: tg::Either::Right(id.clone()),
 		push: false,
 	};
@@ -262,6 +265,7 @@ async fn spawn_metadata_uses_native_types() {
 			mode,
 			nonce: None,
 			open: Vec::new(),
+			pending: false,
 			process: tg::Either::Left(Box::new(arg.clone())),
 			push: false,
 		};
