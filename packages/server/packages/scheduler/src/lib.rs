@@ -474,26 +474,40 @@ impl Component {
 			return Ok(Vec::new());
 		};
 		let Some(cache) = &self.owner_ancestors else {
-			return Self::get_owner_ancestors_inner(&session.server, &owner).await;
+			return Self::get_owner_ancestors_inner(session, &owner).await;
 		};
 		let ancestors = cache
-			.try_get_with_by_ref(
-				&owner,
-				Self::get_owner_ancestors_inner(&session.server, &owner),
-			)
+			.try_get_with_by_ref(&owner, Self::get_owner_ancestors_inner(session, &owner))
 			.await
 			.map_err(|error| (*error).clone())?;
 
 		Ok(ancestors)
 	}
 
-	async fn get_owner_ancestors_inner(server: &Server, owner: &tg::Id) -> tg::Result<Vec<tg::Id>> {
-		let ancestors = server
+	async fn get_owner_ancestors_inner(
+		session: &Session,
+		owner: &tg::Id,
+	) -> tg::Result<Vec<tg::Id>> {
+		let mut ancestors = session
+			.server
 			.index
 			.try_get_ancestors(owner)
 			.await
-			.map_err(|error| tg::error!(!error, %owner, "failed to get the owner's ancestors"))?
-			.ok_or_else(|| tg::error!(%owner, "failed to find the owner"))?;
+			.map_err(|error| tg::error!(!error, %owner, "failed to get the owner's ancestors"))?;
+
+		// Wait for the index to have an owner that was just created, and then get its ancestors again.
+		if ancestors.is_none() {
+			session.wait_for_database_index_writes().await?;
+			ancestors = session
+				.server
+				.index
+				.try_get_ancestors(owner)
+				.await
+				.map_err(
+					|error| tg::error!(!error, %owner, "failed to get the owner's ancestors"),
+				)?;
+		}
+		let ancestors = ancestors.ok_or_else(|| tg::error!(%owner, "failed to find the owner"))?;
 
 		Ok(ancestors)
 	}
