@@ -302,9 +302,7 @@ impl Cache {
 				Self::put_object_cache_entry_with_object_with_transaction(db, transaction, arg)
 			},
 			Request::WritePermissionsBatch(entries, now) => {
-				entries.into_iter().try_for_each(|write| {
-					Self::write_permission_with_transaction(db, transaction, write, now)
-				})
+				Self::write_permissions_batch_with_transaction(db, transaction, entries, now)
 			},
 		}
 	}

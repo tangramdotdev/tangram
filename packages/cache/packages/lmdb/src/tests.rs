@@ -1,6 +1,7 @@
 use {super::*, bytes::Bytes, num::ToPrimitive as _, std::borrow::Cow};
 
 mod object;
+mod permission;
 mod reader;
 
 // An object put with bytes can be retrieved with the same bytes.

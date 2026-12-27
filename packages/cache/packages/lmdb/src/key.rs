@@ -15,6 +15,7 @@ pub enum Key<'a> {
 	Object(crate::object::Key<'a>),
 	ObjectCache(tangram_cache::object::cache::Entry),
 	Permission(&'a [u8]),
+	PermissionExpiration(i64, &'a [u8]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, num_derive::FromPrimitive, num_derive::ToPrimitive)]
@@ -29,6 +30,7 @@ pub enum Kind {
 	Object = 0,
 	ObjectCache = 5,
 	Permission = 10,
+	PermissionExpiration = 11,
 }
 
 impl fdbt::TuplePack for Key<'_> {
@@ -114,6 +116,12 @@ impl fdbt::TuplePack for Key<'_> {
 			Self::Permission(key) => {
 				(Kind::Permission.to_i32().unwrap(), *key).pack(writer, tuple_depth)
 			},
+			Self::PermissionExpiration(expires_at, key) => (
+				Kind::PermissionExpiration.to_i32().unwrap(),
+				*expires_at,
+				*key,
+			)
+				.pack(writer, tuple_depth),
 		}
 	}
 }
