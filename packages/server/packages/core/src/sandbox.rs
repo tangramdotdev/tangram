@@ -226,6 +226,12 @@ pub trait Component: crate::Component {
 		id: &'a tg::sandbox::Id,
 	) -> BoxFuture<'a, tg::Result<Option<tangram_index::sandbox::Sandbox>>>;
 
+	fn try_get_sandbox_local_inner<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::sandbox::Id,
+	) -> BoxFuture<'a, tg::Result<Option<tg::sandbox::get::Output>>>;
+
 	fn validate_sandbox_create_arg_with_parent<'a>(
 		&'a self,
 		session: &'a Session,

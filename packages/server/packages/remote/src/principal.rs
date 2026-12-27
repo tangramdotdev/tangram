@@ -337,6 +337,30 @@ impl Component {
 				.map(|sandbox| sandbox.data.owner),
 			_ => return Ok(Some(principal.clone())),
 		};
+		if let Some(owner) = owner {
+			return Ok(Some(owner));
+		}
+
+		// Ask the holder while the index catches up, because a process or a sandbox can send a request before its record is indexed.
+		let owner = match principal {
+			tg::Principal::Process(id) => session
+				.server
+				.components
+				.process
+				.try_get_process_local_inner(session, id, false)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?
+				.map(|process| process.data.owner),
+			tg::Principal::Sandbox(id) => session
+				.server
+				.components
+				.sandbox
+				.try_get_sandbox_local_inner(session, id)
+				.await
+				.map_err(|error| tg::error!(!error, %id, "failed to get the sandbox"))?
+				.map(|sandbox| sandbox.data.owner),
+			_ => unreachable!(),
+		};
 
 		Ok(owner)
 	}
