@@ -79,6 +79,18 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		let url = Cli::absolute_url(url)?;
 		let listener = tangram_server::config::HttpListener { url, tls: None };
 		config.http.listeners = vec![listener];
+	} else if !config.http.listeners.is_empty() {
+		// Keep the directory socket available alongside the configured listeners.
+		let url = Cli::absolute_url(&cli.server_socket_url()?)?;
+		if !config
+			.http
+			.listeners
+			.iter()
+			.any(|listener| listener.url == url)
+		{
+			let listener = tangram_server::config::HttpListener { tls: None, url };
+			config.http.listeners.push(listener);
+		}
 	}
 
 	// Set the remotes.

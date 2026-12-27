@@ -1,15 +1,15 @@
 use ../../util/test.nu *
 
-# With a config that sets `server.directory`, `tangram server start` starts a server in that directory, which a client reaches through the matching `client.url` or through the default socket in that directory.
+# A server with a custom listener also accepts clients on the socket in its directory.
 
-# Remove the inherited URL and token, so that the commands find the server through the config.
-hide-env --ignore-errors TANGRAM_URL TANGRAM_TOKEN
+# Remove the inherited directory, URL, and token, so that the commands find the server through the config.
+hide-env --ignore-errors TANGRAM_DIRECTORY TANGRAM_URL TANGRAM_TOKEN
 
 let directory = mktemp -d
 let server_directory = $directory | path join 'server'
-let url = $'http+unix://($server_directory | path join socket | url encode --all)'
+let url = $'http+unix://($directory | path join extra | url encode --all)'
 let config_path = $directory | path join 'config.json'
-{ client: { url: $url }, server: { directory: $server_directory }, vfs: false } | to json | save $config_path
+{ http: { listeners: [{ url: $url }] }, server: { directory: $server_directory }, vfs: false } | to json | save $config_path
 let tangram = [--config $config_path --no-remotes]
 
 let output = tangram ...$tangram server start | complete
@@ -22,13 +22,14 @@ assert equal $status.status started
 assert equal $status.manager cli
 
 let output = tangram ...$tangram health | complete
-success $output 'a client with the matching url should reach the server'
+success $output 'a client should reach the server through its directory'
 
-# A client without a url reaches the server through the socket in the server's directory.
-let default_config_path = $directory | path join 'default.json'
-{ server: { directory: $server_directory }, vfs: false } | to json | save $default_config_path
-let output = tangram --config $default_config_path --no-remotes health | complete
-success $output 'a client without a url should reach the server'
+let socket = $'http+unix://($server_directory | path join socket | url encode --all)'
+success (tangram ...$tangram --url $socket health | complete)
+failure (tangram ...$tangram --url $socket server status | complete) 'even a matching URL selects a client'
+
+let output = tangram ...$tangram --url $url health | complete
+success $output 'a client should reach the server through the custom listener'
 
 let output = tangram ...$tangram server stop | complete
 success $output 'the server should stop'

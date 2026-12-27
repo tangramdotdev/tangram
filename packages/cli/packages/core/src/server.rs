@@ -177,11 +177,6 @@ impl Cli {
 			args.push("--trusted-remotes".to_owned());
 			args.push(remotes.join(","));
 		}
-		if let Some(url) = &self.args.url {
-			let url = Self::absolute_url(url)?;
-			args.push("-u".to_owned());
-			args.push(url.to_string());
-		}
 		if let Some(tracing) = &self.args.tracing {
 			args.push("--tracing".to_owned());
 			args.push(tracing.clone());

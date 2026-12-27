@@ -20,7 +20,7 @@ impl Cli {
 			.get()
 			.or_else(|| self.config.as_ref()?.client.as_ref()?.start)
 			.unwrap_or(false);
-		let client = if start {
+		let client = if start && self.client_url().is_none() {
 			self.client_with_start().await?
 		} else {
 			self.client_without_start().await?
@@ -73,7 +73,7 @@ impl Cli {
 		let client = self.create_client()?;
 		if let Err(error) = client.connect().await {
 			// Report that no server is running, with a hint for how to start one, if the server is local and nothing is listening.
-			if is_local(&client) && is_absent(&client) {
+			if self.client_url().is_none() && is_absent(&client) {
 				let manager = self
 					.server_manager()
 					.filter(|manager| *manager != tg::server::Manager::Cli);
@@ -92,54 +92,44 @@ impl Cli {
 
 	async fn client_with_start(&mut self) -> tg::Result<tg::Client> {
 		let client = self.create_client()?;
-		let local = is_local(&client);
-		match client.connect().await {
-			Ok(()) => (),
-			Err(error) => {
-				if !local {
-					return Err(
-						tg::error!(!error, url = %client.url(), "failed to connect to the server"),
-					);
-				}
+		if client.connect().await.is_err() {
+			self.spawn_server(&client).await.map_err(
+				|error| tg::error!(!error, url = %client.url(), "failed to start the server"),
+			)?;
+		}
+
+		// Check the server version.
+		let arg = tg::health::Arg {
+			fields: Some(vec!["version".to_owned(), "diagnostics".to_owned()]),
+		};
+		let health = client
+			.health(arg)
+			.await
+			.map_err(|error| tg::error!(!error, "failed to get the health"))?;
+		let server_version = health.version.clone();
+		self.health.replace(health);
+		if let Some(server_version) =
+			server_version.filter(|server_version| *server_version != self.version)
+		{
+			// Stop the server if `tangram server start` started it, and otherwise leave it running, so that the version mismatch warning is printed.
+			client.disconnect().await;
+			let stop = self.try_stop_server().await?;
+
+			// Start the server again if it stopped.
+			if let Stop::Stopped = stop {
+				let diagnostic = tg::Diagnostic {
+					location: None,
+					message: format!(
+						"the server version ({server_version}) differs from the CLI version ({}); restarting the local server",
+						self.version
+					),
+					severity: tg::diagnostic::Severity::Warning,
+				};
+				self.print_diagnostic(diagnostic).await;
 				self.spawn_server(&client).await.map_err(
 					|error| tg::error!(!error, url = %client.url(), "failed to start the server"),
 				)?;
-			},
-		}
-
-		if local {
-			let arg = tg::health::Arg {
-				fields: Some(vec!["version".to_owned(), "diagnostics".to_owned()]),
-			};
-			let health = client
-				.health(arg)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to get the health"))?;
-			let server_version = health.version.clone();
-			self.health.replace(health);
-			if let Some(server_version) =
-				server_version.filter(|server_version| *server_version != self.version)
-			{
-				// Stop the server if `tangram server start` started it, and otherwise leave it running, so that the version mismatch warning is printed.
-				client.disconnect().await;
-				let stop = self.try_stop_server().await?;
-
-				// Start the server again if it stopped.
-				if let Stop::Stopped = stop {
-					let diagnostic = tg::Diagnostic {
-						location: None,
-						message: format!(
-							"the server version ({server_version}) differs from the CLI version ({}); restarting the local server",
-							self.version
-						),
-						severity: tg::diagnostic::Severity::Warning,
-					};
-					self.print_diagnostic(diagnostic).await;
-					self.spawn_server(&client).await.map_err(
-						|error| tg::error!(!error, url = %client.url(), "failed to start the server"),
-					)?;
-					self.health.take();
-				}
+				self.health.take();
 			}
 		}
 
@@ -148,38 +138,10 @@ impl Cli {
 
 	pub fn create_client(&self) -> tg::Result<tg::Client> {
 		// Get the url.
-		let url = self
-			.args
-			.url
-			.clone()
-			.or_else(|| {
-				self.config
-					.as_ref()
-					.and_then(|config| config.client.as_ref())
-					.and_then(|client| client.url.clone())
-			})
-			.or_else(|| {
-				self.config
-					.as_ref()
-					.and_then(|config| config.http.as_ref())
-					.and_then(|http| http.listeners.as_ref())
-					.and_then(|listeners| listeners.first())
-					.and_then(|listener| listener.url.clone())
-			})
-			.map_or_else(
-				|| {
-					let path = self.server_directory_path()?.join("socket");
-					let path = path.to_str().unwrap();
-					let url = tangram_uri::Uri::builder()
-						.scheme("http+unix")
-						.authority(path)
-						.path("")
-						.build()
-						.unwrap();
-					Ok::<_, tg::Error>(url)
-				},
-				Ok,
-			)?;
+		let url = match self.client_url() {
+			Some(url) => url.clone(),
+			None => self.server_socket_url()?,
+		};
 
 		// Get the token.
 		let token = self.user_token();
@@ -292,6 +254,40 @@ impl Cli {
 		Ok(client)
 	}
 
+	/// Get the selected client URL, or None when the directory selects the server.
+	#[must_use]
+	pub fn client_url(&self) -> Option<&tangram_uri::Uri> {
+		self.args.url.as_ref().or_else(|| {
+			if self.args.directory.is_some() {
+				return None;
+			}
+			self.config.as_ref()?.client.as_ref()?.url.as_ref()
+		})
+	}
+
+	pub fn server_socket_url(&self) -> tg::Result<tangram_uri::Uri> {
+		let path = self.server_directory_path()?.join("socket");
+		let path = path
+			.to_str()
+			.ok_or_else(|| tg::error!("the socket path is not valid UTF-8"))?;
+		let url = tangram_uri::Uri::builder()
+			.scheme("http+unix")
+			.authority(path)
+			.path("")
+			.build()
+			.map_err(|error| tg::error!(!error, "failed to build the server socket URL"))?;
+		Ok(url)
+	}
+
+	pub fn require_server_directory(&self) -> tg::Result<()> {
+		if self.client_url().is_some() {
+			return Err(tg::error!(
+				"this command does not accept a server URL, use `--directory` to select the server"
+			));
+		}
+		Ok(())
+	}
+
 	#[must_use]
 	pub fn user_token(&self) -> Option<String> {
 		if let Some(token) = self.args.token.clone() {
@@ -330,11 +326,4 @@ fn is_absent(client: &tg::Client) -> bool {
 	}
 	std::os::unix::net::UnixStream::connect(path)
 		.is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionRefused)
-}
-
-/// Check whether the client's server is local, so that the CLI can start it.
-#[must_use]
-pub fn is_local(client: &tg::Client) -> bool {
-	client.url().scheme() == Some("http+unix")
-		|| matches!(client.url().host_raw(), Some("localhost" | "0.0.0.0"))
 }

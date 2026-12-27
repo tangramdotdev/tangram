@@ -1,12 +1,33 @@
 #!/bin/sh
 set -u
 
-# Run the server in the foreground when the command is a server command.
-case "${1-}" in
-	serve | server)
-		exec tangram "$@"
-		;;
-esac
+# Find the command without changing the arguments passed to Tangram.
+find_command() {
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+			-c | --config | -d | --directory | -r | --remotes | --trusted-remotes | --token | --tracing | -u | --url)
+				[ "$#" -ge 2 ] || return 1
+				shift 2
+				;;
+			-- | -)
+				break
+				;;
+			-*)
+				shift
+				;;
+			serve | server)
+				return 1
+				;;
+			*)
+				break
+				;;
+		esac
+	done
+	command_args=$#
+}
+
+# Run server commands directly.
+find_command "$@" || exec tangram "$@"
 
 # Forward a signal to the command.
 child=
@@ -35,6 +56,15 @@ while :; do
 	fi
 done
 
-# Stop the server that the command started, if it started one, and exit with the status of the command.
-tangram server stop
+# Move the global arguments to the end, then drop the command and its arguments.
+globals=$(($# - command_args))
+while [ "$globals" -gt 0 ]; do
+	set -- "$@" "$1"
+	shift
+	globals=$((globals - 1))
+done
+shift "$command_args"
+
+# Ignore cleanup errors, including the refusal to stop a server selected by URL.
+tangram "$@" server stop >/dev/null 2>&1
 exit "$status"
