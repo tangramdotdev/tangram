@@ -14,10 +14,10 @@ pub(super) struct Statements {
 #[derive(tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 struct Permissions {
 	#[tangram_serialize(id = 0)]
-	permissions: Vec<tg::authorization::Permission>,
+	condition: Option<tangram_cache::permission::Condition>,
 
 	#[tangram_serialize(id = 1)]
-	sync: Option<tangram_cache::permission::Sync>,
+	permissions: Vec<tg::authorization::Permission>,
 }
 
 impl Cache {
@@ -57,12 +57,15 @@ impl Cache {
 			if expires_at <= now {
 				continue;
 			}
-			let Permissions { permissions, sync } = tangram_serialize::from_slice(&bytes)
+			let Permissions {
+				condition,
+				permissions,
+			} = tangram_serialize::from_slice(&bytes)
 				.map_err(|error| tg::error!(!error, "failed to deserialize the permission"))?;
 			let entry = Entry {
+				condition,
 				expires_at,
 				permissions,
-				sync,
 			};
 			entries.push(entry);
 		}
@@ -102,8 +105,8 @@ impl Cache {
 			.map_err(|error| tg::error!(!error, "failed to serialize the principal"))?;
 		let resource = key.resource.to_bytes().to_vec();
 		let value = Permissions {
+			condition: entry.condition,
 			permissions: entry.permissions,
-			sync: entry.sync,
 		};
 		let bytes = tangram_serialize::to_vec(&value)
 			.map_err(|error| tg::error!(!error, "failed to serialize the permissions"))?;

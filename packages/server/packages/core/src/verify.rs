@@ -32,20 +32,20 @@ pub struct Arg {
 
 #[derive(Clone, Debug)]
 pub struct Output {
+	pub conditions: Vec<Condition>,
 	pub expires_at: Option<i64>,
 	pub outcome: Outcome,
 	pub permissions: Set,
 	pub storage: tg::storage::Set,
-	pub syncs: Vec<Sync>,
 }
 
 #[derive(Clone, Debug)]
-pub struct Sync {
+pub struct Condition {
 	pub expires_at: i64,
 	pub permissions: Set,
 	pub root: Option<tg::object::Id>,
 	pub subject: Subject,
-	pub sync: tg::sync::Key,
+	pub sync: Option<tg::sync::Key>,
 }
 
 pub trait Component: crate::Component {
@@ -168,12 +168,28 @@ impl Output {
 	#[must_use]
 	pub fn with_permissions(permissions: Set) -> Self {
 		Self {
+			conditions: Vec::new(),
 			expires_at: None,
 			outcome: Outcome::Satisfied,
 			permissions,
 			storage: empty_storage(permissions),
-			syncs: Vec::new(),
 		}
+	}
+
+	/// Make the object's unproven subtree permission depend on the permission of the process that gives the object.
+	pub fn insert_giver(&mut self, giver: &tg::Principal) {
+		let subtree = Set::Object(tg::authorization::permission::object::Set::SUBTREE);
+		if !matches!(giver, tg::Principal::Process(_)) || self.permissions.contains(subtree) {
+			return;
+		}
+		let condition = Condition {
+			expires_at: i64::MAX,
+			permissions: subtree,
+			root: None,
+			subject: giver.to_subject(),
+			sync: None,
+		};
+		self.conditions.push(condition);
 	}
 
 	/// Return an error if the requirements are not satisfied, which does not reveal whether the search was exhausted.
@@ -185,14 +201,13 @@ impl Output {
 	}
 }
 
-impl Sync {
+impl Condition {
 	#[must_use]
-	pub fn to_cache(&self) -> tangram_cache::permission::Sync {
-		tangram_cache::permission::Sync {
-			nonce: self.sync.nonce,
-			principal: self.sync.principal.clone(),
+	pub fn to_cache(&self) -> tangram_cache::permission::Condition {
+		tangram_cache::permission::Condition {
 			root: self.root.clone(),
 			subject: self.subject.clone(),
+			sync: self.sync.clone(),
 		}
 	}
 }

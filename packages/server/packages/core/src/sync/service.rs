@@ -224,11 +224,11 @@ mod tests {
 	fn permission_entries_round_trip_with_their_resources() {
 		let id = tg::Id::new_uuidv7(tg::id::Kind::File);
 		let entry = tangram_cache::permission::Entry {
+			condition: None,
 			expires_at: 42,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)],
-			sync: None,
 		};
 		let output = ObjectOutput {
 			entries: vec![(id, entry)],

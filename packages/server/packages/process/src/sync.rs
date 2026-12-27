@@ -26,11 +26,12 @@ impl Component {
 			.await?;
 		let process = tg::Principal::Process(id.clone());
 		let sandbox = data.sandbox.clone().map(tg::Principal::Sandbox);
-		for (object, output) in std::iter::zip(objects, outputs) {
+		for (object, mut output) in std::iter::zip(objects, outputs) {
+			output.insert_giver(source);
 			// The index checks the parent's child list before granting direct permissions.
 			let sandbox = sandbox.as_ref().filter(|_| object.is_artifact());
 			for recipient in std::iter::once(&process).chain(sandbox) {
-				let arg = cache::Arg::from_syncs(object.clone(), &output.syncs);
+				let arg = cache::Arg::from_conditions(object.clone(), &output.conditions);
 				session.server.cache_permissions(recipient, arg).await;
 			}
 		}
@@ -71,13 +72,12 @@ impl Component {
 			tg::authorization::permission::object::Permission::Subtree,
 		);
 		for object in objects {
-			let sync = cache::Sync {
-				nonce: sync.nonce,
-				principal: sync.principal.clone(),
+			let condition = cache::Condition {
 				root: None,
 				subject: principal.to_subject(),
+				sync: Some(sync.clone()),
 			};
-			let arg = cache::Arg::new(object, [subtree]).sync(sync);
+			let arg = cache::Arg::new(object, [subtree]).condition(condition);
 			session.server.cache_permissions(principal, arg).await;
 		}
 	}

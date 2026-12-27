@@ -430,14 +430,14 @@ impl Component {
 				)
 				.await;
 		}
-		for sync in output.syncs {
-			let mut entry = sync.to_cache();
+		for condition in output.conditions {
+			let mut entry = condition.to_cache();
 			entry.root.get_or_insert_with(|| authorization.node.clone());
 			session
 				.cache_permissions(
 					cache::Arg::new(resource.clone(), [permission])
-						.sync(entry)
-						.expires_at(sync.expires_at),
+						.condition(entry)
+						.expires_at(condition.expires_at),
 				)
 				.await;
 		}

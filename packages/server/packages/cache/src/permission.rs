@@ -1,6 +1,6 @@
 use tangram_client::prelude::*;
 
-pub use tangram_cache::permission::{Entry, Key, Sync, Write};
+pub use tangram_cache::permission::{Condition, Entry, Key, Write};
 
 impl super::Cache {
 	pub async fn get_permissions_batch(
@@ -32,7 +32,7 @@ impl super::Cache {
 #[cfg(all(test, any(feature = "lmdb", feature = "scylla")))]
 mod tests {
 	use {
-		super::{Entry, Key, Sync, Write},
+		super::{Condition, Entry, Key, Write},
 		crate::Cache,
 		tangram_client::prelude::*,
 	};
@@ -82,21 +82,23 @@ mod tests {
 			..key.clone()
 		};
 		let direct = Entry {
+			condition: None,
 			expires_at: 1000,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
-			sync: None,
 		};
-		let sync = Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		let condition = Condition {
 			root: Some(tg::blob::Id::new(b"root").into()),
 			subject: other.principal.to_subject(),
+			sync: Some(tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			}),
 		};
 		let delegated = Entry {
+			condition: Some(condition),
 			expires_at: 2000,
-			sync: Some(sync),
 			..direct.clone()
 		};
 		tokio::try_join!(
@@ -110,7 +112,14 @@ mod tests {
 			..direct
 		};
 		let mut second = delegated.clone();
-		second.sync.as_mut().unwrap().nonce = tg::Nonce::new();
+		second
+			.condition
+			.as_mut()
+			.unwrap()
+			.sync
+			.as_mut()
+			.unwrap()
+			.nonce = tg::Nonce::new();
 		cache
 			.write_permissions_batch(
 				vec![

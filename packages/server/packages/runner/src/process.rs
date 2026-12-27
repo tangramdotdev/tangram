@@ -99,7 +99,7 @@ struct ProcessTaskArg {
 	sandbox_stopper: Stopper,
 }
 
-struct CacheShortcutCommandPermissionsArg<'a> {
+struct CacheCommandPermissionsArg<'a> {
 	objects: &'a [tg::node::Arg<tg::object::Id>],
 	permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
 	sandbox: Option<&'a tg::sandbox::Id>,
@@ -513,17 +513,19 @@ impl Component {
 		};
 		let session = session.server.session(&context);
 
-		// Grant the command roots to the process before it loads its command. On the shortcut path, the spawn cannot grant them, because the runner derives the process's ID.
+		// Grant the command roots to the process before it loads its command. The spawn cannot grant them on this server if the runner derives the process's ID or if a remote sends the process.
 		let data = state.to_data();
 		let command_objects = data.command.object_args(&command_ancestors);
-		if shortcut.is_some() {
-			let arg = CacheShortcutCommandPermissionsArg {
+		if shortcut.is_some()
+			|| (location.is_remote() && matches!(unfinished.creator, tg::Principal::Process(_)))
+		{
+			let arg = CacheCommandPermissionsArg {
 				objects: &command_objects,
 				permissions: command_permissions,
 				sandbox: state.sandbox.as_ref(),
 				spawner: &unfinished.creator,
 			};
-			Self::cache_shortcut_command_permissions(&session, arg).await?;
+			Self::cache_command_permissions(&session, arg).await?;
 		} else {
 			for (object, permissions) in command_permissions {
 				let permissions = permissions
@@ -2011,12 +2013,12 @@ impl Component {
 		Some(session)
 	}
 
-	/// Grant a shortcut process its spawner's permissions on the command roots, including the permissions that depend on a sync, and grant the artifacts to its sandbox.
-	async fn cache_shortcut_command_permissions(
+	/// Grant a process its spawner's permissions on the command roots, including the permissions that depend on a sync or on the spawner, and grant the artifacts to its sandbox.
+	async fn cache_command_permissions(
 		session: &Session,
-		arg: CacheShortcutCommandPermissionsArg<'_>,
+		arg: CacheCommandPermissionsArg<'_>,
 	) -> tg::Result<()> {
-		let CacheShortcutCommandPermissionsArg {
+		let CacheCommandPermissionsArg {
 			objects,
 			permissions,
 			sandbox,
@@ -2052,6 +2054,7 @@ impl Component {
 		let unproven = std::iter::zip(unproven, outputs).map(|((object, set), mut output)| {
 			let set = tg::authorization::permission::Set::Object(set);
 			output.permissions.insert(set);
+			output.insert_giver(spawner);
 			(object, output)
 		});
 		let sandbox = sandbox.cloned().map(tg::Principal::Sandbox);

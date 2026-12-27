@@ -166,11 +166,11 @@ fn args() -> Vec<Arg> {
 	let entry = (
 		object(4).into(),
 		crate::Entry {
+			condition: None,
 			expires_at: i64::MAX - 1,
 			permissions: vec![tg::authorization::Permission::Object(
 				tg::authorization::permission::object::Permission::Node,
 			)],
-			sync: None,
 		},
 	);
 	vec![

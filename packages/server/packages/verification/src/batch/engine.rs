@@ -2315,11 +2315,11 @@ mod tests {
 		let entry = (
 			object.clone().into(),
 			crate::Entry {
+				condition: None,
 				expires_at: i64::MAX,
 				permissions: vec![tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Subtree,
 				)],
-				sync: None,
 			},
 		);
 		let args = [
@@ -2360,9 +2360,9 @@ mod tests {
 		let entry = (
 			parent.clone().into(),
 			crate::Entry {
+				condition: None,
 				expires_at: i64::MAX,
 				permissions: vec![permission],
-				sync: None,
 			},
 		);
 		let args = [
@@ -2404,9 +2404,9 @@ mod tests {
 		(
 			resource.into(),
 			crate::Entry {
+				condition: None,
 				expires_at: i64::MAX,
 				permissions: Vec::new(),
-				sync: None,
 			},
 		)
 	}

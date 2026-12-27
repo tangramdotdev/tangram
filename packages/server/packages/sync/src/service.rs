@@ -539,9 +539,9 @@ impl Component {
 		let expires_at = server.clock.unix_timestamp()
 			+ i64::try_from(server.config.sync.permission_time_to_live.as_secs()).unwrap();
 		let entry = tangram_cache::permission::Entry {
+			condition: None,
 			expires_at,
 			permissions,
-			sync: None,
 		};
 		match output {
 			tangram_server_core::sync::service::Output::Object(output) => {

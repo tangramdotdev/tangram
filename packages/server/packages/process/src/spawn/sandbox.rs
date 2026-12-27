@@ -262,7 +262,10 @@ impl Component {
 				.search(false)
 				.syncs(false)
 		});
-		let authorizations = session.verify_batch(args).boxed().await?;
+		let mut authorizations = session.verify_batch(args).boxed().await?;
+		for authorization in &mut authorizations {
+			authorization.insert_giver(&session.context.principal);
+		}
 
 		let authorizations = std::iter::zip(
 			objects.into_iter().map(|object| object.node),

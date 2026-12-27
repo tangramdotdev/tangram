@@ -1378,7 +1378,7 @@ impl Provider {
 		}
 
 		// Cache the syncs for the object's children, and leave a missing object to the get that supplies its bytes.
-		if !verification.syncs.is_empty() {
+		if !verification.conditions.is_empty() {
 			let output = self
 				.server
 				.components
@@ -1394,7 +1394,7 @@ impl Provider {
 			let mut children = BTreeSet::new();
 			data.children(&mut children);
 			session
-				.cache_object_child_syncs(id, &children, &verification.syncs)
+				.cache_object_child_conditions(id, &children, &verification.conditions)
 				.await;
 		}
 

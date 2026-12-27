@@ -94,11 +94,11 @@ fn subtree_work(processes: usize, grantor: Option<usize>) -> Work {
 			(
 				grantor.clone().into(),
 				crate::Entry {
+					condition: None,
 					expires_at: i64::MAX,
 					permissions: vec![tg::authorization::Permission::Process(
 						tg::authorization::permission::process::Permission::NodeCommandObjects,
 					)],
-					sync: None,
 				},
 			)
 		})

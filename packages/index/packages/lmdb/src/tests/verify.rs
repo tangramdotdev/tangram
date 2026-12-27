@@ -1320,11 +1320,11 @@ async fn verify_process_node_fields_cover_object_subtrees() {
 						(
 							process.clone().into(),
 							tangram_server_verification::Entry {
+								condition: None,
 								expires_at: i64::MAX,
 								permissions: vec![tg::authorization::Permission::Process(
 									permission,
 								)],
-								sync: None,
 							},
 						)
 					});
@@ -2536,11 +2536,11 @@ async fn verify_does_not_share_entry_results_between_batch_arguments() {
 			entries: vec![(
 				parent.into(),
 				tangram_server_verification::Entry {
+					condition: None,
 					expires_at: i64::MAX,
 					permissions: vec![object_permission(
 						tg::authorization::permission::object::Permission::Subtree,
 					)],
-					sync: None,
 				},
 			)],
 			requested: node,
@@ -3474,9 +3474,9 @@ async fn verify_checks_the_requested_object_before_enumerating() {
 	let entry = (
 		parent.into(),
 		tangram_server_verification::Entry {
+			condition: None,
 			expires_at: i64::MAX,
 			permissions: vec![permission],
-			sync: None,
 		},
 	);
 	let arg = tangram_server_verification::Arg {
@@ -3548,9 +3548,9 @@ async fn multiple_entries_combine_subtree_proofs_and_expirations() {
 		(
 			resource.clone().into(),
 			tangram_server_verification::Entry {
+				condition: None,
 				expires_at,
 				permissions: vec![object_permission(permission)],
-				sync: None,
 			},
 		)
 	};
@@ -3611,9 +3611,9 @@ async fn multiple_entries_preserve_descendant_proof_expiration() {
 		(
 			resource.into(),
 			tangram_server_verification::Entry {
+				condition: None,
 				expires_at,
 				permissions: vec![object_permission(Permission::Subtree)],
-				sync: None,
 			},
 		)
 	};

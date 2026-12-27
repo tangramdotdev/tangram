@@ -76,7 +76,11 @@ impl Lookup<'_> {
 				.nodes
 				.iter()
 				.map(|(resource, permissions)| (resource, permissions.iter(), subject));
-			let entries = self.read_entries(&principal, nodes).await;
+			let mut entries = self.read_entries(&principal, nodes).await;
+			let mut unresolved = std::iter::zip(&group.nodes, &mut entries)
+				.map(|((resource, _), entries)| (resource, entries))
+				.collect::<Vec<_>>();
+			self.resolve_conditions(&mut unresolved).await;
 			let now = server.clock.unix_timestamp();
 			for Candidate {
 				index,
@@ -102,13 +106,14 @@ impl Lookup<'_> {
 						continue;
 					}
 					let mut entry = entry.clone();
-					let Some(sync) = &mut entry.sync else {
+					let Some(condition) = &mut entry.condition else {
 						continue;
 					};
 
 					// Use the indexed path just as if each intermediate object had been read.
 					if indexed {
-						sync.root
+						condition
+							.root
 							.get_or_insert(tg::object::Id::try_from(resource.clone())?);
 						item.apply_entry(position, entry, delegations, self.syncs);
 					} else if let Some(delegation) =

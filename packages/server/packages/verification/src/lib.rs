@@ -9,7 +9,7 @@ use {
 		Session,
 		authorization::Outcome,
 		config::{VerificationPermissions, verification_search_config},
-		verify::{Arg as VerifyArg, Output, Sync},
+		verify::{Arg as VerifyArg, Condition, Output},
 	},
 };
 
@@ -42,6 +42,7 @@ struct Authorization {
 #[derive(Clone)]
 struct Item {
 	ancestors: Vec<tg::Id>,
+	conditions: Vec<Condition>,
 	entries: Vec<Entry>,
 	error: Option<tg::Error>,
 	exhausted: bool,
@@ -54,7 +55,6 @@ struct Item {
 	resource: tg::Selector<tg::Id>,
 	storage: tg::storage::Set,
 	stored: tg::storage::Set,
-	syncs: Vec<Sync>,
 }
 
 impl Component {
@@ -139,15 +139,15 @@ impl Component {
 			.collect::<Vec<_>>();
 		let exhausted = items.iter().map(|item| item.exhausted).collect::<Vec<_>>();
 		let stored = items.iter().map(|item| item.stored).collect();
-		let syncs = items
+		let conditions = items
 			.iter_mut()
-			.map(|item| std::mem::take(&mut item.syncs))
+			.map(|item| std::mem::take(&mut item.conditions))
 			.collect();
 		let outputs = items
 			.iter()
 			.map(|item| item.proofs.output(item.requested))
 			.collect();
-		let outputs = Self::verify_outputs(outputs, stored, syncs, &requirements, &exhausted);
+		let outputs = Self::verify_outputs(outputs, stored, conditions, &requirements, &exhausted);
 
 		Ok(outputs)
 	}
@@ -726,13 +726,13 @@ impl Component {
 	fn verify_outputs(
 		outputs: Vec<Option<Authorization>>,
 		stored: Vec<tg::storage::Set>,
-		syncs: Vec<Vec<Sync>>,
+		conditions: Vec<Vec<Condition>>,
 		requirements: &[(tg::authorization::permission::Set, tg::storage::Set)],
 		exhausted: &[bool],
 	) -> Vec<Output> {
-		std::iter::zip(std::iter::zip(outputs, stored), syncs)
+		std::iter::zip(std::iter::zip(outputs, stored), conditions)
 			.enumerate()
-			.map(|(position, ((output, storage), syncs))| {
+			.map(|(position, ((output, storage), conditions))| {
 				let (required_permissions, required_storage) = requirements[position];
 				let output = output.unwrap_or(Authorization {
 					expires_at: None,
@@ -747,11 +747,11 @@ impl Component {
 					Outcome::Unsatisfied
 				};
 				Output {
+					conditions,
 					expires_at: output.expires_at,
 					outcome,
 					permissions: output.permissions,
 					storage,
-					syncs,
 				}
 			})
 			.collect()
@@ -792,6 +792,7 @@ impl Item {
 			storage.unwrap_or_else(|| tangram_server_core::verify::empty_storage(requested));
 		let mut item = Self {
 			ancestors,
+			conditions: Vec::new(),
 			entries: Vec::new(),
 			error: None,
 			exhausted: false,
@@ -804,7 +805,6 @@ impl Item {
 			resource,
 			storage,
 			stored: storage.empty_like(),
-			syncs: Vec::new(),
 		};
 
 		// Initialize the empty permission set.
@@ -857,16 +857,16 @@ impl Item {
 		self.permissions().contains(self.required) && self.stored.contains(self.storage)
 	}
 
-	fn insert_sync(&mut self, sync: Sync) {
-		if let Some(entry) = self.syncs.iter_mut().find(|entry| {
-			entry.permissions == sync.permissions
-				&& entry.root == sync.root
-				&& entry.sync == sync.sync
-				&& entry.subject == sync.subject
+	fn insert_condition(&mut self, condition: Condition) {
+		if let Some(entry) = self.conditions.iter_mut().find(|entry| {
+			entry.permissions == condition.permissions
+				&& entry.root == condition.root
+				&& entry.subject == condition.subject
+				&& entry.sync == condition.sync
 		}) {
-			entry.expires_at = entry.expires_at.max(sync.expires_at);
+			entry.expires_at = entry.expires_at.max(condition.expires_at);
 		} else {
-			self.syncs.push(sync);
+			self.conditions.push(condition);
 		}
 	}
 

@@ -257,14 +257,13 @@ impl Component {
 						.any(|other| other != *permission && other.implies(*permission))
 				})
 				.collect::<Vec<_>>();
-			let entry = cache::Sync {
-				nonce: key.nonce,
-				principal: key.principal.clone(),
+			let entry = cache::Condition {
 				root: None,
 				subject: session.context.principal.to_subject(),
+				sync: Some(key.clone()),
 			};
 			session
-				.cache_permissions(cache::Arg::new(id, permissions).sync(entry))
+				.cache_permissions(cache::Arg::new(id, permissions).condition(entry))
 				.await;
 		}
 		let header = tg::sync::Header { nonce: arg.nonce };

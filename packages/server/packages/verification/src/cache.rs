@@ -5,7 +5,7 @@ use {
 		collections::{BTreeMap, BTreeSet},
 		time::Duration,
 	},
-	tangram_cache::permission::{Entry, Key},
+	tangram_cache::permission::{Condition, Entry, Key},
 	tangram_client::{authorization::Subject, prelude::*},
 	tangram_server_core::Session,
 	tokio::time::Instant,
@@ -18,6 +18,13 @@ pub(super) struct Lookup<'a> {
 	pub searches: &'a tangram_server_core::config::PermissionSearchPhases,
 	pub session: &'a Session,
 	pub(super) syncs: bool,
+}
+
+/// The entries that a principal has for a resource, and the permissions that they were read for.
+#[derive(Default)]
+struct Read {
+	entries: Vec<Entry>,
+	permissions: BTreeSet<tg::authorization::Permission>,
 }
 
 impl Lookup<'_> {
@@ -37,8 +44,18 @@ impl Lookup<'_> {
 		let requests = nodes.iter().map(|(resource, permission, subject)| {
 			(resource, std::iter::once(*permission), subject.as_ref())
 		});
-		let entries = self.read_entries(principal, requests).await;
+		let mut entries = self.read_entries(principal, requests).await;
 		let server = &self.session.server;
+
+		// Resolve the conditions only for the nodes that the unconditional entries do not prove.
+		let now = server.clock.unix_timestamp();
+		let mut unproven = std::iter::zip(nodes, &mut entries)
+			.filter(|((_, permission, _), entries)| {
+				cached_expiration(entries, *permission, now).is_none()
+			})
+			.map(|((resource, _, _), entries)| (resource, entries))
+			.collect::<Vec<_>>();
+		self.resolve_conditions(&mut unproven).await;
 
 		// Group contingent permissions by the subject whose authority the node tests.
 		let now = server.clock.unix_timestamp();
@@ -53,7 +70,7 @@ impl Lookup<'_> {
 				&& self.syncs
 				&& entries
 					.iter()
-					.any(|entry| entry.sync.is_some() && entry.expires_at > now)
+					.any(|entry| entry.condition.is_some() && entry.expires_at > now)
 			{
 				groups
 					.entry(subject.as_ref())
@@ -75,7 +92,7 @@ impl Lookup<'_> {
 				let mut item = Item::new(arg, principal.clone())?;
 				let start = delegations.len();
 				for entry in entries {
-					if entry.sync.is_some() && entry.expires_at > now {
+					if entry.condition.is_some() && entry.expires_at > now {
 						item.apply_entry(items.len(), entry, &mut delegations, true);
 					}
 				}
@@ -108,6 +125,135 @@ impl Lookup<'_> {
 		}
 
 		Ok(results)
+	}
+
+	/// Resolve the conditions that depend on another principal's permissions, adding the entries that the principal's cached permissions support, and put the unconditional entries first.
+	pub(super) async fn resolve_conditions(&self, nodes: &mut [(&tg::Id, &mut Vec<Entry>)]) {
+		let now = self.session.server.clock.unix_timestamp();
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let mut cached = BTreeMap::<tg::Principal, BTreeMap<tg::Id, Read>>::new();
+		let mut visited = BTreeSet::new();
+		let mut pending = nodes
+			.iter()
+			.enumerate()
+			.flat_map(|(position, (_, entries))| {
+				entries.iter().cloned().map(move |entry| (position, entry))
+			})
+			.collect::<Vec<_>>();
+		while !pending.is_empty() {
+			// Collect the principals to ask, each once for each node.
+			let mut questions = Vec::new();
+			for (position, entry) in std::mem::take(&mut pending) {
+				let Some(Condition {
+					root,
+					subject,
+					sync: None,
+				}) = &entry.condition
+				else {
+					continue;
+				};
+				let Ok(principal) = subject.try_to_principal() else {
+					continue;
+				};
+				let resource = nodes[position].0;
+				let root = root
+					.as_ref()
+					.map(|root| tg::Id::from(root.clone()))
+					.filter(|root| root != resource);
+				let question = (
+					position,
+					principal.clone(),
+					root.clone(),
+					entry.permissions.clone(),
+				);
+				if entry.expires_at <= now || !visited.insert(question) {
+					continue;
+				}
+				questions.push((position, principal, root, entry));
+			}
+
+			// Read each principal's permissions on the resources and on the roots that contain them together.
+			let mut requests = BTreeMap::<_, BTreeMap<_, BTreeSet<_>>>::new();
+			for (position, principal, root, entry) in &questions {
+				let resources = std::iter::once((nodes[*position].0, entry.permissions.as_slice()))
+					.chain(
+						root.iter()
+							.map(|root| (root, std::slice::from_ref(&subtree))),
+					);
+				for (resource, permissions) in resources {
+					let read = cached
+						.get(principal)
+						.and_then(|resources| resources.get(resource))
+						.is_some_and(|read| {
+							permissions.iter().all(|p| read.permissions.contains(p))
+						});
+					if !read {
+						requests
+							.entry(principal.clone())
+							.or_default()
+							.entry(resource.clone())
+							.or_default()
+							.extend(permissions.iter().copied());
+					}
+				}
+			}
+			for (principal, resources) in requests {
+				let reads = resources
+					.iter()
+					.map(|(resource, permissions)| (resource, permissions.iter().copied(), None))
+					.collect::<Vec<_>>();
+				let entries = self.read_entries(&principal, reads.into_iter()).await;
+				let cached = cached.entry(principal).or_default();
+				for ((resource, permissions), entries) in resources.into_iter().zip(entries) {
+					let read = cached.entry(resource).or_default();
+					read.entries = entries;
+					read.permissions.extend(permissions);
+				}
+			}
+
+			// Limit each entry that supports a condition to the permissions and the expiration of the entry that it resolves.
+			for (position, principal, root, entry) in questions {
+				let (resource, entries) = &mut nodes[position];
+				let resource: &tg::Id = resource;
+				let cached = &cached[&principal];
+				let on_resource = cached[resource].entries.iter().filter_map(|found| {
+					let permissions = intersect(&entry.permissions, &found.permissions);
+					(!permissions.is_empty()).then_some((found, permissions, None))
+				});
+				let entry_permissions = &entry.permissions;
+				let on_root = root.iter().flat_map(|root| {
+					cached[root]
+						.entries
+						.iter()
+						.filter(|found| found.authorizes(subtree))
+						.map(move |found| (found, entry_permissions.clone(), Some(root)))
+				});
+				for (found, permissions, root) in on_resource.chain(on_root) {
+					if found.expires_at <= now {
+						continue;
+					}
+					let condition = found.condition.clone().map(|mut condition| {
+						if condition.root.is_none() {
+							condition.root =
+								root.and_then(|root| tg::object::Id::try_from(root.clone()).ok());
+						}
+						condition
+					});
+					let found = Entry {
+						condition,
+						expires_at: found.expires_at.min(entry.expires_at),
+						permissions,
+					};
+					pending.push((position, found.clone()));
+					found.merge_into(entries);
+				}
+			}
+		}
+		for (_, entries) in nodes {
+			entries.sort_by_key(|entry| entry.condition.is_some());
+		}
 	}
 
 	pub(super) async fn read_entries<'a, I: Iterator<Item = tg::authorization::Permission>>(
@@ -182,17 +328,32 @@ impl Component {
 		let cache = &self.cache;
 		let mut delegations = Vec::new();
 		let mut seen = BTreeSet::new();
-		for (position, item) in items.iter_mut().enumerate() {
+		let mut found = Vec::new();
+		for (position, item) in items.iter().enumerate() {
 			if syncs && item.proven() && item.permissions().contains(item.requested) {
 				continue;
 			}
 			let Some(key) = item.cache_key(subject) else {
 				continue;
 			};
-			for entry in cache.get(&key, session.server.clock.unix_timestamp()) {
-				if cache.shared() {
-					seen.insert((position, entry.clone()));
-				}
+			let entries = cache.get(&key, session.server.clock.unix_timestamp());
+			if cache.shared() {
+				seen.extend(entries.iter().map(|entry| (position, entry.clone())));
+			}
+			found.push((position, key, entries));
+		}
+		let now = session.server.clock.unix_timestamp();
+		let mut unproven = found
+			.iter_mut()
+			.filter(|(position, _, entries)| {
+				!items[*position].is_proven_by_unconditional_entries(entries, now)
+			})
+			.map(|(_, key, entries)| (&key.resource, entries))
+			.collect::<Vec<_>>();
+		lookup.resolve_conditions(&mut unproven).await;
+		for (position, key, entries) in found {
+			let item = &mut items[position];
+			for entry in entries {
 				item.apply_entry(position, entry, &mut delegations, syncs);
 			}
 			if let tg::Principal::Process(process) = &key.principal
@@ -203,6 +364,7 @@ impl Component {
 				self.verify_sandbox_artifact(session, item, index, process, &artifact);
 			}
 		}
+
 		// Check the hinted paths even when ordinary search is disabled.
 		lookup
 			.verify_ancestors(items, subject, &mut delegations)
@@ -223,7 +385,8 @@ impl Component {
 				.collect::<Vec<_>>();
 			delegations.sort_by_key(|d| d.position);
 			if delegations.is_empty() || !syncs {
-				delegation::direct(session, items, subject, &[]).await?;
+				let group = delegations.iter().collect::<Vec<_>>();
+				delegation::direct(session, items, subject, &group).await?;
 			}
 			let items_ready = items.iter().all(Item::proven);
 			if items_ready && keys.is_empty() {
@@ -237,7 +400,8 @@ impl Component {
 						if !items_ready && !keys.is_empty() && search {
 							tokio::time::sleep_until(start + delay).await;
 						}
-						self.verify_index(&lookup, items, subject, search, &[])
+						let group = delegations.iter().collect::<Vec<_>>();
+						self.verify_index(&lookup, items, subject, search, &group)
 							.await
 					} else {
 						delegation::verify(&lookup, items, &delegations, search, subject, start)
@@ -295,8 +459,22 @@ impl Component {
 					entries
 				}
 			};
-			for (position, entry) in entries {
-				items[position].apply_entry(position, entry, &mut delegations, syncs);
+			let mut found = entries
+				.into_iter()
+				.map(|(position, entry)| (position, vec![entry]))
+				.collect::<Vec<_>>();
+			let mut unresolved = found
+				.iter_mut()
+				.filter_map(|(position, entries)| match &items[*position].resource {
+					tg::Selector::Id(resource) => Some((resource, entries)),
+					tg::Selector::Specifier(_) => None,
+				})
+				.collect::<Vec<_>>();
+			lookup.resolve_conditions(&mut unresolved).await;
+			for (position, entries) in found {
+				for entry in entries {
+					items[position].apply_entry(position, entry, &mut delegations, syncs);
+				}
 			}
 		}
 	}
@@ -326,7 +504,7 @@ impl Component {
 			resource: artifact.clone().into(),
 		};
 		for entry in self.cache.get(&key, session.server.clock.unix_timestamp()) {
-			if entry.sync.is_none() {
+			if entry.condition.is_none() {
 				item.insert_entry(&entry);
 			}
 		}
@@ -353,6 +531,15 @@ impl Item {
 		cache_key(&self.principal, resource, subject)
 	}
 
+	/// Check whether the unconditional entries prove every requested permission of an item whose storage is proven, so that no condition is needed.
+	fn is_proven_by_unconditional_entries(&self, entries: &[Entry], now: i64) -> bool {
+		self.stored.contains(self.storage)
+			&& self
+				.requested
+				.iter()
+				.all(|permission| cached_expiration(entries, permission, now).is_some())
+	}
+
 	pub(super) fn apply_entry(
 		&mut self,
 		position: usize,
@@ -360,10 +547,17 @@ impl Item {
 		delegations: &mut Vec<delegation::Delegation>,
 		syncs: bool,
 	) {
-		let tg::Selector::Id(resource) = &self.resource else {
+		let tg::Selector::Id(resource) = self.resource.clone() else {
 			return;
 		};
-		if !syncs && let Some(sync) = &entry.sync {
+		let Some(condition) = &entry.condition else {
+			self.insert_entry(&entry);
+			return;
+		};
+
+		// Return the condition for the object's children unless a sync is about to resolve it.
+		let resolve = syncs || condition.sync.is_none();
+		if condition.sync.is_none() || !syncs || self.proven() {
 			let mut permissions = self.requested.empty_like();
 			for permission in self.requested.iter() {
 				if permission.is_read_like()
@@ -372,26 +566,25 @@ impl Item {
 					permissions.insert(permission.into());
 				}
 			}
-			if !permissions.is_empty() {
-				let sync = tangram_server_core::verify::Sync {
+			// Keep a sync even when the permissions are proven, because the sync also supplies the object's bytes.
+			let needed = condition.sync.is_some() || !self.permissions().contains(self.requested);
+			if !permissions.is_empty() && needed {
+				let condition = tangram_server_core::verify::Condition {
 					expires_at: entry.expires_at,
 					permissions,
-					root: sync.root.clone(),
-					subject: sync.subject.clone(),
-					sync: sync.key(),
+					root: condition.root.clone(),
+					subject: condition.subject.clone(),
+					sync: condition.sync.clone(),
 				};
-				self.insert_sync(sync);
+				self.insert_condition(condition);
 			}
-			return;
 		}
-		if entry.sync.is_some() {
-			if let Some(delegation) =
-				delegation::Delegation::from_entry(position, self, resource.clone(), entry)
-			{
-				delegations.push(delegation);
-			}
-		} else {
-			self.insert_entry(&entry);
+
+		if resolve
+			&& let Some(delegation) =
+				delegation::Delegation::from_entry(position, self, resource, entry)
+		{
+			delegations.push(delegation);
 		}
 	}
 
@@ -426,6 +619,25 @@ fn cache_key(
 	})
 }
 
+/// Get the permissions that both lists prove.
+fn intersect(
+	left: &[tg::authorization::Permission],
+	right: &[tg::authorization::Permission],
+) -> Vec<tg::authorization::Permission> {
+	let implied = |permission: &tg::authorization::Permission,
+	               permissions: &[tg::authorization::Permission]| {
+		permissions.iter().any(|other| other.implies(*permission))
+	};
+	let permissions = left
+		.iter()
+		.filter(|permission| implied(permission, right))
+		.chain(right.iter().filter(|permission| implied(permission, left)))
+		.copied()
+		.collect::<BTreeSet<_>>();
+
+	permissions.into_iter().collect()
+}
+
 pub(super) fn cached_expiration(
 	entries: &[Entry],
 	permission: tg::authorization::Permission,
@@ -434,7 +646,7 @@ pub(super) fn cached_expiration(
 	entries
 		.iter()
 		.filter(|entry| {
-			entry.sync.is_none()
+			entry.condition.is_none()
 				&& entry.expires_at > now
 				&& entry
 					.permissions
@@ -450,7 +662,7 @@ mod tests {
 	use {
 		super::{Entry, Item},
 		tangram_client::{authorization::permission, prelude::*},
-		tangram_server_core::{authorization::cache::Sync, verify::Arg},
+		tangram_server_core::{authorization::cache::Condition, verify::Arg},
 	};
 
 	#[test]
@@ -459,9 +671,9 @@ mod tests {
 		let subtree =
 			tg::authorization::Permission::Object(permission::object::Permission::Subtree);
 		let mut entry = Entry {
+			condition: None,
 			expires_at: 42,
 			permissions: vec![subtree],
-			sync: None,
 		};
 		assert_eq!(
 			super::cached_expiration(std::slice::from_ref(&entry), node, 41),
@@ -476,11 +688,13 @@ mod tests {
 			super::cached_expiration(std::slice::from_ref(&entry), subtree, 41),
 			None
 		);
-		entry.sync = Some(Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		entry.condition = Some(Condition {
 			root: None,
 			subject: tg::authorization::Subject::Root,
+			sync: Some(tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			}),
 		});
 		assert_eq!(super::cached_expiration(&[entry], node, 41), None);
 	}
@@ -506,34 +720,36 @@ mod tests {
 	fn sync_permissions_require_verification_and_hits_are_not_reissued() {
 		let mut item = object();
 		let mut delegations = Vec::new();
-		let sync = Sync {
-			nonce: tg::Nonce::new(),
-			principal: tg::Principal::Root,
+		let condition = Condition {
 			root: None,
 			subject: tg::authorization::Subject::Process(tg::process::Id::new()),
+			sync: Some(tg::sync::Key {
+				nonce: tg::Nonce::new(),
+				principal: tg::Principal::Root,
+			}),
 		};
 		let mut entry = Entry {
+			condition: Some(condition.clone()),
 			expires_at: 42,
 			permissions: vec![tg::authorization::Permission::Object(
 				permission::object::Permission::Subtree,
 			)],
-			sync: Some(sync.clone()),
 		};
 		let mut deferred = object();
 		deferred.apply_entry(0, entry.clone(), &mut delegations, false);
 		assert!(delegations.is_empty());
 		assert!(!deferred.proven());
 		assert!(deferred.permissions().is_empty());
-		let [pending] = deferred.syncs.as_slice() else {
+		let [pending] = deferred.conditions.as_slice() else {
 			panic!()
 		};
 		assert_eq!(pending.permissions, deferred.requested);
 		assert_eq!(pending.expires_at, 42);
-		assert_eq!(pending.to_cache(), sync);
+		assert_eq!(pending.to_cache(), condition);
 		item.apply_entry(0, entry.clone(), &mut delegations, true);
 		assert_eq!(delegations.len(), 1);
 		assert!(!item.proven());
-		entry.sync = None;
+		entry.condition = None;
 		item.apply_entry(0, entry, &mut delegations, true);
 		assert!(item.proven());
 		assert_eq!(
