@@ -1,6 +1,6 @@
 use {
 	crate::build::Output,
-	std::path::PathBuf,
+	std::{collections::VecDeque, path::PathBuf},
 	tangram_cli_core::Cli,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
@@ -80,8 +80,10 @@ struct Signals {
 	alarm: Signal,
 	hangup: Signal,
 	interrupt: Signal,
+	pending: VecDeque<tg::process::Signal>,
 	quit: Signal,
 	terminate: Signal,
+	termination_request: Option<tg::process::Signal>,
 	user_defined1: Signal,
 	user_defined2: Signal,
 }
@@ -194,10 +196,9 @@ pub(crate) async fn run_inner(
 		None
 	};
 
-	// Spawn the process. After a signal, finish spawning so that the signal can be forwarded or the lease released, and terminate with the signal if the spawn fails or another signal arrives. Receive the signals first, so that a signal that arrives before the spawn fails is not lost to the failure.
-	let mut spawn_signal = None;
+	// Queue signals while spawning the process.
 	let (process, output) = {
-		let mut spawn_future = Box::pin(crate::spawn::spawn(
+		let spawn = Box::pin(crate::spawn::spawn(
 			cli,
 			options.spawn,
 			reference,
@@ -205,23 +206,8 @@ pub(crate) async fn run_inner(
 			mode,
 		));
 		match &mut signals {
-			Some(signals) => tokio::select! {
-				biased;
-				signal = signals.recv() => {
-					let signal = signal?;
-					spawn_signal = Some(signal);
-					tokio::select! {
-						biased;
-						received = signals.recv() => terminate_with_signal(received?),
-						result = spawn_future => result.unwrap_or_else(|error| {
-							tracing::warn!(?error, "failed to spawn the process");
-							terminate_with_signal(signal)
-						}),
-					}
-				},
-				result = &mut spawn_future => result?,
-			},
-			None => spawn_future.await?,
+			Some(signals) => signals.during_spawn(spawn).await?,
+			None => spawn.await?,
 		}
 	};
 
@@ -344,35 +330,18 @@ pub(crate) async fn run_inner(
 			},
 		}
 	} else if let Some(mut signals) = signals {
-		// Await the process while handling each signal, starting with one that arrived while spawning the process.
-		let mut signal = spawn_signal;
-		let result = loop {
-			if let Some(signal) = signal.take() {
-				let released = tokio::select! {
-					result = &mut wait_future => break result,
-					result = signal_process(&client, &process, signal) => result,
-				};
-				let released = released.unwrap_or_else(|error| {
-					tracing::warn!(?error, "failed to handle the signal");
-					false
-				});
-
-				// If the lease is released, then exit with the code for the signal without awaiting the process.
-				if released {
-					terminate_on_signal(signals);
-					if let Some(echo_task) = echo_task {
-						echo_task.abort();
-					}
-					cli.exit.replace((128 + signal as u8).into());
-					return Ok(Output::Value(tg::Value::Null));
+		// Deliver signals in order while awaiting the process.
+		let result = tokio::select! {
+			result = &mut wait_future => result,
+			signal = signals.deliver_until_released(&client, &process) => {
+				let signal = signal?;
+				terminate_on_signal(signals);
+				if let Some(echo_task) = echo_task {
+					echo_task.abort();
 				}
-			}
-			tokio::select! {
-				result = &mut wait_future => break result,
-				received = signals.recv() => {
-					signal.replace(received?);
-				},
-			}
+				cli.exit.replace((128 + signal as u8).into());
+				return Ok(Output::Value(tg::Value::Null));
+			},
 		};
 		terminate_on_signal(signals);
 
@@ -497,12 +466,75 @@ impl Signals {
 			alarm,
 			hangup,
 			interrupt,
+			pending: VecDeque::new(),
 			quit,
 			terminate,
+			termination_request: None,
 			user_defined1,
 			user_defined2,
 		};
 		Ok(signals)
+	}
+
+	async fn during_spawn<T>(
+		&mut self,
+		spawn: impl Future<Output = tg::Result<T>>,
+	) -> tg::Result<T> {
+		// Receive pending signals before handling a spawn failure.
+		tokio::pin!(spawn);
+		loop {
+			tokio::select! {
+				biased;
+				result = self.enqueue() => result?,
+				result = &mut spawn => {
+					if let (Err(error), Some(signal)) = (&result, self.termination_request) {
+						tracing::warn!(?error, "failed to spawn the process");
+						terminate_with_signal(signal);
+					}
+					return result;
+				},
+			}
+		}
+	}
+
+	async fn deliver_until_released<O>(
+		&mut self,
+		client: &tg::Client,
+		process: &tg::Process<O>,
+	) -> tg::Result<tg::process::Signal> {
+		loop {
+			let Some(signal) = self.pending.pop_front() else {
+				self.enqueue().await?;
+				continue;
+			};
+
+			// Keep the termination request pending until its delivery completes, even if delivery fails.
+			let delivery = signal_process(client, process, signal);
+			tokio::pin!(delivery);
+			let result = loop {
+				tokio::select! {
+					result = &mut delivery => break result,
+					result = self.enqueue() => result?,
+				}
+			};
+			if self.termination_request == Some(signal) {
+				self.termination_request = None;
+			}
+			match result {
+				Ok(true) => return Ok(signal),
+				Ok(false) => (),
+				Err(error) => tracing::warn!(?error, "failed to handle the signal"),
+			}
+		}
+	}
+
+	async fn enqueue(&mut self) -> tg::Result<()> {
+		let signal = self.recv().await?;
+		if is_termination_request(signal) && self.termination_request.replace(signal).is_some() {
+			terminate_with_signal(signal);
+		}
+		self.pending.push_back(signal);
+		Ok(())
 	}
 
 	async fn recv(&mut self) -> tg::Result<tg::process::Signal> {
@@ -517,6 +549,13 @@ impl Signals {
 		};
 		signal.ok_or_else(|| tg::error!("the signal stream ended"))
 	}
+}
+
+fn is_termination_request(signal: tg::process::Signal) -> bool {
+	matches!(
+		signal,
+		tg::process::Signal::SIGINT | tg::process::Signal::SIGTERM
+	)
 }
 
 /// Forward a signal to a process, or release this run's lease on a cacheable process, which cannot be signaled, and return whether the lease is released.
@@ -538,12 +577,9 @@ async fn signal_process<O>(
 		terminate_with_signal(signal);
 	}
 
-	// Release this run's lease on a cacheable process without waiting for other runs to release theirs, unless the signal is user-defined.
+	// Release this run's lease on a cacheable process only for a termination request.
 	if data.cacheable {
-		if matches!(
-			signal,
-			tg::process::Signal::SIGUSR1 | tg::process::Signal::SIGUSR2
-		) {
+		if !is_termination_request(signal) {
 			return Ok(false);
 		}
 		if process.lease().is_some() {

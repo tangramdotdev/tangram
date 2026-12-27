@@ -29,12 +29,15 @@ tg checkpoint continue process.wait.attach $watch 0
 tg checkpoint unwatch process.wait.attach $watch
 let process = $hit.params.process
 
+# A hangup should leave the first build waiting with its lease intact.
+let pid = open --raw $pid_path | into int
+^kill -s HUP $pid
+
 # Start a detached build of the same module, which shares the process.
 let second = tg build --detach --raw $path | from json
 assert equal $second.process $process "the builds should share the process"
 
 # Terminate the first build, which exits while the process keeps running for the second.
-let pid = open --raw $pid_path | into int
 kill --signal 15 $pid
 let output = job recv --tag $first --timeout 10sec
 assert equal $output.exit_code 143 "the build should exit with the code for the signal"
