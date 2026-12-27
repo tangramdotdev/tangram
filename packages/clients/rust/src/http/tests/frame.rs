@@ -300,7 +300,7 @@ async fn truncated_frames_continue() {
 }
 
 #[tokio::test]
-async fn response_streams_continue_after_a_connection_closes_but_not_after_an_error_event() {
+async fn response_streams_continue_after_a_disconnect_or_an_explicit_unavailable_error() {
 	use tangram_http::frame::Encoding;
 
 	for encoding in [Encoding::Sse, Encoding::Tangram] {
@@ -314,15 +314,26 @@ async fn response_streams_continue_after_a_connection_closes_but_not_after_an_er
 			Some(ControlFlow::Continue(_))
 		));
 
-		// An unavailable error that the server sends is an application error.
-		let messages = futures::stream::iter([Err::<tg::process::wait::Event, _>(tg::error!(
-			unavailable,
-			"the test stream failed"
-		))]);
-		let response = http::Response::new(encoding.encode(messages.boxed(), 1024));
-		let mut stream =
-			encoding.decode_response::<tg::process::wait::Event, tg::Error>(response, 1024);
-		assert!(stream.try_next().await.is_err());
+		let error = tg::error!(unavailable, "the test stream failed");
+		let source = error.clone();
+		let wrapped = tg::error!(!source, "the operation failed");
+		for (error, retry) in [
+			(error, true),
+			(wrapped, false),
+			(tg::error!(unauthorized, "denied"), false),
+		] {
+			let messages = futures::stream::iter([Err::<tg::process::wait::Event, _>(error)]);
+			let response = http::Response::new(encoding.encode(messages.boxed(), 1024));
+			let stream =
+				encoding.decode_response::<tg::process::wait::Event, tg::Error>(response, 1024);
+			let mut stream = crate::http::response_items(stream);
+			let item = stream.next().await.unwrap();
+			if retry {
+				assert!(matches!(item, Ok(ControlFlow::Continue(_))));
+			} else {
+				assert!(item.is_err());
+			}
+		}
 	}
 }
 

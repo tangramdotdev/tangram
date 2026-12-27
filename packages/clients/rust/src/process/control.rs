@@ -859,6 +859,7 @@ impl tg::Session {
 			let error = tg::error!("the control stream ended before its header");
 			return Ok(ControlFlow::Continue(error));
 		};
+		let stream = crate::http::response_items(stream);
 
 		Ok(ControlFlow::Break(Some((header, stream))))
 	}

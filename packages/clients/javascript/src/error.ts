@@ -495,9 +495,11 @@ export namespace Error {
 			}
 			if (source instanceof tg.Error) {
 				let object = source.state.object;
-				return object?.kind === "error" ? kind(object.value) : null;
+				if (object?.kind !== "error") return null;
+				source = object.value;
 			}
-			return kind(source);
+			let inherited = kind(source);
+			return inherited === "unavailable" ? null : inherited;
 		};
 
 		export let toData = (object: tg.Error.Object): tg.Error.Data => {

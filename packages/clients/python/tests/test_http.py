@@ -60,7 +60,8 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(is_transport_error(ValueError("missing TANGRAM_URL")))
         self.assertTrue(is_transport_error(ConnectionRefusedError()))
         self.assertTrue(is_transport_error(TimeoutError()))
-        self.assertTrue(
+        self.assertTrue(is_transport_error(Error.from_data({"kind": "unavailable"})))
+        self.assertFalse(
             is_transport_error(
                 Error.from_data({"source": {"node": {"kind": "unavailable"}}})
             )

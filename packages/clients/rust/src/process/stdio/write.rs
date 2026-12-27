@@ -165,6 +165,7 @@ impl tg::Session {
 		}
 		let stream =
 			tangram_http::frame::decode(response, super::TANGRAM_CONTENT_TYPE, max_frame_size)?;
+		let stream = crate::http::response_items(stream);
 
 		Ok(ControlFlow::Break(Some(stream)))
 	}

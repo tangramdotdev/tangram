@@ -121,6 +121,8 @@ impl tg::Session {
 				Ok(Some((ControlFlow::Break(event), (position, frames))))
 			},
 		);
+		let stream = crate::http::response_items(stream);
+
 		Ok(Some(stream))
 	}
 }
