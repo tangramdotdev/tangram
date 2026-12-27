@@ -7,7 +7,7 @@ use {
 	},
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 };
 
@@ -89,7 +89,7 @@ impl Component {
 					|error| tg::error!(!error, %process, "failed to signal the process in a remote"),
 				)
 		};
-		let output = await_local_future_over_regions_remotes_futures(
+		let output = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,

@@ -16,7 +16,7 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 	tokio_util::task::AbortOnDropHandle,
@@ -165,7 +165,7 @@ impl Component {
 			return local;
 		}
 
-		// Search locally before trying the regions and remotes, because two readers of a pipe would split its bytes.
+		// Search locally before trying the regions and then the remotes, because another location may accept the read without having the process's bytes.
 		let local = async {
 			let (true, Some(id)) = (current, id) else {
 				return Ok(None);
@@ -198,7 +198,7 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to read process stdio from a remote"))
 		};
-		let stream = await_local_future_over_regions_remotes_futures(
+		let stream = await_first_found_of_local_regions_remotes_futures(
 			future::ready(local),
 			regions_future,
 			remotes_future,

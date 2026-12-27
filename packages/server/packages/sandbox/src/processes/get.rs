@@ -15,7 +15,7 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
@@ -142,7 +142,7 @@ impl Component {
 					tg::error!(!error, "failed to get the sandbox processes from a remote")
 				})
 		};
-		let stream = await_local_future_over_regions_remotes_futures(
+		let stream = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
@@ -375,6 +375,7 @@ impl Component {
 				start,
 				length,
 				deadline,
+				exhaustive,
 				wakeups.as_mut(),
 			)
 			.await?
@@ -436,6 +437,7 @@ impl Component {
 		Ok(Some(stream))
 	}
 
+	#[expect(clippy::too_many_arguments)]
 	async fn get_sandbox_processes_local_inner(
 		&self,
 		session: &Session,
@@ -443,6 +445,7 @@ impl Component {
 		position: u64,
 		length: u64,
 		deadline: tokio::time::Instant,
+		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
 	) -> tg::Result<Option<Output>> {
 		// Subscribe to the sandbox's status if the caller does not follow the sandbox, so that the request is sent again to a holder that starts the sandbox during the read.
@@ -466,7 +469,7 @@ impl Component {
 		let arg = crate::holder::Arg {
 			checkpoint: None,
 			deadline,
-			exhaustive: true,
+			exhaustive,
 			id: tangram_server_core::control::id(),
 			mode: tangram_server_core::holder::Mode::Read,
 			options,
@@ -609,7 +612,9 @@ impl Component {
 			output
 		} else {
 			let Some(output) = self
-				.get_sandbox_processes_local_inner(session, id, position, length, deadline, wakeups)
+				.get_sandbox_processes_local_inner(
+					session, id, position, length, deadline, true, wakeups,
+				)
 				.await?
 			else {
 				return Ok(None);

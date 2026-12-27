@@ -17,7 +17,7 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		location::{await_local_future_over_regions_remotes_futures, combine_results},
+		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
@@ -154,7 +154,7 @@ impl Component {
 				|error| tg::error!(!error, %process, "failed to get the process status from a remote"),
 			)
 		};
-		let stream = await_local_future_over_regions_remotes_futures(
+		let stream = await_first_found_of_local_regions_remotes_futures(
 			local_future,
 			regions_future,
 			remotes_future,
@@ -360,7 +360,8 @@ impl Component {
 			}
 			Ok(())
 		};
-		let get_future = self.try_get_process_data_local(session, id, deadline, wakeups);
+		let get_future =
+			self.try_get_process_data_local(session, id, deadline, exhaustive, wakeups);
 		let ((), output) = future::try_join(verify_future, get_future).await?;
 		let permissions = *permissions.lock().unwrap();
 		if !permissions.contains(node) {
@@ -489,7 +490,7 @@ impl Component {
 				(Some(initial), false)
 			} else {
 				let Some(output) = self
-					.try_get_process_data_local(session, id, deadline, wakeups.as_mut())
+					.try_get_process_data_local(session, id, deadline, true, wakeups.as_mut())
 					.await?
 				else {
 					return Ok(());
@@ -522,6 +523,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		deadline: tokio::time::Instant,
+		exhaustive: bool,
 		wakeups: Option<&mut BoxStream<'static, ()>>,
 	) -> tg::Result<Option<DataOutput>> {
 		// Subscribe to the process's status if the caller does not follow the process, so that the request is sent again to a holder that starts the process during the read.
@@ -540,7 +542,7 @@ impl Component {
 			session,
 			deadline,
 			tangram_server_core::control::id(),
-			true,
+			exhaustive,
 			wakeups,
 		);
 		let Some(output) = self
