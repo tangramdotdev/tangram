@@ -178,17 +178,26 @@ impl Index {
 
 		// Delete the visibility entries of the ancestors if the subject has no remaining permissions on the resource.
 		if empty {
-			let ids =
-				Self::ancestor_ids_with_transaction(db, subspace, transaction, entry.resource)?;
-			for id in ids {
+			let nodes =
+				Self::ancestor_nodes_with_transaction(db, subspace, transaction, entry.resource)?;
+			for node in nodes {
 				let key = Key::Permission(crate::permission::Key::Visibility {
-					resource: id,
+					resource: node.id.clone(),
 					subject: entry.subject.clone(),
 					permission_resource: entry.resource.clone(),
 				});
 				let key = Self::pack(subspace, &key);
 				db.delete(transaction, &key)
 					.map_err(|error| tg::error!(!error, "failed to delete the visibility entry"))?;
+				if !Self::try_get_visibility_with_transaction(
+					db,
+					subspace,
+					transaction,
+					&node.id,
+					entry.subject,
+				)? {
+					Self::delete_child(db, subspace, transaction, &node, Some(entry.subject))?;
+				}
 			}
 		}
 

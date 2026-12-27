@@ -162,9 +162,12 @@ impl Index {
 		if let Some(tag) = tag.as_ref()
 			&& tag.specifier != arg.specifier
 		{
-			let node_key = Key::Node(crate::node::Key::Node(tag.specifier.clone()));
-			let node_key = Self::pack(subspace, &node_key);
-			txn.clear(&node_key);
+			let node = tangram_index::list::Node {
+				id: arg.id.clone().into(),
+				parent: tag.parent.clone(),
+				specifier: tag.specifier.clone(),
+			};
+			crate::propagate!(Self::delete_node_with_transaction(txn, subspace, &node).await);
 		}
 
 		let key = Key::Tag(crate::tag::Key::Tag(arg.id.clone()));
@@ -180,10 +183,12 @@ impl Index {
 		.serialize()?;
 		txn.set(&key, &value);
 
-		let node_key = Key::Node(crate::node::Key::Node(arg.specifier.clone()));
-		let node_key = Self::pack(subspace, &node_key);
-		let node_value = tg::Id::from(arg.id.clone()).to_bytes();
-		txn.set(&node_key, node_value.as_ref());
+		let node = tangram_index::list::Node {
+			id: arg.id.clone().into(),
+			parent: arg.parent.clone(),
+			specifier: arg.specifier.clone(),
+		};
+		Self::put_node_with_transaction(txn, subspace, &node)?;
 
 		let target = match &arg.target {
 			tg::Either::Left(id) => id.to_bytes().to_vec(),

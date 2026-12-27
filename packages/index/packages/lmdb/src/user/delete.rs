@@ -20,13 +20,12 @@ impl Index {
 				.map(tangram_index::user::User::deserialize)
 				.transpose()?;
 			if let Some(user) = user {
-				Self::delete_node_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&id.clone().into(),
-					&user.specifier,
-				)?;
+				let node = tangram_index::list::Node {
+					id: id.clone().into(),
+					parent: None,
+					specifier: user.specifier.clone(),
+				};
+				Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
 			}
 			db.delete(transaction, &key)
 				.map_err(|error| tg::error!(!error, "failed to delete the user"))?;

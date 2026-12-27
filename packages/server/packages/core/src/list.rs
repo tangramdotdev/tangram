@@ -21,6 +21,9 @@ pub struct PageArg<'a> {
 	/// The filter that the local items must pass, in addition to visibility.
 	pub filter: Box<dyn Fn(&tg::list::Item) -> bool + Send + Sync + 'a>,
 
+	/// The inclusive lower and exclusive upper bounds of a match.
+	pub key_range: Option<(Vec<u8>, Vec<u8>)>,
+
 	pub limit: usize,
 
 	pub location: Option<&'a tg::location::Arg>,
@@ -44,11 +47,8 @@ pub enum Scope {
 	/// The children of a parent, or the root specifiers when there is no parent.
 	Children(Option<tg::Selector<tg::Id>>),
 
-	/// The descendants of a specifier.
-	Descendants(tg::Specifier),
-
-	/// No specifiers, because the scope's specifier is not stored locally.
-	Empty,
+	/// The descendants of a node.
+	Descendants(tg::Id),
 }
 
 pub struct Page {

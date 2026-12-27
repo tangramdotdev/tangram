@@ -215,12 +215,12 @@ impl Index {
 		Ok(ControlFlow::Break(id))
 	}
 
-	pub(crate) async fn ancestor_ids_with_transaction(
+	pub(crate) async fn ancestor_nodes_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		id: &tg::Id,
-	) -> tg::Result<ControlFlow<Vec<tg::Id>, fdb::FdbError>> {
-		let mut ids = Vec::new();
+	) -> tg::Result<ControlFlow<Vec<tangram_index::list::Node>, fdb::FdbError>> {
+		let mut nodes = Vec::new();
 		let mut current = Some(id.clone());
 		while let Some(id) = current {
 			match id.kind {
@@ -231,8 +231,12 @@ impl Index {
 					) else {
 						break;
 					};
-					ids.push(id);
 					current = tag.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: tag.specifier,
+					});
 				},
 				tg::id::Kind::Secret => {
 					let Some(secret) = crate::propagate!(
@@ -245,8 +249,12 @@ impl Index {
 					) else {
 						break;
 					};
-					ids.push(id);
 					current = secret.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: secret.specifier,
+					});
 				},
 				tg::id::Kind::Group => {
 					let Some(group) = crate::propagate!(
@@ -259,17 +267,35 @@ impl Index {
 					) else {
 						break;
 					};
-					ids.push(id);
 					current = group.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: group.specifier,
+					});
 				},
 				tg::id::Kind::User | tg::id::Kind::Organization => {
-					ids.push(id);
+					let specifiers = crate::propagate!(
+						Self::try_get_specifiers_for_ids_with_transaction(
+							txn,
+							subspace,
+							std::slice::from_ref(&id)
+						)
+						.await
+					);
+					if let Some(specifier) = specifiers.into_iter().next().flatten() {
+						nodes.push(tangram_index::list::Node {
+							id,
+							parent: None,
+							specifier,
+						});
+					}
 					current = None;
 				},
 				_ => break,
 			}
 		}
-		Ok(ControlFlow::Break(ids))
+		Ok(ControlFlow::Break(nodes))
 	}
 
 	pub(crate) async fn try_get_node_with_transaction(

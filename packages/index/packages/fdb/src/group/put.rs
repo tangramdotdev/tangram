@@ -30,10 +30,12 @@ impl Index {
 			.serialize()?;
 			txn.set(&key, &value);
 
-			let key = Key::Node(crate::node::Key::Node(arg.specifier.clone()));
-			let key = Self::pack(subspace, &key);
-			let value = tg::Id::from(arg.id.clone()).to_bytes();
-			txn.set(&key, value.as_ref());
+			let node = tangram_index::list::Node {
+				id: arg.id.clone().into(),
+				parent: arg.parent.clone(),
+				specifier: arg.specifier.clone(),
+			};
+			Self::put_node_with_transaction(txn, subspace, &node)?;
 
 			// Put the permissions, which put the visibility entries of the group and its ancestors.
 			crate::propagate!(

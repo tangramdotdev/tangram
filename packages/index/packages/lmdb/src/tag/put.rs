@@ -122,10 +122,12 @@ impl Index {
 		if let Some(tag) = tag.as_ref()
 			&& tag.specifier != arg.specifier
 		{
-			let key = Key::Node(crate::node::Key::Node(tag.specifier.clone()));
-			let key = Self::pack(subspace, &key);
-			db.delete(transaction, &key)
-				.map_err(|error| tg::error!(!error, "failed to delete the old node"))?;
+			let node = tangram_index::list::Node {
+				id: arg.id.clone().into(),
+				parent: tag.parent.clone(),
+				specifier: tag.specifier.clone(),
+			};
+			Self::delete_node_with_transaction(db, subspace, transaction, &node)?;
 		}
 
 		let key = Key::Tag(crate::tag::Key::Tag(arg.id.clone()));
@@ -142,11 +144,12 @@ impl Index {
 		db.put(transaction, &key, &value)
 			.map_err(|error| tg::error!(!error, "failed to put the tag"))?;
 
-		let key = Key::Node(crate::node::Key::Node(arg.specifier.clone()));
-		let key = Self::pack(subspace, &key);
-		let value = tg::Id::from(arg.id.clone()).to_bytes();
-		db.put(transaction, &key, value.as_ref())
-			.map_err(|error| tg::error!(!error, "failed to put the node"))?;
+		let node = tangram_index::list::Node {
+			id: arg.id.clone().into(),
+			parent: arg.parent.clone(),
+			specifier: arg.specifier.clone(),
+		};
+		Self::put_node_with_transaction(db, subspace, transaction, &node)?;
 
 		let target = match &arg.target {
 			tg::Either::Left(id) => id.to_bytes().to_vec(),

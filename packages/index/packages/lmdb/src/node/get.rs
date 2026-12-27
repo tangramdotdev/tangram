@@ -166,13 +166,13 @@ impl Index {
 		Ok(value.map(|_| id.clone()))
 	}
 
-	pub(crate) fn ancestor_ids_with_transaction(
+	pub(crate) fn ancestor_nodes_with_transaction(
 		db: &Db,
 		subspace: &fdbt::Subspace,
 		transaction: &lmdb::RoTxn<'_>,
 		id: &tg::Id,
-	) -> tg::Result<Vec<tg::Id>> {
-		let mut ids = Vec::new();
+	) -> tg::Result<Vec<tangram_index::list::Node>> {
+		let mut nodes = Vec::new();
 		let mut current = Some(id.clone());
 		while let Some(id) = current {
 			match id.kind {
@@ -186,8 +186,12 @@ impl Index {
 					else {
 						break;
 					};
-					ids.push(id);
 					current = tag.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: tag.specifier,
+					});
 				},
 				tg::id::Kind::Secret => {
 					let Some(secret) = Self::try_get_secret_with_transaction(
@@ -199,8 +203,12 @@ impl Index {
 					else {
 						break;
 					};
-					ids.push(id);
 					current = secret.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: secret.specifier,
+					});
 				},
 				tg::id::Kind::Group => {
 					let Some(group) = Self::try_get_group_with_transaction(
@@ -212,17 +220,33 @@ impl Index {
 					else {
 						break;
 					};
-					ids.push(id);
 					current = group.parent;
+					nodes.push(tangram_index::list::Node {
+						id,
+						parent: current.clone(),
+						specifier: group.specifier,
+					});
 				},
 				tg::id::Kind::User | tg::id::Kind::Organization => {
-					ids.push(id);
+					let specifiers = Self::try_get_specifiers_for_ids_with_transaction(
+						db,
+						subspace,
+						transaction,
+						std::slice::from_ref(&id),
+					)?;
+					if let Some(specifier) = specifiers.into_iter().next().flatten() {
+						nodes.push(tangram_index::list::Node {
+							id,
+							parent: None,
+							specifier,
+						});
+					}
 					current = None;
 				},
 				_ => break,
 			}
 		}
-		Ok(ids)
+		Ok(nodes)
 	}
 
 	pub(crate) fn try_get_node_with_transaction(

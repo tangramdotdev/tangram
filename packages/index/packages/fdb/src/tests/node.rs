@@ -1,4 +1,4 @@
-use tangram_client::prelude::*;
+use {tangram_client::prelude::*, tangram_index::Index as _};
 
 fn options() -> Option<crate::Options> {
 	let cluster = tangram_tests_util::database::cluster()?;
@@ -116,7 +116,18 @@ async fn deleting_replaced_nodes_preserves_the_replacement() {
 				.try_get_ids_for_specifiers(std::slice::from_ref(&specifier))
 				.await
 				.unwrap();
-			assert_eq!(ids, vec![Some(replacement.into())]);
+			assert_eq!(ids, vec![Some(replacement.clone().into())]);
+			let arg = tangram_index::list::Arg {
+				end: vec![0xff],
+				limit: 10,
+				parent: None,
+				reverse: false,
+				start: Vec::new(),
+				subject: None,
+			};
+			let children = index.list_children(arg).await.unwrap();
+			assert_eq!(children.len(), 1);
+			assert_eq!(children[0].id, tg::Id::from(replacement));
 		}
 	})
 	.await;

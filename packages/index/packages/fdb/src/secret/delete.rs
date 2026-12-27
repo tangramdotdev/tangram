@@ -19,15 +19,12 @@ impl Index {
 				.map(|bytes| tangram_index::secret::Secret::deserialize(&bytes))
 				.transpose()?;
 			if let Some(secret) = secret {
-				crate::propagate!(
-					Self::delete_node_with_transaction(
-						txn,
-						subspace,
-						&id.clone().into(),
-						&secret.specifier
-					)
-					.await
-				);
+				let node = tangram_index::list::Node {
+					id: id.clone().into(),
+					parent: secret.parent.clone(),
+					specifier: secret.specifier.clone(),
+				};
+				crate::propagate!(Self::delete_node_with_transaction(txn, subspace, &node).await);
 			}
 			txn.clear(&key);
 		}

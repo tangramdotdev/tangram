@@ -149,16 +149,18 @@ impl Index {
 		}
 
 		// Put the visibility entries of the ancestors.
-		let ids = Self::ancestor_ids_with_transaction(db, subspace, transaction, entry.resource)?;
-		for id in ids {
+		let nodes =
+			Self::ancestor_nodes_with_transaction(db, subspace, transaction, entry.resource)?;
+		for node in nodes {
 			let key = Key::Permission(crate::permission::Key::Visibility {
-				resource: id,
+				resource: node.id.clone(),
 				subject: entry.subject.clone(),
 				permission_resource: entry.resource.clone(),
 			});
 			let key = Self::pack(subspace, &key);
 			db.put(transaction, &key, &[])
 				.map_err(|error| tg::error!(!error, "failed to put the visibility entry"))?;
+			Self::put_child(db, subspace, transaction, &node, Some(entry.subject))?;
 		}
 
 		Ok(changed)

@@ -31,11 +31,12 @@ impl Index {
 			db.put(transaction, &key, &value)
 				.map_err(|error| tg::error!(!error, "failed to put the user"))?;
 
-			let key = Key::Node(crate::node::Key::Node(arg.specifier.clone()));
-			let key = Self::pack(subspace, &key);
-			let value = tg::Id::from(arg.id.clone()).to_bytes();
-			db.put(transaction, &key, value.as_ref())
-				.map_err(|error| tg::error!(!error, "failed to put the node"))?;
+			let node = tangram_index::list::Node {
+				id: arg.id.clone().into(),
+				parent: None,
+				specifier: arg.specifier.clone(),
+			};
+			Self::put_node_with_transaction(db, subspace, transaction, &node)?;
 		}
 		Ok(())
 	}

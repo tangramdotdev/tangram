@@ -446,6 +446,12 @@ impl Index {
 				let output = crate::retry!(result).cast_unsigned();
 				tangram_index::read::Response::GetTransactionId(output)
 			},
+			tangram_index::read::Request::ListChildren { arg } => {
+				let nodes = crate::propagate!(
+					Self::list_children_with_transaction(transaction, subspace, arg).await
+				);
+				tangram_index::read::Response::ListChildren(nodes)
+			},
 			tangram_index::read::Request::ListProcessesForCreator { arg } => {
 				let result = Self::list_processes_for_principal_with_transaction(
 					transaction,

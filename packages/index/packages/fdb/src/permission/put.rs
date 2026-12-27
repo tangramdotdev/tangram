@@ -151,17 +151,18 @@ impl Index {
 		}
 
 		// Put the visibility entries of the ancestors.
-		let ids = crate::propagate!(
-			Self::ancestor_ids_with_transaction(txn, subspace, entry.resource).await
+		let nodes = crate::propagate!(
+			Self::ancestor_nodes_with_transaction(txn, subspace, entry.resource).await
 		);
-		for id in ids {
+		for node in nodes {
 			let key = Key::Permission(crate::permission::Key::Visibility {
-				resource: id,
+				resource: node.id.clone(),
 				subject: entry.subject.clone(),
 				permission_resource: entry.resource.clone(),
 			});
 			let key = Self::pack(subspace, &key);
 			txn.set(&key, &[]);
+			Self::put_child(txn, subspace, &node, Some(entry.subject))?;
 		}
 
 		Ok(ControlFlow::Break(changed))

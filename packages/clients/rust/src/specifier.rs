@@ -88,6 +88,29 @@ impl Specifier {
 		key
 	}
 
+	/// Get the prefix of a cursor through the next component, so a recursive scan resumes inside the right subtree.
+	#[must_use]
+	pub fn child_key<'a>(parent: &[u8], cursor: &'a [u8]) -> Option<&'a [u8]> {
+		let mut rest = cursor.strip_prefix(parent)?;
+		loop {
+			let (&kind, tail) = rest.split_first()?;
+			match kind {
+				KEY_DIGITS => {
+					let (length, digits) = tail.split_first_chunk::<2>()?;
+					rest = digits.get(usize::from(u16::from_be_bytes(*length))..)?;
+				},
+				KEY_END | KEY_LETTERS => {
+					let end = tail.iter().position(|byte| *byte == KEY_TERMINATOR)?;
+					rest = &tail[end + 1..];
+					if kind == KEY_END {
+						return Some(&cursor[..cursor.len() - rest.len()]);
+					}
+				},
+				_ => return None,
+			}
+		}
+	}
+
 	/// Get the range of the keys of the specifier's descendants, from the inclusive start to the exclusive end.
 	#[must_use]
 	pub fn descendants_key_range(&self) -> (Vec<u8>, Vec<u8>) {
@@ -116,13 +139,17 @@ impl Component {
 
 	/// Write the component's key, which skips punctuation, sorts the end before letters and letters before digits, sorts runs of digits by their value, and ends with the component's text so that components that compare equal as versions have distinct keys.
 	fn write_key(&self, key: &mut Vec<u8>) {
+		self.write_version_key(key);
+		key.extend_from_slice(self.0.as_bytes());
+		key.push(KEY_TERMINATOR);
+	}
+
+	fn write_version_key(&self, key: &mut Vec<u8>) {
 		let mut chars = self.0.chars().peekable();
 		loop {
 			while chars.next_if(|c| !c.is_ascii_alphanumeric()).is_some() {}
 			let Some(c) = chars.peek().copied() else {
 				key.push(KEY_END);
-				key.extend_from_slice(self.0.as_bytes());
-				key.push(KEY_TERMINATOR);
 				return;
 			};
 			if c.is_ascii_digit() {

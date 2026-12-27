@@ -214,7 +214,7 @@ pub(crate) fn matches(t: &str, p: &str) -> bool {
 	true
 }
 
-fn next(p: &str) -> String {
+pub(crate) fn next(p: &str) -> String {
 	let mut chars = p.chars().peekable();
 	let mut output = String::new();
 	while chars.peek().is_some_and(|c| !c.is_alphanumeric()) {
@@ -225,9 +225,17 @@ fn next(p: &str) -> String {
 		while chars.peek().is_some_and(char::is_ascii_digit) {
 			s.push(chars.next().unwrap());
 		}
-		let n = s.parse::<u64>().unwrap();
-		let s = (n + 1).to_string();
-		output.push_str(&s);
+
+		// Increment the leading number without imposing a machine integer limit on versions.
+		let digits = s.trim_start_matches('0');
+		let prefix = digits.trim_end_matches('9');
+		if let Some((&last, rest)) = prefix.as_bytes().split_last() {
+			output.push_str(std::str::from_utf8(rest).unwrap());
+			output.push(char::from(last + 1));
+		} else {
+			output.push('1');
+		}
+		output.extend(std::iter::repeat_n('0', digits.len() - prefix.len()));
 	} else {
 		while chars.peek().is_some_and(char::is_ascii_alphabetic) {
 			output.push(chars.next().unwrap());
@@ -292,9 +300,9 @@ pub fn compare(a: &str, b: &str) -> Ordering {
 			while b_chars.peek().is_some_and(char::is_ascii_digit) {
 				b_num_str.push(b_chars.next().unwrap());
 			}
-			let a_num: u64 = a_num_str.parse().unwrap_or(0);
-			let b_num: u64 = b_num_str.parse().unwrap_or(0);
-			match a_num.cmp(&b_num) {
+			let a_num = a_num_str.trim_start_matches('0');
+			let b_num = b_num_str.trim_start_matches('0');
+			match a_num.len().cmp(&b_num.len()).then_with(|| a_num.cmp(b_num)) {
 				Ordering::Equal => {},
 				other => return other,
 			}
