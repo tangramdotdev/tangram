@@ -1,7 +1,6 @@
 use {
 	tangram_cli_core::{
 		Cli,
-		client::is_local,
 		print::{
 			Cell,
 			record::{self, Record},
@@ -56,11 +55,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let started = client.connect().await.is_ok();
 
 	// Read the manager and the pid from the lock file if a process holds its lock and this user may read it, and fall back to the manager that the config declares.
-	let state = if started || is_local(&client) {
-		cli.try_get_server_lock_state()?
-	} else {
-		None
-	};
+	let state = cli.try_get_server_lock_state()?;
 	let status = match &state {
 		_ if started => Status::Started,
 		Some(LockState::Held(_)) => Status::Unavailable,

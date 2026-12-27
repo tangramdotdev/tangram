@@ -26,6 +26,9 @@ pub enum Command {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	if !matches!(args.command, Command::Run(_)) {
+		cli.require_server_directory()?;
+	}
 	match args.command {
 		Command::Log(args) => {
 			self::log::run(cli, args).await?;

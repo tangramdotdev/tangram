@@ -36,5 +36,7 @@ while :; do
 done
 
 # Stop the server that the command started, if it started one, and exit with the status of the command.
-tangram server stop
+if [ -z "${TANGRAM_URL+x}" ]; then
+	tangram server stop
+fi
 exit "$status"

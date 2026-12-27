@@ -1,7 +1,4 @@
 {
-	"client": {
-		"url": "http+unix://%2Fvar%2Flib%2Ftangram%2Fsocket"
-	},
 	"server": {
 		"access": "group",
 		"directory": "/var/lib/tangram"

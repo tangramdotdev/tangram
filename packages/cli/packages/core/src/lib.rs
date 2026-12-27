@@ -54,7 +54,7 @@ pub struct Args {
 	#[usage(long, short)]
 	pub config: Option<PathBuf>,
 
-	/// Override the `directory` key in the config.
+	/// Select the server through the socket in this directory.
 	#[usage(long, short)]
 	pub directory: Option<PathBuf>,
 
@@ -75,7 +75,7 @@ pub struct Args {
 	#[usage(long)]
 	pub tracing: Option<String>,
 
-	/// Override the HTTP listener URL in the config.
+	/// Select a client URL instead of a directory, or override the listener for `serve`.
 	#[usage(long, short)]
 	pub url: Option<Uri>,
 }
