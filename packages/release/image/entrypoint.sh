@@ -35,6 +35,6 @@ while :; do
 	fi
 done
 
-# Stop the server that the command started, if it started one, and exit with the status of the command.
-tangram server stop
+# Stop the server that the command started, if it started one, and exit with the status of the command. The stop finds the server through its directory, so it does not accept a URL.
+env -u TANGRAM_URL tangram server stop
 exit "$status"

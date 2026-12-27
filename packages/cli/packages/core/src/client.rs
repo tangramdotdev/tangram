@@ -13,14 +13,14 @@ impl Cli {
 			return Ok(client);
 		}
 
-		// Connect to the server, and start a local server if none is running and start is enabled.
+		// Connect to the server, and start a local server if none is running, start is enabled, and no URL was given, because the server at the URL may not be the one in the directory.
 		let start = self
 			.args
 			.start
 			.get()
 			.or_else(|| self.config.as_ref()?.client.as_ref()?.start)
 			.unwrap_or(false);
-		let client = if start {
+		let client = if start && self.args.url.is_none() {
 			self.client_with_start().await?
 		} else {
 			self.client_without_start().await?
@@ -72,8 +72,8 @@ impl Cli {
 	async fn client_without_start(&mut self) -> tg::Result<tg::Client> {
 		let client = self.create_client()?;
 		if let Err(error) = client.connect().await {
-			// Report that no server is running, with a hint for how to start one, if the server is local and nothing is listening.
-			if is_local(&client) && is_absent(&client) {
+			// Report that no server is running, with a hint for how to start one, if no URL was given, the server is local, and nothing is listening.
+			if self.args.url.is_none() && is_local(&client) && is_absent(&client) {
 				let manager = self
 					.server_manager()
 					.filter(|manager| *manager != tg::server::Manager::Cli);

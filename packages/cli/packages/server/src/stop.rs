@@ -24,6 +24,7 @@ pub struct Args {
 }
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
+	cli.refuse_url()?;
 	let force = args
 		.force
 		.or(args.no_force.map(|value| !value))

@@ -55,8 +55,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.create_client()?;
 	let started = client.connect().await.is_ok();
 
-	// Read the manager and the pid from the lock file if a process holds its lock and this user may read it, and fall back to the manager that the config declares.
-	let state = if started || is_local(&client) {
+	// Read the manager and the pid from the lock file if a process holds its lock and this user may read it, and fall back to the manager that the config declares. Omit both if a URL was given, because the server at the URL may not be the one in the directory.
+	let has_url = cli.args.url.is_some();
+	let state = if !has_url && (started || is_local(&client)) {
 		cli.try_get_server_lock_state()?
 	} else {
 		None
@@ -72,7 +73,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let manager = lock
 		.as_ref()
 		.and_then(|lock| lock.manager)
-		.or_else(|| cli.server_manager());
+		.or_else(|| cli.server_manager().filter(|_| !has_url));
 	let pid = lock.as_ref().map(|lock| lock.pid);
 	let output = Output {
 		manager,
