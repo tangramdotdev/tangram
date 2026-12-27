@@ -36,7 +36,7 @@ let path = artifact {
 			arg.public = true;
 			const output = await tg.Progress.lastOutput(await tg.client.spawnProcess(arg));
 			const location = output.location === undefined || output.location === null ? null : tg.Location.Arg.fromLocation(output.location);
-			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease, location });
+			const outcome = await tg.client.waitProcess(output.process, { lease: output.lease ?? null, location });
 			if (outcome.exit !== 0) {
 				throw new Error("the child failed");
 			}
