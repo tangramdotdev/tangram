@@ -600,6 +600,10 @@ pub struct VerificationPermissions {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub max_ancestor_hints: Option<usize>,
 
+	/// Limit attempts to read a tag and verify its target permissions, including the initial read.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub max_tag_read_attempts: Option<usize>,
+
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub searches: Option<BoolOr<PermissionSearchSettings>>,
 

@@ -11148,7 +11148,6 @@ dependencies = [
  "mime",
  "num",
  "tangram_client",
- "tangram_database",
  "tangram_futures",
  "tangram_http",
  "tangram_index",

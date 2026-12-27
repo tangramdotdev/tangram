@@ -6,6 +6,8 @@ use {
 	tangram_server_core::Session,
 };
 
+mod permissions;
+
 pub mod batch;
 pub mod delete;
 pub mod get;
@@ -54,6 +56,16 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::tag::Component for Component {
+	fn cache_tag_target_permissions<'a>(
+		&'a self,
+		session: &'a tangram_server_core::Session,
+		id: &'a tg::tag::Id,
+		target: &'a tg::Id,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.cache_tag_target_permissions(session, id, target)
+			.boxed()
+	}
+
 	fn delete_tags<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
@@ -69,6 +81,14 @@ impl tangram_server_core::tag::Component for Component {
 		location: Option<tg::location::Arg>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		self.pull_tag(session, pattern, location).boxed()
+	}
+
+	fn read_tag_targets<'a>(
+		&'a self,
+		session: &'a Session,
+		targets: &'a mut [tangram_server_core::tag::Target],
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.read_tag_targets(session, targets).boxed()
 	}
 
 	fn try_get_tag_local<'a>(

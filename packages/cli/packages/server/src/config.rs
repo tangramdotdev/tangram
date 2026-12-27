@@ -484,6 +484,9 @@ fn resolve_verification_permissions(
 	if let Some(max_ancestor_hints) = source.max_ancestor_hints {
 		target.max_ancestor_hints = max_ancestor_hints;
 	}
+	if let Some(max_tag_read_attempts) = source.max_tag_read_attempts {
+		target.max_tag_read_attempts = max_tag_read_attempts;
+	}
 	if let Some(searches) = source.searches {
 		let settings = match searches {
 			BoolOr::Bool(enabled) => PermissionSearchSettings {

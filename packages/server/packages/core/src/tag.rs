@@ -3,8 +3,21 @@ use {
 	tangram_http::body::Boxed as BoxBody,
 };
 
+pub struct Target {
+	pub id: tg::tag::Id,
+	pub value: tg::Either<tg::object::Id, tg::process::Id>,
+	pub version: String,
+}
+
 /// The tag component.
 pub trait Component: crate::Component {
+	fn cache_tag_target_permissions<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::tag::Id,
+		target: &'a tg::Id,
+	) -> BoxFuture<'a, tg::Result<()>>;
+
 	fn delete_tags<'a>(
 		&'a self,
 		session: &'a Session,
@@ -41,6 +54,12 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		pattern: tg::specifier::Pattern,
 		location: Option<tg::location::Arg>,
+	) -> BoxFuture<'a, tg::Result<()>>;
+
+	fn read_tag_targets<'a>(
+		&'a self,
+		session: &'a Session,
+		targets: &'a mut [Target],
 	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn try_get_tag_local<'a>(

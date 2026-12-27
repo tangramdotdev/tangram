@@ -70,11 +70,11 @@ impl Component {
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
 				let id = id.clone();
-				async move { Self::try_get_tag_data_with_transaction(transaction, &id).await }
+				async move { Self::try_get_tag_snapshot_with_transaction(transaction, &id).await }
 					.boxed()
 			})
 			.await?;
-		let Some(data) = data else {
+		let Some((mut data, version)) = data else {
 			return Ok(None);
 		};
 		tangram_server_core::checkpoint!(session.server, "tag.get.read", id = %id).await;
@@ -104,6 +104,20 @@ impl Component {
 		if !visible {
 			return Ok(None);
 		}
+
+		// Cache the permissions that the tag grants on its target.
+		let value = match data.target {
+			tg::tag::data::Target::Object(id) => tg::Either::Left(id),
+			tg::tag::data::Target::Process(id) => tg::Either::Right(id),
+		};
+		let mut target = tangram_server_core::tag::Target {
+			id: data.id.clone(),
+			value,
+			version,
+		};
+		self.read_tag_targets(session, std::slice::from_mut(&mut target))
+			.await?;
+		data.target = target.value.into();
 
 		Ok(Some(tg::tag::get::Output {
 			data,
@@ -241,12 +255,29 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		id: &tg::tag::Id,
 	) -> tg::Result<ControlFlow<Option<tg::tag::Data>, tangram_server_core::database::Error>> {
+		let snapshot = match Self::try_get_tag_snapshot_with_transaction(transaction, id).await? {
+			ControlFlow::Break(snapshot) => snapshot,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
+		Ok(ControlFlow::Break(snapshot.map(|(data, _)| data)))
+	}
+
+	async fn try_get_tag_snapshot_with_transaction(
+		transaction: &tangram_server_core::database::Transaction<'_>,
+		id: &tg::tag::Id,
+	) -> tg::Result<
+		ControlFlow<Option<(tg::tag::Data, String)>, tangram_server_core::database::Error>,
+	> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
 			name: String,
+
 			#[tangram_database(as = "Option<db::value::FromStr>")]
 			parent: Option<tg::Id>,
+
 			target: String,
+
+			version: String,
 		}
 
 		let specifier =
@@ -265,7 +296,7 @@ impl Component {
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
-				select target, name, parent
+				select target, name, parent, version
 				from tags
 				where id = {p}1;
 			"
@@ -286,7 +317,7 @@ impl Component {
 			target,
 		};
 
-		Ok(ControlFlow::Break(Some(data)))
+		Ok(ControlFlow::Break(Some((data, row.version))))
 	}
 
 	pub(crate) async fn get_tag_data_with_transaction(

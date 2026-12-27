@@ -346,6 +346,7 @@ pub struct Verification {
 pub struct VerificationPermissions {
 	pub cache: PermissionCache,
 	pub max_ancestor_hints: usize,
+	pub max_tag_read_attempts: usize,
 	pub searches: PermissionSearchSettings,
 	pub unnamed: bool,
 }
@@ -1417,6 +1418,7 @@ impl Default for VerificationPermissions {
 		Self {
 			cache: PermissionCache::default(),
 			max_ancestor_hints: 64,
+			max_tag_read_attempts: 3,
 			searches: PermissionSearchSettings::default(),
 			unnamed: true,
 		}

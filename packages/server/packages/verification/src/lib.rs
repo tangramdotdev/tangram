@@ -98,6 +98,31 @@ impl Component {
 				.or_insert_with(Vec::new)
 				.push((position, item));
 		}
+
+		// Read the direct grants for distinct tag subjects together before checking each subject's remaining permissions.
+		if groups.len() > 1 {
+			let mut requests = Vec::new();
+			let mut items = Vec::new();
+			for (((_, (_, _, subject)), _), group) in &mut groups {
+				let Some(subject) = subject else {
+					continue;
+				};
+				for (_, item) in group {
+					let arg = item.permission_args(Some(subject)).next();
+					if let Some(arg) = arg {
+						requests.push(arg);
+						items.push(item);
+					}
+				}
+			}
+			if !requests.is_empty() {
+				let outputs = session.server.index.get_permissions(&requests).await?;
+				for (item, output) in items.into_iter().zip(outputs) {
+					item.insert_permissions(&output.permissions, output.expires_at);
+				}
+			}
+		}
+
 		let mut outputs = Vec::new();
 		for (((searches, (syncs, current_sync, subject)), _), group) in groups {
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();

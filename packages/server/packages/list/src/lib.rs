@@ -1,7 +1,7 @@
 use {
 	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::FuturesOrdered},
 	num::ToPrimitive as _,
-	std::{ops::ControlFlow, sync::Arc},
+	std::{collections::BTreeMap, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
@@ -112,9 +112,10 @@ impl Component {
 
 		// List a page of the local items.
 		let mut pages = Vec::new();
+		let mut versions = BTreeMap::new();
 		if locations.local.is_some() {
 			let page = self
-				.list_local_page(session, &arg)
+				.list_local_page(session, &arg, &mut versions)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to list the local items"))?;
 			pages.push(page);
@@ -143,12 +144,45 @@ impl Component {
 		pages.extend(remote_pages);
 
 		// Merge the pages.
-		let page = merge_pages(pages, arg.limit, arg.reverse);
+		let mut page = merge_pages(pages, arg.limit, arg.reverse);
+
+		// Cache the target permissions for the local tags on the returned page.
+		let mut entries = Vec::new();
+		let mut targets = Vec::new();
+		for item in &mut page.items {
+			if !matches!(item.location, Some(tg::Location::Local(_))) {
+				continue;
+			}
+			let Some(value) = item.target.take() else {
+				continue;
+			};
+			let version = versions
+				.remove(&item.id)
+				.ok_or_else(|| tg::error!(id = %item.id, "expected a tag version"))?;
+			let id = tg::tag::Id::try_from(item.id.clone())?;
+			let target = tangram_server_core::tag::Target { id, value, version };
+			targets.push(target);
+			entries.push(item);
+		}
+		session
+			.server
+			.components
+			.tag
+			.read_tag_targets(session, &mut targets)
+			.await?;
+		for (entry, target) in std::iter::zip(entries, targets) {
+			entry.target = Some(target.value);
+		}
 
 		Ok(page)
 	}
 
-	async fn list_local_page(&self, session: &Session, arg: &PageArg<'_>) -> tg::Result<Page> {
+	async fn list_local_page(
+		&self,
+		session: &Session,
+		arg: &PageArg<'_>,
+		versions: &mut BTreeMap<tg::Id, String>,
+	) -> tg::Result<Page> {
 		if matches!(arg.scope, Scope::Empty) {
 			let page = Page {
 				items: Vec::new(),
@@ -183,16 +217,21 @@ impl Component {
 				})
 				.await?;
 			let exhausted = rows.len().to_u64().unwrap() < batch_size;
-			if let Some((key, _, _)) = rows.last() {
+			if let Some((key, _, _, _)) = rows.last() {
 				after = Some(key.clone());
 			}
 			let batch = rows
 				.into_iter()
-				.map(|(_, id, item)| (id, item))
-				.filter(|(_, item)| (arg.filter)(item))
+				.filter(|(_, _, item, _)| (arg.filter)(item))
+				.map(|(_, id, item, version)| (id, (item, version)))
 				.collect();
 			let batch = self.filter_visible_items(session, batch).await?;
-			items.extend(batch);
+			for (item, version) in batch {
+				if let Some(version) = version {
+					versions.insert(item.id.clone(), version);
+				}
+				items.push(item);
+			}
 			if items.len() > arg.limit || exhausted {
 				break;
 			}
@@ -216,7 +255,10 @@ impl Component {
 		reverse: bool,
 		length: u64,
 	) -> tg::Result<
-		ControlFlow<Vec<(Vec<u8>, tg::Id, tg::list::Item)>, tangram_server_core::database::Error>,
+		ControlFlow<
+			Vec<(Vec<u8>, tg::Id, tg::list::Item, Option<String>)>,
+			tangram_server_core::database::Error,
+		>,
 	> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
@@ -232,6 +274,8 @@ impl Component {
 			specifier: tg::Specifier,
 
 			target: Option<String>,
+
+			version: Option<String>,
 		}
 
 		// Build the condition for the scope and the key.
@@ -279,7 +323,7 @@ impl Component {
 		params.extend(db::params![length.to_i64().unwrap_or(i64::MAX)]);
 		let statement = format!(
 			"
-				select specifiers.id, specifiers.key, specifiers.parent, specifiers.specifier, tags.target
+				select specifiers.id, specifiers.key, specifiers.parent, specifiers.specifier, tags.target, tags.version
 				from specifiers
 				left join tags on tags.id = specifiers.id
 				where {condition}
@@ -322,7 +366,7 @@ impl Component {
 				specifier: row.specifier,
 				target,
 			};
-			items.push((row.key.to_vec(), id, item));
+			items.push((row.key.to_vec(), id, item, row.version));
 		}
 
 		Ok(ControlFlow::Break(items))
@@ -428,11 +472,11 @@ impl Component {
 		Ok(ControlFlow::Break(items))
 	}
 
-	async fn filter_visible_items(
+	async fn filter_visible_items<T>(
 		&self,
 		session: &Session,
-		items: Vec<(tg::Id, tg::list::Item)>,
-	) -> tg::Result<Vec<tg::list::Item>> {
+		items: Vec<(tg::Id, T)>,
+	) -> tg::Result<Vec<T>> {
 		if items.is_empty() {
 			return Ok(Vec::new());
 		}
