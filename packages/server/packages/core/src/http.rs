@@ -4,13 +4,7 @@ use {
 		context::{Client, Credentials},
 	},
 	futures::{FutureExt as _, StreamExt as _, future, stream::BoxStream},
-	std::{
-		ops::ControlFlow,
-		path::Path,
-		pin::{Pin, pin},
-		task::Poll,
-		time::Duration,
-	},
+	std::{ops::ControlFlow, path::Path, pin::Pin, task::Poll, time::Duration},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 	tangram_http::{
@@ -20,7 +14,10 @@ use {
 		response::{Ext as _, builder::Ext as _},
 	},
 	tangram_uri::Uri,
-	tokio::io::{AsyncRead, AsyncWrite, ReadBuf},
+	tokio::{
+		io::{AsyncRead, AsyncWrite, ReadBuf},
+		task::JoinSet,
+	},
 	tower::ServiceExt as _,
 };
 
@@ -210,6 +207,20 @@ impl Server {
 		origin: Origin,
 		stopper: Stopper,
 	) {
+		let mut connections = JoinSet::new();
+		self.serve_with_connections(listener, config, origin, stopper, &mut connections)
+			.await;
+	}
+
+	/// Serve the listener with the caller's set of connections, so that the caller can end the connections and wait for them.
+	pub async fn serve_with_connections(
+		&self,
+		listener: Listener,
+		config: crate::config::HttpListener,
+		origin: Origin,
+		stopper: Stopper,
+		connections: &mut JoinSet<()>,
+	) {
 		#[cfg(not(feature = "tls"))]
 		if matches!(config.url.scheme(), Some("https")) || config.tls.is_some() {
 			tracing::error!(url = %config.url, "tls is not enabled");
@@ -236,8 +247,7 @@ impl Server {
 			None
 		};
 
-		// Create the task tracker.
-		let task_tracker = tokio_util::task::TaskTracker::new();
+		// Get the connection options.
 		let idle_timeout = self.http_idle_timeout();
 		let http2 = self.config.http.http2;
 
@@ -262,16 +272,16 @@ impl Server {
 				};
 				Ok::<_, std::io::Error>(stream)
 			};
-			let stream = match future::select(pin!(stopper.wait()), pin!(accept)).await {
-				future::Either::Right((result, _)) => match result {
+			let stream = tokio::select! {
+				biased;
+				() = stopper.wait() => break,
+				Some(_) = connections.join_next() => continue,
+				result = accept => match result {
 					Ok(stream) => stream,
 					Err(error) => {
 						tracing::error!(?error, "failed to accept a connection");
 						continue;
 					},
-				},
-				future::Either::Left(((), _)) => {
-					break;
 				},
 			};
 
@@ -283,7 +293,7 @@ impl Server {
 					active_connections.add(-1, &[]);
 				})
 			};
-			task_tracker.spawn({
+			connections.spawn({
 				let server = self.clone();
 				let stopper = stopper.clone();
 				#[cfg(feature = "tls")]
@@ -371,9 +381,8 @@ impl Server {
 		drop(listener);
 		tracing::info!("stopped listening on {}", config.url);
 
-		// Wait for all tasks to finish.
-		task_tracker.close();
-		task_tracker.wait().await;
+		// Wait for all connections to finish.
+		while connections.join_next().await.is_some() {}
 	}
 
 	fn service(&self, origin: Origin, client: Client, stopper: Stopper) -> Service {

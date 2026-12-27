@@ -695,7 +695,8 @@ impl Component {
 			let server = release_session.server.clone();
 			let guard = std::mem::DropGuard::new((), move |()| {
 				// Cancel the process if the wait did not complete, after a checkpoint that lets tests observe the decision.
-				let cancel = cancel.load(Ordering::SeqCst);
+				let cancel = cancel.load(Ordering::SeqCst)
+					&& release_session.releases_leases_on_disconnect();
 				if !cancel && server.checkpoints.is_none() {
 					return;
 				}
