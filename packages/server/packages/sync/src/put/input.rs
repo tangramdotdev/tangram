@@ -270,7 +270,10 @@ impl Component {
 			}
 		}
 
-		Err(tg::error!("failed to receive the get end message"))
+		Err(tg::error!(
+			code = tg::error::Code::Cancellation,
+			"failed to receive the get end message"
+		))
 	}
 }
 

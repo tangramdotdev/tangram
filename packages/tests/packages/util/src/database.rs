@@ -598,7 +598,7 @@ async fn reset_once(instance: &str, cluster_path: &Path) -> Result<()> {
 		"-k",
 		&keyspace,
 		"-e",
-		"truncate archive_queue; truncate index_queue; truncate logs; truncate object_cache; truncate objects; truncate permissions;",
+		"truncate archive_queue; truncate failed_syncs; truncate index_queue; truncate logs; truncate object_cache; truncate objects; truncate permissions;",
 	]);
 	let timeout = TIMEOUT + Duration::from_secs(5);
 	let (foundationdb, postgres, scylla) = tokio::join!(

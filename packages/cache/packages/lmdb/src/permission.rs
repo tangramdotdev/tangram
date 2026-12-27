@@ -39,6 +39,37 @@ impl Cache {
 		Ok(entries)
 	}
 
+	pub async fn get_failed_syncs_batch(
+		&self,
+		syncs: Vec<tg::sync::Key>,
+		now: i64,
+	) -> tg::Result<Vec<Option<i64>>> {
+		let request = read::Request::GetFailedSyncsBatch(syncs, now);
+		let response = self.send_read_request(request).await?;
+		let read::Response::GetFailedSyncsBatch(output) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+		Ok(output)
+	}
+
+	pub(super) fn get_failed_sync_with_transaction(
+		db: &Db,
+		transaction: &lmdb::RoTxn<'_>,
+		sync: &tg::sync::Key,
+		now: i64,
+	) -> tg::Result<Option<i64>> {
+		let key = failed_sync_key(sync)?;
+		let Some(value) = db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, "failed to get the failed sync"))?
+		else {
+			return Ok(None);
+		};
+		let expires_at = tangram_serialize::from_slice::<i64>(value)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the failed sync"))?;
+		Ok(Some(expires_at).filter(|expires_at| *expires_at > now))
+	}
+
 	pub async fn write_permissions_batch(&self, entries: Vec<Write>, now: i64) -> tg::Result<()> {
 		let request = request::Request::WritePermissionsBatch(entries, now);
 		self.send_write_request(request).await?;
@@ -67,6 +98,14 @@ impl Cache {
 				return Ok(());
 			},
 			Write::Put(key, entry) => (key, entry),
+			Write::PutFailedSync(sync, expires_at) => {
+				let key = failed_sync_key(&sync)?;
+				let value = tangram_serialize::to_vec(&expires_at)
+					.map_err(|error| tg::error!(!error, "failed to serialize the failed sync"))?;
+				db.put(transaction, &key, &value)
+					.map_err(|error| tg::error!(!error, "failed to put the failed sync"))?;
+				return Ok(());
+			},
 		};
 		if entry.expires_at <= now {
 			return Ok(());
@@ -80,6 +119,12 @@ impl Cache {
 			.map_err(|error| tg::error!(!error, "failed to put the permissions"))?;
 		Ok(())
 	}
+}
+
+fn failed_sync_key(sync: &tg::sync::Key) -> tg::Result<Vec<u8>> {
+	let bytes = tangram_serialize::to_vec(sync)
+		.map_err(|error| tg::error!(!error, "failed to serialize the sync"))?;
+	Ok(crate::Key::FailedSync(&bytes).pack_to_vec())
 }
 
 fn permission_key(key: &Key) -> tg::Result<Vec<u8>> {

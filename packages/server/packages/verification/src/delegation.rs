@@ -2,11 +2,12 @@ use {
 	super::{Component, Entry, Item},
 	futures::{
 		FutureExt as _, StreamExt as _,
-		future::{AbortHandle, BoxFuture, abortable},
+		future::{AbortHandle, BoxFuture, Shared, abortable},
 		stream::FuturesUnordered,
 	},
 	std::{
 		collections::{BTreeMap, BTreeSet},
+		sync::{Arc, Mutex},
 		time::Duration,
 	},
 	tangram_client::{
@@ -36,6 +37,14 @@ pub(super) struct Delegation {
 	subject: Subject,
 	sync: tg::sync::Key,
 	target: tg::Id,
+}
+
+/// The syncs of a batch of requests that failed, which are read once for the batch if a sync does not acknowledge its request.
+#[derive(Clone)]
+struct FailedSyncs<'a> {
+	cache: &'a crate::store::Cache,
+	read: Shared<BoxFuture<'a, Arc<BTreeSet<tg::sync::Key>>>>,
+	silent: Arc<Mutex<BTreeSet<tg::sync::Key>>>,
 }
 
 struct SyncVerification<'a> {
@@ -77,7 +86,8 @@ pub(super) async fn verify(
 		.collect::<Vec<_>>();
 	let ack = tokio::sync::Notify::new();
 	let clock = &session.server.clock;
-	let mut verification = SyncVerification::new(session, items, &candidates, &ack);
+	let mut verification =
+		SyncVerification::new(session, &component.cache, items, &candidates, &ack);
 	let wait = search || !verification.requests.is_empty();
 
 	// Ask live syncs while polling the shared cache before searching any item in the batch.
@@ -205,19 +215,101 @@ pub(super) async fn verify(
 	Ok(())
 }
 
+impl<'a> FailedSyncs<'a> {
+	fn new(session: &'a Session, cache: &'a crate::store::Cache) -> Self {
+		let silent = Arc::new(Mutex::new(BTreeSet::new()));
+		let read = {
+			let silent = silent.clone();
+			async move {
+				tokio::time::sleep(session.server.config.verification.search_delay).await;
+				let syncs = silent.lock().unwrap().clone();
+				let failed = cache.get_failed_syncs(&session.server, syncs).await;
+				Arc::new(failed)
+			}
+			.boxed()
+			.shared()
+		};
+		Self {
+			cache,
+			read,
+			silent,
+		}
+	}
+
+	/// Ask a sync to verify a node, returning `None` if the sync failed.
+	async fn request(
+		self,
+		session: &Session,
+		sync: &tg::sync::Key,
+		arg: tangram_server_core::sync::service::VerifyArg,
+		ack: &tokio::sync::Notify,
+	) -> tg::Result<Option<tangram_server_core::sync::service::Output>> {
+		// Do not ask a sync that this server knows failed.
+		let now = session.server.clock.unix_timestamp();
+		if self.cache.is_failed_sync(sync, now) {
+			return Ok(None);
+		}
+
+		// Wait for the response, and check whether the sync failed if it does not acknowledge the request within a short delay.
+		let acknowledged = tokio::sync::Notify::new();
+		let request =
+			session
+				.server
+				.components
+				.sync
+				.request_sync_verification(sync, arg, &acknowledged);
+		let mut read = self.read.clone();
+		let mut silent = true;
+		tokio::pin!(request);
+		self.silent.lock().unwrap().insert(sync.clone());
+		let response = loop {
+			tokio::select! {
+				biased;
+				response = &mut request => break response,
+				() = acknowledged.notified() => {
+					silent = false;
+					self.silent.lock().unwrap().remove(sync);
+					ack.notify_one();
+				},
+				failed = &mut read, if silent => {
+					if failed.contains(sync) {
+						return Ok(None);
+					}
+					silent = false;
+				},
+			}
+		};
+		self.silent.lock().unwrap().remove(sync);
+
+		// Ignore the error of a sync that failed, because it says nothing about the caller's other permissions.
+		if response.is_err() {
+			let syncs = [sync.clone()].into();
+			let failed = self.cache.get_failed_syncs(&session.server, syncs).await;
+			if failed.contains(sync) {
+				return Ok(None);
+			}
+		}
+
+		response
+	}
+}
+
 impl<'a> SyncVerification<'a> {
 	fn new(
 		session: &'a Session,
+		cache: &'a crate::store::Cache,
 		items: &[Item],
 		group: &[&'a Delegation],
 		ack: &'a tokio::sync::Notify,
 	) -> Self {
 		let mut cancel = vec![Vec::new(); items.len()];
+		let failed_syncs = FailedSyncs::new(session, cache);
 		let requests = FuturesUnordered::new();
 		for &d in group {
 			let Some(arg) = d.request(&items[d.position]) else {
 				continue;
 			};
+			let failed_syncs = failed_syncs.clone();
 			let (request, handle) = abortable(async move {
 				let clock = &session.server.clock;
 				let seconds = d
@@ -225,11 +317,7 @@ impl<'a> SyncVerification<'a> {
 					.saturating_sub(clock.unix_timestamp())
 					.saturating_add(1);
 				let duration = Duration::from_secs(u64::try_from(seconds).unwrap_or_default());
-				let request = session
-					.server
-					.components
-					.sync
-					.request_sync_verification(&d.sync, arg, ack);
+				let request = failed_syncs.request(session, &d.sync, arg, ack);
 				let response = clock.timeout(duration, request).await.unwrap_or(Ok(None));
 
 				// A sync may have finished between the index wait and the service request.
