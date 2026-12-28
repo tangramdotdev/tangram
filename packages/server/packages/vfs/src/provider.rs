@@ -2615,14 +2615,14 @@ impl Provider {
 				continue;
 			};
 			self.register_dependency(source, &dependency);
-			ids.push(dependency.id);
+			ids.push(dependency.id.into());
 		}
 		self.cache_file_dependencies(artifact, &ids);
 		Ok(())
 	}
 
 	// Keep permissions for the file's dependencies after the kernel forgets the file's inode.
-	fn cache_file_dependencies(&self, artifact: &ArtifactState, dependencies: &[tg::artifact::Id]) {
+	fn cache_file_dependencies(&self, artifact: &ArtifactState, dependencies: &[tg::Id]) {
 		if dependencies.is_empty() {
 			return;
 		}
@@ -2634,8 +2634,11 @@ impl Provider {
 		else {
 			return;
 		};
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
 		self.server
-			.cache_dependency_permissions(&principal, dependencies, Some(expires_at));
+			.near_cache_permissions(&principal, dependencies, subtree, Some(expires_at));
 	}
 
 	fn register_dependency(&self, source: u64, dependency: &ArtifactState) {

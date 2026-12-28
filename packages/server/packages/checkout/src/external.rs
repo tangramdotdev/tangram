@@ -295,7 +295,13 @@ impl Component {
 					Self::checkout_write_lock(&filesystem, &state)
 						.map_err(|error| tg::error!(!error, "failed to write the lock"))?;
 
-					Ok::<_, tg::Error>(state.visited.into_iter().collect::<Vec<_>>())
+					Ok::<_, tg::Error>(
+						state
+							.visited
+							.into_iter()
+							.map(tg::Id::from)
+							.collect::<Vec<_>>(),
+					)
 				};
 
 				// Remove the output if checkout failed.
@@ -325,9 +331,10 @@ impl Component {
 					|| session.context.principal.clone(),
 					|sandbox| tg::Principal::Sandbox(sandbox.id.clone()),
 				);
-			session.server.cache_dependency_permissions(
+			session.server.near_cache_permissions(
 				&principal,
 				&dependencies,
+				subtree,
 				authorization.expires_at,
 			);
 		}

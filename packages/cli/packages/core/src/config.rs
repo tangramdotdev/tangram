@@ -645,14 +645,19 @@ pub struct PermissionCache {
 	pub batch_timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub capacity: Option<u64>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub channel_capacity: Option<usize>,
+
+	/// Enable the LMDB or Scylla permission cache independently of the near cache. Only multi-server Scylla enables it by default.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub enabled: Option<bool>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(alias = "named_ttl", default, skip_serializing_if = Option::is_none)]
 	pub named_time_to_live: Option<Duration>,
+
+	/// The maximum number of permission entries in each server’s near cache. The default is 100,000.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub near_cache_capacity: Option<u64>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]

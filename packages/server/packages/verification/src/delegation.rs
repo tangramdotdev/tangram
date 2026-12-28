@@ -82,9 +82,9 @@ pub(super) async fn verify(
 	let mut verification = SyncVerification::new(session, items, &candidates, &ack);
 	let wait = search || !verification.requests.is_empty();
 
-	// Ask live syncs while polling the shared cache before searching any item in the batch.
+	// Ask live syncs while polling the permission cache before searching any item in the batch.
 	let delay = session.server.config.verification.search_delay;
-	if search && component.cache.shared() {
+	if search && component.cache.enabled() {
 		verification.wait_for_search(clock, start + delay).await;
 		verification.merge(items);
 		if items.iter().all(Item::proven) {
@@ -927,7 +927,7 @@ mod tests {
 	use super::*;
 
 	#[tokio::test]
-	async fn live_syncs_run_during_the_shared_cache_delay() {
+	async fn live_syncs_run_during_the_permission_cache_delay() {
 		let clock = Clock::new(None, None);
 		for available in [true, false] {
 			let (mut item, mut delegation) = example(true);

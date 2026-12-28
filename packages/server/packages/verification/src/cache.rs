@@ -271,7 +271,7 @@ impl Lookup<'_> {
 		principal: &tg::Principal,
 		nodes: impl ExactSizeIterator<Item = (&'a tg::Id, I, Option<&'a Subject>)>,
 	) -> Vec<Vec<Entry>> {
-		// Check memory for every node before requesting the missing permissions together.
+		// Check the near cache for every node before requesting the missing permissions together.
 		let cache = &self.component.cache;
 		let server = &self.session.server;
 		let now = server.clock.unix_timestamp();
@@ -282,7 +282,7 @@ impl Lookup<'_> {
 				continue;
 			};
 			entries[position] = cache.get(&key, now);
-			if cache.shared()
+			if cache.enabled()
 				&& permissions.any(|permission| {
 					cached_expiration(&entries[position], permission, now).is_none()
 				}) {
@@ -291,7 +291,7 @@ impl Lookup<'_> {
 		}
 		if !missing.is_empty() {
 			let keys = missing.iter().map(|(_, key)| key.clone()).collect();
-			match cache.get_shared_batch(server, keys).await {
+			match cache.get_backend_batch(server, keys).await {
 				Ok(values) => {
 					for ((position, _), values) in missing.into_iter().zip(values) {
 						for entry in values {
@@ -300,7 +300,7 @@ impl Lookup<'_> {
 					}
 				},
 				Err(error) => {
-					tracing::warn!(error = %error.trace(), "failed to read the shared permissions");
+					tracing::warn!(error = %error.trace(), "failed to read the permission cache");
 				},
 			}
 		}
@@ -335,7 +335,7 @@ impl Component {
 				continue;
 			};
 			let entries = cache.get(&key, session.server.clock.unix_timestamp());
-			if cache.shared() {
+			if cache.enabled() {
 				seen.extend(entries.iter().map(|entry| (position, entry.clone())));
 			}
 			found.push((position, key, entries));
@@ -384,7 +384,7 @@ impl Component {
 				.iter()
 				.enumerate()
 				.filter(|(_, item)| {
-					cache.shared()
+					cache.enabled()
 						&& (!item.proven() || !item.permissions().contains(item.requested))
 				})
 				.filter_map(|(position, item)| Some((position, item.cache_key(subject)?)))
@@ -399,7 +399,7 @@ impl Component {
 				return Ok(());
 			}
 
-			// Give shared writes and live syncs the same head start over the graph search.
+			// Give permission cache writes and live syncs the same head start over the graph search.
 			let mut found = {
 				let verify = async {
 					if delegations.is_empty() {
@@ -422,10 +422,10 @@ impl Component {
 				let read = async {
 					loop {
 						let batch = keys.iter().map(|(_, key)| key.clone()).collect();
-						let values = match cache.get_shared_batch(&session.server, batch).await {
+						let values = match cache.get_backend_batch(&session.server, batch).await {
 							Ok(values) => values,
 							Err(error) => {
-								tracing::warn!(error = %error.trace(), "failed to read the shared permissions");
+								tracing::warn!(error = %error.trace(), "failed to read the permission cache");
 								return Vec::new();
 							},
 						};
@@ -485,7 +485,7 @@ impl Component {
 					);
 				}
 			}
-			// With no search or resolution, a single shared batch is enough.
+			// With no search or resolution, a single permission cache read is enough.
 			if shallow {
 				return delegation::direct(session, items, subject, &[]).await;
 			}

@@ -80,6 +80,12 @@ impl Entry {
 			.any(|granted| granted.implies(permission))
 	}
 
+	/// Return whether the entry has permissions and has not expired.
+	#[must_use]
+	pub fn is_valid(&self, now: i64) -> bool {
+		self.expires_at > now && !self.permissions.is_empty()
+	}
+
 	pub fn validate(&self, resource: &tg::Id) -> tg::Result<()> {
 		let Some(kind) = tg::authorization::ResourceKind::from_id_kind(resource.kind()) else {
 			return Err(tg::error!("invalid resource"));

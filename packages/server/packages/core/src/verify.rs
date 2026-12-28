@@ -53,11 +53,11 @@ pub struct Condition {
 pub trait Component: crate::Component {
 	fn start_cache(&self, server: &Server) -> Option<Task<()>>;
 	fn close_cache(&self);
-	fn cache_dependency_permissions(
+	fn near_cache_permissions(
 		&self,
 		principal: &tg::Principal,
-		dependencies: &[tg::artifact::Id],
-		expires_at: i64,
+		resources: &[tg::Id],
+		entry: &tangram_cache::permission::Entry,
 		now: i64,
 	);
 	fn cache_permissions(
