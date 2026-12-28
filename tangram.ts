@@ -19,23 +19,6 @@ const flags = <T extends tg.Value>(
 	args: string[] | tg.Args<T>,
 ): args is string[] => args.every((arg) => typeof arg === "string");
 
-/** Run a command in the development environment or return it for tg run --build. */
-export const shell = async (...args: string[]) => {
-	if (args.length === 0) return project.env();
-	const bootstrap = args[0] === "--bootstrap";
-	if (bootstrap) args.shift();
-	const executable = args.shift();
-	if (!executable)
-		throw new Error("expected a command to run in the environment");
-	await tg.run({
-		args,
-		cwd: await repositoryRoot(),
-		env: await tools.env(bootstrap),
-		executable,
-	});
-	return null;
-};
-
 /** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
 const parse = (args: string[], run = false) => {
 	let debug = run;
