@@ -107,7 +107,7 @@ merge! {
 	super::RootAuthentication { token }
 	super::TokenStrings { previous_secrets, secret, time_to_live }
 	super::Node { index_batch_size, write_retry: section }
-	super::PermissionCache { batch_size, batch_timeout, capacity, channel_capacity, named_time_to_live, time_to_live }
+	super::PermissionCache { batch_size, batch_timeout, channel_capacity, enabled, named_time_to_live, near_cache_capacity, time_to_live }
 	super::Billing { stripe: section }
 	super::Secrets { keys }
 	super::Verification { permissions: section, search_delay }

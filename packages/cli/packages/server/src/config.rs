@@ -468,14 +468,15 @@ fn resolve_verification_permissions(
 		if let Some(value) = cache.batch_timeout {
 			target.cache.batch_timeout = value;
 		}
-		if let Some(value) = cache.capacity {
-			target.cache.capacity = value;
-		}
 		if let Some(value) = cache.channel_capacity {
 			target.cache.channel_capacity = value;
 		}
+		target.cache.enabled = cache.enabled;
 		if let Some(value) = cache.named_time_to_live {
 			target.cache.named_time_to_live = value;
+		}
+		if let Some(value) = cache.near_cache_capacity {
+			target.cache.near_cache_capacity = value;
 		}
 		if let Some(value) = cache.time_to_live {
 			target.cache.time_to_live = value;
@@ -2202,7 +2203,7 @@ mod tests {
 			"verification": {
 				"search_delay": 0.025,
 				"permissions": {
-					"cache": { "ttl": 15, "named_ttl": 5 },
+					"cache": { "enabled": true, "named_ttl": 5, "near_cache_capacity": 42, "ttl": 15 },
 					"unnamed": false,
 					"max_ancestor_hints": 7,
 					"searches": { "unnamed": {
@@ -2218,6 +2219,7 @@ mod tests {
 		}))
 		.unwrap();
 		let target = resolve_server_config(&source).unwrap();
+		assert!(target.permission_cache_enabled());
 		assert_eq!(target.node.write_retry.max_retries, 7);
 		let verification = target.verification;
 		assert_eq!(
@@ -2228,6 +2230,7 @@ mod tests {
 			verification.permissions.cache.named_time_to_live,
 			Duration::from_secs(5)
 		);
+		assert_eq!(verification.permissions.cache.near_cache_capacity, 42);
 		assert!(!verification.permissions.unnamed);
 		assert_eq!(verification.permissions.max_ancestor_hints, 7);
 		let searches = &verification.permissions.searches.unnamed;

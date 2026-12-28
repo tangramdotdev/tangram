@@ -367,9 +367,10 @@ pub struct PermissionSearchPhases {
 pub struct PermissionCache {
 	pub batch_size: usize,
 	pub batch_timeout: Duration,
-	pub capacity: u64,
 	pub channel_capacity: usize,
+	pub enabled: Option<bool>,
 	pub named_time_to_live: Duration,
+	pub near_cache_capacity: u64,
 	pub time_to_live: Duration,
 }
 
@@ -1122,6 +1123,15 @@ impl Config {
 	}
 
 	#[must_use]
+	pub fn permission_cache_enabled(&self) -> bool {
+		self.verification
+			.permissions
+			.cache
+			.enabled
+			.unwrap_or(self.multi_server && matches!(self.cache, Cache::Scylla(_)))
+	}
+
+	#[must_use]
 	pub fn primary_region(&self) -> Option<&str> {
 		self.regions.primary.as_deref()
 	}
@@ -1429,9 +1439,10 @@ impl Default for PermissionCache {
 		Self {
 			batch_size: 16,
 			batch_timeout: Duration::ZERO,
-			capacity: 100_000,
 			channel_capacity: 4096,
+			enabled: None,
 			named_time_to_live: Duration::from_secs(60),
+			near_cache_capacity: 100_000,
 			time_to_live: Duration::from_hours(1),
 		}
 	}

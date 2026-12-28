@@ -12,8 +12,8 @@ use {
 	tokio::sync::oneshot,
 };
 
-pub struct Cache {
-	entries: Mutex<Entries>,
+pub struct PermissionCache {
+	near_cache: Mutex<NearCache>,
 	reader: OnceLock<async_channel::Sender<Read>>,
 	sender: OnceLock<async_channel::Sender<Write>>,
 }
@@ -23,9 +23,10 @@ struct Read {
 	sender: oneshot::Sender<tg::Result<Vec<Entry>>>,
 }
 
-struct Entries {
+struct NearCache {
 	by_principal: HashMap<tg::Principal, HashMap<tg::Id, Resource>>,
 	capacity: u64,
+	count: usize,
 	expirations: BTreeSet<(i64, Key)>,
 }
 
@@ -35,23 +36,19 @@ struct Resource {
 	parent: Option<tg::object::Id>,
 }
 
-impl Cache {
+impl PermissionCache {
 	#[must_use]
 	pub fn new(capacity: u64) -> Self {
-		let entries = Mutex::new(Entries::new(capacity));
+		let near_cache = Mutex::new(NearCache::new(capacity));
 		Self {
-			entries,
+			near_cache,
 			reader: OnceLock::new(),
 			sender: OnceLock::new(),
 		}
 	}
 
 	pub(crate) fn start(&self, server: &Server) -> Option<Task<()>> {
-		if !server.config.multi_server
-			|| !matches!(
-				server.config.cache,
-				tangram_server_core::config::Cache::Scylla(_)
-			) {
+		if !server.config.permission_cache_enabled() {
 			return None;
 		}
 		let (sender, receiver) = async_channel::bounded(
@@ -170,14 +167,14 @@ impl Cache {
 	}
 
 	#[must_use]
-	pub fn shared(&self) -> bool {
+	pub fn enabled(&self) -> bool {
 		self.sender.get().is_some()
 	}
 
 	pub fn get(&self, key: &Key, now: i64) -> Vec<Entry> {
-		let mut entries = self.entries.lock().unwrap();
-		entries.expire(now);
-		entries
+		let mut near_cache = self.near_cache.lock().unwrap();
+		near_cache.expire(now);
+		near_cache
 			.by_principal
 			.get(&key.principal)
 			.and_then(|resources| resources.get(&key.resource))
@@ -191,9 +188,9 @@ impl Cache {
 		limit: usize,
 		now: i64,
 	) -> Vec<tg::object::Id> {
-		let mut entries = self.entries.lock().unwrap();
-		entries.expire(now);
-		let Some(resources) = entries.by_principal.get(principal) else {
+		let mut near_cache = self.near_cache.lock().unwrap();
+		near_cache.expire(now);
+		let Some(resources) = near_cache.by_principal.get(principal) else {
 			return Vec::new();
 		};
 
@@ -216,13 +213,13 @@ impl Cache {
 	}
 
 	pub async fn evict_principal(&self, principal: tg::Principal) {
-		self.entries.lock().unwrap().remove_principal(&principal);
+		self.near_cache.lock().unwrap().remove_principal(&principal);
 		if let Some(sender) = self.sender.get() {
 			sender.send(Write::DeletePrincipal(principal)).await.ok();
 		}
 	}
 
-	pub async fn get_shared_batch(
+	pub async fn get_backend_batch(
 		&self,
 		server: &Server,
 		keys: Vec<Key>,
@@ -256,7 +253,7 @@ impl Cache {
 		for (key, values) in keys.into_iter().zip(&entries) {
 			for entry in values {
 				if entry.expires_at > now {
-					self.entries
+					self.near_cache
 						.lock()
 						.unwrap()
 						.insert(&key, entry.clone(), None, now);
@@ -266,35 +263,54 @@ impl Cache {
 		Ok(entries)
 	}
 
-	pub fn insert_dependencies(
+	pub async fn cache_permissions(
 		&self,
-		principal: &tg::Principal,
-		dependencies: &[tg::artifact::Id],
-		expires_at: i64,
+		key: Key,
+		entry: Entry,
+		parent: Option<tg::object::Id>,
 		now: i64,
 	) {
-		debug_assert!(!self.shared());
-		if expires_at <= now {
+		if !entry.is_valid(now) {
+			return;
+		}
+		self.near_cache_permissions(
+			&key.principal,
+			std::slice::from_ref(&key.resource),
+			&entry,
+			parent.as_ref(),
+			now,
+		);
+		if let Some(sender) = self.sender.get() {
+			sender.send(Write::Put(key, entry)).await.ok();
+		}
+	}
+
+	pub fn near_cache_permissions(
+		&self,
+		principal: &tg::Principal,
+		resources: &[tg::Id],
+		entry: &Entry,
+		parent: Option<&tg::object::Id>,
+		now: i64,
+	) {
+		if !entry.is_valid(now) {
 			return;
 		}
 
-		// Limit the time a large checkout holds the cache lock.
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		for batch in dependencies.chunks(64) {
-			let mut entries = self.entries.lock().unwrap();
-			let mut resources = entries.by_principal.get(principal);
-			for dependency in batch {
-				let resource: &tg::Id = dependency;
-				let covered = resources
+		// Limit the time a large batch holds the near cache lock.
+		for batch in resources.chunks(64) {
+			let mut near_cache = self.near_cache.lock().unwrap();
+			let mut cached = near_cache.by_principal.get(principal);
+			for resource in batch {
+				let covered = cached
 					.and_then(|resources| resources.get(resource))
 					.is_some_and(|resource| {
-						resource.entries.iter().any(|entry| {
-							entry.condition.is_none()
-								&& entry.expires_at >= expires_at
-								&& entry.permissions == [subtree]
-						})
+						(parent.is_none() || resource.parent.is_some())
+							&& resource.entries.iter().any(|existing| {
+								existing.condition == entry.condition
+									&& existing.expires_at >= entry.expires_at
+									&& existing.permissions == entry.permissions
+							})
 					});
 				if covered {
 					continue;
@@ -303,41 +319,19 @@ impl Cache {
 					principal: principal.clone(),
 					resource: resource.clone(),
 				};
-				let entry = Entry {
-					condition: None,
-					expires_at,
-					permissions: vec![subtree],
-				};
-				entries.insert(&key, entry, None, now);
-				resources = entries.by_principal.get(principal);
+				near_cache.insert(&key, entry.clone(), parent.cloned(), now);
+				cached = near_cache.by_principal.get(principal);
 			}
-		}
-	}
-
-	pub async fn insert(&self, key: Key, entry: Entry, parent: Option<tg::object::Id>, now: i64) {
-		if entry.expires_at <= now || entry.permissions.is_empty() {
-			return;
-		}
-		if let Some(sender) = self.sender.get() {
-			self.entries
-				.lock()
-				.unwrap()
-				.insert(&key, entry.clone(), parent, now);
-			sender.send(Write::Put(key, entry)).await.ok();
-		} else {
-			self.entries
-				.lock()
-				.unwrap()
-				.insert(&key, entry, parent, now);
 		}
 	}
 }
 
-impl Entries {
+impl NearCache {
 	fn new(capacity: u64) -> Self {
 		Self {
 			by_principal: HashMap::new(),
 			capacity,
+			count: 0,
 			expirations: BTreeSet::new(),
 		}
 	}
@@ -361,16 +355,23 @@ impl Entries {
 				resource.parent = parent;
 			}
 		});
-		if self.expirations.len() as u64 > self.capacity
-			&& let Some((_, key)) = self.expirations.first()
-		{
-			self.update(&key.clone(), |resource| resource.entries.clear());
+		if self.count as u64 > self.capacity {
+			let (expires_at, key) = self.expirations.first().cloned().unwrap();
+			self.update(&key, |resource| {
+				let index = resource
+					.entries
+					.iter()
+					.position(|entry| entry.expires_at == expires_at)
+					.unwrap();
+				resource.entries.remove(index);
+			});
 		}
 	}
 
 	fn remove_principal(&mut self, principal: &tg::Principal) {
 		if let Some(resources) = self.by_principal.remove(principal) {
 			for (resource, Resource { entries, .. }) in resources {
+				self.count -= entries.len();
 				let key = Key {
 					principal: principal.clone(),
 					resource,
@@ -386,7 +387,9 @@ impl Entries {
 		let resources = self.by_principal.entry(key.principal.clone()).or_default();
 		let resource = resources.entry(key.resource.clone()).or_default();
 		let before = resource.entries.iter().map(|entry| entry.expires_at).min();
+		self.count -= resource.entries.len();
 		change(resource);
+		self.count += resource.entries.len();
 		let after = resource.entries.iter().map(|entry| entry.expires_at).min();
 		if before != after {
 			if let Some(time) = before {
@@ -408,53 +411,62 @@ impl Entries {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Cache, Entry, Key, Read, Write},
+		super::{Entry, Key, PermissionCache, Read, Write},
 		tangram_cache::permission::Condition,
 		tangram_client::prelude::*,
 	};
 
 	#[test]
-	fn repeated_dependency_batches_preserve_the_longest_expiration() {
-		let cache = Cache::new(100);
+	fn repeated_near_cache_batches_preserve_the_longest_expiration() {
+		let cache = PermissionCache::new(100);
+		let (sender, receiver) = async_channel::bounded(1);
+		cache.sender.set(sender).unwrap();
 		let principal = tg::Principal::Sandbox(tg::sandbox::Id::new());
-		let dependencies = (0u8..100)
-			.map(|index| tg::artifact::Id::from(tg::file::Id::new(&[index])))
+		let resources = (0u8..100)
+			.map(|index| tg::Id::from(tg::file::Id::new(&[index])))
 			.collect::<Vec<_>>();
 		let key = Key {
 			principal: principal.clone(),
-			resource: dependencies.last().unwrap().clone().into(),
+			resource: resources.last().unwrap().clone(),
 		};
-		cache.insert_dependencies(&principal, &dependencies, 10, 0);
-		cache.insert_dependencies(&principal, &dependencies, 5, 1);
-		cache.insert_dependencies(&principal, &dependencies, 10, 2);
+		cache.near_cache_permissions(&principal, &resources, &subtree_entry(10), None, 0);
+		cache.near_cache_permissions(&principal, &resources, &subtree_entry(5), None, 1);
+		cache.near_cache_permissions(&principal, &resources, &subtree_entry(10), None, 2);
 		assert_eq!(cache.get(&key, 6).len(), 1);
-		cache.insert_dependencies(&principal, &dependencies, 20, 7);
+		cache.near_cache_permissions(&principal, &resources, &subtree_entry(20), None, 7);
 		assert_eq!(cache.get(&key, 10)[0].expires_at, 20);
 		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
-		cache.insert_dependencies(&principal, &dependencies, 20, 20);
+		cache.near_cache_permissions(&principal, &resources, &subtree_entry(20), None, 20);
+		assert!(receiver.is_empty());
 		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
 	}
 
 	#[test]
-	fn dependency_permissions_are_restored_after_eviction() {
-		let cache = Cache::new(1);
+	fn near_cache_entries_are_restored_after_eviction() {
+		let cache = PermissionCache::new(1);
 		let principal = tg::Principal::Sandbox(tg::sandbox::Id::new());
-		let first = tg::artifact::Id::from(tg::file::Id::new(b"first"));
-		let second = tg::artifact::Id::from(tg::file::Id::new(b"second"));
+		let first = tg::Id::from(tg::file::Id::new(b"first"));
+		let second = tg::Id::from(tg::file::Id::new(b"second"));
 		let key = Key {
 			principal: principal.clone(),
-			resource: first.clone().into(),
+			resource: first.clone(),
 		};
-		cache.insert_dependencies(&principal, std::slice::from_ref(&first), 10, 0);
-		cache.insert_dependencies(&principal, &[second], 20, 0);
+		cache.near_cache_permissions(
+			&principal,
+			std::slice::from_ref(&first),
+			&subtree_entry(10),
+			None,
+			0,
+		);
+		cache.near_cache_permissions(&principal, &[second], &subtree_entry(20), None, 0);
 		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
-		cache.insert_dependencies(&principal, &[first], 30, 1);
+		cache.near_cache_permissions(&principal, &[first], &subtree_entry(30), None, 1);
 		assert_eq!(cache.get(&key, 1)[0].expires_at, 30);
 	}
 
 	#[tokio::test]
 	async fn ancestors_follow_the_first_parent_for_each_principal() {
-		let cache = Cache::new(10);
+		let cache = PermissionCache::new(10);
 		let principal = tg::Principal::Process(tg::process::Id::new());
 		let root = tg::object::Id::from(tg::blob::Id::new(b"root"));
 		let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
@@ -466,13 +478,15 @@ mod tests {
 				tg::authorization::permission::object::Permission::Subtree,
 			)],
 		};
+		// Record the child before learning its parent.
+		cache.near_cache_permissions(&principal, &[child.clone().into()], &entry, None, 0);
 		for (resource, ancestor) in [(&parent, &root), (&child, &parent), (&child, &root)] {
 			let key = Key {
 				principal: principal.clone(),
 				resource: resource.clone().into(),
 			};
 			cache
-				.insert(key, entry.clone(), Some(ancestor.clone()), 0)
+				.cache_permissions(key, entry.clone(), Some(ancestor.clone()), 0)
 				.await;
 		}
 		assert_eq!(
@@ -491,7 +505,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn shared_reads_coalesce_keys_and_ignore_canceled_requests() {
+	async fn backend_reads_coalesce_keys_and_ignore_canceled_requests() {
 		let (sender, receiver) = async_channel::bounded(4);
 		let key = Key {
 			principal: tg::Principal::Process(tg::process::Id::new()),
@@ -515,7 +529,7 @@ mod tests {
 		replies.pop();
 		sender.close();
 
-		Cache::read_task(receiver, 4, |keys| async {
+		PermissionCache::read_task(receiver, 4, |keys| async {
 			assert_eq!(keys.len(), 2);
 			assert!(keys.contains(&key) && keys.contains(&other));
 			let entries = keys
@@ -541,7 +555,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn permissions_are_scoped_to_the_reader_and_expire_independently() {
-		let cache = Cache::new(10);
+		let cache = PermissionCache::new(10);
 		let key = Key {
 			principal: tg::Principal::Process(tg::process::Id::new()),
 			resource: tg::blob::Id::new(b"blob").into(),
@@ -571,14 +585,14 @@ mod tests {
 			..direct.clone()
 		};
 		tokio::join!(
-			cache.insert(key.clone(), direct.clone(), None, 0),
-			cache.insert(key.clone(), delegated.clone(), None, 0),
+			cache.cache_permissions(key.clone(), direct.clone(), None, 0),
+			cache.cache_permissions(key.clone(), delegated.clone(), None, 0),
 		);
 		let older = Entry {
 			expires_at: 5,
 			..direct
 		};
-		cache.insert(key.clone(), older, None, 0).await;
+		cache.cache_permissions(key.clone(), older, None, 0).await;
 		assert_eq!(cache.get(&other, 1), Vec::<Entry>::new());
 		assert_eq!(cache.get(&key, 9).len(), 2);
 		assert_eq!(cache.get(&key, 10), vec![delegated]);
@@ -587,7 +601,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn eviction_is_local_before_the_writer_runs() {
-		let cache = Cache::new(10);
+		let cache = PermissionCache::new(10);
 		let (sender, receiver) = async_channel::bounded(8);
 		cache.sender.set(sender).unwrap();
 		let key = Key {
@@ -624,7 +638,9 @@ mod tests {
 			(&other, &entry),
 			(&key, &delegated),
 		] {
-			cache.insert(key.clone(), entry.clone(), None, 0).await;
+			cache
+				.cache_permissions(key.clone(), entry.clone(), None, 0)
+				.await;
 			assert_eq!(
 				receiver.try_recv().unwrap(),
 				Write::Put(key.clone(), entry.clone())
@@ -634,7 +650,8 @@ mod tests {
 		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
 		assert_eq!(cache.get(&second, 1), Vec::<Entry>::new());
 		assert_eq!(cache.get(&other, 1), vec![entry]);
-		assert_eq!(cache.entries.lock().unwrap().expirations.len(), 1);
+		assert_eq!(cache.near_cache.lock().unwrap().count, 1);
+		assert_eq!(cache.near_cache.lock().unwrap().expirations.len(), 1);
 		assert_eq!(
 			receiver.try_recv().unwrap(),
 			Write::DeletePrincipal(key.principal)
@@ -642,8 +659,66 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn capacity_is_shared_across_principals() {
-		let cache = Cache::new(2);
+	async fn near_cache_capacity_counts_entries_for_the_same_resource() {
+		let cache = PermissionCache::new(1);
+		let key = Key {
+			principal: tg::Principal::Sandbox(tg::sandbox::Id::new()),
+			resource: tg::blob::Id::new(b"object").into(),
+		};
+		let node = Entry {
+			condition: None,
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			)],
+		};
+		let subtree = Entry {
+			condition: None,
+			expires_at: 20,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+		};
+		cache
+			.cache_permissions(key.clone(), node.clone(), None, 0)
+			.await;
+		cache
+			.cache_permissions(key.clone(), node.clone(), None, 0)
+			.await;
+		assert_eq!(cache.get(&key, 0), vec![node]);
+		cache
+			.cache_permissions(key.clone(), subtree.clone(), None, 0)
+			.await;
+		assert_eq!(cache.get(&key, 0), vec![subtree]);
+		assert_eq!(cache.get(&key, 20), Vec::<Entry>::new());
+	}
+
+	#[tokio::test]
+	async fn zero_near_cache_capacity_preserves_permission_cache_writes() {
+		let cache = PermissionCache::new(0);
+		let (sender, receiver) = async_channel::bounded(1);
+		cache.sender.set(sender).unwrap();
+		let key = Key {
+			principal: tg::Principal::Sandbox(tg::sandbox::Id::new()),
+			resource: tg::blob::Id::new(b"object").into(),
+		};
+		let entry = Entry {
+			condition: None,
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Node,
+			)],
+		};
+		cache
+			.cache_permissions(key.clone(), entry.clone(), None, 0)
+			.await;
+		assert_eq!(cache.get(&key, 0), Vec::<Entry>::new());
+		assert_eq!(receiver.try_recv().unwrap(), Write::Put(key, entry));
+	}
+
+	#[tokio::test]
+	async fn near_cache_capacity_is_shared_across_principals() {
+		let cache = PermissionCache::new(2);
 		let mut keys = Vec::new();
 		for index in 0..3 {
 			let key = Key {
@@ -657,7 +732,7 @@ mod tests {
 					tg::authorization::permission::object::Permission::Node,
 				)],
 			};
-			cache.insert(key.clone(), entry, None, 0).await;
+			cache.cache_permissions(key.clone(), entry, None, 0).await;
 			keys.push(key);
 		}
 		assert_eq!(
@@ -669,14 +744,33 @@ mod tests {
 		for key in &keys {
 			assert_eq!(cache.get(key, 12), Vec::<Entry>::new());
 		}
-		let entries = cache.entries.lock().unwrap();
-		assert!(entries.by_principal.is_empty());
-		assert!(entries.expirations.is_empty());
+		let near_cache = cache.near_cache.lock().unwrap();
+		assert_eq!(near_cache.count, 0);
+		assert!(near_cache.by_principal.is_empty());
+		assert!(near_cache.expirations.is_empty());
 	}
 
 	#[tokio::test]
-	async fn full_queue_applies_backpressure_after_updating_memory() {
-		let cache = Cache::new(10);
+	async fn expired_and_empty_entries_are_neither_cached_nor_enqueued() {
+		let cache = PermissionCache::new(10);
+		let (sender, receiver) = async_channel::bounded(2);
+		cache.sender.set(sender).unwrap();
+		let key = Key {
+			principal: tg::Principal::Sandbox(tg::sandbox::Id::new()),
+			resource: tg::blob::Id::new(b"object").into(),
+		};
+		let mut empty = subtree_entry(20);
+		empty.permissions.clear();
+		for entry in [subtree_entry(10), empty] {
+			cache.cache_permissions(key.clone(), entry, None, 10).await;
+		}
+		assert_eq!(cache.get(&key, 10), Vec::<Entry>::new());
+		assert!(receiver.is_empty());
+	}
+
+	#[tokio::test]
+	async fn full_queue_applies_backpressure_after_updating_the_near_cache() {
+		let cache = PermissionCache::new(10);
 		let (sender, receiver) = async_channel::bounded(1);
 		cache.sender.set(sender).unwrap();
 		let key = Key {
@@ -695,9 +789,18 @@ mod tests {
 			)],
 		};
 
-		// Fill the queue and suspend the next write.
-		cache.insert(key.clone(), entry.clone(), None, 0).await;
-		let write = cache.insert(second.clone(), entry.clone(), None, 0);
+		// Fill the queue even when the near cache already covers the entry.
+		cache.near_cache_permissions(
+			&key.principal,
+			std::slice::from_ref(&key.resource),
+			&entry,
+			None,
+			0,
+		);
+		cache
+			.cache_permissions(key.clone(), entry.clone(), None, 0)
+			.await;
+		let write = cache.cache_permissions(second.clone(), entry.clone(), None, 0);
 		tokio::pin!(write);
 		assert!(futures::poll!(&mut write).is_pending());
 		assert_eq!(cache.get(&second, 1), vec![entry.clone()]);
@@ -711,5 +814,15 @@ mod tests {
 		cache.close();
 		assert_eq!(receiver.recv().await.unwrap(), Write::Put(second, entry));
 		assert!(receiver.recv().await.is_err());
+	}
+
+	fn subtree_entry(expires_at: i64) -> Entry {
+		Entry {
+			condition: None,
+			expires_at,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+		}
 	}
 }

@@ -1278,6 +1278,13 @@ impl Config {
 				"the maximum number of tag read attempts must be greater than zero"
 			));
 		}
+		if self.permission_cache_enabled()
+			&& !matches!(self.cache, super::Cache::Lmdb(_) | super::Cache::Scylla(_))
+		{
+			return Err(tg::error!(
+				"the permission cache requires an LMDB or Scylla cache"
+			));
+		}
 		let cache = &self.verification.permissions.cache;
 		if cache.batch_size == 0 || cache.channel_capacity == 0 {
 			return Err(tg::error!(
@@ -1451,6 +1458,25 @@ mod tests {
 		index.transaction_size_limit = None;
 		config.index = crate::Index::Fdb(index);
 		config.validate_index().unwrap();
+	}
+
+	#[test]
+	fn permission_cache_defaults_and_overrides() {
+		let mut config = Config::default();
+		assert!(!config.permission_cache_enabled());
+		config.verification.permissions.cache.enabled = Some(true);
+		assert!(config.permission_cache_enabled());
+		config.validate_verification().unwrap();
+		config.cache = crate::Cache::Memory(crate::MemoryCache {});
+		assert!(config.validate_verification().is_err());
+
+		let mut config = multi_server_config();
+		assert!(config.permission_cache_enabled());
+		config.verification.permissions.cache.enabled = Some(false);
+		assert!(!config.permission_cache_enabled());
+		config.verification.permissions.cache.enabled = None;
+		config.multi_server = false;
+		assert!(!config.permission_cache_enabled());
 	}
 
 	#[test]

@@ -30,7 +30,7 @@ pub use {
 
 /// The component.
 pub struct Component {
-	cache: store::Cache,
+	cache: store::PermissionCache,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -61,7 +61,13 @@ impl Component {
 	#[must_use]
 	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
 		Self {
-			cache: store::Cache::new(arg.config.verification.permissions.cache.capacity),
+			cache: store::PermissionCache::new(
+				arg.config
+					.verification
+					.permissions
+					.cache
+					.near_cache_capacity,
+			),
 		}
 	}
 
@@ -994,15 +1000,15 @@ impl tangram_server_core::verify::Component for Component {
 	fn close_cache(&self) {
 		self.cache.close();
 	}
-	fn cache_dependency_permissions(
+	fn near_cache_permissions(
 		&self,
 		principal: &tg::Principal,
-		dependencies: &[tg::artifact::Id],
-		expires_at: i64,
+		resources: &[tg::Id],
+		entry: &tangram_cache::permission::Entry,
 		now: i64,
 	) {
 		self.cache
-			.insert_dependencies(principal, dependencies, expires_at, now);
+			.near_cache_permissions(principal, resources, entry, None, now);
 	}
 	fn cache_permissions(
 		&self,
@@ -1011,7 +1017,9 @@ impl tangram_server_core::verify::Component for Component {
 		parent: Option<tg::object::Id>,
 		now: i64,
 	) -> BoxFuture<'_, ()> {
-		self.cache.insert(key, entry, parent, now).boxed()
+		self.cache
+			.cache_permissions(key, entry, parent, now)
+			.boxed()
 	}
 	fn object_ancestors(
 		&self,

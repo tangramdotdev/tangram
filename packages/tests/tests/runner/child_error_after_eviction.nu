@@ -2,10 +2,10 @@ use ../../util/test.nu *
 use ../../util/runner.nu
 
 let servers = runner spawn_without_search --cloud --checkpoints --runner-config {
-	verification: { permissions: { cache: { capacity: 32 } } },
+	verification: { permissions: { cache: { near_cache_capacity: 32 } } },
 }
 $env.TANGRAM_URL = $servers.local.url
-# Reading the wide directory fills the cache before the parent receives the child error.
+# Reading the wide directory fills the near cache before the parent receives the child error.
 let path = artifact {
 	padding: (0..127 | reduce --fold {} {|i, files| $files | insert ($i | into string) ($i | into string) }),
 	tangram.ts: 'import padding from "./padding" with { type: "directory" };
