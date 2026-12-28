@@ -59,11 +59,12 @@ impl Component {
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
 		}
-		Self::cache_sync_permissions(session, principal, objects, sync).await;
+		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
 	}
 
 	pub(super) async fn cache_sync_permissions(
 		session: &Session,
+		recipient: &tg::Principal,
 		principal: &tg::Principal,
 		objects: BTreeSet<tg::object::Id>,
 		sync: &tg::sync::Key,
@@ -78,7 +79,7 @@ impl Component {
 				sync: Some(sync.clone()),
 			};
 			let arg = cache::Arg::new(object, [subtree]).condition(condition);
-			session.server.cache_permissions(principal, arg).await;
+			session.server.cache_permissions(recipient, arg).await;
 		}
 	}
 }

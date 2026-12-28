@@ -1,11 +1,12 @@
 use test.nu *
 use vfs.nu
 
-export def --env spawn_without_search [--checkpoints] {
+export def --env spawn_without_search [--checkpoints --cloud] {
 	vfs skip_unless_supported
 
 	let root_token = random chars
-	let remote = server spawn --name remote --config {
+	let remote = server spawn --cloud=$cloud --name remote --config {
+		checkpoints: $checkpoints,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
 		indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
 		roles: [api indexer scheduler],
