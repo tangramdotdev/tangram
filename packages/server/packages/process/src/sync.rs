@@ -44,14 +44,11 @@ impl Component {
 		data: &tg::process::Data,
 		sync: &tg::sync::Key,
 	) {
-		let mut objects = Self::outcome_objects(data);
-		if let Some(log) = &data.log {
-			objects.insert(log.clone().into());
-		}
+		let objects = Self::outcome_objects(data);
 		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
 	}
 
-	// A shortcut parent receives error and output objects, but not the child's log.
+	// The child and its shortcut parent share the same outcome roots.
 	pub(super) fn outcome_objects(data: &tg::process::Data) -> BTreeSet<tg::object::Id> {
 		let mut objects = BTreeSet::new();
 		if let Some(error) = &data.error {
@@ -61,6 +58,9 @@ impl Component {
 					objects.insert(id.clone().into());
 				},
 			}
+		}
+		if let Some(log) = &data.log {
+			objects.insert(log.clone().into());
 		}
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
