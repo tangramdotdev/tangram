@@ -67,7 +67,14 @@ impl Component {
 				let principal = tg::Principal::Sandbox(sandbox);
 				let args = artifacts.into_iter().map(verify::Arg::object_read);
 				session
-					.handoff_permissions(&session.context.principal, &principal, None, args, None)
+					.handoff_permissions(
+						&session.context.principal,
+						&principal,
+						None,
+						args,
+						None,
+						None,
+					)
 					.await?;
 			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());

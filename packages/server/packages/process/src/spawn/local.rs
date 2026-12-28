@@ -717,7 +717,7 @@ impl Component {
 			objects.insert(error.clone().into());
 		}
 
-		Self::cache_process_objects(session, &id, objects).await
+		Self::cache_process_objects(session, &id, objects, None).await
 	}
 
 	pub(crate) async fn spawn_process_add_child(

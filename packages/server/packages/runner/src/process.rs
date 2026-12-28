@@ -519,6 +519,7 @@ impl Component {
 						.cloned()
 						.map(verify::Arg::object_read),
 					Some(&command_permissions),
+					None,
 				)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to verify the command objects"))?;

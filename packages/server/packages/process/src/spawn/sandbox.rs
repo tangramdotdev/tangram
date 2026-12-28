@@ -259,7 +259,7 @@ impl Component {
 			.object_args(&output.process.command_ancestors);
 		let args = objects.into_iter().map(verify::Arg::object_read);
 		let authorizations = session
-			.verify_handoff_permissions(&session.context.principal, None, args, None)
+			.verify_handoff_permissions(&session.context.principal, None, args, None, None)
 			.boxed()
 			.await?;
 

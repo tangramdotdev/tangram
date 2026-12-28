@@ -29,8 +29,15 @@ impl Component {
 
 		// Collect the objects of the permitted fields.
 		let mut objects = BTreeSet::new();
+		let mut received = BTreeSet::new();
 		if command {
 			objects.extend(data.command.objects());
+
+			// The process received its command's objects from its creator.
+			let principal = &session.context.principal;
+			if matches!(principal, tg::Principal::Process(_)) && data.creator == *principal {
+				received.clone_from(&objects);
+			}
 		}
 		if error && let Some(error) = &data.error {
 			match error {
@@ -47,7 +54,7 @@ impl Component {
 			output.children(&mut objects);
 		}
 
-		Self::cache_process_objects(session, id, objects).await
+		Self::cache_process_objects(session, id, objects, Some(&received)).await
 	}
 
 	pub(crate) async fn cache_process_outcome_permissions(
@@ -76,13 +83,14 @@ impl Component {
 			output.children(&mut objects);
 		}
 
-		Self::cache_process_objects(session, id, objects).await
+		Self::cache_process_objects(session, id, objects, None).await
 	}
 
 	pub(crate) async fn cache_process_objects(
 		session: &Session,
 		id: &tg::process::Id,
 		objects: BTreeSet<tg::object::Id>,
+		received: Option<&BTreeSet<tg::object::Id>>,
 	) -> tg::Result<()> {
 		if objects.is_empty() {
 			return Ok(());
@@ -98,7 +106,14 @@ impl Component {
 				.storage(storage)
 		});
 		session
-			.handoff_permissions(&principal, &session.context.principal, None, args, None)
+			.handoff_permissions(
+				&principal,
+				&session.context.principal,
+				None,
+				args,
+				None,
+				received,
+			)
 			.await
 			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))
 	}

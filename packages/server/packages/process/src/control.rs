@@ -240,6 +240,7 @@ impl Component {
 							data.sandbox.as_ref(),
 							args,
 							None,
+							None,
 						)
 						.await?;
 				}
