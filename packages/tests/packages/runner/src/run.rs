@@ -26,9 +26,9 @@ pub struct Args {
 	/// Regular expressions matched against each test's path.
 	filters: Vec<String>,
 
-	/// Use `FSKit` for the VFS.
+	/// Use the `FSKit` extension built for this run.
 	#[arg(long)]
-	fskit: bool,
+	fskit_uuid: Option<String>,
 
 	/// The number of concurrent tests to run.
 	#[arg(long, short)]
@@ -177,7 +177,7 @@ pub async fn run(args: Args) -> Result<ExitCode> {
 		cloud,
 		cluster_path,
 		database_run: database_run.as_ref().map(|run| run.id().to_owned()),
-		fskit: args.fskit,
+		fskit_uuid: args.fskit_uuid,
 		no_capture: args.no_capture,
 		offline: args.offline,
 		preserve_failing_temps: args.preserve_failing_temps,

@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandboxed process must be able to read files through the VFS as soon as they arrive, while the rest of their directory is still being pushed, when permission searches are disabled.
 

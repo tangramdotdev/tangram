@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A child that its parent spawns directly on their runner must be able to get a directory and its files that the parent is still pulling to the runner, when permission searches are disabled and the remote does not know of the child yet.
 

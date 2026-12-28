@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A loaded module must retain the permissions needed to push a child command.
 let root_token = random chars

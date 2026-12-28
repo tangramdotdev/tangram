@@ -10,12 +10,23 @@ use {
 /// Clean up the test resources that interrupted runs left behind in the databases, processes, temporary directories, and semaphores.
 #[derive(clap::Args)]
 pub struct Args {
-	/// Stop the release build of the `FSKit` provider instead of the development build.
+	/// Only unmount stale test volumes and stop the development provider.
 	#[arg(long)]
-	release: bool,
+	fskit_only: bool,
 }
 
 pub async fn clean(args: Args) -> Result<ExitCode> {
+	if args.fskit_only {
+		#[cfg(target_os = "macos")]
+		{
+			vfs::unmount(&test::fskit_temp_root(), true).await?;
+			stop_fskit_provider().await;
+			return Ok(ExitCode::SUCCESS);
+		}
+		#[cfg(target_os = "linux")]
+		return Err("FSKit requires macOS".into());
+	}
+
 	// Find the temporary directories and the LMDB SysV semaphore keys of their lock files.
 	let mut temp_paths = Vec::new();
 	for parent in [std::env::temp_dir(), test::fskit_temp_root()] {
@@ -57,9 +68,7 @@ pub async fn clean(args: Args) -> Result<ExitCode> {
 	}
 
 	#[cfg(target_os = "macos")]
-	stop_fskit_provider(args.release).await;
-	#[cfg(target_os = "linux")]
-	let _ = args.release;
+	stop_fskit_provider().await;
 	for path in temp_paths {
 		let result = tokio::task::spawn_blocking(move || {
 			semaphore::cleanup(&path)?;
@@ -312,11 +321,10 @@ fn sysv_keys(paths: &[PathBuf]) -> Vec<String> {
 
 /// Stop the `FSKit` provider so that it does not keep stale mounts.
 #[cfg(target_os = "macos")]
-async fn stop_fskit_provider(release: bool) {
-	let name = if release { "Tangram" } else { "Tangram Dev" };
-	let executable = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(format!(
-		"Applications/{name}.app/Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit"
-	));
+async fn stop_fskit_provider() {
+	let executable = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(
+		"Applications/Tangram Dev.app/Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit",
+	);
 	let executable = executable.to_string_lossy().into_owned();
 	let find = || async {
 		let output = database::output(

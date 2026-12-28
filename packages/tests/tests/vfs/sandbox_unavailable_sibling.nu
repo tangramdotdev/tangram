@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox reads an entry of an input directory through the VFS while a sibling that it does not read is unavailable.
 let source = server spawn --name source

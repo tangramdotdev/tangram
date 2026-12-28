@@ -1,9 +1,6 @@
 use test.nu *
-use vfs.nu
 
 export def --env spawn_without_search [--checkpoints --cloud --runner-config: record = {}] {
-	vfs skip_unless_supported
-
 	let root_token = random chars
 	let remote = server spawn --cloud=$cloud --name remote --config {
 		checkpoints: $checkpoints,

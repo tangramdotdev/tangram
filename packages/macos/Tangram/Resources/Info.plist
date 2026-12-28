@@ -40,6 +40,8 @@
 	<integer>0</integer>
 	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
+	<key>TangramFileSystemName</key>
+	<string>$(TANGRAM_FS_NAME)</string>
 	<key>TangramAppGroupIdentifier</key>
 	<string>$(TANGRAM_APP_GROUP_IDENTIFIER)</string>
 </dict>

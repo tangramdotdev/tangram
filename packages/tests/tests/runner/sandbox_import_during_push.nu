@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox on a runner with the VFS reads an imported file's contents while its package is still being pushed, and cannot see another file in the package that is not reachable from its input.
 let root_token = random chars

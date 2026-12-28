@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox on a runner with the VFS checks in an imported file's store path before the push delivers the file's contents.
 let root_token = random chars

@@ -6,12 +6,13 @@ let servers = runner spawn_without_search
 let path = artifact {
 	tangram.ts: '
 		export default async () => {
-			await tg.run({ executable: "/bin/sh", args: ["-ec", "echo hello > /tmp/header"] });
+			const path = (tg.process.env.TMPDIR ?? "/tmp") + "/header";
+			await tg.run({ executable: "/bin/sh", args: ["-ec", `echo hello > "$1"`, "sh", path] });
 			const options = { root: true, lock: null, watch: false, deterministic: true };
-			const { artifact } = await tg.checkin({ path: "/tmp/header", options, updates: [] });
+			const { artifact } = await tg.checkin({ path, options, updates: [] });
 			await tg.run({
 				executable: "/bin/sh",
-				args: ["-ec", `IFS= read -r value < "$1"; test "$value" = hello`, "sh", `/opt/tangram/store/${artifact}`],
+				args: ["-ec", `IFS= read -r value < "\${1%/*}/$2"; test "$value" = hello`, "sh", await tg.file("marker"), artifact],
 			});
 			return true;
 		};

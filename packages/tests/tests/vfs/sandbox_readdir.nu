@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox can repeatedly enumerate an input directory whose entries span several VFS pages.
 let local = server spawn --config { vfs: true }

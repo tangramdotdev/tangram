@@ -1,7 +1,6 @@
 #!/usr/bin/env nu
 
 use std/util 'path add'
-use ../macos/scripts/identifiers.nu
 
 const repository_path = path self '../../'
 
@@ -13,6 +12,7 @@ def main [
 	--cpus: int # Limit the build and the tests to this many CPUs, which also sets the default number of jobs. This requires Linux.
 	--jobs (-j): int # The number of concurrent tests to run.
 	--memory: filesize # Limit the memory of the build and the tests, without swap. This requires Linux.
+	--no-app # Skip the macOS app build, installation, and tests that require FSKit.
 	--preserve-failing-temps # Keep the temporary directories for failed tests.
 	--preserve-temps # Keep the temporary directories.
 	--no-capture # Do not capture the output of each test. This sets --jobs to 1.
@@ -72,18 +72,13 @@ def main [
 	let node = $names | any { |name| $name | str starts-with 'node/' }
 	let python = $names | any { |name| $name | str starts-with 'python/' }
 
-	# Use FSKit for the VFS on macOS when the file system extension is enabled. Unmount the VFS left by crashed servers and stop the provider so the tests start fresh.
-	let fskit = $nu.os-info.name == 'macos' and (fskit_enabled $release)
-	if $fskit and not $clean {
-		force_unmount_vfs_macos (fskit_temp_root)
-		stop_fskit_provider $release
-	}
-
 	# Build the test runner with Tangram in one Cargo invocation, and add both to the path. With --tangram-path, use the prebuilt binary instead.
 	let profile = if $release { 'release' } else { 'debug' }
 	let profile_args = if $release { ['--release'] } else { [] }
 	let packages = ['--package' 'tangram_tests_runner' '--package' 'tangram_tests_supervisor' '--package' 'tangram_scylla_client']
 	let packages = if $node { $packages | append ['--package' 'tangram_javascript_native'] } else { $packages }
+	let fskit = $nu.os-info.name == 'macos' and not $no_app and not $clean
+	let packages = if $fskit { $packages | append ['--package' 'tangram_vfs_provider'] } else { $packages }
 	let target_path = $env.CARGO_TARGET_DIR? | default ($repository_path | path join 'target') | path join $profile
 	let path = $env.PATH
 	if $tangram_path != null {
@@ -105,8 +100,36 @@ def main [
 
 	# Clean up the leftover test resources.
 	if $clean {
-		let release_args = if $release { ['--release'] } else { [] }
-		exec tangram_tests_runner clean ...$release_args
+		exec tangram_tests_runner clean
+	}
+
+	# Install the development extension with the test run's Rust artifacts, including for release tests.
+	let fskit_args = if $fskit {
+		tangram_tests_runner clean --fskit-only
+		let executable = $tangram_path | default ($target_path | path join 'tangram')
+		let provider = $target_path | path join 'libtangram_vfs_provider.a'
+		^nu packages/macos/scripts/build.nu --incremental --tangram $executable --vfs-provider $provider
+
+		# Record the signed extension's UUID before replacing the installed app.
+		let extension = 'Tangram Dev.app/Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit'
+		let built = $repository_path | path join 'packages/macos/build/Debug' $extension
+		let uuid = extension_uuid $built
+		^nu packages/macos/scripts/install.nu --incremental --no-build
+		let installed = $env.HOME | path join 'Applications' $extension
+		if (extension_uuid $installed) != $uuid {
+			error make { msg: 'the installed FSKit extension does not match the test build' }
+		}
+		['--fskit-uuid' $uuid]
+	} else {
+		[]
+	}
+
+	# Homebrew installs GNU timeout as gtimeout.
+	if $nu.os-info.name == 'macos' and (which timeout | is-empty) and (which gtimeout | is-not-empty) {
+		let tools = $target_path | path join 'test-tools'
+		mkdir $tools
+		ln -sf (which gtimeout | first | get path) ($tools | path join 'timeout')
+		path add $tools
 	}
 
 	# Build the Node.js client with the tangram that was on the path before the build's binaries were added to it.
@@ -126,7 +149,7 @@ def main [
 	# Run the tests.
 	let args = [
 		(if $accept { ['--accept'] } else { [] })
-		(if $fskit { ['--fskit'] } else { [] })
+		$fskit_args
 		(if $jobs != null { ['--jobs' ($jobs | into string)] } else { [] })
 		(if $no_capture { ['--no-capture'] } else { [] })
 		(if $no_progress_details { ['--no-progress-details'] } else { [] })
@@ -146,6 +169,10 @@ def main [
 	] | flatten
 	let command = [...$limit tangram_tests_runner run ...$args]
 	exec ($command | first) ...($command | skip 1)
+}
+
+def extension_uuid [executable: path] {
+	^xcrun dwarfdump --uuid $executable | parse 'UUID: {uuid} ({arch}) {path}' | get 0.uuid
 }
 
 # Run a command with a limit command prefix.
@@ -171,74 +198,4 @@ def limit_command [cpus?: int, memory?: filesize] {
 		(if $memory != null { ['-p' $'MemoryMax=($memory | into int)' '-p' 'MemorySwapMax=0'] } else { [] })
 	] | flatten
 	[systemd-run --user --scope --quiet ...$properties --]
-}
-
-# Determine whether pluginkit reports the file system extension as enabled, which it marks with a leading '+'.
-def fskit_enabled [release: bool] {
-	let profile = if $release { 'release' } else { 'debug' }
-	let bundle_id = (identifiers).fskit_bundle_id | get $profile
-	let output = ^pluginkit -m -i $bundle_id | complete
-	$output.exit_code == 0 and ($output.stdout | str trim | str starts-with '+')
-}
-
-def fskit_provider_pids [executable: path] {
-	ps --long
-	| where { |process|
-		($process.command? | default '') | str starts-with $executable
-	}
-	| get pid
-}
-
-def fskit_temp_root [] {
-	$env.HOME | path join '.tangram/test-tmp'
-}
-
-# Unmounts any fskit vfs left under the path. A server that exits cleanly unmounts itself, so this only catches the ones that crashed.
-def force_unmount_vfs_macos [path: string] {
-	let targets = (
-		try {
-				^timeout 5 mount | lines | each { |line|
-				let matches = ($line | parse --regex '^.+ on (?<target>.+) \(tangram[,)]')
-				if ($matches | is-empty) { null } else { $matches | first | get target }
-			} | compact
-		} catch {
-			[]
-		}
-	)
-	let store_paths = (
-		$targets
-		| where { |target| ($target == ($path | path join 'store')) or ($target | str starts-with ($path + '/')) }
-		| uniq
-		| each { |path| { path: $path, length: ($path | str length) } }
-		| sort-by length --reverse
-		| get path
-	)
-	for store_path in $store_paths {
-		let output = (^timeout --kill-after 2s 5 umount -f $store_path | complete)
-		# A mount whose mount point no longer exists cannot be unmounted by path and cannot affect a test.
-		if $output.exit_code != 0 and ($store_path | path exists) {
-			error make { msg: $'failed to unmount the test VFS: ($store_path)', help: ($output.stderr | str trim) }
-		}
-	}
-}
-
-def stop_fskit_provider [release: bool] {
-	let app_name = if $release { 'Tangram' } else { 'Tangram Dev' }
-	let executable = (
-		$env.HOME
-		| path join $'Applications/($app_name).app/Contents/Extensions/TangramFSKit.appex/Contents/MacOS/TangramFSKit'
-	)
-	let pids = fskit_provider_pids $executable
-	for pid in $pids {
-		try { kill --quiet $pid }
-	}
-	for _ in 1..100 {
-		if (fskit_provider_pids $executable | is-empty) {
-			return
-		}
-		sleep 50ms
-	}
-	for pid in (fskit_provider_pids $executable) {
-		try { kill --force --quiet $pid }
-	}
 }

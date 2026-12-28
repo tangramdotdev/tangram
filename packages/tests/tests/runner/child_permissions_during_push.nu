@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A child process that starts before its parent's command has finished being pushed to the remote must still be authorized by its permissions, when permission searches are disabled on both the remote and the runner.
 

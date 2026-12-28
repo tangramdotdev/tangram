@@ -5,6 +5,7 @@ use ./identifiers.nu
 # Builds the app, installs it to ~/Applications, and registers and enables its file system extension. Idempotent, and does not launch the app.
 def main [
 	--tangram: path # A prebuilt tangram executable to embed instead of building one with Cargo.
+	--incremental # Keep Xcode build products and reuse an identical installation.
 	--no-build
 	--bootstrap # Build with Cargo alone, instead of compiling the dependencies in sandboxes with the rustc proxy, which requires a running server.
 	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a to link instead of building one with Cargo.
@@ -27,14 +28,10 @@ def main [
 
 	cd $root
 	if not $no_build {
-		^nu ($root | path join "packages/macos/scripts/build.nu") ...$build_args
+		^nu ($root | path join "packages/macos/scripts/build.nu") --incremental=$incremental ...$build_args
 	}
 	if not ($built_app | path exists) {
 		error make { msg: $"the app was not built at ($built_app)" }
-	}
-
-	if ($installed_app | path exists) {
-		^swift ($env.FILE_PWD | path join "quit.swift") $installed_app
 	}
 
 	# Unregister the extension from the build directory before the copy, so that
@@ -42,11 +39,21 @@ def main [
 	^pluginkit -r ($built_app | path join "Contents/Extensions/TangramFSKit.appex") | complete | ignore
 	^pluginkit -r $built_appex | complete | ignore
 
-	mkdir ($installed_app | path dirname)
-	rm -rf $installed_app
-	^ditto $built_app $installed_app
-	rm -rf $built_app
-	rm -rf $built_appex
+	# Compare the entire signed app, including the embedded CLI and extension.
+	let installed = $installed_app | path exists
+	let identical = $incremental and $installed and (^/usr/bin/diff --no-dereference -qr $built_app $installed_app | complete).exit_code == 0
+	if not $identical {
+		if $installed {
+			^swift ($env.FILE_PWD | path join "quit.swift") $installed_app
+		}
+		mkdir ($installed_app | path dirname)
+		rm -rf $installed_app
+		^ditto $built_app $installed_app
+	}
+	if not $incremental {
+		rm -rf $built_app
+		rm -rf $built_appex
+	}
 
 	^/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted $installed_app
 	let installed_appex = ($installed_app | path join "Contents/Extensions/TangramFSKit.appex")

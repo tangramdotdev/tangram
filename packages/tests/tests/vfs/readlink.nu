@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# Reading a VFS symlink returns its target.
-
-vfs skip_unless_supported
-
 # Reading a symlink through the mounted VFS returns its target and resolves to the target's contents.
 
 let server_path = mktemp --directory

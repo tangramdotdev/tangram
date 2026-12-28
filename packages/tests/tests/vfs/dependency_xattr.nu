@@ -3,8 +3,6 @@ use ../../util/vfs.nu
 
 # The dependency xattr preserves the name of the dependency.
 
-vfs skip_unless_supported
-
 let server_path = mktemp --directory
 let local = server spawn --name local --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path

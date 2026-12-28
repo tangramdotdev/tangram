@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A parent must be able to wait for a child on a separate runner with zero permission search budgets.
 let root_token = random chars

@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # Concurrent sandboxes can read their own inputs without seeing each other's inputs through the VFS.
 let local = server spawn --config { vfs: true }

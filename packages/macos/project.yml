@@ -24,6 +24,11 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ${TANGRAM_DEVELOPMENT_TEAM}
     ENABLE_HARDENED_RUNTIME: YES
+  configs:
+    Debug:
+      TANGRAM_FS_NAME: tangramdev
+    Release:
+      TANGRAM_FS_NAME: tangram
 targets:
   Tangram:
     type: application
@@ -49,7 +54,6 @@ targets:
           - $(SRCROOT)/Tangram/Resources/TangramExecutable.entitlements
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/tangram
-        basedOnDependencyAnalysis: false
         showEnvVars: false
     settings:
       base:

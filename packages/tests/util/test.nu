@@ -485,6 +485,9 @@ export def --env "server spawn" [
 ] {
 	let use_fskit = (($env.TANGRAM_TEST_FSKIT? | default "") | str length) > 0
 	let server_config = $config | default {}
+	if $nu.os-info.name == 'macos' and not $use_fskit and (config_uses_vfs $server_config) {
+		skip_test 'this test requires the macOS app for FSKit'
+	}
 	let topology_keys = [instance region regions]
 	let invalid_topology_keys = $server_config | columns | where { |key| $key in $topology_keys }
 	if not ($invalid_topology_keys | is-empty) {

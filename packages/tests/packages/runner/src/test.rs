@@ -30,7 +30,7 @@ pub struct Options {
 	pub cloud: bool,
 	pub cluster_path: Option<PathBuf>,
 	pub database_run: Option<String>,
-	pub fskit: bool,
+	pub fskit_uuid: Option<String>,
 	pub no_capture: bool,
 	pub offline: bool,
 	pub preserve_failing_temps: bool,
@@ -90,7 +90,7 @@ pub async fn run(
 
 #[must_use]
 pub fn fskit_temp_root() -> PathBuf {
-	PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".tangram/test-tmp")
+	PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".tangram/tests")
 }
 
 impl Output {
@@ -107,7 +107,7 @@ async fn run_inner(
 	start: Instant,
 ) -> Result<Output> {
 	// Create the temporary directory. With FSKit, it must live under the Tangram directory, because that is the only path outside the app group container that the file system extension's sandbox permits.
-	let parent = if options.fskit {
+	let parent = if options.fskit_uuid.is_some() {
 		fskit_temp_root()
 	} else {
 		std::env::temp_dir()
@@ -156,6 +156,8 @@ async fn run_inner(
 		let mut command = Command::new("tangram_tests_supervisor");
 		command
 			.current_dir(&working_path)
+			.env_remove("TANGRAM_MACOS_APP_SOCKET")
+			.env_remove("TANGRAM_MACOS_APP_TOKEN")
 			.envs(environment(options, &temp_path));
 		command
 	};
@@ -261,7 +263,7 @@ async fn cleanup(test: &Test, options: &Options, temp_path: &Path, code: i32) ->
 	}
 
 	// Unmount the VFS, then unlink the semaphores while the lock files still exist.
-	if let Err(error) = vfs::unmount(temp_path, options.fskit).await {
+	if let Err(error) = vfs::unmount(temp_path, options.fskit_uuid.is_some()).await {
 		errors.push(error.to_string());
 	}
 	let path = temp_path.to_owned();
@@ -340,7 +342,10 @@ fn environment(options: &Options, temp_path: &Path) -> Vec<(String, String)> {
 			"TANGRAM_TEST_FDB_CLUSTER".to_owned(),
 			path(&options.cluster_path),
 		),
-		("TANGRAM_TEST_FSKIT".to_owned(), flag(options.fskit)),
+		(
+			"TANGRAM_TEST_FSKIT".to_owned(),
+			options.fskit_uuid.clone().unwrap_or_default(),
+		),
 		("TANGRAM_TEST_OFFLINE".to_owned(), flag(options.offline)),
 		("TANGRAM_TEST_PROJECT_IDS".to_owned(), quota::project_ids()),
 		("TANGRAM_TEST_QUICKJS".to_owned(), flag(options.quickjs)),

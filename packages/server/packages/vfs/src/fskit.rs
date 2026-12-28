@@ -252,10 +252,26 @@ impl Mount {
 		} else {
 			&server.path
 		};
+
+		// Require the development extension to verify the running image on every test mount.
+		let test_uuid = std::env::var("TANGRAM_TEST_FSKIT")
+			.ok()
+			.filter(|uuid| !uuid.is_empty());
+		let filesystem = if let Some(uuid) = &test_uuid {
+			uuid::Uuid::parse_str(uuid)
+				.map_err(|error| tg::error!(!error, "invalid FSKit test build UUID"))?;
+			options.push_str(",test_uuid=");
+			options.push_str(uuid);
+			"tangramdev".to_owned()
+		} else {
+			std::env::var("TANGRAM_MACOS_FS_NAME").unwrap_or_else(|_| "tangram".to_owned())
+		};
+
+		// Mount the volume.
 		let output = tokio::process::Command::new("/sbin/mount")
 			.arg("-F")
 			.arg("-t")
-			.arg("tangram")
+			.arg(filesystem)
 			.arg("-o")
 			.arg(options)
 			.arg(resource)
@@ -266,6 +282,11 @@ impl Mount {
 		if !output.status.success() {
 			let stderr = String::from_utf8_lossy(&output.stderr);
 			let stderr = stderr.trim();
+			if let Some(uuid) = test_uuid {
+				return Err(tg::error!(
+					"failed to mount the FSKit test build {uuid}: {stderr}"
+				));
+			}
 			return Err(tg::error!("failed to mount the fskit vfs: {stderr}"));
 		}
 		Ok(Self {
