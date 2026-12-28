@@ -228,7 +228,7 @@ impl Component {
 		let arg = verify::Arg::object_read(id.clone())
 			.ancestors(arg.ancestors.clone())
 			.search(exhaustive)
-			.syncs(exhaustive);
+			.resolve_syncs(exhaustive);
 		let output = session.verify(arg).boxed().await?;
 
 		Ok(output)

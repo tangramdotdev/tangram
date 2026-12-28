@@ -183,7 +183,7 @@ impl Component {
 					let arg = verify::Arg::new(artifact.clone())
 						.optional(permissions)
 						.search(false)
-						.syncs(false);
+						.resolve_syncs(false);
 					let output = session.verify(arg).await?;
 					return Ok(output);
 				}

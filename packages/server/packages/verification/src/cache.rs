@@ -17,8 +17,8 @@ pub(super) struct Lookup<'a> {
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
 	pub searches: Option<&'a tangram_server_core::config::PermissionSearchPhases>,
 	pub session: &'a Session,
-	pub(super) resolve: bool,
-	pub(super) syncs: bool,
+	pub(super) resolve_principals: bool,
+	pub(super) resolve_syncs: bool,
 }
 
 /// The entries that a principal has for a resource, and the permissions that they were read for.
@@ -68,7 +68,7 @@ impl Lookup<'_> {
 			let expires_at = cached_expiration(&entries, *permission, now);
 			results.push(expires_at);
 			if expires_at.is_none()
-				&& self.syncs
+				&& (self.resolve_principals || self.resolve_syncs)
 				&& entries
 					.iter()
 					.any(|entry| entry.condition.is_some() && entry.expires_at > now)
@@ -94,7 +94,13 @@ impl Lookup<'_> {
 				let start = delegations.len();
 				for entry in entries {
 					if entry.condition.is_some() && entry.expires_at > now {
-						item.apply_entry(items.len(), entry, &mut delegations, true);
+						item.apply_entry(
+							items.len(),
+							entry,
+							&mut delegations,
+							self.resolve_principals,
+							self.resolve_syncs,
+						);
 					}
 				}
 				if delegations.len() != start {
@@ -130,7 +136,7 @@ impl Lookup<'_> {
 
 	/// Resolve the conditions that depend on another principal's permissions, adding the entries that the principal's cached permissions support, and put the unconditional entries first.
 	pub(super) async fn resolve_conditions(&self, nodes: &mut [(&tg::Id, &mut Vec<Entry>)]) {
-		if !self.resolve {
+		if !self.resolve_principals {
 			return;
 		}
 		let now = self.session.server.clock.unix_timestamp();
@@ -312,7 +318,7 @@ impl Component {
 	) -> tg::Result<()> {
 		let session = lookup.session;
 		let search = lookup.searches.is_some();
-		let shallow = !search && !lookup.resolve;
+		let shallow = !search && !lookup.resolve_principals && !lookup.resolve_syncs;
 		if subject.is_none() {
 			lookup.cache_tag_ancestors(items).await?;
 		}
@@ -321,7 +327,8 @@ impl Component {
 		let mut seen = BTreeSet::new();
 		let mut found = Vec::new();
 		for (position, item) in items.iter().enumerate() {
-			if lookup.syncs && item.proven() && item.permissions().contains(item.requested) {
+			if lookup.resolve_syncs && item.proven() && item.permissions().contains(item.requested)
+			{
 				continue;
 			}
 			let Some(key) = item.cache_key(subject) else {
@@ -333,7 +340,7 @@ impl Component {
 			}
 			found.push((position, key, entries));
 		}
-		if lookup.resolve {
+		if lookup.resolve_principals {
 			let now = session.server.clock.unix_timestamp();
 			let mut unproven = found
 				.iter_mut()
@@ -347,7 +354,13 @@ impl Component {
 		for (position, key, entries) in found {
 			let item = &mut items[position];
 			for entry in entries {
-				item.apply_entry(position, entry, &mut delegations, lookup.syncs);
+				item.apply_entry(
+					position,
+					entry,
+					&mut delegations,
+					lookup.resolve_principals,
+					lookup.resolve_syncs,
+				);
 			}
 			if let tg::Principal::Process(process) = &key.principal
 				&& let tangram_server_core::context::Origin::Sandbox(index) = session.context.origin
@@ -463,7 +476,13 @@ impl Component {
 			lookup.resolve_conditions(&mut unresolved).await;
 			for (position, entries) in found {
 				for entry in entries {
-					items[position].apply_entry(position, entry, &mut delegations, lookup.syncs);
+					items[position].apply_entry(
+						position,
+						entry,
+						&mut delegations,
+						lookup.resolve_principals,
+						lookup.resolve_syncs,
+					);
 				}
 			}
 			// With no search or resolution, a single shared batch is enough.
@@ -539,7 +558,8 @@ impl Item {
 		position: usize,
 		entry: Entry,
 		delegations: &mut Vec<delegation::Delegation>,
-		syncs: bool,
+		resolve_principals: bool,
+		resolve_syncs: bool,
 	) {
 		let tg::Selector::Id(resource) = self.resource.clone() else {
 			return;
@@ -550,7 +570,7 @@ impl Item {
 		};
 
 		// Return the condition for the object's children unless a sync is about to resolve it.
-		if condition.sync.is_none() || !syncs || self.proven() {
+		if condition.sync.is_none() || !resolve_syncs || self.proven() {
 			let mut permissions = self.requested.empty_like();
 			for permission in self.requested.iter() {
 				if permission.is_read_like()
@@ -573,7 +593,12 @@ impl Item {
 			}
 		}
 
-		if syncs
+		let resolve = if condition.sync.is_some() {
+			resolve_syncs
+		} else {
+			resolve_principals
+		};
+		if resolve
 			&& let Some(delegation) =
 				delegation::Delegation::from_entry(position, self, resource, entry)
 		{
@@ -723,7 +748,7 @@ mod tests {
 			expires_at: 42,
 			permissions: item.requested.iter().collect(),
 		};
-		item.apply_entry(0, entry, &mut delegations, false);
+		item.apply_entry(0, entry.clone(), &mut delegations, false, true);
 		assert!(delegations.is_empty());
 		assert!(!item.proven());
 		let [condition] = item.conditions.as_slice() else {
@@ -731,6 +756,8 @@ mod tests {
 		};
 		assert_eq!(condition.subject, subject);
 		assert_eq!(condition.expires_at, 42);
+		item.apply_entry(0, entry, &mut delegations, true, false);
+		assert_eq!(delegations.len(), 1);
 	}
 
 	#[test]
@@ -753,7 +780,7 @@ mod tests {
 			)],
 		};
 		let mut deferred = object();
-		deferred.apply_entry(0, entry.clone(), &mut delegations, false);
+		deferred.apply_entry(0, entry.clone(), &mut delegations, true, false);
 		assert!(delegations.is_empty());
 		assert!(!deferred.proven());
 		assert!(deferred.permissions().is_empty());
@@ -763,11 +790,11 @@ mod tests {
 		assert_eq!(pending.permissions, deferred.requested);
 		assert_eq!(pending.expires_at, 42);
 		assert_eq!(pending.to_cache(), condition);
-		item.apply_entry(0, entry.clone(), &mut delegations, true);
+		item.apply_entry(0, entry.clone(), &mut delegations, false, true);
 		assert_eq!(delegations.len(), 1);
 		assert!(!item.proven());
 		entry.condition = None;
-		item.apply_entry(0, entry, &mut delegations, true);
+		item.apply_entry(0, entry, &mut delegations, true, true);
 		assert!(item.proven());
 		assert_eq!(
 			item.proofs.output(item.requested).unwrap().expires_at,

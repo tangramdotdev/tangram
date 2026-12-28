@@ -24,8 +24,8 @@ pub struct Arg {
 	pub ignore_sync_errors: bool,
 	pub optional: Option<Set>,
 	pub required: Option<Set>,
-	pub resolve: bool,
-	pub syncs: bool,
+	pub resolve_principals: bool,
+	pub resolve_syncs: bool,
 	pub resource: tg::Selector<tg::Id>,
 	pub search: bool,
 	pub searches: Option<crate::config::PermissionSearchPhases>,
@@ -101,8 +101,8 @@ impl Arg {
 			ignore_sync_errors: false,
 			optional: None,
 			required: None,
-			resolve: true,
-			syncs: true,
+			resolve_principals: true,
+			resolve_syncs: true,
 			resource: resource.node,
 			search: true,
 			searches: None,
@@ -167,17 +167,17 @@ impl Arg {
 		self
 	}
 
-	/// Allow live syncs when resolving conditional permissions.
+	/// Follow conditions that depend on another principal's permissions.
 	#[must_use]
-	pub fn syncs(mut self, syncs: bool) -> Self {
-		self.syncs = syncs;
+	pub fn resolve_principals(mut self, resolve_principals: bool) -> Self {
+		self.resolve_principals = resolve_principals;
 		self
 	}
 
-	/// Disable both cached condition traversal and live syncs when handing off permissions.
+	/// Consult live syncs to resolve conditional permissions and storage.
 	#[must_use]
-	pub fn resolve(mut self, resolve: bool) -> Self {
-		self.resolve = resolve;
+	pub fn resolve_syncs(mut self, resolve_syncs: bool) -> Self {
+		self.resolve_syncs = resolve_syncs;
 		self
 	}
 }
@@ -332,7 +332,7 @@ impl Session {
 			Arg::new(resource.clone())
 				.optional(permission)
 				.search(false)
-				.syncs(false)
+				.resolve_syncs(false)
 		});
 		let outputs = self.verify_batch(args).await?;
 		let subtrees = resources

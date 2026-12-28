@@ -798,7 +798,7 @@ impl Component {
 		let arg = tangram_server_core::verify::Arg::new(id.clone())
 			.optional(permissions)
 			.search(false)
-			.syncs(false);
+			.resolve_syncs(false);
 		let output = session.verify(arg).await?;
 		let tg::authorization::permission::Set::Process(permissions) = output.permissions else {
 			unreachable!()

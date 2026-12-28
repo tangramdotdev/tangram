@@ -369,7 +369,7 @@ impl Component {
 						.required(required)
 						.optional(requested)
 						.search(exhaustive)
-						.syncs(exhaustive),
+						.resolve_syncs(exhaustive),
 				)
 				.await?;
 			if let tg::authorization::permission::Set::Process(set) = output.permissions {

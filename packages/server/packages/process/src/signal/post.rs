@@ -156,7 +156,7 @@ impl Component {
 		let verify_arg = tangram_server_core::verify::Arg::new(id.clone())
 			.required(permission)
 			.search(exhaustive)
-			.syncs(exhaustive);
+			.resolve_syncs(exhaustive);
 		if session.try_authorize(verify_arg).await?.is_none() {
 			return Ok(None);
 		}

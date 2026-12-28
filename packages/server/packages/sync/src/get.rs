@@ -452,7 +452,7 @@ impl Component {
 		sync: &tg::sync::Key,
 		ids: &[tg::object::Id],
 		principals: Option<&[tg::Principal]>,
-		syncs: bool,
+		resolve_syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let mut requested = tg::authorization::permission::object::Set::empty();
 		requested.insert(tg::authorization::permission::object::Set::NODE);
@@ -478,7 +478,7 @@ impl Component {
 			}),
 			requested,
 			required,
-			syncs,
+			resolve_syncs,
 		)
 		.await
 	}
@@ -579,7 +579,7 @@ impl Component {
 		graph: &Arc<Mutex<Graph>>,
 		sync: &tg::sync::Key,
 		ids: &[tg::process::Id],
-		syncs: bool,
+		resolve_syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		// Batch processes with the same required permissions.
 		let mut groups = std::collections::BTreeMap::new();
@@ -605,7 +605,7 @@ impl Component {
 				group.iter().map(|(_, id)| (id.clone(), None)),
 				required,
 				required,
-				syncs,
+				resolve_syncs,
 			)
 			.await?;
 			for ((position, _), result) in std::iter::zip(group, results) {
@@ -623,7 +623,7 @@ impl Component {
 		ids: impl IntoIterator<Item = (tg::Id, Option<&'a tg::Principal>)>,
 		requested: tg::authorization::permission::Set,
 		required: tg::authorization::permission::Set,
-		syncs: bool,
+		resolve_syncs: bool,
 	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
 		let ids = ids.into_iter().collect::<Vec<_>>();
 
@@ -638,7 +638,7 @@ impl Component {
 				.optional(requested)
 				.current_sync(Some(sync))
 				.search(false)
-				.syncs(syncs)
+				.resolve_syncs(resolve_syncs)
 		};
 		{
 			let graph = graph.lock().unwrap();
