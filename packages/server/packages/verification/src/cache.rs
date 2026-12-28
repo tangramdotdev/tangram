@@ -392,7 +392,7 @@ impl Component {
 			}
 
 			// Give shared writes and live syncs the same head start over the graph search.
-			let entries = {
+			let mut found = {
 				let verify = async {
 					if !syncs || delegations.is_empty() {
 						if !items_ready && !keys.is_empty() && search {
@@ -423,12 +423,13 @@ impl Component {
 						};
 						let now = session.server.clock.unix_timestamp();
 						let mut entries = Vec::new();
-						for ((position, _), values) in keys.iter().zip(values) {
-							for entry in values {
-								if entry.expires_at > now && seen.insert((*position, entry.clone()))
-								{
-									entries.push((*position, entry));
-								}
+						// Resolve all new conditions for each item together so they share one traversal.
+						for ((position, _), mut values) in keys.iter().zip(values) {
+							values.retain(|entry| {
+								entry.expires_at > now && seen.insert((*position, entry.clone()))
+							});
+							if !values.is_empty() {
+								entries.push((*position, values));
 							}
 						}
 						if !entries.is_empty() || !search || items_ready {
@@ -457,10 +458,6 @@ impl Component {
 					entries
 				}
 			};
-			let mut found = entries
-				.into_iter()
-				.map(|(position, entry)| (position, vec![entry]))
-				.collect::<Vec<_>>();
 			let mut unresolved = found
 				.iter_mut()
 				.filter_map(|(position, entries)| match &items[*position].resource {
