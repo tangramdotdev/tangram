@@ -84,37 +84,68 @@ impl State {
 	) -> tg::sync::PutMissingMessage {
 		let resource = tg::Id::from(id.clone());
 		let server = &session.server;
-		let ancestors = if self.try_scope(&resource, subject.as_ref()).is_some() {
-			let ancestors = {
-				let graph = self.graph.lock().unwrap();
-				match &subject {
-					Some(subject) => graph.push_ancestors(id, subject),
-					None => graph.ancestors(&resource),
-				}
-				.to_vec()
-			};
+		let ancestors = if self.try_scope(&resource, subject.as_ref()).is_none() {
+			Vec::new()
+		} else if let Some(subject) = &subject {
+			self.missing_push_ancestors(session, id, subject)
+		} else {
+			let ancestors = self.graph.lock().unwrap().ancestors(&resource).to_vec();
 			if ancestors.is_empty() {
-				let principal = match &subject {
-					Some(subject) => subject.try_to_principal().ok(),
-					None => Some(session.context.principal.clone()),
-				};
-				principal.map_or_else(Vec::new, |principal| {
-					server
-						.components
-						.verify
-						.object_ancestors(server, &principal, id)
-				})
+				server
+					.components
+					.verify
+					.object_ancestors(server, &session.context.principal, id)
 			} else {
 				ancestors
 			}
-		} else {
-			Vec::new()
 		};
 		tg::sync::PutMissingMessage {
 			ancestors,
 			selector: tg::Selector::Id(resource),
 			subject,
 		}
+	}
+
+	// A sync can read a directory without a normal object get populating the
+	// child's cache entry. Follow the push back to the nearest known path.
+	fn missing_push_ancestors(
+		&self,
+		session: &Session,
+		id: &tg::object::Id,
+		subject: &tg::authorization::Subject,
+	) -> Vec<tg::Id> {
+		let server = &session.server;
+		let limit = server.config.verification.permissions.max_ancestor_hints;
+		let principal = subject.try_to_principal().ok();
+		let mut path = Vec::new();
+		let mut current = id.clone();
+		while path.len() < limit {
+			let mut ancestors = self
+				.graph
+				.lock()
+				.unwrap()
+				.push_ancestors(&current, subject)
+				.to_vec();
+			if ancestors.is_empty()
+				&& let Some(principal) = &principal
+			{
+				ancestors = server
+					.components
+					.verify
+					.object_ancestors(server, principal, &current);
+			}
+			if !ancestors.is_empty() {
+				path.extend(ancestors.into_iter().rev().take(limit - path.len()));
+				break;
+			}
+			let Some(parent) = self.graph.lock().unwrap().push_parent(&current, subject) else {
+				break;
+			};
+			path.push(parent.clone().into());
+			current = parent;
+		}
+		path.reverse();
+		path
 	}
 
 	async fn wait_remote(&self, available: impl Fn(&Graph) -> bool) {
