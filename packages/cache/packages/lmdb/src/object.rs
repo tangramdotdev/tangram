@@ -6,7 +6,13 @@ use {
 	foundationdb_tuple::{self as fdbt, TuplePack as _},
 	heed as lmdb,
 	num::ToPrimitive as _,
-	std::borrow::Cow,
+	std::{
+		borrow::Cow,
+		sync::{
+			Arc,
+			atomic::{AtomicU64, Ordering},
+		},
+	},
 	tangram_cache::object,
 	tangram_client::prelude::*,
 };
@@ -54,23 +60,27 @@ impl Cache {
 		self.send_write_request(request).await
 	}
 
-	pub(super) async fn delete_object_batch(
+	pub async fn delete_object_batch_with_size(
 		&self,
 		args: Vec<object::delete::Arg>,
-	) -> tg::Result<()> {
+	) -> tg::Result<u64> {
 		if args.is_empty() {
-			return Ok(());
+			return Ok(0);
 		}
-		let request = crate::request::Request::DeleteObjectBatch(
-			args.into_iter()
-				.map(|arg| Request {
-					id: arg.id,
-					put: arg.put,
-				})
-				.collect(),
-		);
 
-		self.send_write_request(request).await
+		// Accumulate the deleted bytes across the writer's transactions.
+		let bytes = Arc::new(AtomicU64::new(0));
+		let requests = args
+			.into_iter()
+			.map(|arg| Request {
+				id: arg.id,
+				put: arg.put,
+			})
+			.collect();
+		let request = crate::request::Request::DeleteObjectBatch(requests, bytes.clone());
+		self.send_write_request(request).await?;
+
+		Ok(bytes.load(Ordering::Relaxed))
 	}
 
 	pub async fn get_object_cache_entries(
@@ -334,7 +344,7 @@ impl Cache {
 		db: &Db,
 		transaction: &mut lmdb::RwTxn<'_>,
 		request: Request,
-	) -> tg::Result<()> {
+	) -> tg::Result<u64> {
 		let id = &request.id;
 		let key = CacheKey::Object(lmdb_object::Key::Object(id));
 		let key_bytes = key.pack_to_vec();
@@ -343,16 +353,21 @@ impl Cache {
 			.get(transaction, &key_bytes)
 			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
 		else {
-			return Ok(());
+			return Ok(0);
 		};
-		let value = lmdb_object::Value::deserialize(bytes)
+		let value = lmdb_object::Value::deserialize_borrowed(bytes)
 			.map_err(|error| tg::error!(!error, %id, "failed to deserialize the object"))?;
-		if value.object.put == request.put {
-			db.delete(transaction, &key_bytes)
-				.map_err(|error| tg::error!(!error, %id, "failed to delete the object"))?;
+		if value.object.put != request.put {
+			return Ok(0);
 		}
+		let size = value
+			.object
+			.bytes
+			.map_or(0, |bytes| bytes.len().to_u64().unwrap());
+		db.delete(transaction, &key_bytes)
+			.map_err(|error| tg::error!(!error, %id, "failed to delete the object"))?;
 
-		Ok(())
+		Ok(size)
 	}
 
 	pub fn try_get_object_sync(&self, arg: &object::get::Arg) -> tg::Result<object::get::Output> {
@@ -541,7 +556,20 @@ impl Cache {
 	}
 }
 
-impl Value<'_> {
+impl<'a> Value<'a> {
+	fn deserialize_borrowed(bytes: &'a [u8]) -> tg::Result<Self> {
+		let Some((&format, bytes)) = bytes.split_first() else {
+			return Err(tg::error!("empty object value data"));
+		};
+		if format != 0 {
+			return Err(tg::error!("invalid object value format"));
+		}
+		let value = tangram_serialize::from_slice(bytes)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the object value"))?;
+
+		Ok(value)
+	}
+
 	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
 		let mut bytes = vec![0];
 		tangram_serialize::to_writer(&mut bytes, self)
@@ -557,14 +585,7 @@ impl Value<'static> {
 	}
 
 	pub fn deserialize_with_bytes(bytes: &[u8], include_bytes: bool) -> tg::Result<Self> {
-		let Some((&format, bytes)) = bytes.split_first() else {
-			return Err(tg::error!("empty object value data"));
-		};
-		if format != 0 {
-			return Err(tg::error!("invalid object value format"));
-		}
-		let mut value: Value<'_> = tangram_serialize::from_slice(bytes)
-			.map_err(|error| tg::error!(!error, "failed to deserialize the object value"))?;
+		let mut value = Value::deserialize_borrowed(bytes)?;
 		if !include_bytes {
 			value.object.bytes = None;
 		}
@@ -607,7 +628,8 @@ impl tangram_cache::object::Cache for Cache {
 		&self,
 		args: Vec<tangram_cache::object::delete::Arg>,
 	) -> tg::Result<()> {
-		self.delete_object_batch(args).await
+		self.delete_object_batch_with_size(args).await?;
+		Ok(())
 	}
 
 	async fn get_object_cache_entries(

@@ -117,6 +117,14 @@ impl Component {
 			None,
 		);
 
+		// Drop expired checkout puts once for all batches at this cutoff.
+		session
+			.server
+			.components
+			.checkout
+			.puts()
+			.retain(now, session.server.config.checkout.time_to_touch);
+
 		// For manual cleaning, process all partitions, and expire the usage.
 		let partition_total = session.server.index.cleaning_partition_total();
 		let usage_aggregation_partition_total =

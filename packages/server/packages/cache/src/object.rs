@@ -72,6 +72,40 @@ impl super::Cache {
 		}
 	}
 
+	pub async fn delete_object_batch_with_size(
+		&self,
+		args: Vec<tangram_cache::object::delete::Arg>,
+	) -> tg::Result<u64> {
+		if args.is_empty() {
+			return Ok(0);
+		}
+
+		#[cfg(feature = "lmdb")]
+		if let Self::Lmdb(cache) = self {
+			return cache.delete_object_batch_with_size(args).await;
+		}
+
+		// Count the cached payloads that match the versions being deleted.
+		let arg = tangram_cache::object::get::batch::Arg {
+			bytes: true,
+			ids: args.iter().map(|arg| arg.id.clone()).collect(),
+		};
+		let result = self.try_get_object_batch(arg).await.map(|outputs| {
+			std::iter::zip(&args, outputs)
+				.filter_map(|(arg, output)| output.object.filter(|object| object.put == arg.put))
+				.filter_map(|object| object.bytes)
+				.map(|bytes| u64::try_from(bytes.len()).unwrap())
+				.sum()
+		});
+
+		// Delete the objects even if counting their payloads failed.
+		self.delete_object_batch(args).await?;
+		let bytes = result
+			.map_err(|error| tg::error!(!error, "failed to count the cached object bytes"))?;
+
+		Ok(bytes)
+	}
+
 	pub async fn get_object_cache_entries(
 		&self,
 		arg: tangram_cache::object::cache::get::Arg,

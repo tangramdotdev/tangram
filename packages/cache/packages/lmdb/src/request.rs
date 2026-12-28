@@ -6,7 +6,10 @@ pub(super) enum Request {
 	DeleteLogCacheEntry(tangram_cache::log::cache::delete::Arg),
 	DeleteLog(tangram_cache::log::delete::Arg),
 	DeleteObject(super::object::delete::Request),
-	DeleteObjectBatch(Vec<super::object::delete::Request>),
+	DeleteObjectBatch(
+		Vec<super::object::delete::Request>,
+		std::sync::Arc<std::sync::atomic::AtomicU64>,
+	),
 	DeleteObjectCacheEntry(tangram_cache::object::cache::delete::Arg),
 	PutArchiveQueueItem(tangram_cache::archive::queue::put::Arg),
 	PutIndexQueueItem(tangram_cache::index::queue::put::Arg),
