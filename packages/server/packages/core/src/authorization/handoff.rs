@@ -13,7 +13,12 @@ use {
 impl verify::Output {
 	/// Transfer only the source's own dependency. Copying its other process
 	/// conditions connects every sibling that uses the same command object.
-	fn prepare_handoff_conditions(&mut self, source: &tg::Principal, requested: object::Set) {
+	fn prepare_handoff_conditions(
+		&mut self,
+		source: &tg::Principal,
+		destination: Option<&tg::Principal>,
+		requested: object::Set,
+	) {
 		let permission = if requested.contains(object::Set::SUBTREE) {
 			Set::Object(object::Set::SUBTREE)
 		} else {
@@ -24,6 +29,25 @@ impl verify::Output {
 			// A sync can still be needed to supply bytes after permission is proven.
 			let subject = source.to_subject();
 			let proven = self.permissions.contains(permission);
+
+			// Give the destination only its own ancestors if the source has the permission only through the destination, so that the destination does not gain a condition for each such source.
+			let circular = !proven
+				&& destination
+					.map(tg::Principal::to_subject)
+					.filter(|destination| *destination != subject)
+					.is_some_and(|destination| {
+						conditions
+							.iter()
+							.any(|condition| condition.permissions.contains(permission))
+							&& conditions.iter().all(|condition| {
+								condition.subject == destination && condition.sync.is_none()
+							})
+					});
+			if circular {
+				conditions.retain(|condition| condition.root.is_some());
+				return;
+			}
+
 			// A validated ancestor may be the only key under which the process
 			// can prove this permission. Keep its original expiration.
 			conditions.retain(|condition| {
@@ -96,8 +120,10 @@ impl Session {
 		args: impl IntoIterator<Item = verify::Arg>,
 		proven: Option<&BTreeMap<tg::object::Id, object::Set>>,
 	) -> tg::Result<()> {
+		// Drop the conditions on the destination only if the sandbox does not also receive them.
+		let recipient = sandbox.is_none().then_some(destination);
 		let outputs = self
-			.verify_handoff_permissions(source, args, proven)
+			.verify_handoff_permissions(source, recipient, args, proven)
 			.await?;
 		let sandbox = sandbox.cloned().map(tg::Principal::Sandbox);
 		for (object, mut output) in outputs {
@@ -157,6 +183,7 @@ impl Session {
 	pub async fn verify_handoff_permissions(
 		&self,
 		source: &tg::Principal,
+		destination: Option<&tg::Principal>,
 		args: impl IntoIterator<Item = verify::Arg>,
 		proven: Option<&BTreeMap<tg::object::Id, object::Set>>,
 	) -> tg::Result<Vec<(tg::object::Id, verify::Output)>> {
@@ -212,7 +239,7 @@ impl Session {
 			{
 				output.conditions.clear();
 			} else {
-				output.prepare_handoff_conditions(source, requested);
+				output.prepare_handoff_conditions(source, destination, requested);
 			}
 			results.push((object, output));
 		}
@@ -250,7 +277,7 @@ mod tests {
 	fn node_only_handoff_does_not_create_a_subtree_condition() {
 		let source = tg::Principal::Process(tg::process::Id::new());
 		let mut output = verify::Output::with_permissions(Set::Object(object::Set::empty()));
-		output.prepare_handoff_conditions(&source, object::Set::NODE);
+		output.prepare_handoff_conditions(&source, None, object::Set::NODE);
 		assert_eq!(
 			output.conditions[0].permissions,
 			Set::Object(object::Set::NODE)
@@ -271,7 +298,7 @@ mod tests {
 				sync: None,
 			})
 			.collect();
-		output.prepare_handoff_conditions(&source, object::Set::SUBTREE);
+		output.prepare_handoff_conditions(&source, None, object::Set::SUBTREE);
 		assert_eq!(output.permissions, Set::Object(object::Set::NODE));
 		assert_eq!(output.expires_at, Some(42));
 		let [condition] = output.conditions.as_slice() else {
@@ -280,6 +307,57 @@ mod tests {
 		assert_eq!(condition.subject, source.to_subject());
 		assert_eq!(condition.permissions, Set::Object(object::Set::SUBTREE));
 		assert!(condition.sync.is_none());
+	}
+
+	#[test]
+	fn a_permission_from_the_destination_is_not_handed_back() {
+		let source = tg::Principal::Process(tg::process::Id::new());
+		let destination = tg::Principal::Process(tg::process::Id::new());
+		let other = tg::Principal::Process(tg::process::Id::new());
+		let parent = tg::object::Id::from(tg::blob::Id::new(b"ancestor"));
+		let subtree = Set::Object(object::Set::SUBTREE);
+		let condition =
+			|subject: &tg::Principal, root: Option<&tg::object::Id>| verify::Condition {
+				expires_at: 37,
+				permissions: subtree,
+				root: root.cloned(),
+				subject: subject.to_subject(),
+				sync: None,
+			};
+		let prepare = |conditions: Vec<verify::Condition>| {
+			let mut output = verify::Output::with_permissions(Set::Object(object::Set::NODE));
+			output.conditions = conditions;
+			output.prepare_handoff_conditions(&source, Some(&destination), object::Set::SUBTREE);
+			assert_eq!(output.permissions, Set::Object(object::Set::NODE));
+			output.conditions
+		};
+
+		// The destination gains nothing from its own permission.
+		assert!(prepare(vec![condition(&destination, None)]).is_empty());
+
+		// The destination keeps the ancestor through which it has the permission.
+		let conditions = prepare(vec![
+			condition(&destination, None),
+			condition(&destination, Some(&parent)),
+		]);
+		let [ancestor] = conditions.as_slice() else {
+			panic!()
+		};
+		assert_eq!(ancestor.expires_at, 37);
+		assert_eq!(ancestor.root.as_ref(), Some(&parent));
+		assert_eq!(ancestor.subject, destination.to_subject());
+
+		// The destination depends on a source that may have the permission another way.
+		for conditions in [
+			vec![],
+			vec![condition(&destination, None), condition(&other, None)],
+		] {
+			let conditions = prepare(conditions);
+			let [condition] = conditions.as_slice() else {
+				panic!()
+			};
+			assert_eq!(condition.subject, source.to_subject());
+		}
 	}
 
 	#[test]
@@ -294,7 +372,7 @@ mod tests {
 			subject: source.to_subject(),
 			sync: None,
 		});
-		output.prepare_handoff_conditions(&source, object::Set::SUBTREE);
+		output.prepare_handoff_conditions(&source, None, object::Set::SUBTREE);
 		assert!(output.permissions.is_empty());
 		let [condition] = output.conditions.as_slice() else {
 			panic!()
@@ -317,7 +395,7 @@ mod tests {
 				principal: source.clone(),
 			}),
 		});
-		output.prepare_handoff_conditions(&source, object::Set::SUBTREE);
+		output.prepare_handoff_conditions(&source, None, object::Set::SUBTREE);
 		assert!(output.permissions.is_empty());
 		let [condition] = output.conditions.as_slice() else {
 			panic!()
@@ -352,7 +430,7 @@ mod tests {
 		assert_eq!(condition.root.as_ref(), Some(&parent));
 		assert_eq!(condition.expires_at, 37);
 		assert_eq!(condition.sync.as_ref(), Some(&sync));
-		output.prepare_handoff_conditions(&source, object::Set::SUBTREE);
+		output.prepare_handoff_conditions(&source, None, object::Set::SUBTREE);
 		let [condition] = output.conditions.as_slice() else {
 			panic!()
 		};
