@@ -67,6 +67,16 @@ impl Server {
 		Ok(owned.instance())
 	}
 
+	/// Get the server in the test process, to call its components directly.
+	pub fn server(&self) -> tg::Result<&tangram_server::Server> {
+		let owned = self
+			.owned
+			.as_ref()
+			.ok_or_else(|| tg::error!("the server is not running"))?;
+
+		Ok(owned.server())
+	}
+
 	/// Get the server's directory.
 	#[must_use]
 	pub fn path(&self) -> &Path {

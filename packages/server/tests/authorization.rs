@@ -1,10 +1,11 @@
 use {
 	futures::{StreamExt as _, channel::mpsc},
-	std::ops::ControlFlow,
+	std::{ops::ControlFlow, time::Duration},
 	tangram_client::{
 		prelude::*,
 		sync::{GetMessage, Message, PutMessage, PutNodeMessage},
 	},
+	tangram_server_core::authorization::{Outcome, cache},
 	tangram_tests_util::{Config, server::Server},
 };
 
@@ -254,6 +255,86 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 		missing,
 		[(tg::Selector::Id(private.into()), Some(bob.to_subject()))]
 	);
+	server.stop().await?;
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_verification_polls_the_permissions_of_the_processes_that_it_depends_on() -> tg::Result<()>
+{
+	// Read every cached permission from the backend, as a server that did not write it does.
+	let mut config = Config::new();
+	config.merge(deser_value::value!({
+		"authentication": { "root": { "token": "root" } },
+		"cache": { "kind": "lmdb" },
+		"checkpoints": true,
+		"verification": {
+			"permissions": {
+				"cache": { "enabled": true, "near_cache_capacity": 0 },
+				"searches": { "unnamed": true }
+			}
+		}
+	}));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let blob = put(&session, "blob", false).await?;
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+
+	// Make the parent's permission depend on the child, whose own permission is not cached yet.
+	let core = server.server()?.clone();
+	let child = tg::Principal::Process(tg::process::Id::new());
+	let parent = tg::Principal::Process(tg::process::Id::new());
+	let subtree = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Subtree,
+	);
+	let condition = cache::Condition {
+		root: None,
+		subject: child.to_subject(),
+		sync: None,
+	};
+	let arg = cache::Arg::new(blob.clone(), [subtree]).condition(condition);
+	core.cache_permissions(&parent, arg).await;
+	core.components.verify.flush_permissions().await;
+
+	// Hold the verification at its wait for the index, so that only the permission cache can prove the permission.
+	let name = "verification.index.wait";
+	let arg = tg::checkpoint::watch::Arg {
+		mode: tg::checkpoint::watch::Mode::Pause,
+		params: tg::checkpoint::Params::new(),
+	};
+	let watch = session
+		.try_watch_checkpoint(name, arg)
+		.await?
+		.unwrap()
+		.watch;
+	let verification = tokio::spawn({
+		let core = core.clone();
+		let arg = tangram_server_core::verify::Arg::new(blob.clone()).required(subtree);
+		let origin = core.context.origin;
+		let subject = parent.to_subject();
+		async move { core.verify(origin, subject, arg).await }
+	});
+	let arg = tg::checkpoint::wait::Arg::default();
+	session
+		.try_wait_checkpoint_hit(name, watch, arg)
+		.await?
+		.unwrap();
+
+	// The verification finds the child's permission once it is cached.
+	core.cache_permissions(&child, cache::Arg::new(blob, [subtree]))
+		.await;
+	let output = tokio::time::timeout(Duration::from_secs(10), verification)
+		.await
+		.map_err(|error| tg::error!(!error, "the verification did not find the permission"))?
+		.map_err(|error| tg::error!(!error, "the verification panicked"))??;
+	assert_eq!(output.outcome, Outcome::Satisfied);
+	session.try_unwatch_checkpoint(name, watch).await?;
 	server.stop().await?;
 
 	Ok(())

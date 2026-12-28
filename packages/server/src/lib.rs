@@ -1,10 +1,6 @@
-use {
-	futures::FutureExt as _,
-	tangram_client::prelude::*,
-	tangram_server_core::{Components, Server},
-};
+use {futures::FutureExt as _, tangram_client::prelude::*, tangram_server_core::Components};
 
-pub use tangram_server_core::{Config, Owned, Shutdown, config};
+pub use tangram_server_core::{Config, Owned, Server, Shutdown, config};
 
 #[cfg(feature = "tsrs")]
 pub use tsrs_core::ARENA_RANGES;

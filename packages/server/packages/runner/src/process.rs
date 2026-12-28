@@ -1547,9 +1547,13 @@ impl Component {
 		let command_id = state.command.command_id()?;
 		tangram_server_core::checkpoint!(session.server, "runner.process.finish", command = %command_id, process = %id).await;
 
-		ready_receiver
-			.await
-			.map_err(|_| tg::error!("the process connection failed before initialization"))?;
+		// Make the process's permissions visible to the other servers before they can learn of its outcome, so that they do not mistake the process for one that has its objects only through their reader.
+		let (ready, ()) = futures::future::join(
+			ready_receiver,
+			session.server.components.verify.flush_permissions(),
+		)
+		.await;
+		ready.map_err(|_| tg::error!("the process connection failed before initialization"))?;
 
 		// Publish completion and snapshot the children.
 		let children = self

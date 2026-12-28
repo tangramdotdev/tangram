@@ -74,6 +74,10 @@ pub trait Component: crate::Component {
 		id: &tg::object::Id,
 	) -> Vec<tg::Id>;
 	fn evict_permissions(&self, principal: tg::Principal) -> BoxFuture<'_, ()>;
+
+	/// Wait until every permission that this server cached before the call is visible to the other servers.
+	fn flush_permissions(&self) -> BoxFuture<'_, ()>;
+
 	fn verify_batch<'a>(
 		&'a self,
 		session: &'a Session,

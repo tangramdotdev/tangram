@@ -210,12 +210,19 @@ impl Lookup<'_> {
 					}
 				}
 			}
-			for (principal, resources) in requests {
-				let reads = resources
-					.iter()
-					.map(|(resource, permissions)| (resource, permissions.iter().copied(), None))
-					.collect::<Vec<_>>();
-				let entries = self.read_entries(&principal, reads.into_iter()).await;
+			let reads = requests
+				.into_iter()
+				.map(|(principal, resources)| async move {
+					let nodes = resources
+						.iter()
+						.map(|(resource, permissions)| {
+							(resource, permissions.iter().copied(), None)
+						})
+						.collect::<Vec<_>>();
+					let entries = self.read_entries(&principal, nodes.into_iter()).await;
+					(principal, resources, entries)
+				});
+			for (principal, resources, entries) in futures::future::join_all(reads).await {
 				let cached = cached.entry(principal).or_default();
 				for ((resource, permissions), entries) in resources.into_iter().zip(entries) {
 					let read = cached.entry(resource).or_default();
@@ -352,6 +359,15 @@ impl Component {
 				.collect::<Vec<_>>();
 			lookup.resolve_conditions(&mut unproven).await;
 		}
+
+		// Keep the entries of each item to resolve their conditions again while polling.
+		let mut known = BTreeMap::new();
+		if cache.enabled() {
+			for (position, _, entries) in &found {
+				seen.extend(entries.iter().map(|entry| (*position, entry.clone())));
+				known.insert(*position, entries.clone());
+			}
+		}
 		for (position, key, entries) in found {
 			let item = &mut items[position];
 			for entry in entries {
@@ -395,7 +411,9 @@ impl Component {
 					cache.enabled()
 						&& (!item.proven() || !item.permissions().contains(item.requested))
 				})
-				.filter_map(|(position, item)| Some((position, item.cache_key(subject)?)))
+				.filter_map(|(position, item)| {
+					Some((position, item.cache_key(subject)?, item.proven()))
+				})
 				.collect::<Vec<_>>();
 			delegations.sort_by_key(|d| d.position);
 			if delegations.is_empty() && (!shallow || keys.is_empty()) {
@@ -408,7 +426,7 @@ impl Component {
 			}
 
 			// Give permission cache writes and live syncs the same head start over the graph search.
-			let mut found = {
+			let found = {
 				let verify = async {
 					if delegations.is_empty() {
 						if !items_ready && !keys.is_empty() && search {
@@ -428,8 +446,9 @@ impl Component {
 
 				// Continue polling during the search. Reconsider only new permissions.
 				let read = async {
+					let mut polling = false;
 					loop {
-						let batch = keys.iter().map(|(_, key)| key.clone()).collect();
+						let batch = keys.iter().map(|(_, key, _)| key.clone()).collect();
 						let values = match cache.get_backend_batch(&session.server, batch).await {
 							Ok(values) => values,
 							Err(error) => {
@@ -438,19 +457,48 @@ impl Component {
 							},
 						};
 						let now = session.server.clock.unix_timestamp();
-						let mut entries = Vec::new();
-						// Resolve all new conditions for each item together so they share one traversal.
-						for ((position, _), mut values) in keys.iter().zip(values) {
+
+						// Resolve the conditions of the new entries, and resolve every condition of the unproven items again while polling, because the principals that they depend on can gain permissions too.
+						let mut unresolved = Vec::new();
+						for ((position, key, proven), mut values) in keys.iter().zip(values) {
 							values.retain(|entry| {
-								entry.expires_at > now && seen.insert((*position, entry.clone()))
+								entry.expires_at > now
+									&& !seen.contains(&(*position, entry.clone()))
 							});
+							if values.is_empty() && (*proven || !polling) {
+								continue;
+							}
+							seen.extend(values.iter().map(|entry| (*position, entry.clone())));
+							let mut entries = known.get(position).cloned().unwrap_or_default();
+							for entry in &values {
+								entry.clone().merge_into(&mut entries);
+							}
+							unresolved.push((*position, &key.resource, values, entries));
+						}
+						let mut nodes = unresolved
+							.iter_mut()
+							.map(|(_, resource, _, entries)| (*resource, entries))
+							.collect::<Vec<_>>();
+						lookup.resolve_conditions(&mut nodes).await;
+
+						// Return all of the new entries for each item together so they share one traversal.
+						let mut entries = Vec::new();
+						for (position, _, mut values, resolved) in unresolved {
+							for entry in &resolved {
+								if seen.insert((position, entry.clone())) {
+									values.push(entry.clone());
+								}
+							}
+							known.insert(position, resolved);
 							if !values.is_empty() {
-								entries.push((*position, values));
+								values.sort_by_key(|entry| entry.condition.is_some());
+								entries.push((position, values));
 							}
 						}
 						if !entries.is_empty() || !search || items_ready {
 							return entries;
 						}
+						polling = true;
 						tokio::time::sleep(backoff).await;
 						backoff = (backoff * 2).min(delay.max(Duration::from_millis(1)));
 					}
@@ -474,14 +522,6 @@ impl Component {
 					entries
 				}
 			};
-			let mut unresolved = found
-				.iter_mut()
-				.filter_map(|(position, entries)| match &items[*position].resource {
-					tg::Selector::Id(resource) => Some((resource, entries)),
-					tg::Selector::Specifier(_) => None,
-				})
-				.collect::<Vec<_>>();
-			lookup.resolve_conditions(&mut unresolved).await;
 			for (position, entries) in found {
 				for entry in entries {
 					items[position].apply_entry(

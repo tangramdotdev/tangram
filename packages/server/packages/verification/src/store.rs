@@ -15,7 +15,16 @@ use {
 pub struct PermissionCache {
 	near_cache: Mutex<NearCache>,
 	reader: OnceLock<async_channel::Sender<Read>>,
-	sender: OnceLock<async_channel::Sender<Write>>,
+	sender: OnceLock<async_channel::Sender<Message>>,
+}
+
+/// A message to the task that writes the permissions to the backend.
+#[derive(Debug)]
+enum Message {
+	/// Reply once every write that was sent before this message has reached the backend.
+	Flush(oneshot::Sender<()>),
+
+	Write(Write),
 }
 
 struct Read {
@@ -121,7 +130,7 @@ impl PermissionCache {
 		}
 	}
 
-	async fn write_task(server: &Server, receiver: async_channel::Receiver<Write>) {
+	async fn write_task(server: &Server, receiver: async_channel::Receiver<Message>) {
 		let config = &server.config.verification.permissions.cache;
 		let batches = tokio_stream::StreamExt::chunks_timeout(
 			receiver,
@@ -133,7 +142,31 @@ impl PermissionCache {
 			max_retries: u64::MAX,
 			..Default::default()
 		};
-		while let Some(batch) = batches.next().await {
+		while let Some(messages) = batches.next().await {
+			let mut batch = Vec::with_capacity(messages.len());
+			let mut flushes = Vec::new();
+			for message in messages {
+				match message {
+					Message::Flush(sender) => flushes.push(sender),
+					Message::Write(write) => batch.push(write),
+				}
+			}
+
+			// Let tests hold a permission before it reaches the backend.
+			if server.checkpoints.is_some() {
+				for write in &batch {
+					if let Write::Put(key, _) = write {
+						tangram_server_core::checkpoint!(
+							server,
+							"verification.cache.write",
+							principal = %key.principal,
+							resource = %key.resource,
+						)
+						.await;
+					}
+				}
+			}
+
 			// Keep puts and deletions in queue order while batching adjacent writes of the same kind.
 			let result = retry::retry(&options, || async {
 				let now = server.clock.unix_timestamp();
@@ -153,6 +186,11 @@ impl PermissionCache {
 			.await;
 			if let Err(error) = result {
 				tracing::error!(error = %error.trace(), "failed to drain the permission batch");
+			}
+
+			// Reply to the flushes now that the writes that preceded them have reached the backend.
+			for sender in flushes {
+				sender.send(()).ok();
 			}
 		}
 	}
@@ -215,7 +253,19 @@ impl PermissionCache {
 	pub async fn evict_principal(&self, principal: tg::Principal) {
 		self.near_cache.lock().unwrap().remove_principal(&principal);
 		if let Some(sender) = self.sender.get() {
-			sender.send(Write::DeletePrincipal(principal)).await.ok();
+			let message = Message::Write(Write::DeletePrincipal(principal));
+			sender.send(message).await.ok();
+		}
+	}
+
+	/// Wait until every permission that was cached before the call has reached the backend, where the other servers can read it.
+	pub async fn flush(&self) {
+		let Some(sender) = self.sender.get() else {
+			return;
+		};
+		let (reply, response) = oneshot::channel();
+		if sender.send(Message::Flush(reply)).await.is_ok() {
+			response.await.ok();
 		}
 	}
 
@@ -281,7 +331,8 @@ impl PermissionCache {
 			now,
 		);
 		if let Some(sender) = self.sender.get() {
-			sender.send(Write::Put(key, entry)).await.ok();
+			let message = Message::Write(Write::Put(key, entry));
+			sender.send(message).await.ok();
 		}
 	}
 
@@ -411,7 +462,7 @@ impl NearCache {
 #[cfg(test)]
 mod tests {
 	use {
-		super::{Entry, Key, PermissionCache, Read, Write},
+		super::{Entry, Key, Message, PermissionCache, Read, Write},
 		tangram_cache::permission::Condition,
 		tangram_client::prelude::*,
 	};
@@ -641,10 +692,7 @@ mod tests {
 			cache
 				.cache_permissions(key.clone(), entry.clone(), None, 0)
 				.await;
-			assert_eq!(
-				receiver.try_recv().unwrap(),
-				Write::Put(key.clone(), entry.clone())
-			);
+			assert_eq!(receive(&receiver), Write::Put(key.clone(), entry.clone()));
 		}
 		cache.evict_principal(key.principal.clone()).await;
 		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
@@ -652,10 +700,7 @@ mod tests {
 		assert_eq!(cache.get(&other, 1), vec![entry]);
 		assert_eq!(cache.near_cache.lock().unwrap().count, 1);
 		assert_eq!(cache.near_cache.lock().unwrap().expirations.len(), 1);
-		assert_eq!(
-			receiver.try_recv().unwrap(),
-			Write::DeletePrincipal(key.principal)
-		);
+		assert_eq!(receive(&receiver), Write::DeletePrincipal(key.principal));
 	}
 
 	#[tokio::test]
@@ -713,7 +758,7 @@ mod tests {
 			.cache_permissions(key.clone(), entry.clone(), None, 0)
 			.await;
 		assert_eq!(cache.get(&key, 0), Vec::<Entry>::new());
-		assert_eq!(receiver.try_recv().unwrap(), Write::Put(key, entry));
+		assert_eq!(receive(&receiver), Write::Put(key, entry));
 	}
 
 	#[tokio::test]
@@ -806,14 +851,45 @@ mod tests {
 		assert_eq!(cache.get(&second, 1), vec![entry.clone()]);
 
 		// Free one slot and drain the remaining write after closing the queue.
-		assert_eq!(
-			receiver.recv().await.unwrap(),
-			Write::Put(key, entry.clone())
-		);
+		assert_eq!(receive(&receiver), Write::Put(key, entry.clone()));
 		write.await;
 		cache.close();
-		assert_eq!(receiver.recv().await.unwrap(), Write::Put(second, entry));
+		assert_eq!(receive(&receiver), Write::Put(second, entry));
 		assert!(receiver.recv().await.is_err());
+	}
+
+	#[tokio::test]
+	async fn a_flush_follows_the_writes_that_precede_it() {
+		let cache = PermissionCache::new(10);
+		cache.flush().await;
+
+		let (sender, receiver) = async_channel::bounded(2);
+		cache.sender.set(sender).unwrap();
+		let key = Key {
+			principal: tg::Principal::Process(tg::process::Id::new()),
+			resource: tg::blob::Id::new(b"object").into(),
+		};
+		let entry = subtree_entry(10);
+		cache
+			.cache_permissions(key.clone(), entry.clone(), None, 0)
+			.await;
+		let flush = cache.flush();
+		tokio::pin!(flush);
+		assert!(futures::poll!(&mut flush).is_pending());
+		assert_eq!(receive(&receiver), Write::Put(key, entry));
+		assert!(futures::poll!(&mut flush).is_pending());
+		let Message::Flush(reply) = receiver.try_recv().unwrap() else {
+			panic!()
+		};
+		reply.send(()).unwrap();
+		flush.await;
+	}
+
+	fn receive(receiver: &async_channel::Receiver<Message>) -> Write {
+		let Message::Write(write) = receiver.try_recv().unwrap() else {
+			panic!()
+		};
+		write
 	}
 
 	fn subtree_entry(expires_at: i64) -> Entry {

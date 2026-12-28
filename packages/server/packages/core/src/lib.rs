@@ -205,6 +205,11 @@ impl Owned {
 		self.guard.server.clone()
 	}
 
+	#[must_use]
+	pub fn server(&self) -> &Server {
+		&self.guard.server
+	}
+
 	pub fn shutdown(&self, shutdown: Shutdown) {
 		self.guard.server.shutdown.send_replace(Some(shutdown));
 		self.guard.server.requests.stop();
