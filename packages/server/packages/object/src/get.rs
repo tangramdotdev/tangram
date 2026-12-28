@@ -622,9 +622,20 @@ impl Component {
 					metadata,
 				};
 				let trusted = client.trusted();
-				let output = client.try_get_object(&id, arg).await.map_err(
+				let mut output = client.try_get_object(&id, arg.clone()).await.map_err(
 					|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the object"),
 				)?;
+
+				// Try again if the remote's cached permission expired and was renewed.
+				if output.is_none()
+					&& session
+						.try_renew_remote_object_permission(&client, &remote, &id)
+						.await?
+				{
+					output = client.try_get_object(&id, arg).await.map_err(
+						|error| tg::error!(!error, %id, remote = %remote.name, "failed to get the object"),
+					)?;
+				}
 				(output, trusted)
 			},
 		};

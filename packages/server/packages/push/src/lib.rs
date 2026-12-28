@@ -255,6 +255,20 @@ impl Component {
 			},
 		};
 
+		// Renew the permission on each object from a remote first, because the stream cannot try again.
+		if let (tg::Location::Remote(remote), Some(client)) = (&source, &source_session) {
+			let objects = get.iter().filter_map(|node| match &node.node {
+				tg::Selector::Id(id) => tg::object::Id::try_from(id.clone()).ok(),
+				tg::Selector::Specifier(_) => None,
+			});
+			future::try_join_all(objects.map(async |id| {
+				session
+					.try_renew_remote_object_permission(client, remote, &id)
+					.await
+			}))
+			.await?;
+		}
+
 		// Create the progress handle and add the indicators.
 		let progress = tg::progress::Handle::new();
 		for name in [

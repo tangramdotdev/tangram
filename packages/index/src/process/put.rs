@@ -359,10 +359,13 @@ impl Arg {
 			|| existing.map_or_default(|existing| existing.owner.clone()),
 			|data| data.owner.clone(),
 		);
-		let location = arg
-			.location
-			.clone()
-			.or_else(|| existing.and_then(|existing| existing.location.clone()));
+		let existing_location = existing.and_then(|existing| existing.location.as_ref());
+		let location = if arg.cached {
+			// A cache hit does not move a process that is already indexed.
+			existing_location.or(arg.location.as_ref()).cloned()
+		} else {
+			arg.location.as_ref().or(existing_location).cloned()
+		};
 		let sandbox = arg.data.as_ref().map_or_else(
 			|| {
 				arg.sandbox

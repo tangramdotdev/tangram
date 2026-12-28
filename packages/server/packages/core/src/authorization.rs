@@ -4,6 +4,7 @@ pub use tangram_index::verify::Outcome;
 
 pub mod cache;
 mod handoff;
+mod renew;
 
 /// The authorization component.
 pub trait Component: crate::Component {
