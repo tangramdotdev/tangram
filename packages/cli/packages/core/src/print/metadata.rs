@@ -107,7 +107,9 @@ pub fn table(entries: &[Entry]) -> Table {
 		cells.extend([
 			data.count.map_or_else(Cell::empty, Cell::number),
 			data.depth.map_or_else(Cell::empty, Cell::number),
-			data.size.map_or_else(Cell::empty, Cell::number),
+			data.size
+				.map(tg::bytes::format)
+				.map_or_else(Cell::empty, Cell::number),
 			data.solvable.map_or_else(Cell::empty, Cell::boolean),
 			data.solved.map_or_else(Cell::empty, Cell::boolean),
 		]);

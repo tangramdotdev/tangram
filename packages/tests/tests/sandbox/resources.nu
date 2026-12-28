@@ -17,4 +17,6 @@ assert equal $sandbox.cpu { max: 1 } "the cpu option should be reflected"
 assert equal $sandbox.memory { max: 268435456 } "the memory option should be reflected"
 assert equal $sandbox.status "started" "the sandbox should be started"
 
+assert (tg sandbox get $id --fields memory --table | str contains '268.4 MB')
+
 tg sandbox destroy $id

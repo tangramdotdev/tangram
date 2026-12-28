@@ -6,6 +6,12 @@ pub enum Cow<'a> {
 	Owned(Bytes),
 }
 
+#[must_use]
+pub fn format(bytes: u64) -> String {
+	let value = byte_unit::Byte::from_u64(bytes).get_appropriate_unit(byte_unit::UnitType::Decimal);
+	format!("{value:#.1}")
+}
+
 impl Cow<'_> {
 	pub fn into_owned(self) -> Bytes {
 		match self {

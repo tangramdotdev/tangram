@@ -273,9 +273,7 @@ fn print_amounts(cli: &Cli, action: &str, amounts: &tg::push::Amounts) {
 	})
 	.collect::<Vec<_>>();
 	if amounts.bytes > 0 {
-		let bytes = byte_unit::Byte::from_u64(amounts.bytes)
-			.get_appropriate_unit(byte_unit::UnitType::Decimal);
-		values.push(format!("{bytes:#.1}"));
+		values.push(tg::bytes::format(amounts.bytes));
 	}
 	if values.is_empty() {
 		return;

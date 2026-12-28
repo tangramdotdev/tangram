@@ -53,10 +53,16 @@ impl Record for tg::clean::Output {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		fields.insert("cached_responses", Cell::number(self.cached_responses));
-		fields.insert("checkout_bytes", Cell::number(self.checkout_bytes));
+		fields.insert(
+			"checkout_bytes",
+			Cell::number(tg::bytes::format(self.checkout_bytes)),
+		);
 		fields.insert("checkout_files", Cell::number(self.checkout_files));
 		fields.insert("checkouts", Cell::number(self.checkouts));
-		fields.insert("object_bytes", Cell::number(self.object_bytes));
+		fields.insert(
+			"object_bytes",
+			Cell::number(tg::bytes::format(self.object_bytes)),
+		);
 		fields.insert("objects", Cell::number(self.objects));
 		fields.insert("processes", Cell::number(self.processes));
 		fields.insert("sandboxes", Cell::number(self.sandboxes));
@@ -318,7 +324,10 @@ impl Record for tg::sandbox::Data {
 	fn fields(&self, pretty: bool) -> tg::Result<Fields> {
 		let mut fields = Fields::new();
 		if let Some(value) = &self.allocation {
-			fields.insert("allocation", Cell::structured(value, pretty)?);
+			fields.insert(
+				"allocation",
+				Cell::structured(&super::sandbox::allocation(*value), pretty)?,
+			);
 		}
 		fields.insert("boot", Cell::number(self.boot));
 		if let Some(value) = &self.cpu {
@@ -336,7 +345,10 @@ impl Record for tg::sandbox::Data {
 		}
 		fields.insert("id", Cell::id(&self.id));
 		if let Some(value) = &self.memory {
-			fields.insert("memory", Cell::structured(value, pretty)?);
+			fields.insert(
+				"memory",
+				Cell::structured(&super::sandbox::resource(*value), pretty)?,
+			);
 		}
 		fields.insert("mounts", Cell::structured(&self.mounts, pretty)?);
 		if let Some(value) = &self.network {
@@ -348,7 +360,10 @@ impl Record for tg::sandbox::Data {
 			fields.insert("stopped_at", Cell::timestamp(*value));
 		}
 		if let Some(value) = &self.storage {
-			fields.insert("storage", Cell::structured(value, pretty)?);
+			fields.insert(
+				"storage",
+				Cell::structured(&super::sandbox::resource(*value), pretty)?,
+			);
 		}
 		if let Some(value) = &self.time_to_live {
 			fields.insert("time_to_live", Cell::duration(*value));

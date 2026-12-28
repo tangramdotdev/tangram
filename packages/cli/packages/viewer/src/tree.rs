@@ -3586,7 +3586,7 @@ async fn get_object_metadata_as_value(
 
 fn object_metadata_as_value(metadata: &tg::object::Metadata) -> tg::Value {
 	let node = [
-		("size".into(), metadata.node.size.to_f64().unwrap().into()),
+		("size".into(), tg::bytes::format(metadata.node.size).into()),
 		("solvable".into(), metadata.node.solvable.into()),
 		("solved".into(), metadata.node.solved.into()),
 	]
@@ -3618,7 +3618,7 @@ fn subtree_to_value(subtree: &tg::object::metadata::Subtree) -> tg::Value {
 			"size".into(),
 			subtree
 				.size
-				.map_or(tg::Value::Null, |n| n.to_f64().unwrap().into()),
+				.map_or(tg::Value::Null, |n| tg::bytes::format(n).into()),
 		),
 		(
 			"solvable".into(),
