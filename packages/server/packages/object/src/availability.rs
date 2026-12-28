@@ -136,7 +136,7 @@ impl Component {
 				tangram_server_core::verify::Arg::object_read(resource)
 					.ancestors(ancestors.to_vec())
 					.search(exhaustive)
-					.syncs(exhaustive),
+					.resolve_syncs(exhaustive),
 			)
 			.await?;
 		let permissions = authorization.permissions;

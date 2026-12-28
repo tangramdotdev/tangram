@@ -1025,7 +1025,7 @@ async fn sync_permissions(
 			tg::authorization::permission::object::Permission::Subtree,
 		))
 		.search(false)
-		.syncs(false);
+		.resolve_syncs(false);
 	let output = match session
 		.server
 		.verify(session.context.origin, principal.to_subject(), arg)

@@ -155,7 +155,7 @@ impl Component {
 					.ancestors(target.ancestors.clone())
 					.required(permissions)
 					.search(false)
-					.syncs(false),
+					.resolve_syncs(false),
 			);
 		}
 

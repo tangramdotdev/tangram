@@ -18,7 +18,7 @@ use {
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_index::prelude::*,
 	tangram_server_core::{
-		Server, Session, authorization::cache, checkout::Destination, temp::Temp,
+		Server, Session, authorization::cache, checkout::Destination, temp::Temp, verify,
 	},
 	tangram_util::read::InspectReader,
 };
@@ -65,17 +65,10 @@ impl Component {
 				.map(|state| state.id.clone());
 			if let Some(sandbox) = sandbox {
 				let principal = tg::Principal::Sandbox(sandbox);
-				let args = artifacts.iter().map(|artifact| {
-					tangram_server_core::verify::Arg::object_read(artifact.clone())
-						.search(false)
-						.syncs(false)
-				});
-				let outputs = session.verify_batch(args).await?;
-				for (artifact, output) in std::iter::zip(artifacts, outputs) {
-					let resource = tg::Id::from(tg::object::Id::from(artifact.node.clone()));
-					let arg = cache::Arg::from_verification(resource, &output);
-					session.server.cache_permissions(&principal, arg).await;
-				}
+				let args = artifacts.into_iter().map(verify::Arg::object_read);
+				session
+					.handoff_permissions(&session.context.principal, &principal, None, args, None)
+					.await?;
 			}
 			return Ok(stream::once(future::ok(tg::progress::Event::Output(()))).boxed());
 		}

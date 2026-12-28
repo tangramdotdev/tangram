@@ -15,7 +15,7 @@ use {
 		response::{Ext as _, builder::Ext as _},
 	},
 	tangram_messenger::Messenger,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, verify},
 	tg::process::data::CommandExt as _,
 };
 
@@ -32,7 +32,7 @@ pub(crate) struct ServerMessage(pub(crate) tg::process::control::ServerMessage);
 struct IndexProcessControlArg {
 	assign: bool,
 	boot: u64,
-	command_ancestors: BTreeMap<tg::object::Id, Vec<tg::Id>>,
+	command_objects: Vec<tg::node::Arg<tg::object::Id>>,
 	data: tg::process::Data,
 	name: tg::Name,
 	parent: Option<tg::process::Id>,
@@ -226,21 +226,27 @@ impl Component {
 					Self::get_process_control_runner(session, known_runner, data.sandbox.as_ref())
 						.await?;
 
-				// Pass the parent's conditional command permissions to the shortcut child.
+				let command_objects = data.command.object_args(&command_ancestors);
+				// Pass the parent's command permissions to the shortcut child.
 				if let Some(parent) = &parent {
-					let source = tg::Principal::Process(parent.clone());
-					Self::cache_process_command_sync_permissions(
-						&process_session,
-						&source,
-						&id,
-						&data,
-					)
-					.await?;
+					let args = command_objects
+						.iter()
+						.cloned()
+						.map(verify::Arg::object_read);
+					process_session
+						.handoff_permissions(
+							&tg::Principal::Process(parent.clone()),
+							&tg::Principal::Process(id.clone()),
+							data.sandbox.as_ref(),
+							args,
+							None,
+						)
+						.await?;
 				}
 				let index_arg = IndexProcessControlArg {
 					assign: shortcut,
 					boot,
-					command_ancestors,
+					command_objects,
 					data: data.clone(),
 					name,
 					parent: start_parent,
@@ -534,7 +540,7 @@ impl Component {
 		let IndexProcessControlArg {
 			assign,
 			boot,
-			command_ancestors,
+			command_objects,
 			data,
 			name,
 			parent,
@@ -544,7 +550,6 @@ impl Component {
 		} = arg;
 		let id = data.id.clone();
 		tangram_server_core::checkpoint!(session.server, "process.control.index.started", process = %id).await;
-		let command_objects = data.command.object_args(&command_ancestors);
 		let data = data.without_location();
 		let sandbox_id = data
 			.sandbox

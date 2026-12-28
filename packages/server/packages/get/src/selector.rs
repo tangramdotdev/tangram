@@ -204,7 +204,7 @@ impl Component {
 					.ancestors(selector.ancestors.clone())
 					.required(permission)
 					.search(exhaustive)
-					.syncs(exhaustive),
+					.resolve_syncs(exhaustive),
 			)
 			.await?;
 		let authorized = output.permissions.contains(permission);

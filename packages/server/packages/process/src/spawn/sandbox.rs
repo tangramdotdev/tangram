@@ -8,8 +8,8 @@ use {
 	tangram_index::prelude::*,
 	tangram_server_core::{
 		Session,
-		authorization::cache,
 		scheduler::{EnqueueOutput, EnqueueWait},
+		verify,
 	},
 	tg::process::data::CommandExt as _,
 	tracing::Instrument as _,
@@ -31,7 +31,7 @@ enum NewSandboxOutput {
 }
 
 struct RunnerArg {
-	authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+	authorizations: Vec<(tg::object::Id, verify::Output)>,
 	process: tg::runner::control::Process,
 }
 
@@ -257,21 +257,12 @@ impl Component {
 			.process
 			.command
 			.object_args(&output.process.command_ancestors);
-		let args = objects.iter().map(|object| {
-			tangram_server_core::verify::Arg::object_read(object.clone())
-				.search(false)
-				.syncs(false)
-		});
-		let mut authorizations = session.verify_batch(args).boxed().await?;
-		for authorization in &mut authorizations {
-			authorization.insert_subject_condition(&session.context.principal);
-		}
+		let args = objects.into_iter().map(verify::Arg::object_read);
+		let authorizations = session
+			.verify_handoff_permissions(&session.context.principal, args, None)
+			.boxed()
+			.await?;
 
-		let authorizations = std::iter::zip(
-			objects.into_iter().map(|object| object.node),
-			authorizations,
-		)
-		.collect::<Vec<_>>();
 		let command_permissions = authorizations
 			.iter()
 			.filter_map(|(object, authorization)| {
@@ -296,7 +287,7 @@ impl Component {
 		session: &Session,
 		id: Option<&tg::process::Id>,
 		sandbox: &tg::sandbox::Id,
-		authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+		authorizations: Vec<(tg::object::Id, verify::Output)>,
 	) {
 		// Give the process access to its command while the index catches up.
 		let Some(id) = id else {
@@ -309,25 +300,29 @@ impl Component {
 	async fn cache_process_command_permissions(
 		session: &Session,
 		id: &tg::process::Id,
-		authorizations: &[(tg::object::Id, tangram_server_core::verify::Output)],
+		authorizations: &[(tg::object::Id, verify::Output)],
 	) {
 		let principal = tg::Principal::Process(id.clone());
 		for (object, authorization) in authorizations {
-			let arg = cache::Arg::from_verification(object.clone(), authorization);
-			session.server.cache_permissions(&principal, arg).await;
+			session
+				.server
+				.cache_verified_permissions(&principal, object.clone(), authorization)
+				.await;
 		}
 	}
 
 	async fn cache_sandbox_command_permissions(
 		session: &Session,
 		sandbox: &tg::sandbox::Id,
-		authorizations: Vec<(tg::object::Id, tangram_server_core::verify::Output)>,
+		authorizations: Vec<(tg::object::Id, verify::Output)>,
 	) {
 		let principal = tg::Principal::Sandbox(sandbox.clone());
 		for (object, authorization) in authorizations {
 			if object.is_artifact() {
-				let arg = cache::Arg::from_verification(object, &authorization);
-				session.server.cache_permissions(&principal, arg).await;
+				session
+					.server
+					.cache_verified_permissions(&principal, object, &authorization)
+					.await;
 			}
 		}
 	}

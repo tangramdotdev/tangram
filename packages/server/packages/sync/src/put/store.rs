@@ -126,7 +126,8 @@ impl Component {
 				tangram_server_core::verify::Arg::new(object.clone())
 					.optional(subtree)
 					.search(false)
-					.syncs(false)
+					.resolve_principals(false)
+					.resolve_syncs(false)
 			});
 		let mut verified = session.verify_batch(args).await?.into_iter();
 
@@ -182,8 +183,9 @@ impl Component {
 			{
 				let mut children = BTreeSet::new();
 				data.children(&mut children);
+				let descendants = verification.descendant_permissions(&node.id);
 				session
-					.cache_object_child_conditions(&node.id, &children, &verification.conditions)
+					.handoff_object_children(&node.id, &children, &descendants)
 					.await;
 			}
 			if let Some(subject) = &node.subject {

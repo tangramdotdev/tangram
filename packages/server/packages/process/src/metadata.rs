@@ -150,7 +150,7 @@ impl Component {
 				tangram_server_core::verify::Arg::new(resource)
 					.required(requested)
 					.search(exhaustive)
-					.syncs(exhaustive),
+					.resolve_syncs(exhaustive),
 			)
 			.await?;
 

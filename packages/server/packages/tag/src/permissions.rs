@@ -4,7 +4,7 @@ use {
 	std::{collections::BTreeMap, ops::ControlFlow},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
-	tangram_server_core::{Session, authorization::cache, tag::Target, verify},
+	tangram_server_core::{Session, tag::Target, verify},
 };
 
 pub(crate) enum SnapshotSource {
@@ -171,7 +171,7 @@ impl Component {
 		session: &Session,
 		target: &Target,
 		expires_at: Option<i64>,
-		verified: verify::Output,
+		mut verified: verify::Output,
 	) -> tg::Result<()> {
 		let config = &session.server.config;
 		let time_to_live = match target.value {
@@ -191,9 +191,12 @@ impl Component {
 			.into_iter()
 			.chain(verified.expires_at)
 			.fold(limit, i64::min);
-		let arg =
-			cache::Arg::new(target_id(target), verified.permissions.iter()).expires_at(expires_at);
-		session.cache_permissions(arg).await;
+		verified.expires_at = Some(expires_at);
+		verified.conditions.clear();
+		session
+			.server
+			.cache_verified_permissions(&session.context.principal, target_id(target), &verified)
+			.await;
 		Ok(())
 	}
 

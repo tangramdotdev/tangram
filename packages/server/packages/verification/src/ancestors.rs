@@ -76,7 +76,8 @@ impl Lookup<'_> {
 					&& cached_expiration(&entries, Permission::Object(Object::Subtree), now)
 						.is_some()
 			};
-			if !warm {
+			// A cold tag read can start a search and capture its target.
+			if !warm && (self.resolve_principals || self.searches.is_some()) {
 				groups
 					.entry(item.principal.clone())
 					.or_default()
@@ -148,7 +149,7 @@ impl Lookup<'_> {
 		for (position, path) in paths {
 			let item = &items[position];
 			let group = groups.entry(item.principal.clone()).or_default();
-			item.append_candidates(position, &path, &edges, self.syncs, group);
+			item.append_candidates(position, &path, &edges, self.resolve_syncs, group);
 		}
 
 		// Check the cached grants and live syncs for each principal.
@@ -193,12 +194,28 @@ impl Lookup<'_> {
 
 					// Use the indexed path just as if each intermediate object had been read.
 					if indexed {
-						condition
-							.root
-							.get_or_insert(tg::object::Id::try_from(resource.clone())?);
-						item.apply_entry(position, entry, delegations, self.syncs);
-					} else if let Some(delegation) =
-						Delegation::from_entry(position, item, resource.clone(), entry)
+						let ancestor = tg::object::Id::try_from(resource.clone())?;
+						if !self.resolve_principals
+							&& condition.sync.is_none()
+							&& matches!(item.principal, tg::Principal::Process(_))
+						{
+							// The process may only have an entry on the supplied ancestor.
+							// Keep that lookup possible without copying the next process in the chain.
+							condition.subject = item.principal.to_subject();
+							condition.root = Some(ancestor);
+						} else {
+							condition.root.get_or_insert(ancestor);
+						}
+						item.apply_entry(
+							position,
+							entry,
+							delegations,
+							self.resolve_principals,
+							self.resolve_syncs,
+						);
+					} else if condition.sync.is_some()
+						&& let Some(delegation) =
+							Delegation::from_entry(position, item, resource.clone(), entry)
 					{
 						// Ask the sync to establish the missing path as well.
 						delegations.push(delegation);
@@ -278,7 +295,7 @@ impl Item {
 		position: usize,
 		path: &[Range<usize>],
 		edges: &[Output],
-		syncs: bool,
+		resolve_syncs: bool,
 		candidates: &mut Candidates,
 	) {
 		let mut missing = self.requested;
@@ -298,7 +315,7 @@ impl Item {
 				let facts = &edges[range.clone()];
 
 				// Only a live object sync can establish an unindexed object edge.
-				if matches!(facts, [Output::Bool(false)]) && syncs {
+				if matches!(facts, [Output::Bool(false)]) && resolve_syncs {
 					indexed = false;
 					permissions = Permission::Object(Object::Subtree).into();
 				} else {

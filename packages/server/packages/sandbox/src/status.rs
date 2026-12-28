@@ -313,7 +313,7 @@ impl Component {
 			tangram_server_core::verify::Arg::new(resource)
 				.required(permission)
 				.search(exhaustive)
-				.syncs(exhaustive),
+				.resolve_syncs(exhaustive),
 		);
 		let get_future =
 			self.try_get_sandbox_data_local(session, id, deadline, exhaustive, wakeups);

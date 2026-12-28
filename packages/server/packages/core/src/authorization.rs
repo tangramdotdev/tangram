@@ -3,6 +3,7 @@ use {crate::Session, futures::future::BoxFuture, tangram_client::prelude::*};
 pub use tangram_index::verify::Outcome;
 
 pub mod cache;
+mod handoff;
 
 /// The authorization component.
 pub trait Component: crate::Component {

@@ -8,7 +8,7 @@ use {
 	tangram_server_core::{
 		Session,
 		authorization::Outcome,
-		config::{PermissionSearchPhases, VerificationPermissions, verification_search_config},
+		config::{VerificationPermissions, verification_search_config},
 		verify::{Arg as VerifyArg, Condition, Output},
 	},
 };
@@ -70,7 +70,7 @@ impl Component {
 		session: &Session,
 		args: Vec<(tg::authorization::Subject, VerifyArg)>,
 	) -> tg::Result<Vec<Output>> {
-		// Batch checks with the same search and sync settings, retaining the input order.
+		// Batch checks with the same search and resolution settings, retaining the input order.
 		let mut groups = std::collections::BTreeMap::new();
 		for (position, (subject, arg)) in args.into_iter().enumerate() {
 			let (principal, scope) = match subject {
@@ -80,7 +80,12 @@ impl Component {
 			};
 			let search = arg.search;
 			let searches = arg.searches.clone();
-			let settings = (arg.syncs, arg.current_sync.clone(), scope);
+			let settings = (
+				arg.resolve_principals,
+				arg.resolve_syncs,
+				arg.current_sync.clone(),
+				scope,
+			);
 			let item = Item::new(arg, principal)?;
 			let unnamed = VerificationPermissions::is_unnamed(item.requested.kind());
 
@@ -103,7 +108,7 @@ impl Component {
 		if groups.len() > 1 {
 			let mut requests = Vec::new();
 			let mut items = Vec::new();
-			for (((_, (_, _, subject)), _), group) in &mut groups {
+			for (((_, (.., subject)), _), group) in &mut groups {
 				let Some(subject) = subject else {
 					continue;
 				};
@@ -124,17 +129,21 @@ impl Component {
 		}
 
 		let mut outputs = Vec::new();
-		for (((searches, (syncs, current_sync, subject)), _), group) in groups {
+		for (((searches, (resolve_principals, resolve_syncs, current_sync, subject)), _), group) in
+			groups
+		{
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
+			let lookup = cache::Lookup {
+				component: self,
+				current_sync: current_sync.as_ref(),
+				pending: BTreeSet::new(),
+				resolve_principals,
+				searches: searches.as_ref(),
+				session,
+				resolve_syncs,
+			};
 			let results = self
-				.verify_batch_inner(
-					session,
-					items,
-					subject.as_ref(),
-					current_sync.as_ref(),
-					searches.as_ref(),
-					syncs,
-				)
+				.verify_batch_inner(&lookup, items, subject.as_ref())
 				.await?;
 			outputs.extend(positions.into_iter().zip(results));
 		}
@@ -144,22 +153,18 @@ impl Component {
 
 	async fn verify_batch_inner(
 		&self,
-		session: &Session,
+		lookup: &cache::Lookup<'_>,
 		mut items: Vec<Item>,
 		subject: Option<&tg::authorization::Subject>,
-		current_sync: Option<&tg::sync::Key>,
-		searches: Option<&PermissionSearchPhases>,
-		syncs: bool,
 	) -> tg::Result<Vec<Output>> {
+		let session = lookup.session;
 		self.verify_direct(session, &mut items, subject).await?;
-
-		self.verify_cached(session, &mut items, subject, current_sync, searches, syncs)
-			.await?;
+		self.verify_cached(lookup, &mut items, subject).await?;
 		for item in &items {
 			item.cache_indexed(session, subject).await;
 		}
 
-		if syncs {
+		if lookup.resolve_syncs {
 			Self::check_sync_errors(&mut items)?;
 		}
 

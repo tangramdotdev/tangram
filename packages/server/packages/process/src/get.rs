@@ -386,7 +386,7 @@ impl Component {
 						.required(empty_permissions())
 						.storage(storage)
 						.search(exhaustive)
-						.syncs(exhaustive),
+						.resolve_syncs(exhaustive),
 				)
 				.boxed()
 				.await?
@@ -520,7 +520,7 @@ impl Component {
 					.required(permission)
 					.optional(tg::authorization::permission::Set::Process(requested))
 					.search(exhaustive)
-					.syncs(exhaustive),
+					.resolve_syncs(exhaustive),
 			)
 			.await?;
 

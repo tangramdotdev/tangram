@@ -446,7 +446,7 @@ impl Component {
 				);
 				let arg = tangram_server_core::verify::Arg::object_read(id)
 					.search(false)
-					.syncs(false);
+					.resolve_syncs(false);
 				let authorized = session.verify(arg).await?;
 
 				Ok(authorized.permissions.contains(permission))
@@ -493,7 +493,7 @@ impl Component {
 						tangram_server_core::verify::Arg::new(resource)
 							.required(permission)
 							.search(exhaustive)
-							.syncs(exhaustive),
+							.resolve_syncs(exhaustive),
 					)
 					.await?;
 				Ok(authorized.permissions.contains(permission))

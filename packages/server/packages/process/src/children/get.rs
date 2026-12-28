@@ -15,8 +15,8 @@ use {
 	tangram_messenger::prelude::*,
 	tangram_server_core::{
 		Session,
-		authorization::cache,
 		location::{await_first_found_of_local_regions_remotes_futures, combine_results},
+		verify,
 	},
 	tokio_stream::wrappers::{IntervalStream, ReceiverStream},
 };
@@ -523,17 +523,21 @@ impl Component {
 			.filter(|permission| {
 				*permission != Permission::Parent && *permission == permission.to_subtree()
 			})
-			.map(tg::authorization::Permission::Process)
 			.collect::<Vec<_>>();
 		if permissions.is_empty() {
 			return;
 		}
+		let verified = verify::Output::with_permissions(
+			tg::authorization::permission::Set::Process(permissions.into()),
+		);
 		for child in children {
 			session
-				.cache_permissions(cache::Arg::new(
+				.server
+				.cache_verified_permissions(
+					&session.context.principal,
 					child.process.node.clone(),
-					permissions.clone(),
-				))
+					&verified,
+				)
 				.await;
 		}
 	}
