@@ -21,15 +21,15 @@ let path = artifact {
 	tangram.ts: 'export default async () => tg.file("refreshed");',
 }
 
-# Hold the process before it finishes and advance the clocks past the permission cache ttl.
+# Hold the process before it finishes and advance the clocks past the sync permission ttl, but not past the runner heartbeat ttl.
 let watch = tg --url $runner.url checkpoint watch runner.process.finish | from json | get watch
 let build = job spawn {
 	let id = job id
 	timeout 60s tg --url $remote.url --token $root_token build $path | complete | job send --tag $id 0
 }
 tg --url $runner.url checkpoint wait runner.process.finish $watch | ignore
-advance_time $remote 10sec
-advance_time $runner 10sec
+advance_time $remote 5sec
+advance_time $runner 5sec
 tg --url $runner.url checkpoint continue runner.process.finish $watch 0
 tg --url $runner.url checkpoint unwatch runner.process.finish $watch
 
