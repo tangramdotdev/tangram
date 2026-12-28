@@ -18,17 +18,31 @@ When a change spans several pull requests that build on each other, open them as
 
 ## Repository scripts
 
-Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`. The top-level `shell` provides the full development environment. Give each check and formatter only the tools it needs in `scripts/context.tg.ts`. Scripts run the tools directly on the host. The rustc proxy compiles dependencies in sandboxes and workspace crates locally. Use `tg run .#shell -- cargo <arguments>` to run Cargo with the same settings. Pass `--bootstrap` to use the caller’s tools. Keep OS-specific operations in the existing Nushell, Python, and Node scripts as appropriate.
+Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`. Use `tg run .#shell -- cargo <arguments>` for the full development environment. The rustc proxy builds dependencies in sandboxes and workspace crates locally. Use `cargo update` through this shell to update `Cargo.lock`. Sandboxed builds use frozen, vendored dependencies. Local builds can download locked dependencies.
 
-Building Tangram with Tangram is not yet reliable enough for daily use, so pass `--bootstrap` as the first script argument to every script that builds Tangram, such as `tg run .#check -- --bootstrap` and `tg run ./packages/tests#test -- --bootstrap build`. The commands in this file include it.
+Keep tool definitions in `scripts/environment.tg.ts` independent of the CLI build. Give each check and formatter only the host tools it needs in `scripts/context.tg.ts`. Keep OS-specific operations in the existing Nushell, Python, and Node scripts. When adding JavaScript or Python runtime inputs, list them explicitly in `scripts/workspace.tg.ts`, which otherwise follows Cargo workspace members.
+
+Building Tangram with Tangram is not yet reliable enough for daily use, so pass `--bootstrap` as the first script argument to every script that builds Tangram, such as `tg run .#check -- --bootstrap` and `tg run ./packages/tests#test -- --bootstrap build`. Bootstrap uses the caller’s tools. Run `bun install` before using JavaScript tools in bootstrap mode.
+
+### CLI builds
 
 Run `tg run .#self -- --bootstrap` to build the release CLI. Use `tg run .#install -- --bootstrap` to install it and the `tg` symlink, or `tg run .#install -- --bootstrap --debug` for a debug build. Without a running server, use `nu scripts/install.nu --bootstrap`.
+
+Run `tg run .#tg -- --bootstrap --version` to try the development CLI. It uses `.tangram` for state and defaults to `--debug --target-dir target`. Put build flags before CLI arguments and use a second `--` to forward conflicting flags. `tg run .#clean` deletes `.tangram`, `node_modules`, and `target`.
+
+The `self` (default), `tg`, and `install` exports share these options.
+
+- Release builds use Cargo’s default features and `--debug` enables all features. Explicit Cargo flags (`-F` or `--features`, `--no-default-features`, `--all-features`) override this selection.
+- `--target-dir <path>` persists build outputs relative to the repository root or at an absolute path. Without it, bootstrap builds use a temporary directory and managed builds run in a sandbox.
+- `--unwrapped` omits the Tangram wrapper. FoundationDB builds need the client library at runtime. Linux bootstrap builds also need the host’s libcap-ng and libseccomp.
 
 On x86_64 Linux, `tg run .#image -- --bootstrap-and-monkey-patch` builds the CLI with Cargo and replaces the executable in the published container image. Pass a base image immediately after the flag to choose a different one. Append `--push` to publish the image and print its digest.
 
 ## Checking
 
 Run `tg run .#check -- --bootstrap` to check changes for errors. Never use `cargo clippy --package` or `cargo check --package` as they do not check all crates. Always use `tg run .#check -- --bootstrap` which runs clippy on the entire workspace. Clear clippy warnings when you complete tasks.
+
+Managed JavaScript commands run `bun install --frozen-lockfile` once per invocation. Python checks use `uv` to sync locked dependencies into `target/python-checks` without installing the native client or changing `.venv`. Integration test checks require Nushell. Clippy needs the workspace’s native libraries. Rust formatting disables the rustc proxy.
 
 Tangram supports Linux and macOS. When writing or changing code, account for conditional compilation so the code remains correct and warning-free on both platforms. When fixing warnings, inspect platform-specific code and preserve behavior on both platforms. Conditional compilation can make necessary code appear redundant on one platform, such as a `continue` before a Linux-only loop body. When appropriate, use a narrowly scoped, platform-specific lint allowance with a reason.
 
