@@ -13,11 +13,11 @@ use {
 };
 
 struct Candidate {
+	key: Vec<u8>,
 	node: Node,
 	touched_at: i64,
 }
 
-#[derive(Clone)]
 enum Node {
 	AccountObject {
 		account: tangram_index::usage::Account,
@@ -155,125 +155,141 @@ impl Index {
 		];
 		let candidates =
 			Self::clean_candidates(db, subspace, transaction, &cutoffs, remaining_batch_size)?;
+		let candidate_count = candidates.len();
+		let remaining_batch_size = remaining_batch_size.saturating_sub(candidate_count);
 
-		for candidate in &candidates {
-			match &candidate.node {
+		// Check each candidate against the current record before removing it.
+		for Candidate {
+			key,
+			node,
+			touched_at,
+		} in candidates
+		{
+			// Account cleanup manages its own clean keys.
+			if !matches!(node, Node::AccountObject { .. } | Node::AccountProcess { .. }) {
+				db.delete(transaction, &key)
+					.map_err(|error| tg::error!(!error, "failed to delete the clean key"))?;
+			}
+			match node {
 				Node::AccountObject { account, object } => {
 					Self::clean_account_object_entry(
 						db,
 						subspace,
 						transaction,
-						account,
-						object,
+						&account,
+						&object,
 						now,
-						candidate.touched_at,
+						touched_at,
 						usage_aggregation_partition_total,
 					)?;
-					continue;
 				},
 				Node::AccountProcess { account, process } => {
 					Self::clean_account_process_entry(
 						db,
 						subspace,
 						transaction,
-						account,
-						process,
+						&account,
+						&process,
 						now,
-						candidate.touched_at,
+						touched_at,
 						usage_aggregation_partition_total,
 					)?;
-					continue;
 				},
-				Node::Checkout(_) | Node::Object(_) | Node::Process(_) | Node::Sandbox(_) => {},
-			}
-			let touched_at = Self::get_touched_at(db, subspace, transaction, &candidate.node)?;
-			if touched_at != Some(candidate.touched_at) {
-				Self::delete_clean_key(db, subspace, transaction, candidate)?;
-				continue;
-			}
-
-			// Keep an unfinished process and delete its clean key, because the put that finishes the process writes a new one.
-			if let Node::Process(id) = &candidate.node {
-				let process =
-					Self::try_get_process_with_transaction(db, subspace, transaction, id)?
-						.ok_or_else(
-							|| tg::error!(%id, "the clean key referenced a missing process"),
-						)?;
-				if !process.cleanable() {
-					Self::delete_clean_key(db, subspace, transaction, candidate)?;
-					continue;
-				}
-			}
-
-			let reference_count = match &candidate.node {
-				Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
 				Node::Checkout(id) => {
-					Self::compute_checkout_reference_count(db, subspace, transaction, id)?
+					let Some(mut checkout) =
+						Self::try_get_checkout_with_transaction(db, subspace, transaction, &id)?
+					else {
+						continue;
+					};
+					if checkout.touched_at != touched_at {
+						continue;
+					}
+					let reference_count =
+						Self::compute_checkout_reference_count(db, subspace, transaction, &id)?;
+					if reference_count > 0 {
+						checkout.reference_count = reference_count;
+						let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id));
+						let key = Self::pack(subspace, &key);
+						let bytes = checkout.serialize()?;
+						db.put(transaction, &key, &bytes)
+							.map_err(|error| tg::error!(!error, "failed to put the checkout"))?;
+						continue;
+					}
+					Self::delete_checkout(db, subspace, transaction, &id)?;
+					let entry = tangram_index::clean::Checkout {
+						id,
+						put: checkout.put,
+					};
+					output.checkouts.push(entry);
 				},
 				Node::Object(id) => {
-					Self::compute_object_reference_count(db, subspace, transaction, id)?
-				},
-				Node::Process(id) => {
-					Self::compute_process_reference_count(db, subspace, transaction, id)?
-				},
-				Node::Sandbox(_) => 0,
-			};
-
-			let (node, put) = if reference_count > 0 {
-				Self::set_reference_count(
-					db,
-					subspace,
-					transaction,
-					&candidate.node,
-					reference_count,
-				)?;
-				(None, None)
-			} else {
-				let put = match &candidate.node {
-					Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
-					Node::Checkout(id) => {
-						let checkout =
-							Self::try_get_checkout_with_transaction(db, subspace, transaction, id)?
-								.ok_or_else(
-									|| tg::error!(%id, "the clean key referenced a missing checkout"),
-								)?;
-						Some(checkout.put)
-					},
-					Node::Object(id) => {
-						let object =
-							Self::try_get_object_with_transaction(db, subspace, transaction, id)?
-								.ok_or_else(
+					let mut object =
+						Self::try_get_object_with_transaction(db, subspace, transaction, &id)?
+							.ok_or_else(
 								|| tg::error!(%id, "the clean key referenced a missing object"),
 							)?;
-						Some(object.put)
-					},
-					Node::Process(_) | Node::Sandbox(_) => None,
-				};
-				Self::delete_node(db, subspace, transaction, &candidate.node)?;
-				(Some(candidate.node.clone()), put)
-			};
-
-			Self::delete_clean_key(db, subspace, transaction, candidate)?;
-
-			if let Some(node) = node {
-				match node {
-					Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
-					Node::Checkout(id) => output.checkouts.push(tangram_index::clean::Checkout {
+					if object.touched_at != touched_at {
+						continue;
+					}
+					let reference_count =
+						Self::compute_object_reference_count(db, subspace, transaction, &id)?;
+					if reference_count > 0 {
+						object.reference_count = reference_count;
+						let key = crate::Key::Object(crate::object::Key::Object(id));
+						let key = Self::pack(subspace, &key);
+						let bytes = object.serialize()?;
+						db.put(transaction, &key, &bytes)
+							.map_err(|error| tg::error!(!error, "failed to put the object"))?;
+						continue;
+					}
+					Self::delete_object(db, subspace, transaction, &id, object.checkout.as_ref())?;
+					let entry = tangram_index::clean::Object {
 						id,
-						put: put.unwrap(),
-					}),
-					Node::Object(id) => output.objects.push(tangram_index::clean::Object {
-						id,
-						put: put.unwrap(),
-						touched_at: candidate.touched_at,
-					}),
-					Node::Process(id) => output.processes.push(id),
-					Node::Sandbox(id) => output.sandboxes.push(id),
-				}
+						put: object.put,
+						touched_at,
+					};
+					output.objects.push(entry);
+				},
+				Node::Process(id) => {
+					let mut process =
+						Self::try_get_process_with_transaction(db, subspace, transaction, &id)?
+							.ok_or_else(
+								|| tg::error!(%id, "the clean key referenced a missing process"),
+							)?;
+
+					// The put that finishes an unfinished process writes a new clean key.
+					if process.touched_at != touched_at || !process.cleanable() {
+						continue;
+					}
+					let reference_count =
+						Self::compute_process_reference_count(db, subspace, transaction, &id)?;
+					if reference_count > 0 {
+						process.reference_count = reference_count;
+						let key = crate::Key::Process(crate::process::Key::Process(id));
+						let key = Self::pack(subspace, &key);
+						let bytes = process.serialize()?;
+						db.put(transaction, &key, &bytes)
+							.map_err(|error| tg::error!(!error, "failed to put the process"))?;
+						continue;
+					}
+					Self::delete_process(db, subspace, transaction, &id, &process)?;
+					output.processes.push(id);
+				},
+				Node::Sandbox(id) => {
+					let sandbox =
+						Self::try_get_sandbox_with_transaction(db, subspace, transaction, &id)?
+							.ok_or_else(
+								|| tg::error!(%id, "the clean key referenced a missing sandbox"),
+							)?;
+					if sandbox.touched_at != touched_at {
+						continue;
+					}
+					Self::delete_sandbox(db, subspace, transaction, &id)?;
+					output.sandboxes.push(id);
+				},
 			}
 		}
 
-		let remaining_batch_size = remaining_batch_size.saturating_sub(candidates.len());
 		let propagated_versions = Self::clean_update_propagated_versions(
 			db,
 			subspace,
@@ -284,7 +300,7 @@ impl Index {
 		output.done = delegations == 0
 			&& permissions == 0
 			&& scheduler_processes == 0
-			&& candidates.is_empty()
+			&& candidate_count == 0
 			&& propagated_versions == 0;
 
 		// Expire the usage with the remaining batch size, and leave the clean undone if the batch size is exhausted, because usage may remain to expire.
@@ -365,8 +381,8 @@ impl Index {
 			let iterator = iterator.map(|result| {
 				let (key, _) =
 					result.map_err(|error| tg::error!(!error, "failed to read clean key"))?;
-				let key = Self::unpack(subspace, key)?;
-				let crate::Key::Clean(key) = key else {
+				let packed = key.to_vec();
+				let crate::Key::Clean(key) = Self::unpack(subspace, key)? else {
 					return Err(tg::error!("expected clean key"));
 				};
 				let (node, touched_at) = match key {
@@ -385,7 +401,11 @@ impl Index {
 					Key::Process { id, touched_at } => (Node::Process(id), touched_at),
 					Key::Sandbox { id, touched_at } => (Node::Sandbox(id), touched_at),
 				};
-				let candidate = Candidate { node, touched_at };
+				let candidate = Candidate {
+					key: packed,
+					node,
+					touched_at,
+				};
 				Ok(candidate)
 			});
 			iterators.push(iterator);
@@ -472,87 +492,6 @@ impl Index {
 			)?;
 		}
 		Ok(count)
-	}
-
-	fn get_touched_at(
-		db: &Db,
-		subspace: &fdbt::Subspace,
-		transaction: &mut lmdb::RwTxn<'_>,
-		node: &Node,
-	) -> tg::Result<Option<i64>> {
-		match node {
-			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
-			Node::Checkout(id) => {
-				let entry = Self::try_get_checkout_with_transaction(db, subspace, transaction, id)?
-					.map(|entry| entry.touched_at);
-				Ok(entry)
-			},
-			Node::Object(id) => {
-				let object = Self::try_get_object_with_transaction(db, subspace, transaction, id)?
-					.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing object"))?;
-				Ok(Some(object.touched_at))
-			},
-			Node::Process(id) => {
-				let process =
-					Self::try_get_process_with_transaction(db, subspace, transaction, id)?
-						.ok_or_else(
-							|| tg::error!(%id, "the clean key referenced a missing process"),
-						)?;
-				Ok(Some(process.touched_at))
-			},
-			Node::Sandbox(id) => {
-				let sandbox =
-					Self::try_get_sandbox_with_transaction(db, subspace, transaction, id)?
-						.ok_or_else(
-							|| tg::error!(%id, "the clean key referenced a missing sandbox"),
-						)?;
-				Ok(Some(sandbox.touched_at))
-			},
-		}
-	}
-
-	fn delete_clean_key(
-		db: &Db,
-		subspace: &fdbt::Subspace,
-		transaction: &mut lmdb::RwTxn<'_>,
-		candidate: &Candidate,
-	) -> tg::Result<()> {
-		let key = match &candidate.node {
-			Node::AccountObject { account, object } => {
-				crate::Key::Clean(crate::clean::Key::AccountObject {
-					account: account.clone(),
-					object: object.clone(),
-					touched_at: candidate.touched_at,
-				})
-			},
-			Node::AccountProcess { account, process } => {
-				crate::Key::Clean(crate::clean::Key::AccountProcess {
-					account: account.clone(),
-					process: process.clone(),
-					touched_at: candidate.touched_at,
-				})
-			},
-			Node::Checkout(id) => crate::Key::Clean(crate::clean::Key::Checkout {
-				id: id.clone(),
-				touched_at: candidate.touched_at,
-			}),
-			Node::Object(id) => crate::Key::Clean(crate::clean::Key::Object {
-				id: id.clone(),
-				touched_at: candidate.touched_at,
-			}),
-			Node::Process(id) => crate::Key::Clean(crate::clean::Key::Process {
-				id: id.clone(),
-				touched_at: candidate.touched_at,
-			}),
-			Node::Sandbox(id) => crate::Key::Clean(crate::clean::Key::Sandbox {
-				id: id.clone(),
-				touched_at: candidate.touched_at,
-			}),
-		};
-		let key = Self::pack(subspace, &key);
-		db.delete(transaction, &key)
-			.map_err(|error| tg::error!(!error, "failed to delete clean key"))?;
-		Ok(())
 	}
 
 	fn compute_checkout_reference_count(
@@ -684,90 +623,6 @@ impl Index {
 		Ok(count)
 	}
 
-	fn set_reference_count(
-		db: &Db,
-		subspace: &fdbt::Subspace,
-		transaction: &mut lmdb::RwTxn<'_>,
-		node: &Node,
-		reference_count: u64,
-	) -> tg::Result<()> {
-		match node {
-			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
-			Node::Checkout(id) => {
-				let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
-				let key = Self::pack(subspace, &key);
-				if let Some(bytes) = db
-					.get(transaction, &key)
-					.map_err(|error| tg::error!(!error, "failed to get checkout"))?
-				{
-					let mut entry = tangram_index::checkout::Checkout::deserialize(bytes)?;
-					entry.reference_count = reference_count;
-					let bytes = entry.serialize()?;
-					db.put(transaction, &key, &bytes)
-						.map_err(|error| tg::error!(!error, "failed to put checkout"))?;
-				}
-			},
-			Node::Object(id) => {
-				let key = crate::Key::Object(crate::object::Key::Object(id.clone()));
-				let key = Self::pack(subspace, &key);
-				if let Some(bytes) = db
-					.get(transaction, &key)
-					.map_err(|error| tg::error!(!error, "failed to get object"))?
-				{
-					let mut object = tangram_index::object::Object::deserialize(bytes)?;
-					object.reference_count = reference_count;
-					let bytes = object.serialize()?;
-					db.put(transaction, &key, &bytes)
-						.map_err(|error| tg::error!(!error, "failed to put object"))?;
-				}
-			},
-			Node::Process(id) => {
-				let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
-				let key = Self::pack(subspace, &key);
-				if let Some(bytes) = db
-					.get(transaction, &key)
-					.map_err(|error| tg::error!(!error, "failed to get process"))?
-				{
-					let mut process = tangram_index::process::Process::deserialize(bytes)?;
-					process.reference_count = reference_count;
-					let bytes = process.serialize()?;
-					db.put(transaction, &key, &bytes)
-						.map_err(|error| tg::error!(!error, "failed to put process"))?;
-				}
-			},
-			Node::Sandbox(id) => {
-				let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
-				let key = Self::pack(subspace, &key);
-				if let Some(bytes) = db
-					.get(transaction, &key)
-					.map_err(|error| tg::error!(!error, "failed to get sandbox"))?
-				{
-					let mut sandbox = tangram_index::sandbox::Sandbox::deserialize(bytes)?;
-					sandbox.reference_count = reference_count;
-					let bytes = sandbox.serialize()?;
-					db.put(transaction, &key, &bytes)
-						.map_err(|error| tg::error!(!error, "failed to put sandbox"))?;
-				}
-			},
-		}
-		Ok(())
-	}
-
-	fn delete_node(
-		db: &Db,
-		subspace: &fdbt::Subspace,
-		transaction: &mut lmdb::RwTxn<'_>,
-		node: &Node,
-	) -> tg::Result<()> {
-		match node {
-			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
-			Node::Checkout(id) => Self::delete_checkout(db, subspace, transaction, id),
-			Node::Object(id) => Self::delete_object(db, subspace, transaction, id),
-			Node::Process(id) => Self::delete_process(db, subspace, transaction, id),
-			Node::Sandbox(id) => Self::delete_sandbox(db, subspace, transaction, id),
-		}
-	}
-
 	pub(crate) fn delete_checkout(
 		db: &Db,
 		subspace: &fdbt::Subspace,
@@ -792,6 +647,7 @@ impl Index {
 		for result in iter {
 			let (key, _) = result
 				.map_err(|error| tg::error!(!error, "failed to read checkout dependency key"))?;
+			let packed = key.to_vec();
 			let key = Self::unpack(subspace, key)?;
 			let crate::Key::Checkout(crate::checkout::Key::CheckoutDependency {
 				dependency, ..
@@ -799,7 +655,6 @@ impl Index {
 			else {
 				return Err(tg::error!("expected checkout dependency key"));
 			};
-			let packed = Self::pack(subspace, &key);
 			entries.push((packed, dependency.clone()));
 		}
 
@@ -828,18 +683,13 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		id: &tg::object::Id,
+		checkout: Option<&tg::artifact::Id>,
 	) -> tg::Result<()> {
 		let resource = id.clone().into();
 		Self::delete_materialized_permissions_for_resource(db, subspace, transaction, &resource)?;
 
 		let key = crate::Key::Object(crate::object::Key::Object(id.clone()));
 		let key = Self::pack(subspace, &key);
-		let checkout = db
-			.get(transaction, &key)
-			.map_err(|error| tg::error!(!error, "failed to get object"))?
-			.and_then(|bytes| tangram_index::object::Object::deserialize(bytes).ok())
-			.and_then(|obj| obj.checkout);
-
 		db.delete(transaction, &key)
 			.map_err(|error| tg::error!(!error, "failed to delete object"))?;
 
@@ -854,11 +704,11 @@ impl Index {
 		for result in iter {
 			let (key, _) =
 				result.map_err(|error| tg::error!(!error, "failed to read object child key"))?;
+			let packed = key.to_vec();
 			let key = Self::unpack(subspace, key)?;
 			let crate::Key::Object(crate::object::Key::ObjectChild { child, .. }) = &key else {
 				return Err(tg::error!("expected object child key"));
 			};
-			let packed = Self::pack(subspace, &key);
 			entries.push((packed, child.clone()));
 		}
 		for (key, _) in &entries {
@@ -886,7 +736,7 @@ impl Index {
 			Self::decrement_object_reference_count(db, subspace, transaction, &child)?;
 		}
 
-		if let Some(checkout) = &checkout {
+		if let Some(checkout) = checkout {
 			let key = crate::Key::Object(crate::object::Key::ObjectCheckout {
 				object: id.clone(),
 				checkout: checkout.clone(),
@@ -914,66 +764,61 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		transaction: &mut lmdb::RwTxn<'_>,
 		id: &tg::process::Id,
+		process: &tangram_index::process::Process,
 	) -> tg::Result<()> {
 		let resource = id.clone().into();
 		Self::delete_materialized_permissions_for_resource(db, subspace, transaction, &resource)?;
 		let subject = tg::authorization::Subject::Process(id.clone());
 		Self::delete_permissions_for_subject(db, subspace, transaction, &subject)?;
 
-		let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
+		let key = crate::Key::Process(crate::process::Key::CommandCacheableProcess {
+			command: process.command_id.clone(),
+			process: id.clone(),
+		});
 		let key = Self::pack(subspace, &key);
-		let process = db
-			.get(transaction, &key)
-			.map_err(|error| tg::error!(!error, "failed to get process"))?
-			.map(tangram_index::process::Process::deserialize)
-			.transpose()?;
-		if let Some(process) = &process {
-			let key = crate::Key::Process(crate::process::Key::CommandCacheableProcess {
-				command: process.command_id.clone(),
+		db.delete(transaction, &key).map_err(|error| {
+			tg::error!(!error, "failed to delete the command cacheable process key")
+		})?;
+
+		// Delete the creator and owner keys.
+		if let Some(status) = process.status {
+			for key in crate::process::Key::principals(&process.creator, &process.owner, status, id)
+			{
+				let key = Self::pack(subspace, &crate::Key::Process(key));
+				db.delete(transaction, &key).map_err(|error| {
+					tg::error!(!error, "failed to delete a process principal key")
+				})?;
+			}
+		}
+
+		// Delete the key of an unfinished process of its sandbox's boot.
+		if let (Some(boot), Some(sandbox)) = (process.boot, &process.sandbox) {
+			let key = crate::Key::Sandbox(crate::sandbox::Key::SandboxBootProcess {
+				boot,
+				process: id.clone(),
+				sandbox: sandbox.clone(),
+			});
+			let key = Self::pack(subspace, &key);
+			db.delete(transaction, &key).map_err(|error| {
+				tg::error!(!error, "failed to delete the sandbox boot process key")
+			})?;
+		}
+
+		// Delete the key that lists the process as unfinished.
+		if let Some(created_at) = process.unfinished() {
+			let key = crate::Key::Process(crate::process::Key::UnfinishedProcess {
+				created_at,
 				process: id.clone(),
 			});
 			let key = Self::pack(subspace, &key);
 			db.delete(transaction, &key).map_err(|error| {
-				tg::error!(!error, "failed to delete the command cacheable process key")
+				tg::error!(!error, "failed to delete the unfinished process key")
 			})?;
-
-			// Delete the creator and owner keys.
-			if let Some(status) = process.status {
-				for key in
-					crate::process::Key::principals(&process.creator, &process.owner, status, id)
-				{
-					let key = Self::pack(subspace, &crate::Key::Process(key));
-					db.delete(transaction, &key).map_err(|error| {
-						tg::error!(!error, "failed to delete a process principal key")
-					})?;
-				}
-			}
-
-			// Delete the key of an unfinished process of its sandbox's boot.
-			if let (Some(boot), Some(sandbox)) = (process.boot, &process.sandbox) {
-				let key = crate::Key::Sandbox(crate::sandbox::Key::SandboxBootProcess {
-					boot,
-					process: id.clone(),
-					sandbox: sandbox.clone(),
-				});
-				let key = Self::pack(subspace, &key);
-				db.delete(transaction, &key).map_err(|error| {
-					tg::error!(!error, "failed to delete the sandbox boot process key")
-				})?;
-			}
-
-			// Delete the key that lists the process as unfinished.
-			if let Some(created_at) = process.unfinished() {
-				let key = crate::Key::Process(crate::process::Key::UnfinishedProcess {
-					created_at,
-					process: id.clone(),
-				});
-				let key = Self::pack(subspace, &key);
-				db.delete(transaction, &key).map_err(|error| {
-					tg::error!(!error, "failed to delete the unfinished process key")
-				})?;
-			}
 		}
+
+		// Delete the process and its data.
+		let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
+		let key = Self::pack(subspace, &key);
 		db.delete(transaction, &key)
 			.map_err(|error| tg::error!(!error, "failed to delete process"))?;
 		Self::delete_process_data(db, subspace, transaction, id)?;
@@ -988,11 +833,11 @@ impl Index {
 		for result in iter {
 			let (key, _) =
 				result.map_err(|error| tg::error!(!error, "failed to read process child key"))?;
+			let packed = key.to_vec();
 			let key = Self::unpack(subspace, key)?;
 			let crate::Key::Process(crate::process::Key::ProcessChild { child, .. }) = &key else {
 				return Err(tg::error!("expected process child key"));
 			};
-			let packed = Self::pack(subspace, &key);
 			entries.push((packed, child.clone()));
 		}
 		for (key, _) in &entries {
@@ -1034,12 +879,12 @@ impl Index {
 		for result in iter {
 			let (key, _) =
 				result.map_err(|error| tg::error!(!error, "failed to read process object key"))?;
+			let packed = key.to_vec();
 			let key = Self::unpack(subspace, key)?;
 			let crate::Key::Process(crate::process::Key::ProcessObject { kind, object, .. }) = &key
 			else {
 				return Err(tg::error!("expected process object key"));
 			};
-			let packed = Self::pack(subspace, &key);
 			object_entries.push((packed, object.clone(), *kind));
 		}
 		for (key, _, _) in &object_entries {

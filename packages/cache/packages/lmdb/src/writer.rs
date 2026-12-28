@@ -193,8 +193,10 @@ impl Cache {
 			Request::PutLogCacheEntry(arg) => vec![(Request::PutLogCacheEntry(arg), 1)],
 			Request::DeleteLog(arg) => vec![(Request::DeleteLog(arg), 1)],
 			Request::DeleteObject(request) => vec![(Request::DeleteObject(request), 1)],
-			Request::DeleteObjectBatch(requests) => {
-				Self::split_items(requests, write_batch_size, Request::DeleteObjectBatch)
+			Request::DeleteObjectBatch(requests, bytes) => {
+				Self::split_items(requests, write_batch_size, |batch| {
+					Request::DeleteObjectBatch(batch, bytes.clone())
+				})
 			},
 			Request::DeleteObjectCacheEntry(arg) => {
 				vec![(Request::DeleteObjectCacheEntry(arg), 1)]
@@ -271,11 +273,17 @@ impl Cache {
 			},
 			Request::DeleteLog(arg) => Self::delete_log_with_transaction(db, transaction, &arg),
 			Request::DeleteObject(request) => {
-				Self::delete_inner_with_transaction(db, transaction, request)
+				Self::delete_inner_with_transaction(db, transaction, request)?;
+				Ok(())
 			},
-			Request::DeleteObjectBatch(requests) => requests.into_iter().try_for_each(|request| {
-				Self::delete_inner_with_transaction(db, transaction, request)
-			}),
+			Request::DeleteObjectBatch(requests, bytes) => {
+				let mut size = 0;
+				for request in requests {
+					size += Self::delete_inner_with_transaction(db, transaction, request)?;
+				}
+				bytes.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
+				Ok(())
+			},
 			Request::DeleteObjectCacheEntry(arg) => {
 				Self::delete_object_cache_entry_with_transaction(db, transaction, arg)
 			},

@@ -3,7 +3,11 @@ use {
 	crate::Component,
 	futures::future,
 	num::ToPrimitive as _,
-	std::{os::unix::fs::PermissionsExt as _, path::Path, time::Duration},
+	std::{
+		os::unix::fs::PermissionsExt as _,
+		path::{Path, PathBuf},
+		time::Duration,
+	},
 	tangram_archive::Archive as _,
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
@@ -44,6 +48,7 @@ impl Indexer {
 			return Ok(());
 		}
 		let mut mode = CleanMode::default();
+		let mut first = true;
 		loop {
 			if stopper.stopped() {
 				return Ok(());
@@ -67,6 +72,13 @@ impl Indexer {
 			}
 
 			let now = self.server.clock.unix_timestamp();
+			if first {
+				self.server
+					.components
+					.checkout
+					.puts()
+					.retain(now, self.server.config.checkout.time_to_touch);
+			}
 			let (object_time_to_live, process_time_to_live, sandbox_time_to_live) = match mode {
 				CleanMode::Capacity => (Duration::ZERO, Duration::ZERO, Duration::ZERO),
 				CleanMode::TimeToLive => (
@@ -143,7 +155,8 @@ impl Indexer {
 				tangram_server_core::checkpoint!(self.server, "cleaning.object.delete", object = %object).await;
 			}
 
-			if done || failed {
+			first = done || failed;
+			if first {
 				tokio::select! {
 					() = stopper.wait() => return Ok(()),
 					() = self.server.clock.sleep(config.poll_interval) => {},
@@ -210,13 +223,6 @@ impl Component {
 			runner.remove_sandbox(sandbox);
 		}
 
-		// Drop the checkout puts that are older than the time to touch.
-		server
-			.components
-			.checkout
-			.puts()
-			.retain(now, server.config.checkout.time_to_touch);
-
 		// Prepare the side effects.
 		let (artifacts, named): (Vec<_>, Vec<_>) = output
 			.checkouts
@@ -255,7 +261,7 @@ impl Component {
 			}
 		};
 		let delete_store_future = async {
-			match self.delete_cached_objects(server, cache_args).await {
+			match server.cache.delete_object_batch_with_size(cache_args).await {
 				Ok(bytes) => bytes,
 				Err(error) => {
 					let error = tg::error!(!error, "failed to delete objects from the cache");
@@ -286,36 +292,6 @@ impl Component {
 		}
 
 		Ok(output)
-	}
-
-	async fn delete_cached_objects(
-		&self,
-		server: &Server,
-		args: Vec<tangram_server_core::cache::object::delete::Arg>,
-	) -> tg::Result<u64> {
-		if args.is_empty() {
-			return Ok(0);
-		}
-
-		// Count the cached payloads that match the versions being deleted.
-		let arg = tangram_server_core::cache::object::get::batch::Arg {
-			bytes: true,
-			ids: args.iter().map(|arg| arg.id.clone()).collect(),
-		};
-		let result = server.cache.try_get_object_batch(arg).await.map(|outputs| {
-			std::iter::zip(&args, outputs)
-				.filter_map(|(arg, output)| output.object.filter(|object| object.put == arg.put))
-				.filter_map(|object| object.bytes)
-				.map(|bytes| bytes.len().to_u64().unwrap())
-				.sum()
-		});
-
-		// Delete the objects even if counting their payloads failed.
-		server.cache.delete_object_batch(args).await?;
-		let bytes = result
-			.map_err(|error| tg::error!(!error, "failed to count the cached object bytes"))?;
-
-		Ok(bytes)
 	}
 
 	async fn delete_artifact_checkouts(
@@ -349,7 +325,7 @@ impl Component {
 				for checkout in artifacts {
 					let tangram_index::clean::Checkout { id, put } = checkout;
 
-					// Move the files away while holding the mutex for the ID, unless a newer put of the checkout is recorded.
+					// Remove the checkout under its mutex unless a newer put is recorded.
 					let guard = puts.lock_sync(&id);
 					if guard
 						.get()
@@ -358,21 +334,24 @@ impl Component {
 					{
 						continue;
 					}
-					let mut paths = Vec::new();
-					let names = std::iter::once(id.to_string())
-						.chain([".tg.js", ".tg.ts"].map(|extension| format!("{id}{extension}")));
-					for name in names {
-						let path = checkout_path.join(&name);
-						let temp_path = temp.path().join(&name);
-						if move_checkout_path(&path, &temp_path) {
-							paths.push(temp_path);
+					let mut directories = Vec::new();
+					let name = id.to_string();
+					for suffix in ["", ".tg.js", ".tg.ts"] {
+						let path = checkout_path.join(format!("{name}{suffix}"));
+						match unlink_checkout_path(&path, temp.path(), &mut output) {
+							Ok(Some(directory)) => directories.push(directory),
+							Ok(None) => (),
+							Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+							Err(error) => {
+								tracing::error!(?error, path = %path.display(), "failed to remove a checkout path");
+							},
 						}
 					}
 					guard.remove();
 					drop(guard);
 
-					// Remove the moved files.
-					for path in paths {
+					// Remove the directory contents after releasing the mutex.
+					for path in directories {
 						remove_checkout_path(&path, &mut output);
 					}
 				}
@@ -470,26 +449,28 @@ impl CleanMode {
 	}
 }
 
-fn move_checkout_path(path: &Path, temp_path: &Path) -> bool {
-	let result = (|| {
-		// Restore owner access so read-only directories can be moved on macOS.
-		let metadata = std::fs::symlink_metadata(path)?;
-		if metadata.is_dir() {
-			let permissions =
-				std::fs::Permissions::from_mode(metadata.permissions().mode() | 0o700);
-			std::fs::set_permissions(path, permissions)?;
+fn unlink_checkout_path(
+	path: &Path,
+	temp: &Path,
+	output: &mut CheckoutOutput,
+) -> std::io::Result<Option<PathBuf>> {
+	let metadata = std::fs::symlink_metadata(path)?;
+	if !metadata.is_dir() {
+		std::fs::remove_file(path)?;
+		if metadata.is_file() {
+			output.bytes += metadata.len();
+			output.files += 1;
 		}
-		std::fs::rename(path, temp_path)?;
-		Ok::<_, std::io::Error>(())
-	})();
-	match result {
-		Ok(()) => true,
-		Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-		Err(error) => {
-			tracing::error!(?error, path = %path.display(), "failed to move a checkout path for deletion");
-			false
-		},
+		return Ok(None);
 	}
+
+	// Restore owner access so read-only directories can be moved on macOS.
+	let permissions = std::fs::Permissions::from_mode(metadata.permissions().mode() | 0o700);
+	std::fs::set_permissions(path, permissions)?;
+	let directory = temp.join(path.file_name().unwrap());
+	std::fs::rename(path, &directory)?;
+
+	Ok(Some(directory))
 }
 
 fn remove_checkout_path(path: &Path, output: &mut CheckoutOutput) {
