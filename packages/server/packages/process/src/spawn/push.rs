@@ -90,7 +90,7 @@ impl Component {
 			.into_iter()
 			.map(|object| object.node)
 			.collect();
-		Self::cache_sync_permissions(session, principal, objects, sync).await;
+		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
 		Ok(())
 	}
 }

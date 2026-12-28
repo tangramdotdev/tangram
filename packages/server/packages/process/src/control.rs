@@ -280,7 +280,10 @@ impl Component {
 			)
 		};
 
-		let service_arg = service::Arg { parent, runner };
+		let service_arg = service::Arg {
+			parent: parent.clone(),
+			runner,
+		};
 		let service = self.spawn_process_control_service_task(&process_session, &id, service_arg);
 
 		let forwarded_requests = Arc::new(DashSet::new());
@@ -413,6 +416,7 @@ impl Component {
 												&session,
 												&id,
 												arg,
+												parent.as_ref(),
 												outcome_sync,
 											)
 											.boxed()

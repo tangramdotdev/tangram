@@ -11,6 +11,7 @@ impl Component {
 		session: &Session,
 		id: &tg::process::Id,
 		arg: tg::process::control::FinishClientRequestArg,
+		parent: Option<&tg::process::Id>,
 		outcome_sync: Option<tg::sync::Key>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);
@@ -24,12 +25,20 @@ impl Component {
 		let options = tangram_server_process_core::put::Options {
 			defer_index: true,
 			location: Some(location),
-			outcome_sync,
+			outcome_sync: outcome_sync.clone(),
 			sequence: arg.sequence,
 			store_data: true,
 		};
 		self.put_finished_process_local(session, id, arg.data, arg.children, options)
 			.await?;
+		// A shortcut parent can wait on the runner without the API observing the wait.
+		if let (Some(parent), Some(sync), Some(output)) = (parent, outcome_sync, &data.output) {
+			let mut objects = BTreeSet::new();
+			output.children(&mut objects);
+			let recipient = tg::Principal::Process(parent.clone());
+			let source = tg::Principal::Process(id.clone());
+			Self::cache_sync_permissions(session, &recipient, &source, objects, &sync).await;
+		}
 		self.expire_process_log_cache(session, id, &data).await?;
 
 		Self::spawn_publish_process_stdio_close_message_task(
