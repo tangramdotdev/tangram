@@ -4,6 +4,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::write::Ext as _,
 	tangram_server_core::Session,
+	tangram_server_core::{authorization::cache, verify},
 	tokio::io::AsyncWriteExt as _,
 };
 
@@ -42,13 +43,32 @@ impl Component {
 		algorithm: tg::checksum::Algorithm,
 	) -> tg::Result<tg::Checksum> {
 		let mut writer = tg::checksum::Writer::new(algorithm);
+		let root: tg::object::Id = artifact.id().into();
+		let verification = session
+			.verify(
+				verify::Arg::object_read(root.clone())
+					.ancestors(artifact.state().ancestors())
+					.search(false)
+					.syncs(false),
+			)
+			.await?;
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let can_read_subtree = verification.permissions.contains(subtree);
 		writer
 			.write_uvarint(0)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to write the archive version"))?;
-		self.checksum_artifact_inner(session, &mut writer, artifact)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to checksum the artifact"))?;
+		self.checksum_artifact_inner(
+			session,
+			&mut writer,
+			artifact,
+			&verification,
+			can_read_subtree,
+		)
+		.await
+		.map_err(|error| tg::error!(!error, "failed to checksum the artifact"))?;
 		let checksum = writer.finalize();
 		Ok(checksum)
 	}
@@ -58,6 +78,8 @@ impl Component {
 		session: &Session,
 		writer: &mut tg::checksum::Writer,
 		artifact: &tg::Artifact,
+		verification: &verify::Output,
+		can_read_subtree: bool,
 	) -> tg::Result<()> {
 		match artifact {
 			tg::Artifact::Directory(directory) => {
@@ -74,6 +96,15 @@ impl Component {
 					tg::error!(!error, "failed to write the number of directory entries")
 				})?;
 				for (name, artifact) in entries {
+					if can_read_subtree {
+						let parent = directory.id().into();
+						session
+							.cache_permissions(
+								cache::Arg::from_verification(artifact.id(), verification)
+									.parent(&parent),
+							)
+							.await;
+					}
 					let len = name.len().to_u64().unwrap();
 					writer
 						.write_uvarint(len)
@@ -83,9 +114,15 @@ impl Component {
 						.write_all(name.as_bytes())
 						.await
 						.map_err(|error| tg::error!(!error, "failed to write the name"))?;
-					Box::pin(self.checksum_artifact_inner(session, writer, &artifact.clone()))
-						.await
-						.map_err(|error| tg::error!(!error, %name, "failed to checksum entry"))?;
+					Box::pin(self.checksum_artifact_inner(
+						session,
+						writer,
+						&artifact,
+						verification,
+						can_read_subtree,
+					))
+					.await
+					.map_err(|error| tg::error!(!error, %name, "failed to checksum entry"))?;
 				}
 			},
 			tg::Artifact::File(file) => {

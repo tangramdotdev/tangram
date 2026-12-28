@@ -361,10 +361,16 @@ impl Entries {
 				resource.parent = parent;
 			}
 		});
-		if self.expirations.len() as u64 > self.capacity
-			&& let Some((_, key)) = self.expirations.first()
-		{
-			self.update(&key.clone(), |resource| resource.entries.clear());
+		if self.expirations.len() as u64 > self.capacity {
+			let evict = self
+				.expirations
+				.iter()
+				.find(|(_, candidate)| candidate != key)
+				.or_else(|| self.expirations.first())
+				.map(|(_, candidate)| candidate.clone());
+			if let Some(evict) = evict {
+				self.update(&evict, |resource| resource.entries.clear());
+			}
 		}
 	}
 
@@ -450,6 +456,28 @@ mod tests {
 		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
 		cache.insert_dependencies(&principal, &[first], 30, 1);
 		assert_eq!(cache.get(&key, 1)[0].expires_at, 30);
+	}
+
+	#[tokio::test]
+	async fn insertion_keeps_the_new_permission_when_the_cache_is_full() {
+		let cache = Cache::new(1);
+		let principal = tg::Principal::Process(tg::process::Id::new());
+		let mut keys = [b"first".as_slice(), b"second".as_slice()].map(|bytes| Key {
+			principal: principal.clone(),
+			resource: tg::blob::Id::new(bytes).into(),
+		});
+		keys.sort();
+		let entry = Entry {
+			condition: None,
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+		};
+		cache.insert(keys[1].clone(), entry.clone(), None, 0).await;
+		cache.insert(keys[0].clone(), entry, None, 0).await;
+		assert_eq!(cache.get(&keys[0], 0).len(), 1);
+		assert!(cache.get(&keys[1], 0).is_empty());
 	}
 
 	#[tokio::test]
