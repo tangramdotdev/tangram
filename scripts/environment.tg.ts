@@ -50,14 +50,14 @@ export const hasFeature = (arg: cargo.Features, name: string) =>
 export const localSdk = (host: string): std.sdk.Arg =>
 	std.triple.os(host) === "linux" ? { linker: "mold" } : {};
 
-export type ShellArg = ToolchainArg;
+export type EnvArg = ToolchainArg;
 
 /** Provide the tools for every feature, independently of the CLI being built. */
-export const development = async (...args: tg.Args<ShellArg>) => {
+export const development = async (...args: tg.Args<EnvArg>) => {
 	const arg = await tg.Args.apply<
-		ShellArg,
-		tg.ValueOrMaybeMutationMap<ShellArg>,
-		ShellArg
+		EnvArg,
+		tg.ValueOrMaybeMutationMap<EnvArg>,
+		EnvArg
 	>({
 		args,
 		map: (arg) => arg,
@@ -80,7 +80,7 @@ export const development = async (...args: tg.Args<ShellArg>) => {
 export const workspaceTools = async ({
 	allFeatures = false,
 	...arg
-}: ShellArg & { allFeatures?: boolean } = {}) => {
+}: EnvArg & { allFeatures?: boolean } = {}) => {
 	const host = arg.host ?? std.triple.host();
 	const sdk = arg.sdk ?? localSdk(host);
 	const { env } = await buildArg({ ...arg, allFeatures, sdk });
@@ -96,8 +96,8 @@ export const workspaceTools = async ({
 	);
 };
 
-export const shell = (...args: tg.Args<ShellArg>) =>
-	std.shell(development(...args));
+/** Build the development environment for activation or a single command. */
+export const env = (...args: tg.Args<EnvArg>) => std.env(development(...args));
 
 export const buildArg = async (merged: Arg) => {
 	const {

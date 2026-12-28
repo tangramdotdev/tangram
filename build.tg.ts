@@ -47,8 +47,8 @@ import { workspace } from "./scripts/workspace.tg.ts";
 export {
 	type Arg,
 	development,
-	shell,
-	type ShellArg,
+	env,
+	type EnvArg,
 } from "./scripts/environment.tg.ts";
 export {
 	type IntegrationArg,

@@ -62,6 +62,7 @@ export const tools = {
 	allFeatures: managed(() => workspaceTools({ allFeatures: true })),
 	bun: managed(() => std.env.compose(bun())),
 	cargo: managed(() => std.env.compose(rust({ proxy: false }))),
+	env: managed(development),
 	javascript: managed(javascriptTools),
 	nextest: managed(() => std.env.compose(nextest())),
 	node: managed(() => std.env.compose(nodejs())),
@@ -69,7 +70,6 @@ export const tools = {
 	python: managed(() => std.env.compose(python())),
 	pythonChecks: (bootstrap: boolean) => (checks ??= pythonTools(bootstrap)),
 	rust: managed(() => std.env.compose(rust(), { TGRUSTC_PASSTHROUGH: "1" })),
-	shell: managed(development),
 	uv: managed(() => std.env.compose(uv())),
 	workspace: managed(workspaceTools),
 };
