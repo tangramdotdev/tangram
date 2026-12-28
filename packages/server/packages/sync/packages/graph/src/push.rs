@@ -1,5 +1,5 @@
 use {
-	super::{Graph, UpdateObjectLocalArg},
+	super::{Graph, Parent, UpdateObjectLocalArg},
 	tangram_client::{
 		self as tg,
 		authorization::{Subject, permission::object::Set},
@@ -58,6 +58,25 @@ impl Graph {
 	pub fn push_ancestors(&self, id: &Id, subject: &Subject) -> &[tg::Id] {
 		self.try_push_scope(&id.clone().into(), subject)
 			.map_or(&[], |scope| scope.ancestors.as_ref())
+	}
+
+	/// Recover a path only through parents that this subject read for a live subtree push.
+	#[must_use]
+	pub fn push_parent(&self, id: &Id, subject: &Subject) -> Option<Id> {
+		let node = self.nodes.get(&id.clone().into())?.unwrap_object_ref();
+		node.parents.iter().find_map(|edge| {
+			let Parent::Object(index) = edge else {
+				return None;
+			};
+			let (parent, node) = self.nodes.get_index(*index)?;
+			let scope = node
+				.unwrap_object_ref()
+				.subjects
+				.as_ref()?
+				.pushes
+				.get(subject)?;
+			(scope.read && scope.subtrees > 0).then(|| parent.clone().try_into().unwrap())
+		})
 	}
 
 	#[must_use]
