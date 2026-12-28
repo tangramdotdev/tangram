@@ -13,15 +13,15 @@ import { task } from "./scripts/task.tg.ts";
 export const metadata = { name: "tangram", run: "tangram" };
 
 export { self as default, cli as tg, release };
+export { env } from "./build.tg.ts";
 
 const flags = <T extends tg.Value>(
 	args: string[] | tg.Args<T>,
 ): args is string[] => args.every((arg) => typeof arg === "string");
 
-/** Build an environment for tg run --build, or run a command in it directly. */
-export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
-	if (!flags(args)) return project.shell(...args);
-	if (args.length === 0) return project.shell();
+/** Run a command in the development environment or return it for tg run --build. */
+export const shell = async (...args: string[]) => {
+	if (args.length === 0) return project.env();
 	const bootstrap = args[0] === "--bootstrap";
 	if (bootstrap) args.shift();
 	const executable = args.shift();
@@ -30,9 +30,10 @@ export const shell = async (...args: string[] | tg.Args<project.ShellArg>) => {
 	await tg.run({
 		args,
 		cwd: await repositoryRoot(),
-		env: await tools.shell(bootstrap),
+		env: await tools.env(bootstrap),
 		executable,
 	});
+	return null;
 };
 
 /** Parse only leading build flags so the CLI receives the rest of its arguments unchanged. */
@@ -173,7 +174,7 @@ const cli = async (...args: string[]) => {
 	await tg.run({
 		args: ["-c", ".config/tangram/config.json", "-d", ".tangram", ...args],
 		cwd: await repositoryRoot(),
-		env: await tools.shell(options.bootstrap),
+		env: await tools.env(options.bootstrap),
 		executable: { artifact: output, path: "bin/tangram" },
 	});
 };
