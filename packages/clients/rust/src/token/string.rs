@@ -68,7 +68,7 @@ impl String {
 		}
 		let input = Self::signed_bytes(principal, *expires_at)?;
 		key.verify(&input, signature)?;
-		if now > *expires_at {
+		if now >= *expires_at {
 			return Err(tg::error!("expired token"));
 		}
 		Ok(())
@@ -174,7 +174,11 @@ mod tests {
 			principal.to_id().unwrap().to_writer(&mut bytes).unwrap();
 			bytes.extend([20, 3]);
 			assert!(parsed.to_bytes().unwrap().starts_with(&bytes));
-			parsed.verify_at(&secret, 15).unwrap();
+			parsed.verify_at(&secret, 19).unwrap();
+			assert_eq!(
+				parsed.verify_at(&secret, 20).unwrap_err().to_string(),
+				"expired token"
+			);
 			assert_eq!(
 				parsed.verify_at(&secret, 21).unwrap_err().to_string(),
 				"expired token"

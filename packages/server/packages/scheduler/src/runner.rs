@@ -274,7 +274,7 @@ impl Runners {
 	) -> Vec<(tg::runner::Id, u64)> {
 		self.entries
 			.iter()
-			.filter(|(_, runner)| now - runner.heartbeat_at > time_to_live)
+			.filter(|(_, runner)| now - runner.heartbeat_at >= time_to_live)
 			.map(|(id, runner)| (id.clone(), runner.connection))
 			.collect()
 	}

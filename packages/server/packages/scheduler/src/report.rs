@@ -128,7 +128,7 @@ impl Ended {
 		self.previous.retain(|key, ended| !forget(key, ended));
 	}
 
-	/// Forget the boots that this scheduler did not declare ended and that ended more than a runner ttl before the last rotation, because a runner that does not report within its ttl is removed.
+	/// Forget the boots that this scheduler did not declare ended and that ended at least a runner ttl before the last rotation, because a runner that does not report within its ttl is removed.
 	pub(super) fn rotate(
 		&mut self,
 		now: tangram_server_core::clock::Instant,
@@ -138,7 +138,7 @@ impl Ended {
 			self.rotated_at = Some(now);
 			return;
 		};
-		if now - rotated_at <= time_to_live {
+		if now - rotated_at < time_to_live {
 			return;
 		}
 		let (declared, previous) = std::mem::take(&mut self.current)

@@ -871,7 +871,7 @@ impl Roots {
 				.delegated(&key.0, entry, now)
 				.contains(Set::SUBTREE)
 		});
-		if !proven && entries.iter().any(|entry| entry.expires_at >= now) {
+		if !proven && entries.iter().any(|entry| now < entry.expires_at) {
 			return;
 		}
 		self.remove_delegation(key);

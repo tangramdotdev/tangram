@@ -416,7 +416,7 @@ impl<'a> SyncVerification<'a> {
 	fn apply(&mut self, clock: &Clock, (d, result): Answer<'_>) {
 		let item = &mut self.items[d.position];
 		let now = clock.unix_timestamp();
-		if d.expires_at >= now {
+		if now < d.expires_at {
 			match result {
 				Ok(Some(output)) => {
 					if let Err(error) = d.apply_live(item, &output, now) {
@@ -535,7 +535,7 @@ impl Delegation {
 	}
 
 	pub(super) fn needs_storage_update(&self, item: &Item, now: i64) -> bool {
-		if !self.principal.is_root() || self.expires_at < now {
+		if !self.principal.is_root() || now >= self.expires_at {
 			return false;
 		}
 		let missing = filter(item.missing_permissions(), |permission| {
@@ -560,7 +560,7 @@ impl Delegation {
 
 	fn apply(&self, item: &mut Item, proven: &[Permission], expires_at: Option<i64>, now: i64) {
 		let expires_at = expires_at.map_or(self.expires_at, |end| end.min(self.expires_at));
-		if expires_at < now {
+		if now >= expires_at {
 			return;
 		}
 		let permissions = self
@@ -695,7 +695,7 @@ pub(super) async fn direct(
 	for &d in group {
 		if d.resource != d.target
 			|| items[d.position].proven()
-			|| d.expires_at < session.server.clock.unix_timestamp()
+			|| session.server.clock.unix_timestamp() >= d.expires_at
 		{
 			continue;
 		}
@@ -829,7 +829,7 @@ pub(super) async fn search_index(
 	let mut searches = Vec::new();
 	for &d in group {
 		if items[d.position].missing_permissions().is_empty()
-			|| d.expires_at < session.server.clock.unix_timestamp()
+			|| session.server.clock.unix_timestamp() >= d.expires_at
 		{
 			continue;
 		}
@@ -886,7 +886,7 @@ pub(super) async fn search_index(
 			.filter(|p| proven.iter().any(|q| q.implies(*p)))
 			.collect::<Vec<_>>();
 		if permissions.is_empty()
-			|| expires_at < session.server.clock.unix_timestamp()
+			|| session.server.clock.unix_timestamp() >= expires_at
 			|| items[d.position].proven()
 		{
 			continue;
@@ -1137,7 +1137,7 @@ mod tests {
 		};
 		contingent.condition = Some(condition);
 		let mut expired = entry.clone();
-		expired.expires_at = 1;
+		expired.expires_at = 2;
 		let mut invalid = entry.clone();
 		invalid.permissions = vec![Permission::Process(Process::Node)];
 		for pair in [
@@ -1167,14 +1167,15 @@ mod tests {
 		delegation.principal = tg::Principal::Root;
 		assert!(!delegation.needs_storage_update(&item, 0));
 		item.stored = tg::storage::Set::Object(tg::object::storage::Set::NODE);
-		assert!(delegation.needs_storage_update(&item, 0));
+		assert!(delegation.needs_storage_update(&item, 9));
+		assert!(!delegation.needs_storage_update(&item, 10));
 	}
 
 	#[test]
 	fn child_permissions_keep_the_original_root_and_the_shorter_expiration() {
 		let (mut item, delegation) = example(true);
 		let node = Permission::Object(Object::Node);
-		delegation.apply(&mut item, &[node], None, 11);
+		delegation.apply(&mut item, &[node], None, 10);
 		assert!(item.permissions().is_empty());
 		assert!(item.conditions.is_empty());
 		delegation.apply(&mut item, &[node], Some(5), 0);

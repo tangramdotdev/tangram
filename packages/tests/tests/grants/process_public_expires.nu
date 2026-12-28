@@ -21,8 +21,8 @@ tg --token $root_token index
 success (tg --token $eve.token process get $build.process | complete) "Eve should read the public process"
 assert equal (tg --token $eve.token cat $file) "temporary" "Eve should read the public output"
 
-# Advance the clock past the permission ttl, and Eve can no longer read the process, while the process still exists.
-advance_time $local 2min
+# Advance the clock to the permission ttl, and Eve can no longer read the process, while the process still exists.
+advance_time $local 60sec
 tg --token $root_token index
 let bob = tg login --raw --name bob | from json
 failure (tg --token $bob.token process get $build.process | complete)

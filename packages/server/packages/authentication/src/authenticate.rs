@@ -541,7 +541,7 @@ impl Component {
 		else {
 			return None;
 		};
-		if now > *expires_at {
+		if now >= *expires_at {
 			return None;
 		}
 		let principal = principal.clone();

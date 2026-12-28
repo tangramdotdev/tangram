@@ -134,7 +134,7 @@ impl Component {
 		if row.status != "started" {
 			return Err(tg::error!("the login has not started"));
 		}
-		if now > row.expires_at {
+		if now >= row.expires_at {
 			return Err(tg::error!("the login has expired"));
 		}
 		let statement = formatdoc!(
@@ -318,7 +318,7 @@ impl Component {
 			.await;
 		let row = tangram_server_core::database::retry!(result, "failed to execute the statement")
 			.ok_or_else(|| tg::error!("invalid login state"))?;
-		if now > row.expires_at {
+		if now >= row.expires_at {
 			return Err(tg::error!("the login has expired"));
 		}
 		if row.claimed_at.is_some() {
