@@ -166,7 +166,10 @@ impl Index {
 		} in candidates
 		{
 			// Account cleanup manages its own clean keys.
-			if !matches!(node, Node::AccountObject { .. } | Node::AccountProcess { .. }) {
+			if !matches!(
+				node,
+				Node::AccountObject { .. } | Node::AccountProcess { .. }
+			) {
 				db.delete(transaction, &key)
 					.map_err(|error| tg::error!(!error, "failed to delete the clean key"))?;
 			}

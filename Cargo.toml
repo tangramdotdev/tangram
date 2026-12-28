@@ -332,12 +332,12 @@ pretty_assertions = "1"
 proc-macro2 = "1"
 pyo3 = "0.30.1"
 pyo3-build-config = "0.30.1"
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.43", features = ["serialize"] }
 quote = "1"
 radix_trie = "0.3.0"
 rand = "0.10"
 ratatui = "0.30"
-reedline = "0.53"
+reedline = "0.54"
 reflink-copy = "0.1"
 rquickjs = { git = "https://github.com/tangramdotdev/rquickjs", features = ["full-async", "loader", "futures"] }
 ruff_db = { git = "https://github.com/tangramdotdev/ruff" }
