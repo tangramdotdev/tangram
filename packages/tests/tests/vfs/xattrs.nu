@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# The VFS preserves extended attributes on files.
-
-vfs skip_unless_supported
-
 # Listing and reading a file's Tangram xattrs through the mounted VFS returns its metadata.
 
 let server_path = mktemp --directory

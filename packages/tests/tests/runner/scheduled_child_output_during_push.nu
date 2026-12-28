@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A process must be able to read the output of a child whose outcome it receives from the remote, because the scheduler sent the child to a runner, when permission searches are disabled and the push of the child's output is still in progress.
 
@@ -52,7 +49,7 @@ let path = artifact {
 			// Open the child by ID through the sandbox store before the process reads it.
 			await tg.run({
 				executable: "/bin/sh",
-				args: ["-ec", `IFS= read -r value < "$1/file"; test "$value" = hello`, "sh", `/opt/tangram/store/${created.id}`],
+				args: ["-ec", `IFS= read -r value < "\${1%/*}/$2/file"; test "$value" = hello`, "sh", await tg.file("marker"), created.id],
 			});
 			const file = await created.get("file").then(tg.File.expect);
 			return { status, text: await file.text };

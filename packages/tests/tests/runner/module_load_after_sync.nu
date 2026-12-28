@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A delayed import must retain authorization after the command is indexed.
 let root_token = random chars

@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# Reading a directory through the VFS returns its entries.
-
-vfs skip_unless_supported
-
 # Listing a directory through the mounted VFS returns its entries, including nested ones.
 
 let server_path = mktemp --directory

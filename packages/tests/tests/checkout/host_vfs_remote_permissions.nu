@@ -1,8 +1,6 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
 
 # A host checkout must let the VFS fetch a private child with the supplied remote authorization.
-vfs skip_unless_supported
 let remote = server spawn --name remote --config {
 	authentication: { users: { providers: { insecure: true } } }
 	verification: { permissions: { searches: false } }

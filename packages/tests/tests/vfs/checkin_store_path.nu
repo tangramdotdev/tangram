@@ -4,8 +4,6 @@ use ../../util/vfs.nu
 
 # Checkin resolves a VFS store subpath to its artifact and a store source.
 
-vfs skip_unless_supported
-
 let server_path = mktemp --directory
 let local = server spawn --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path

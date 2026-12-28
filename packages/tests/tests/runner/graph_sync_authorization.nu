@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sync must authorize a module backed by a graph while index verification is blocked.
 let root_token = random chars

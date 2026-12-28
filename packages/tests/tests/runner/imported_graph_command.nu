@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A separate runner can push an imported graph using objects already stored at the API.
 let root_token = random chars

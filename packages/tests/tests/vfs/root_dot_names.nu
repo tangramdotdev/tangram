@@ -3,8 +3,6 @@ use ../../util/vfs.nu
 
 # The store resolves dot-prefixed names in its namespace and reports missing ones as ENOENT.
 
-vfs skip_unless_supported
-
 let server_path = mktemp --directory
 let local = server spawn --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path

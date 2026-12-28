@@ -5,6 +5,7 @@ use ./identifiers.nu
 def main [
 	--bootstrap # Use the caller’s environment when invoked through Tangram.
 	--cargo-target-dir: path
+	--incremental # Keep the build products for Xcode dependency analysis.
 	--tangram: path # A prebuilt tangram executable for this Mac's architecture to embed instead of building one with Cargo.
 	--vfs-provider: path # A prebuilt libtangram_vfs_provider.a for this Mac's architecture to link instead of building one with Cargo.
 	--release
@@ -58,17 +59,22 @@ def main [
 
 		# Give the prebuilt provider library the name that the extension links.
 		mkdir $library_search_path
-		^install -m 644 $provider_path ($library_search_path | path join libtangram_vfs_provider.a)
+		let library = $library_search_path | path join libtangram_vfs_provider.a
+		if not $incremental or (^cmp -s $provider_path $library | complete).exit_code != 0 {
+			^install -m 644 $provider_path $library
+		}
 	} else {
 		let profile_args = if $release { ['--release'] } else { [] }
 		let build_args = ['build', '--locked', ...$profile_args, '-p', 'tangram_cli', '-p', 'tangram_vfs_provider']
 		cargo ...$build_args
 	}
 
-	xcodegen generate --spec $project_spec
+	xcodegen generate --spec $project_spec --use-cache
 	rm -rf $result_bundle_path
-	rm -rf $app_path
-	rm -rf ($path | path join "build" $configuration "TangramFSKit.appex")
+	if not $incremental {
+		rm -rf $app_path
+		rm -rf ($path | path join "build" $configuration "TangramFSKit.appex")
+	}
 	(
 		xcodebuild
 			-allowProvisioningDeviceRegistration

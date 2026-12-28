@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox can read a directory assembled from imported artifacts.
 let root_token = random chars

@@ -10,7 +10,7 @@ let path = artifact {
 			const child = await source.get("nested");
 			await tg.run({
 				executable: "/bin/sh",
-				args: ["-ec", `IFS= read -r value < "$1/file"; test "$value" = hello`, "sh", `/opt/tangram/store/${child.id}`],
+				args: ["-ec", `IFS= read -r value < "\${1%/*}/$2/file"; test "$value" = hello`, "sh", await tg.file("marker"), child.id],
 			});
 			return true;
 		};

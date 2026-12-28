@@ -1,6 +1,7 @@
 import ExtensionFoundation
 import FSKit
 import Foundation
+import MachO
 import os
 
 private let logger = Logger(subsystem: "tangram.fskit", category: "extension")
@@ -14,6 +15,20 @@ private let appGroupIdentifier: String = {
 	}
 	return identifier
 }()
+
+// Read the UUID from the running image, because an installation can replace the executable on disk.
+private func executableUUID() -> UUID? {
+	guard let header = _dyld_get_image_header(0) else { return nil }
+	var pointer = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+	for _ in 0..<header.pointee.ncmds {
+		let command = pointer.load(as: load_command.self)
+		if command.cmd == LC_UUID {
+			return UUID(uuid: pointer.load(as: uuid_command.self).uuid)
+		}
+		pointer = pointer.advanced(by: Int(command.cmdsize))
+	}
+	return nil
+}
 
 private func posixError(_ code: Int32) -> Error {
 	fs_errorForPOSIXError(code)
@@ -267,7 +282,8 @@ final class TangramVolume: FSVolume, FSVolume.Operations, FSVolume.OpenCloseOper
 	}
 
 	var volumeStatistics: FSStatFSResult {
-		let result = FSStatFSResult(fileSystemTypeName: "tangram")
+		let attributes = Bundle.main.object(forInfoDictionaryKey: "EXAppExtensionAttributes") as! [String: Any]
+		let result = FSStatFSResult(fileSystemTypeName: attributes["FSShortName"] as! String)
 		result.blockSize = 4096
 		result.ioSize = 4096
 		return result
@@ -304,6 +320,11 @@ final class TangramVolume: FSVolume, FSVolume.Operations, FSVolume.OpenCloseOper
 		// least as large as the writer's. A zero map size and an empty path select
 		// the defaults, which match the server's.
 		let options = mountOptions(options)
+		if let expected = options["test_uuid"], executableUUID()?.uuidString != expected {
+			logger.error("the running FSKit extension does not match the test build")
+			reply(nil, posixError(ESTALE))
+			return
+		}
 		let cacheKind: UInt32
 		switch options["cache_kind"] {
 		case "fjall":

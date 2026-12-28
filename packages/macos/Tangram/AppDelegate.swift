@@ -56,6 +56,7 @@ private enum Toolbar {
 	static let tabs = NSToolbarItem.Identifier("Tabs")
 }
 
+private let fileSystemName = Bundle.main.object(forInfoDictionaryKey: "TangramFileSystemName") as! String
 private let logger = Logger(subsystem: "dev.tangram.Tangram", category: "App")
 
 private let appGroupIdentifier: String = {
@@ -413,7 +414,7 @@ private final class VfsBroker: @unchecked Sendable {
 
 		let arguments = [
 			"-F",
-			"-t", "tangram",
+			"-t", fileSystemName,
 			"-o", mountOptions(cache, principal: principal, socket: socket),
 			URL(filePath: dataDirectory, directoryHint: .isDirectory).standardizedFileURL.path(),
 			path,
@@ -774,6 +775,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 			environment["XDG_CACHE_HOME"] = homeDirectory.appending(path: ".cache", directoryHint: .isDirectory).path()
 			environment["XDG_CONFIG_HOME"] = homeDirectory.appending(path: ".config", directoryHint: .isDirectory).path()
 			environment["XDG_DATA_HOME"] = homeDirectory.appending(path: ".local/share", directoryHint: .isDirectory).path()
+			environment["TANGRAM_MACOS_FS_NAME"] = fileSystemName
 			environment["TANGRAM_MACOS_APP_SOCKET"] = vfsBroker.socketPath.path()
 			environment["TANGRAM_MACOS_APP_TOKEN"] = vfsBroker.token
 			if let groupContainer = FileManager.default.containerURL(

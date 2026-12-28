@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A sandbox on a runner with the VFS must read a file that its package imports when the runner does not trust its remote.
 let remote = server spawn --name remote --config { roles: [api indexer scheduler] }

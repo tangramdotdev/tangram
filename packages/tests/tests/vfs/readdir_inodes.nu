@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# Every VFS directory entry reports a nonzero inode number.
-
-vfs skip_unless_supported
-
 # Every entry returned by readdir must report a nonzero inode number. GNU make ignores
 # directory entries whose inode number is zero, so such entries are invisible to it even
 # though they exist.

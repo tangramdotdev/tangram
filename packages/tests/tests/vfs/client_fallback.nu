@@ -2,8 +2,6 @@ use ../../util/test.nu *
 use ../../util/vfs.nu
 
 # Verify directory, graph, blob, symlink and dependency access through the client VFS.
-vfs skip_unless_supported
-
 for kind in [fjall lmdb] {
 	let server_path = mktemp --directory
 	let local = server spawn --directory $server_path --config {

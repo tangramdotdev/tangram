@@ -6,8 +6,6 @@ use ../../util/vfs.nu
 if $nu.os-info.name == 'macos' {
 	skip_test 'FSKit does not support invalidating externally changed items'
 }
-vfs skip_unless_supported
-
 let server_path = mktemp --directory
 let local = server spawn --directory $server_path --config { vfs: true }
 vfs assert_mounted $server_path

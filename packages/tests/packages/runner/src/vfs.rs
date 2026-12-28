@@ -68,8 +68,11 @@ async fn unmount_macos(path: &Path) -> Result<()> {
 		.filter_map(|line| {
 			let (_, rest) = line.split_once(" on ")?;
 			let (target, options) = rest.rsplit_once(" (")?;
-			(options.starts_with("tangram,") || options.starts_with("tangram)"))
-				.then(|| target.to_owned())
+			matches!(
+				options.split([',', ')']).next(),
+				Some("tangram" | "tangramdev")
+			)
+			.then(|| target.to_owned())
 		})
 		.filter(|target| Path::new(target).starts_with(path))
 		.collect::<Vec<_>>();

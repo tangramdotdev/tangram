@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# Creating a directory through the VFS makes it visible in the mounted tree.
-
-vfs skip_unless_supported
-
 # Creating a directory in the mounted VFS fails because it is read-only.
 
 let server_path = mktemp --directory

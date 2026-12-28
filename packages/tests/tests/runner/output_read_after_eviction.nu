@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A process must be able to read what another process gave it, both an object that the other process created and an object that it received, after the server forgets the other process's cached permissions, when permission searches are disabled and the objects were given while their subtrees were not proven.
 

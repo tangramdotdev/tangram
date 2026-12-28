@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A child that the scheduler sends to a runner must be able to read the objects of its command, both the objects that its parent created and the objects that its parent received, through the client and through the VFS, when permission searches are disabled and a push that supplies the objects is still in progress.
 

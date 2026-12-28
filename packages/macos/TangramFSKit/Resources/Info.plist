@@ -48,7 +48,7 @@
 			<key>Tangram</key>
 			<dict>
 				<key>FSName</key>
-				<string>tangram</string>
+				<string>$(TANGRAM_FS_NAME)</string>
 				<key>FSfileObjectsAreCaseSensitive</key>
 				<true/>
 			</dict>
@@ -56,7 +56,7 @@
 		<key>FSRequiresSecurityScopedPathURLResources</key>
 		<true/>
 		<key>FSShortName</key>
-		<string>tangram</string>
+		<string>$(TANGRAM_FS_NAME)</string>
 		<key>FSSupportsBlockResources</key>
 		<false/>
 		<key>FSSupportsGenericURLResources</key>

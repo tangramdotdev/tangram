@@ -6,8 +6,6 @@ use ../../util/vfs.nu
 if $nu.os-info.name == 'macos' {
 	skip_test 'FSKit does not support invalidating externally changed items'
 }
-vfs skip_unless_supported
-
 # Tag paths resolve their current target and disappear after deletion without remounting the VFS.
 
 let server_path = mktemp --directory

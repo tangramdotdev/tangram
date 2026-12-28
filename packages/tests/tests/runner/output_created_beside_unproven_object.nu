@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # A process must be able to read what another process on its runner created, both through the client and through the VFS, when the creator put it in a directory beside an object whose subtree is not proven, permission searches are disabled, and the remote has not received the directory.
 

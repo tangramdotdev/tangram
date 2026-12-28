@@ -1,7 +1,4 @@
 use ../../util/test.nu *
-use ../../util/vfs.nu
-
-vfs skip_unless_supported
 
 # Read remote command objects through the VFS without requiring local authorization for an unused checkout shortcut.
 

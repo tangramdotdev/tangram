@@ -1,10 +1,6 @@
 use ../../util/test.nu *
 use ../../util/vfs.nu
 
-# Reading a tagged directory through the VFS returns its entries.
-
-vfs skip_unless_supported
-
 # Listing the VFS exposes the immediate components of visible tags and reflects deletions.
 
 let server_path = mktemp --directory
