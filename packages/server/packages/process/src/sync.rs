@@ -44,6 +44,15 @@ impl Component {
 		data: &tg::process::Data,
 		sync: &tg::sync::Key,
 	) {
+		let mut objects = Self::outcome_objects(data);
+		if let Some(log) = &data.log {
+			objects.insert(log.clone().into());
+		}
+		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
+	}
+
+	// A shortcut parent receives error and output objects, but not the child's log.
+	pub(super) fn outcome_objects(data: &tg::process::Data) -> BTreeSet<tg::object::Id> {
 		let mut objects = BTreeSet::new();
 		if let Some(error) = &data.error {
 			match error {
@@ -53,13 +62,10 @@ impl Component {
 				},
 			}
 		}
-		if let Some(log) = &data.log {
-			objects.insert(log.clone().into());
-		}
 		if let Some(output) = &data.output {
 			output.children(&mut objects);
 		}
-		Self::cache_sync_permissions(session, principal, principal, objects, sync).await;
+		objects
 	}
 
 	pub(super) async fn cache_sync_permissions(

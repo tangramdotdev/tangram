@@ -32,9 +32,8 @@ impl Component {
 		self.put_finished_process_local(session, id, arg.data, arg.children, options)
 			.await?;
 		// A shortcut parent can wait on the runner without the API observing the wait.
-		if let (Some(parent), Some(sync), Some(output)) = (parent, outcome_sync, &data.output) {
-			let mut objects = BTreeSet::new();
-			output.children(&mut objects);
+		if let (Some(parent), Some(sync)) = (parent, outcome_sync) {
+			let objects = Self::outcome_objects(&data);
 			let recipient = tg::Principal::Process(parent.clone());
 			let source = tg::Principal::Process(id.clone());
 			Self::cache_sync_permissions(session, &recipient, &source, objects, &sync).await;
