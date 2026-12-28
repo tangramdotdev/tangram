@@ -76,7 +76,8 @@ impl Lookup<'_> {
 					&& cached_expiration(&entries, Permission::Object(Object::Subtree), now)
 						.is_some()
 			};
-			if !warm {
+			// A cold tag read can start a search and capture its target.
+			if !warm && (self.resolve || self.searches.is_some()) {
 				groups
 					.entry(item.principal.clone())
 					.or_default()
@@ -193,9 +194,18 @@ impl Lookup<'_> {
 
 					// Use the indexed path just as if each intermediate object had been read.
 					if indexed {
-						condition
-							.root
-							.get_or_insert(tg::object::Id::try_from(resource.clone())?);
+						let ancestor = tg::object::Id::try_from(resource.clone())?;
+						if !self.resolve
+							&& condition.sync.is_none()
+							&& matches!(item.principal, tg::Principal::Process(_))
+						{
+							// The process may only have an entry on the supplied ancestor.
+							// Keep that lookup possible without copying the next process in the chain.
+							condition.subject = item.principal.to_subject();
+							condition.root = Some(ancestor);
+						} else {
+							condition.root.get_or_insert(ancestor);
+						}
 						item.apply_entry(position, entry, delegations, self.syncs);
 					} else if let Some(delegation) =
 						Delegation::from_entry(position, item, resource.clone(), entry)

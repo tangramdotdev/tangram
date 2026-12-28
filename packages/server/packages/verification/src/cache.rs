@@ -17,6 +17,7 @@ pub(super) struct Lookup<'a> {
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
 	pub searches: Option<&'a tangram_server_core::config::PermissionSearchPhases>,
 	pub session: &'a Session,
+	pub(super) resolve: bool,
 	pub(super) syncs: bool,
 }
 
@@ -129,6 +130,9 @@ impl Lookup<'_> {
 
 	/// Resolve the conditions that depend on another principal's permissions, adding the entries that the principal's cached permissions support, and put the unconditional entries first.
 	pub(super) async fn resolve_conditions(&self, nodes: &mut [(&tg::Id, &mut Vec<Entry>)]) {
+		if !self.resolve {
+			return;
+		}
 		let now = self.session.server.clock.unix_timestamp();
 		let subtree = tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
@@ -302,24 +306,13 @@ impl Lookup<'_> {
 impl Component {
 	pub(super) async fn verify_cached(
 		&self,
-		session: &Session,
+		lookup: &Lookup<'_>,
 		items: &mut [Item],
 		subject: Option<&Subject>,
-		current_sync: Option<&tg::sync::Key>,
-		searches: Option<&tangram_server_core::config::PermissionSearchPhases>,
-		syncs: bool,
 	) -> tg::Result<()> {
-		let search = searches.is_some();
-
-		// Apply the cached permissions before looking up permissions in the index.
-		let lookup = Lookup {
-			component: self,
-			current_sync,
-			pending: BTreeSet::new(),
-			searches,
-			session,
-			syncs,
-		};
+		let session = lookup.session;
+		let search = lookup.searches.is_some();
+		let shallow = !search && !lookup.resolve;
 		if subject.is_none() {
 			lookup.cache_tag_ancestors(items).await?;
 		}
@@ -328,7 +321,7 @@ impl Component {
 		let mut seen = BTreeSet::new();
 		let mut found = Vec::new();
 		for (position, item) in items.iter().enumerate() {
-			if syncs && item.proven() && item.permissions().contains(item.requested) {
+			if lookup.syncs && item.proven() && item.permissions().contains(item.requested) {
 				continue;
 			}
 			let Some(key) = item.cache_key(subject) else {
@@ -340,19 +333,21 @@ impl Component {
 			}
 			found.push((position, key, entries));
 		}
-		let now = session.server.clock.unix_timestamp();
-		let mut unproven = found
-			.iter_mut()
-			.filter(|(position, _, entries)| {
-				!items[*position].is_proven_by_unconditional_entries(entries, now)
-			})
-			.map(|(_, key, entries)| (&key.resource, entries))
-			.collect::<Vec<_>>();
-		lookup.resolve_conditions(&mut unproven).await;
+		if lookup.resolve {
+			let now = session.server.clock.unix_timestamp();
+			let mut unproven = found
+				.iter_mut()
+				.filter(|(position, _, entries)| {
+					!items[*position].is_proven_by_unconditional_entries(entries, now)
+				})
+				.map(|(_, key, entries)| (&key.resource, entries))
+				.collect::<Vec<_>>();
+			lookup.resolve_conditions(&mut unproven).await;
+		}
 		for (position, key, entries) in found {
 			let item = &mut items[position];
 			for entry in entries {
-				item.apply_entry(position, entry, &mut delegations, syncs);
+				item.apply_entry(position, entry, &mut delegations, lookup.syncs);
 			}
 			if let tg::Principal::Process(process) = &key.principal
 				&& let tangram_server_core::context::Origin::Sandbox(index) = session.context.origin
@@ -382,7 +377,7 @@ impl Component {
 				.filter_map(|(position, item)| Some((position, item.cache_key(subject)?)))
 				.collect::<Vec<_>>();
 			delegations.sort_by_key(|d| d.position);
-			if delegations.is_empty() || !syncs {
+			if delegations.is_empty() && (!shallow || keys.is_empty()) {
 				let group = delegations.iter().collect::<Vec<_>>();
 				delegation::direct(session, items, subject, &group).await?;
 			}
@@ -394,15 +389,15 @@ impl Component {
 			// Give shared writes and live syncs the same head start over the graph search.
 			let mut found = {
 				let verify = async {
-					if !syncs || delegations.is_empty() {
+					if delegations.is_empty() {
 						if !items_ready && !keys.is_empty() && search {
 							tokio::time::sleep_until(start + delay).await;
 						}
 						let group = delegations.iter().collect::<Vec<_>>();
-						self.verify_index(&lookup, items, subject, search, &group)
+						self.verify_index(lookup, items, subject, search, &group)
 							.await
 					} else {
-						delegation::verify(&lookup, items, &delegations, search, subject, start)
+						delegation::verify(lookup, items, &delegations, search, subject, start)
 							.await
 					}
 				};
@@ -452,7 +447,7 @@ impl Component {
 					}
 				} else {
 					let entries = read.await;
-					if entries.is_empty() {
+					if entries.is_empty() && !shallow {
 						return verify.await;
 					}
 					entries
@@ -468,8 +463,12 @@ impl Component {
 			lookup.resolve_conditions(&mut unresolved).await;
 			for (position, entries) in found {
 				for entry in entries {
-					items[position].apply_entry(position, entry, &mut delegations, syncs);
+					items[position].apply_entry(position, entry, &mut delegations, lookup.syncs);
 				}
+			}
+			// With no search or resolution, a single shared batch is enough.
+			if shallow {
+				return delegation::direct(session, items, subject, &[]).await;
 			}
 		}
 	}
@@ -551,7 +550,6 @@ impl Item {
 		};
 
 		// Return the condition for the object's children unless a sync is about to resolve it.
-		let resolve = syncs || condition.sync.is_none();
 		if condition.sync.is_none() || !syncs || self.proven() {
 			let mut permissions = self.requested.empty_like();
 			for permission in self.requested.iter() {
@@ -575,7 +573,7 @@ impl Item {
 			}
 		}
 
-		if resolve
+		if syncs
 			&& let Some(delegation) =
 				delegation::Delegation::from_entry(position, self, resource, entry)
 		{
@@ -709,6 +707,30 @@ mod tests {
 			item.cache_key(Some(&tg::authorization::Subject::Public))
 				.is_none()
 		);
+	}
+
+	#[test]
+	fn unresolved_process_permissions_do_not_start_delegations() {
+		let mut item = object();
+		let mut delegations = Vec::new();
+		let subject = tg::authorization::Subject::Process(tg::process::Id::new());
+		let entry = Entry {
+			condition: Some(Condition {
+				root: None,
+				subject: subject.clone(),
+				sync: None,
+			}),
+			expires_at: 42,
+			permissions: item.requested.iter().collect(),
+		};
+		item.apply_entry(0, entry, &mut delegations, false);
+		assert!(delegations.is_empty());
+		assert!(!item.proven());
+		let [condition] = item.conditions.as_slice() else {
+			panic!()
+		};
+		assert_eq!(condition.subject, subject);
+		assert_eq!(condition.expires_at, 42);
 	}
 
 	#[test]

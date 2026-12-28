@@ -23,6 +23,21 @@ pub struct Arg<'a> {
 }
 
 impl<'a> Arg<'a> {
+	pub(super) fn from_verification(
+		resource: impl Into<tg::Id>,
+		output: &'a crate::verify::Output,
+		parent: Option<&tg::object::Id>,
+	) -> Self {
+		Self {
+			condition: None,
+			expires_at: output.expires_at,
+			parent: parent.cloned(),
+			permissions: output.permissions.iter().collect(),
+			resource: resource.into(),
+			verified_conditions: &output.conditions,
+		}
+	}
+
 	#[must_use]
 	pub fn new(
 		resource: impl Into<tg::Id>,
@@ -39,29 +54,6 @@ impl<'a> Arg<'a> {
 	}
 
 	#[must_use]
-	pub fn from_verification(
-		resource: impl Into<tg::Id>,
-		output: &'a crate::verify::Output,
-	) -> Self {
-		Self {
-			expires_at: output.expires_at,
-			permissions: output.permissions.iter().collect(),
-			..Self::from_conditions(resource, &output.conditions)
-		}
-	}
-
-	#[must_use]
-	pub fn from_conditions(
-		resource: impl Into<tg::Id>,
-		conditions: &'a [crate::verify::Condition],
-	) -> Self {
-		Self {
-			verified_conditions: conditions,
-			..Self::new(resource, [])
-		}
-	}
-
-	#[must_use]
 	pub fn condition(mut self, condition: Condition) -> Self {
 		self.condition = Some(condition);
 		self
@@ -70,12 +62,6 @@ impl<'a> Arg<'a> {
 	#[must_use]
 	pub fn expires_at(mut self, expires_at: impl Into<Option<i64>>) -> Self {
 		self.expires_at = expires_at.into();
-		self
-	}
-
-	#[must_use]
-	pub fn parent(mut self, parent: &tg::object::Id) -> Self {
-		self.parent = Some(parent.clone());
 		self
 	}
 }
@@ -172,32 +158,6 @@ impl Session {
 		self.server
 			.cache_permissions(&self.context.principal, arg)
 			.await;
-	}
-
-	/// Cache an object's conditions for its children, so that the subjects' permissions can prove the children's permissions and the syncs can supply their bytes.
-	pub async fn cache_object_child_conditions(
-		&self,
-		id: &tg::object::Id,
-		children: &BTreeSet<tg::object::Id>,
-		conditions: &[crate::verify::Condition],
-	) {
-		let subtree = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		for condition in conditions
-			.iter()
-			.filter(|condition| condition.permissions.contains(subtree))
-		{
-			let mut entry = condition.to_cache();
-			entry.root.get_or_insert_with(|| id.clone());
-			for child in children {
-				let arg = Arg::new(child.clone(), [subtree])
-					.parent(id)
-					.condition(entry.clone())
-					.expires_at(condition.expires_at);
-				self.cache_permissions(arg).await;
-			}
-		}
 	}
 
 	/// Keep the cached permissions available until the index can answer reads of the finished process or destroyed sandbox, including reads by the processes that received objects from the process.

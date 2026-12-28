@@ -24,11 +24,12 @@ pub struct Arg {
 	pub ignore_sync_errors: bool,
 	pub optional: Option<Set>,
 	pub required: Option<Set>,
+	pub resolve: bool,
+	pub syncs: bool,
 	pub resource: tg::Selector<tg::Id>,
 	pub search: bool,
 	pub searches: Option<crate::config::PermissionSearchPhases>,
 	pub storage: Option<tg::storage::Set>,
-	pub syncs: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -100,11 +101,12 @@ impl Arg {
 			ignore_sync_errors: false,
 			optional: None,
 			required: None,
+			resolve: true,
+			syncs: true,
 			resource: resource.node,
 			search: true,
 			searches: None,
 			storage: None,
-			syncs: true,
 		}
 	}
 
@@ -165,9 +167,17 @@ impl Arg {
 		self
 	}
 
+	/// Allow live syncs when resolving conditional permissions.
 	#[must_use]
 	pub fn syncs(mut self, syncs: bool) -> Self {
 		self.syncs = syncs;
+		self
+	}
+
+	/// Disable both cached condition traversal and live syncs when handing off permissions.
+	#[must_use]
+	pub fn resolve(mut self, resolve: bool) -> Self {
+		self.resolve = resolve;
 		self
 	}
 }
@@ -183,22 +193,6 @@ impl Output {
 			permissions,
 			storage: empty_storage(permissions),
 		}
-	}
-
-	/// Make the object's unproven subtree permission depend on the subject's permission, if the subject is a process.
-	pub fn insert_subject_condition(&mut self, subject: &tg::Principal) {
-		let subtree = Set::Object(tg::authorization::permission::object::Set::SUBTREE);
-		if !matches!(subject, tg::Principal::Process(_)) || self.permissions.contains(subtree) {
-			return;
-		}
-		let condition = Condition {
-			expires_at: i64::MAX,
-			permissions: subtree,
-			root: None,
-			subject: subject.to_subject(),
-			sync: None,
-		};
-		self.conditions.push(condition);
 	}
 
 	/// Return an error if the requirements are not satisfied, which does not reveal whether the search was exhausted.

@@ -331,7 +331,10 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to deserialize the object"))?;
 		let mut children = BTreeSet::new();
 		data.children(&mut children);
-		Self::cache_child_permissions(session, id, verification, &children).await;
+		let descendants = verification.descendant_permissions(id);
+		session
+			.handoff_object_children(id, &children, &descendants)
+			.await;
 
 		// The virtual store reads artifacts as the process's sandbox, including while a sync is still proving the subtree.
 		if let tg::Principal::Process(process) = &session.context.principal
@@ -346,27 +349,12 @@ impl Component {
 			let mut sandbox = session.clone();
 			sandbox.context.principal = tg::Principal::Sandbox(process.sandbox);
 			children.retain(tg::object::Id::is_artifact);
-			Self::cache_child_permissions(&sandbox, id, verification, &children).await;
+			sandbox
+				.handoff_object_children(id, &children, &descendants)
+				.await;
 		}
 
 		Ok(())
-	}
-
-	async fn cache_child_permissions(
-		session: &Session,
-		id: &tg::object::Id,
-		verification: &verify::Output,
-		children: &BTreeSet<tg::object::Id>,
-	) {
-		if verification.permissions.contains(SUBTREE) {
-			for child in children {
-				let arg = cache::Arg::new(child.clone(), [SUBTREE]).parent(id);
-				session.cache_permissions(arg).await;
-			}
-		}
-		session
-			.cache_object_child_conditions(id, children, &verification.conditions)
-			.await;
 	}
 
 	pub async fn try_get_object_batch_local(

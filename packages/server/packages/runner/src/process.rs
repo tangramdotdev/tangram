@@ -27,7 +27,6 @@ use {
 		crate::Component,
 		tangram_server_core::{
 			Session,
-			authorization::cache,
 			checkout::Destination,
 			context::{Context, Origin},
 			verify,
@@ -98,13 +97,6 @@ struct ProcessTaskArg {
 	sandbox_create: Option<tg::process::control::SandboxCreate>,
 	sandbox_ready_receiver: Option<tokio::sync::oneshot::Receiver<()>>,
 	sandbox_stopper: Stopper,
-}
-
-struct CacheCommandPermissionsArg<'a> {
-	objects: &'a [tg::node::Arg<tg::object::Id>],
-	permissions: BTreeMap<tg::object::Id, tg::authorization::permission::object::Set>,
-	sandbox: Option<&'a tg::sandbox::Id>,
-	spawner: &'a tg::Principal,
 }
 
 struct FinishProcessRunArg {
@@ -517,20 +509,27 @@ impl Component {
 		if shortcut.is_some()
 			|| (location.is_remote() && matches!(unfinished.creator, tg::Principal::Process(_)))
 		{
-			let arg = CacheCommandPermissionsArg {
-				objects: &command_objects,
-				permissions: command_permissions,
-				sandbox: state.sandbox.as_ref(),
-				spawner: &unfinished.creator,
-			};
-			Self::cache_command_permissions(&session, arg).await?;
+			session
+				.handoff_permissions(
+					&unfinished.creator,
+					&session.context.principal,
+					state.sandbox.as_ref(),
+					command_objects
+						.iter()
+						.cloned()
+						.map(verify::Arg::object_read),
+					Some(&command_permissions),
+				)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to verify the command objects"))?;
 		} else {
 			for (object, permissions) in command_permissions {
-				let permissions = permissions
-					.iter()
-					.map(tg::authorization::Permission::Object);
+				let verified = verify::Output::with_permissions(
+					tg::authorization::permission::Set::Object(permissions),
+				);
 				session
-					.cache_permissions(cache::Arg::new(object, permissions))
+					.server
+					.cache_verified_permissions(&session.context.principal, object, &verified)
 					.await;
 			}
 		}
@@ -2064,62 +2063,6 @@ impl Component {
 		let session = session.server.session(&context);
 
 		Some(session)
-	}
-
-	/// Grant a process its spawner's permissions on the command roots, including the permissions that depend on a sync or on the spawner, and grant the artifacts to its sandbox.
-	async fn cache_command_permissions(
-		session: &Session,
-		arg: CacheCommandPermissionsArg<'_>,
-	) -> tg::Result<()> {
-		let CacheCommandPermissionsArg {
-			objects,
-			permissions,
-			sandbox,
-			spawner,
-		} = arg;
-
-		// Verify the spawner's permissions on the objects whose subtrees the spawn did not prove, without waiting for them to arrive.
-		let subtree = tg::authorization::permission::object::Set::SUBTREE;
-		let (proven, unproven): (BTreeMap<_, _>, BTreeMap<_, _>) = objects
-			.iter()
-			.map(|object| {
-				let set = permissions.get(&object.node).copied().unwrap_or_default();
-				(object, set)
-			})
-			.partition(|(_, set)| set.contains(subtree));
-		let args = unproven.keys().map(|object| {
-			let arg = verify::Arg::object_read((*object).clone())
-				.search(false)
-				.syncs(false);
-			(spawner.to_subject(), arg)
-		});
-		let outputs = session
-			.server
-			.verify_batch(session.context.origin, args)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to verify the command objects"))?;
-
-		// Cache the permissions.
-		let proven = proven.into_iter().map(|(object, set)| {
-			let set = tg::authorization::permission::Set::Object(set);
-			(object, verify::Output::with_permissions(set))
-		});
-		let unproven = std::iter::zip(unproven, outputs).map(|((object, set), mut output)| {
-			let set = tg::authorization::permission::Set::Object(set);
-			output.permissions.insert(set);
-			output.insert_subject_condition(spawner);
-			(object, output)
-		});
-		let sandbox = sandbox.cloned().map(tg::Principal::Sandbox);
-		for (object, output) in proven.chain(unproven) {
-			let sandbox = sandbox.as_ref().filter(|_| object.node.is_artifact());
-			for principal in std::iter::once(&session.context.principal).chain(sandbox) {
-				let arg = cache::Arg::from_verification(object.node.clone(), &output);
-				session.server.cache_permissions(principal, arg).await;
-			}
-		}
-
-		Ok(())
 	}
 
 	async fn spawn_index_process_task(

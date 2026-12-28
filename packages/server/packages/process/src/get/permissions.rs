@@ -2,7 +2,7 @@ use {
 	crate::Component,
 	std::collections::BTreeSet,
 	tangram_client::{authorization::permission::process::Permission, prelude::*},
-	tangram_server_core::{Session, authorization::cache},
+	tangram_server_core::{Session, verify},
 	tg::process::data::CommandExt as _,
 };
 
@@ -87,38 +87,19 @@ impl Component {
 		if objects.is_empty() {
 			return Ok(());
 		}
+		let principal = tg::Principal::Process(id.clone());
 		let mut permissions = tg::authorization::permission::object::Set::NODE;
 		permissions.insert(tg::authorization::permission::object::Set::SUBTREE);
 		let permissions = tg::authorization::permission::Set::Object(permissions);
-		// Pass along the sync until the process's permissions and the storage of its objects are proven.
 		let storage = tg::storage::Set::Object(tg::object::storage::Set::SUBTREE);
-		let principal = tg::Principal::Process(id.clone());
-		let args = objects.iter().map(|object| {
-			let arg = tangram_server_core::verify::Arg::new(object.clone())
+		let args = objects.into_iter().map(|object| {
+			verify::Arg::new(object)
 				.optional(permissions)
 				.storage(storage)
-				.search(false)
-				.syncs(false);
-			(principal.to_subject(), arg)
 		});
-		let outputs = session
-			.server
-			.verify_batch(session.context.origin, args)
+		session
+			.handoff_permissions(&principal, &session.context.principal, None, args, None)
 			.await
-			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))?;
-		for (object, mut output) in std::iter::zip(objects, outputs) {
-			let proven =
-				output.permissions.contains(permissions) && output.storage.contains(storage);
-			let arg = if session.context.principal != principal && !proven {
-				output.insert_subject_condition(&principal);
-				cache::Arg::from_verification(object.clone(), &output)
-			} else {
-				cache::Arg::new(object.clone(), output.permissions.iter())
-					.expires_at(output.expires_at)
-			};
-			session.cache_permissions(arg).await;
-		}
-
-		Ok(())
+			.map_err(|error| tg::error!(!error,%id,"failed to verify the process objects"))
 	}
 }

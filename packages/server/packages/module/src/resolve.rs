@@ -3,7 +3,7 @@ use {
 	std::path::Path,
 	tangram_client::prelude::*,
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
-	tangram_server_core::{Session, authorization::cache},
+	tangram_server_core::Session,
 };
 
 impl Component {
@@ -213,7 +213,9 @@ impl Component {
 			tg::graph::Edge::Object(object) => object.id().into(),
 			tg::graph::Edge::Pointer(pointer) => pointer.graph.id().into(),
 		};
-		Self::cache_module_permissions(session, resource, &authorization).await?;
+		session
+			.handoff_descendant_permissions(resource, &authorization)
+			.await?;
 		let object = match edge {
 			tg::graph::Edge::Index(_) => return Err(tg::error!("missing graph")),
 			tg::graph::Edge::Object(object) => object,
@@ -401,46 +403,10 @@ impl Component {
 			tg::graph::data::Edge::Object(object) => object.clone().into(),
 			tg::graph::data::Edge::Pointer(pointer) => pointer.graph.clone().into(),
 		};
-		Self::cache_module_permissions(session, resource, authorization).await?;
+		session
+			.handoff_descendant_permissions(resource, authorization)
+			.await?;
 
-		Ok(())
-	}
-
-	async fn cache_module_permissions(
-		session: &Session,
-		resource: tg::Id,
-		authorization: &tg::node::Arg<tg::object::Id>,
-	) -> tg::Result<()> {
-		let authorization_resource: tg::Id = authorization.node.clone().into();
-		let permission = tg::authorization::Permission::Object(
-			tg::authorization::permission::object::Permission::Subtree,
-		);
-		if resource == authorization_resource {
-			return Ok(());
-		}
-		let arg = tangram_server_core::verify::Arg::new(authorization.clone())
-			.required(permission)
-			.search(false)
-			.syncs(false);
-		let output = session.verify(arg).await?;
-		if output.permissions.contains(permission) {
-			session
-				.cache_permissions(
-					cache::Arg::new(resource.clone(), [permission]).expires_at(output.expires_at),
-				)
-				.await;
-		}
-		for condition in output.conditions {
-			let mut entry = condition.to_cache();
-			entry.root.get_or_insert_with(|| authorization.node.clone());
-			session
-				.cache_permissions(
-					cache::Arg::new(resource.clone(), [permission])
-						.condition(entry)
-						.expires_at(condition.expires_at),
-				)
-				.await;
-		}
 		Ok(())
 	}
 

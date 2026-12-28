@@ -105,7 +105,7 @@ impl Component {
 				tangram_server_core::verify::Arg::new(root.clone())
 					.required(requested)
 					.search(false)
-					.syncs(false),
+					.resolve(false),
 			));
 		}
 

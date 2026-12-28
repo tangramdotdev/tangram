@@ -3,41 +3,9 @@ use {
 	std::collections::BTreeSet,
 	tangram_client::prelude::*,
 	tangram_server_core::{Session, authorization::cache},
-	tg::process::data::CommandExt as _,
 };
 
 impl Component {
-	pub(crate) async fn cache_process_command_sync_permissions(
-		session: &Session,
-		source: &tg::Principal,
-		id: &tg::process::Id,
-		data: &tg::process::Data,
-	) -> tg::Result<()> {
-		let objects = data.command.objects();
-		let args = objects.iter().map(|object| {
-			let arg = tangram_server_core::verify::Arg::object_read(object.clone())
-				.search(false)
-				.syncs(false);
-			(source.to_subject(), arg)
-		});
-		let outputs = session
-			.server
-			.verify_batch(session.context.origin, args)
-			.await?;
-		let process = tg::Principal::Process(id.clone());
-		let sandbox = data.sandbox.clone().map(tg::Principal::Sandbox);
-		for (object, mut output) in std::iter::zip(objects, outputs) {
-			output.insert_subject_condition(source);
-			// The index checks the parent's child list before granting direct permissions.
-			let sandbox = sandbox.as_ref().filter(|_| object.is_artifact());
-			for recipient in std::iter::once(&process).chain(sandbox) {
-				let arg = cache::Arg::from_conditions(object.clone(), &output.conditions);
-				session.server.cache_permissions(recipient, arg).await;
-			}
-		}
-		Ok(())
-	}
-
 	pub(crate) async fn cache_process_outcome_sync_permissions(
 		session: &Session,
 		principal: &tg::Principal,

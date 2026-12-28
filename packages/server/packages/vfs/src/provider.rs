@@ -1393,8 +1393,9 @@ impl Provider {
 				.map_err(|error| Self::map_cache_sync_error(&error))?;
 			let mut children = BTreeSet::new();
 			data.children(&mut children);
+			let descendants = verification.descendant_permissions(id);
 			session
-				.cache_object_child_conditions(id, &children, &verification.conditions)
+				.handoff_object_children(id, &children, &descendants)
 				.await;
 		}
 
