@@ -305,15 +305,26 @@ impl Component {
 						.as_secs()
 						.to_i64()
 						.unwrap();
-				session
-					.cache_permissions(
-						cache::Arg::new(
-							id.clone(),
-							[tg::authorization::Permission::Object(permission)],
-						)
-						.expires_at(expires_at),
+				// The virtual store opens the checked-in artifact as the process's sandbox.
+				let principal = &session.context.principal;
+				let sandbox = match principal {
+					tg::Principal::Process(process) => session
+						.server
+						.components
+						.runner
+						.state()
+						.try_get_process_sandbox(process)
+						.map(tg::Principal::Sandbox),
+					_ => None,
+				};
+				for recipient in std::iter::once(principal).chain(sandbox.as_ref()) {
+					let arg = cache::Arg::new(
+						id.clone(),
+						[tg::authorization::Permission::Object(permission)],
 					)
-					.await;
+					.expires_at(expires_at);
+					session.server.cache_permissions(recipient, arg).await;
+				}
 				let output = tg::checkin::Output {
 					artifact: id,
 					source,
