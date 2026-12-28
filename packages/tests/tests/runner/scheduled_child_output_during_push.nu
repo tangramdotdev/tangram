@@ -48,7 +48,13 @@ let path = artifact {
 			await blocker.wait();
 			const directory = tg.Directory.expect(await child.output());
 
-			const file = await directory.get("created/file").then(tg.File.expect);
+			const created = await directory.get("created").then(tg.Directory.expect);
+			// Open the child by ID through the sandbox store before the process reads it.
+			await tg.run({
+				executable: "/bin/sh",
+				args: ["-ec", `IFS= read -r value < "$1/file"; test "$value" = hello`, "sh", `/opt/tangram/store/${created.id}`],
+			});
+			const file = await created.get("file").then(tg.File.expect);
 			return { status, text: await file.text };
 		};
 	',
