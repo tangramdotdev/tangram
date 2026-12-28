@@ -27,9 +27,13 @@ impl Component {
 			Permission::NodeOutputObjects,
 		));
 
+		// Do not delegate the command objects back to the process that supplied them. Each child would become another source of permissions for the same objects.
+		let creator = matches!(&data.creator, tg::Principal::Process(_))
+			&& data.creator == session.context.principal;
+
 		// Collect the objects of the permitted fields.
 		let mut objects = BTreeSet::new();
-		if command {
+		if command && !creator {
 			objects.extend(data.command.objects());
 		}
 		if error && let Some(error) = &data.error {
