@@ -101,7 +101,7 @@ impl Component {
 					interval,
 				} => {
 					let now = session.server.clock.unix_timestamp();
-					if now > expires_at {
+					if now >= expires_at {
 						return Err(tg::error!("the login has expired"));
 					}
 					tokio::time::sleep(Duration::from_secs(interval.max(1))).await;
@@ -193,7 +193,7 @@ impl Component {
 
 		// Check the expiration time.
 		let now = session.server.clock.unix_timestamp();
-		if now > row.expires_at {
+		if now >= row.expires_at {
 			return Err(tg::error!("the login has expired"));
 		}
 

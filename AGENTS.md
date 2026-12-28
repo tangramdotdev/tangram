@@ -122,6 +122,7 @@ Use an increasing `--build-number` when running `tg run .#release` with the macO
 - Accept `ttl` as an input alias for `time_to_live`, including compound serialized fields and CLI flags such as `runner_ttl` and `--ttl`. Reject inputs that set both field names.
 - Prefer `ttl` spellings in integration CLI arguments and configuration, except when testing canonical spellings.
 - Use `ttl` in prose, reserving `time_to_live` for references to identifiers.
+- Treat expiration as exclusive. A value is valid while `now < expires_at` and expired when `now >= expires_at`. A zero ttl expires immediately.
 
 - Use conventional type names such as `Arg`, `Options`, `Output`, `Data`, `State`, `Builder`, etc.
 - Name constructors `new` or `with_*`.

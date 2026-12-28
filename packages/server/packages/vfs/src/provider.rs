@@ -1234,7 +1234,7 @@ impl Provider {
 			.expirations
 			.get(id)
 			.copied()
-			.filter(|expires_at| *expires_at >= now);
+			.filter(|expires_at| now < *expires_at);
 		if let Some(expires_at) = expires_at {
 			authority.release(id);
 			return Ok(Some(expires_at));
@@ -1259,7 +1259,7 @@ impl Provider {
 			.nodes
 			.get(id)
 			.copied()
-			.filter(|expires_at| *expires_at >= now)
+			.filter(|expires_at| now < *expires_at)
 	}
 
 	/// Get the expiration of the authorization of an authority's chain, remembering it on each link walked.
@@ -1270,7 +1270,7 @@ impl Provider {
 		let expires_at = loop {
 			let current = link.as_deref().unwrap_or(authority);
 			let expires_at = current.expires_at.load(Ordering::Relaxed);
-			if expires_at >= now {
+			if now < expires_at {
 				break expires_at;
 			}
 			let expires_at = self
@@ -1280,7 +1280,7 @@ impl Provider {
 				.expirations
 				.get(&current.id)
 				.copied()
-				.filter(|expires_at| *expires_at >= now);
+				.filter(|expires_at| now < *expires_at);
 			if let Some(expires_at) = expires_at {
 				break expires_at;
 			}
@@ -4035,8 +4035,8 @@ impl Authorizations {
 		if count < self.pruned.saturating_mul(2).max(1024) {
 			return;
 		}
-		self.expirations.retain(|_, expires_at| *expires_at >= now);
-		self.nodes.retain(|_, expires_at| *expires_at >= now);
+		self.expirations.retain(|_, expires_at| now < *expires_at);
+		self.nodes.retain(|_, expires_at| now < *expires_at);
 		self.pruned = self.expirations.len() + self.nodes.len();
 	}
 }

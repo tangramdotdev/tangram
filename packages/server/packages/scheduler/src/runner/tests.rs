@@ -95,10 +95,12 @@ fn a_runner_whose_connection_failed_takes_no_sandboxes_and_expires() {
 	assert!(!runner.ready());
 	assert_eq!(runner.heartbeat_at, now);
 
-	// The runner expires after the ttl.
-	let expired = state
-		.runners
-		.expired(now + TIME_TO_LIVE + Duration::from_secs(1), TIME_TO_LIVE);
+	// The runner expires at the ttl.
+	assert_eq!(
+		state.runners.expired(later, TIME_TO_LIVE),
+		Vec::<(tg::runner::Id, u64)>::new()
+	);
+	let expired = state.runners.expired(now + TIME_TO_LIVE, TIME_TO_LIVE);
 	assert_eq!(expired, vec![(id, 1)]);
 }
 
@@ -225,7 +227,7 @@ fn a_connection_is_told_only_the_boots_that_the_scheduler_declared_ended() {
 	// The rotations forget the boot that the runner ended itself, and keep the declared boot.
 	state.sandboxes.ended.rotate(now, TIME_TO_LIVE);
 	for rotation in 1..=2 {
-		let later = now + (TIME_TO_LIVE + Duration::from_secs(1)) * rotation;
+		let later = now + TIME_TO_LIVE * rotation;
 		state.sandboxes.ended.rotate(later, TIME_TO_LIVE);
 	}
 	assert!(state.sandboxes.ended.get(&own, 0).is_none());

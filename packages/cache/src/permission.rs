@@ -117,7 +117,7 @@ impl Entry {
 
 	pub fn validate_at(&self, resource: &tg::Id, now: i64) -> tg::Result<()> {
 		self.validate(resource)?;
-		if now > self.expires_at {
+		if now >= self.expires_at {
 			return Err(tg::error!("expired permission entry"));
 		}
 		Ok(())

@@ -129,7 +129,7 @@ impl Graph {
 				.roots
 				.expirations
 				.first()
-				.is_some_and(|(end, _, _)| *end < now)
+				.is_some_and(|(end, _, _)| now >= *end)
 			{
 				let (_, index, subject) = self.roots.expirations.pop_first().unwrap();
 				let node = self
@@ -171,7 +171,7 @@ impl Graph {
 					.as_ref()
 					.and_then(|s| s.permissions.get(subject))
 					.is_some_and(|(permissions, expires)| {
-						*expires >= now && permissions.contains(Set::SUBTREE)
+						now < *expires && permissions.contains(Set::SUBTREE)
 					}) {
 				continue;
 			}
@@ -336,7 +336,7 @@ impl Graph {
 	pub fn permissions(&self, id: &Id, subject: &Subject, now: i64) -> Set {
 		self.object(id)
 			.and_then(|n| n.subjects.as_ref()?.permissions.get(subject))
-			.filter(|(_, until)| *until >= now)
+			.filter(|(_, until)| now < *until)
 			.map_or(Set::empty(), |(set, _)| *set)
 	}
 
@@ -346,7 +346,7 @@ impl Graph {
 			return Set::empty();
 		};
 		let subject = &condition.subject;
-		if entry.expires_at < now {
+		if now >= entry.expires_at {
 			return Set::empty();
 		}
 		let mut source = self.permissions(id, subject, now);
@@ -574,6 +574,8 @@ mod tests {
 		graph.prove(&file);
 		assert!(graph.attested(&file, Set::SUBTREE).contains(Set::SUBTREE));
 		assert_eq!(graph.attested(&file, Set::NODE), Set::NODE);
+		assert_eq!(graph.permissions(&blob, &Subject::Root, 9), Set::SUBTREE);
+		assert!(graph.permissions(&blob, &Subject::Root, 10).is_empty());
 		assert!(graph.permissions(&blob, &Subject::Root, 11).is_empty());
 	}
 }
