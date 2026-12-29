@@ -5,16 +5,16 @@ let local = server spawn
 $env.XDG_STATE_HOME = $env.TMPDIR
 let path = artifact {
 	home: {
-		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" PATH=/first:$PATH STACK=$STACK/home OLD=yes", { executable: true });'
+		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" PATH=\"/first:$PATH\" STACK=\"$STACK/home\" OLD=yes", { executable: true });'
 	}
 	updated: {
-		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" PATH=/second:$PATH STACK=$STACK/new", { executable: true });'
+		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" PATH=\"/second:$PATH\" STACK=\"$STACK/new\"", { executable: true });'
 	}
 	broken: {
 		tangram.ts: 'export function env() { throw new Error("broken"); }'
 	}
 	project: {
-		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" STACK=$STACK/project", { executable: true });'
+		tangram.ts: 'export const env = () => tg.file("#!/bin/sh\nexec env \"$@\" STACK=\"$STACK/project\"", { executable: true });'
 	}
 }
 cd $path

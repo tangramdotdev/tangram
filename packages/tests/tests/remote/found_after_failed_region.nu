@@ -48,7 +48,7 @@ for command in $commands {
 let path = artifact {
 	tangram.ts: '
 		export default async () => {
-			let child = await tg.spawn`trap "" USR1; while read -r line; do echo "$line"; done`.stdin("pipe").stdout("log").sandbox().network(true);
+			let child = await tg.spawn`trap "" USR1; echo ready >&2; while read -r line; do echo "$line"; done`.stdin("pipe").stdout("log").stderr("log").sandbox().network(true);
 			console.log(child.id);
 			await child.wait();
 		};
@@ -57,7 +57,11 @@ let path = artifact {
 let parent = tg --url $remote.url run --network=true --detach --raw $path | from json | get process | referent node
 let length = ($parent | str length) + 1
 let running = timeout 30s tg --url $remote.url log --no-timeout --length $length $parent | str trim
-success (timeout 30s tg --url $remote.url process status --until started $running | complete)
+
+# Wait for the process to ignore the signal before sending it.
+let output = timeout 30s tg --url $remote.url log $running --no-timeout --streams stderr --length 6 | complete
+success $output
+assert equal $output.stderr "ready\n" "the process should ignore the signal"
 success (timeout 30s tg --url $local.url process signal --signal USR1 $running | complete) "a signal should reach the remote"
 let attach = artifact {
 	tangram.ts: $"
