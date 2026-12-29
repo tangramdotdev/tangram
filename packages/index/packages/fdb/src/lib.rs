@@ -6,6 +6,7 @@ mod checkout;
 mod clean;
 mod delegation;
 mod error;
+mod fragment;
 mod group;
 mod indexer;
 mod key;
@@ -54,11 +55,11 @@ pub struct Index {
 pub struct Options {
 	pub cleaning_partition_total: u64,
 	pub cluster: std::path::PathBuf,
+	pub fragment_size: usize,
 	pub permissions_partition_total: u64,
 	pub instance: Option<String>,
 	pub max_process_depth: Option<u64>,
 	pub object_permission_time_to_touch: std::time::Duration,
-	pub process_data_fragment_size: usize,
 	pub process_permission_time_to_touch: std::time::Duration,
 	pub storage_and_metadata_partition_total: u64,
 	/// The maximum number of requests that a read task reads in one transaction.
@@ -164,9 +165,9 @@ impl Index {
 		let write_queue = Arc::new(write::queue::Queue::new(options.write_queue_size));
 		let arg = Arc::new(write::task::Arg {
 			database: database.clone(),
+			fragment_size: options.fragment_size,
 			metrics: metrics.clone(),
 			partition_totals,
-			process_data_fragment_size: options.process_data_fragment_size,
 			queue: write_queue.clone(),
 			subspace: subspace.clone(),
 			transaction_size: options.write_transaction_size,
@@ -219,9 +220,9 @@ impl Index {
 				));
 			}
 		}
-		if options.process_data_fragment_size == 0 {
+		if !(1..=100_000).contains(&options.fragment_size) {
 			return Err(tg::error!(
-				"the FDB index process data fragment size must be greater than zero"
+				"the FDB index fragment size must be between 1 and 100000 bytes"
 			));
 		}
 		if options.read_batch_size == 0 {

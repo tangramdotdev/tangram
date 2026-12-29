@@ -13,12 +13,19 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		args: &[tangram_index::sandbox::put::Arg],
 		partition_totals: crate::PartitionTotals,
-		process_data_fragment_size: usize,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
 		let mut rejection = None;
 		for arg in args {
 			let result = crate::propagate!(
-				Self::put_sandbox_with_transaction(txn, subspace, arg, partition_totals).await
+				Self::put_sandbox_with_transaction(
+					txn,
+					subspace,
+					arg,
+					partition_totals,
+					fragment_size
+				)
+				.await
 			);
 			let zero_end = match result {
 				Ok(zero_end) => zero_end,
@@ -38,7 +45,7 @@ impl Index {
 						boot,
 						&sandbox,
 						partition_totals,
-						process_data_fragment_size,
+						fragment_size,
 					)
 					.await
 				);
@@ -52,7 +59,7 @@ impl Index {
 						subspace,
 						std::slice::from_ref(process.as_ref()),
 						partition_totals,
-						process_data_fragment_size,
+						fragment_size,
 					)
 					.await
 				);
@@ -73,17 +80,14 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		arg: &tangram_index::sandbox::put::Arg,
 		partition_totals: crate::PartitionTotals,
+		fragment_size: usize,
 	) -> tg::Result<
 		ControlFlow<tg::Result<Option<(u64, tangram_index::sandbox::Sandbox)>>, fdb::FdbError>,
 	> {
 		let partition_total = partition_totals.cleaning;
 		let usage_aggregation_partition_total = partition_totals.usage_aggregation;
-		let key = Key::Sandbox(crate::sandbox::Key::Sandbox(arg.id.clone()));
-		let key = Self::pack(subspace, &key);
-		let result = txn.get(&key, false).await;
-		let existing = crate::retry!(result)
-			.map(|bytes| tangram_index::sandbox::Sandbox::deserialize(&bytes))
-			.transpose()?;
+		let existing =
+			crate::propagate!(Self::try_get_sandbox_with_transaction(txn, subspace, &arg.id).await);
 
 		// Get the existing processes when the merge compares them.
 		let existing_processes = if arg.compares_processes(existing.as_ref()) {
@@ -139,7 +143,10 @@ impl Index {
 			);
 		}
 		let value = sandbox.serialize()?;
-		txn.set(&key, &value);
+		let key = Key::Sandbox(crate::sandbox::Key::Sandbox(arg.id.clone()));
+		txn.set(&Self::pack(subspace, &key), &[]);
+		let key = Key::Sandbox(crate::sandbox::Key::SandboxData(arg.id.clone()));
+		Self::put_value(txn, subspace, &key, &value, fragment_size);
 
 		let destroyed = existing
 			.as_ref()
@@ -272,7 +279,7 @@ impl Index {
 		boot: u64,
 		sandbox: &tangram_index::sandbox::Sandbox,
 		partition_totals: crate::PartitionTotals,
-		process_data_fragment_size: usize,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		// Get the unfinished processes of the boot.
 		let id_bytes = id.to_bytes();
@@ -326,7 +333,7 @@ impl Index {
 				subspace,
 				&args,
 				partition_totals,
-				process_data_fragment_size,
+				fragment_size,
 			)
 			.await
 		);

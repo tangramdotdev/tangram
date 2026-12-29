@@ -40,9 +40,8 @@ impl Index {
 		subspace: &foundationdb_tuple::Subspace,
 		id: &tg::sandbox::Id,
 	) -> tg::Result<ControlFlow<Option<tangram_index::sandbox::Sandbox>, fdb::FdbError>> {
-		let key = Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
-		let key = Self::pack(subspace, &key);
-		let result = txn.get(&key, false).await;
+		let key = Key::Sandbox(crate::sandbox::Key::SandboxData(id.clone()));
+		let result = Self::try_get_value(txn, subspace, &key).await;
 		let bytes = crate::retry!(result);
 		let sandbox = bytes
 			.map(|bytes| tangram_index::sandbox::Sandbox::deserialize(&bytes))

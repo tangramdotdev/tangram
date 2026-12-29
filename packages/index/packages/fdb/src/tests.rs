@@ -7,6 +7,7 @@ use {
 };
 
 mod checkout;
+mod fragment;
 mod node;
 mod object;
 mod process;

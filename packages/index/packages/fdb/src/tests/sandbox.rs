@@ -163,7 +163,7 @@ async fn write_again(
 	index: &Index,
 	arg: &tangram_index::write::Arg,
 	maybe_committed: bool,
-	process_data_fragment_size: usize,
+	fragment_size: usize,
 ) -> tg::Result<()> {
 	crate::run(&index.database, async |txn| {
 		Index::write_with_transaction(
@@ -171,7 +171,7 @@ async fn write_again(
 			&index.subspace,
 			&arg.writes,
 			index.partition_totals,
-			process_data_fragment_size,
+			fragment_size,
 			maybe_committed,
 		)
 		.await
@@ -184,7 +184,7 @@ async fn write_again(
 /// Check that a retry of a write of a stopped sandbox, whose earlier attempt may have committed, is accepted as its own write if the index has what it produces, and is rejected otherwise.
 async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 	index: &Index,
-	process_data_fragment_size: usize,
+	fragment_size: usize,
 ) {
 	let id = tg::sandbox::Id::new();
 	let scheduler = tg::scheduler::Id::new();
@@ -208,23 +208,21 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 	};
 
 	// Commit the reservation, as the first attempt whose commit reported an unknown result.
-	let arg = reservation(b"request");
+	let arg = reservation(&[1; 128]);
 	index.write(arg.clone()).await.unwrap().unwrap();
 
 	// A retry that knows the first attempt may have committed recognizes its own reservation.
-	write_again(index, &arg, true, process_data_fragment_size)
-		.await
-		.unwrap();
+	write_again(index, &arg, true, fragment_size).await.unwrap();
 
 	// A retry that does not know it, or a reservation by a different start, is rejected.
 	assert!(
-		write_again(index, &arg, false, process_data_fragment_size)
+		write_again(index, &arg, false, fragment_size)
 			.await
 			.is_err()
 	);
-	let other = reservation(b"other");
+	let other = reservation(&[2; 128]);
 	assert!(
-		write_again(index, &other, true, process_data_fragment_size)
+		write_again(index, &other, true, fragment_size)
 			.await
 			.is_err()
 	);
@@ -239,7 +237,7 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 		)))],
 	};
 	assert!(
-		write_again(index, &destroy, true, process_data_fragment_size)
+		write_again(index, &destroy, true, fragment_size)
 			.await
 			.is_err()
 	);
@@ -259,11 +257,11 @@ async fn check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
 		)))],
 	};
 	index.write(destroy.clone()).await.unwrap().unwrap();
-	write_again(index, &destroy, true, process_data_fragment_size)
+	write_again(index, &destroy, true, fragment_size)
 		.await
 		.unwrap();
 	assert!(
-		write_again(index, &destroy, false, process_data_fragment_size)
+		write_again(index, &destroy, false, fragment_size)
 			.await
 			.is_err()
 	);
@@ -307,13 +305,9 @@ async fn a_maybe_committed_write_of_a_stopped_sandbox_is_its_own() {
 	let Some(options) = super::process::options() else {
 		return;
 	};
-	let process_data_fragment_size = options.process_data_fragment_size;
+	let fragment_size = options.fragment_size;
 	super::run(&options, async |index| {
-		check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(
-			index,
-			process_data_fragment_size,
-		)
-		.await;
+		check_a_maybe_committed_write_of_a_stopped_sandbox_is_its_own(index, fragment_size).await;
 	})
 	.await;
 }
@@ -366,6 +360,47 @@ async fn concurrent_writes_of_one_sandbox_and_a_write_across_sandboxes_are_appli
 		index.write(arg).await.unwrap().unwrap();
 		assert_eq!(status(index, &a).await, (0, tg::sandbox::Status::Stopped));
 		assert_eq!(status(index, &b).await, (0, tg::sandbox::Status::Stopped));
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn fragmented_sandbox_records_have_one_id_per_page_entry() {
+	let Some(mut options) = super::process::options() else {
+		return;
+	};
+	options.fragment_size = 10_000;
+	super::run(&options, async |index| {
+		// Store two records whose encoded values exceed FoundationDB's limit.
+		let mut ids = [tg::sandbox::Id::new(), tg::sandbox::Id::new()];
+		ids.sort();
+		let hostname = "x".repeat(100_001);
+		for id in &ids {
+			let mut arg = put_arg(id, 0, tg::sandbox::Status::Stopped, None);
+			arg.data.as_mut().unwrap().data.hostname = Some(hostname.clone());
+			put(index, arg).await.unwrap();
+			let record = index.try_get_sandbox(id).await.unwrap().unwrap();
+			assert_eq!(record.data.unwrap().data.hostname.as_ref(), Some(&hostname));
+		}
+
+		// Resolve the records and list each ID once across page boundaries.
+		let nodes = ids.clone().map(tg::Id::from);
+		assert_eq!(index.contains_ids(&nodes).await.unwrap(), [true, true]);
+		let mut after = None;
+		for id in &ids {
+			let page = index.list_sandbox_ids(after, 1).await.unwrap();
+			assert_eq!(page, std::slice::from_ref(id));
+			after = Some(id.clone());
+		}
+		assert_eq!(
+			index.list_sandbox_ids(after, 1).await.unwrap(),
+			Vec::<tg::sandbox::Id>::new()
+		);
+
+		// Delete the records and all their fragments.
+		index.delete_sandboxes(&ids).await.unwrap();
+		assert_eq!(index.contains_ids(&nodes).await.unwrap(), [false, false]);
+		super::fragment::assert_no_fragments(index, &[crate::Kind::SandboxData]).await;
 	})
 	.await;
 }

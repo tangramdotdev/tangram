@@ -913,8 +913,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.permissions_partition_total {
 		target.permissions_partition_total = value;
 	}
-	if let Some(value) = source.process_data_fragment_size {
-		target.process_data_fragment_size = value;
+	if let Some(value) = source.fragment_size {
+		target.fragment_size = value;
 	}
 	if let Some(value) = source.instance {
 		target.instance = Some(value);

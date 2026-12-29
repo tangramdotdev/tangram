@@ -30,7 +30,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		writes: &[tangram_index::Write],
 		partition_totals: crate::PartitionTotals,
-		process_data_fragment_size: usize,
+		fragment_size: usize,
 		maybe_committed: bool,
 	) -> tg::Result<ControlFlow<tg::Result<Vec<tangram_index::write::Output>>, fdb::FdbError>> {
 		let partition_total = partition_totals.cleaning;
@@ -38,12 +38,9 @@ impl Index {
 		// Read the records of the sandboxes that the conditional puts change.
 		let mut sandboxes = BTreeMap::new();
 		for put in tangram_index::write::conditional_sandbox_puts(writes) {
-			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(put.id.clone()));
-			let key = Self::pack(subspace, &key);
-			let result = txn.get(&key, false).await;
-			let existing = crate::retry!(result)
-				.map(|bytes| tangram_index::sandbox::Sandbox::deserialize(&bytes))
-				.transpose()?;
+			let existing = crate::propagate!(
+				Self::try_get_sandbox_with_transaction(txn, subspace, &put.id).await
+			);
 			sandboxes.insert(put.id.clone(), existing);
 		}
 
@@ -178,7 +175,13 @@ impl Index {
 				},
 				tangram_index::Write::DeleteSchedulerProcess(arg) => {
 					crate::propagate!(
-						Self::delete_scheduler_process_with_transaction(txn, subspace, arg).await
+						Self::delete_scheduler_process_with_transaction(
+							txn,
+							subspace,
+							arg,
+							fragment_size
+						)
+						.await
 					);
 				},
 				tangram_index::Write::DeleteSchedulerSandbox(arg) => {
@@ -337,7 +340,7 @@ impl Index {
 							subspace,
 							std::slice::from_ref(arg),
 							partition_totals,
-							process_data_fragment_size,
+							fragment_size,
 						)
 						.await
 					);
@@ -347,7 +350,7 @@ impl Index {
 				},
 				tangram_index::Write::PutRunner(arg) => {
 					let result = crate::propagate!(
-						Self::put_runner_with_transaction(txn, subspace, arg).await
+						Self::put_runner_with_transaction(txn, subspace, arg, fragment_size).await
 					);
 					if let Err(error) = result {
 						return Ok(ControlFlow::Break(Err(error)));
@@ -363,7 +366,8 @@ impl Index {
 				},
 				tangram_index::Write::PutRunnerPush(arg) => {
 					crate::propagate!(
-						Self::put_runner_push_with_transaction(txn, subspace, arg).await
+						Self::put_runner_push_with_transaction(txn, subspace, arg, fragment_size)
+							.await
 					);
 				},
 				tangram_index::Write::PutSandbox(arg) => {
@@ -373,7 +377,7 @@ impl Index {
 							subspace,
 							std::slice::from_ref(arg),
 							partition_totals,
-							process_data_fragment_size,
+							fragment_size,
 						)
 						.await
 					);
@@ -388,12 +392,24 @@ impl Index {
 				},
 				tangram_index::Write::PutSchedulerProcess(arg) => {
 					crate::propagate!(
-						Self::put_scheduler_process_with_transaction(txn, subspace, arg).await
+						Self::put_scheduler_process_with_transaction(
+							txn,
+							subspace,
+							arg,
+							fragment_size
+						)
+						.await
 					);
 				},
 				tangram_index::Write::PutSchedulerSandbox(arg) => {
 					crate::propagate!(
-						Self::put_scheduler_sandbox_with_transaction(txn, subspace, arg).await
+						Self::put_scheduler_sandbox_with_transaction(
+							txn,
+							subspace,
+							arg,
+							fragment_size
+						)
+						.await
 					);
 				},
 				tangram_index::Write::PutSecret(arg) => {
@@ -487,12 +503,9 @@ impl Index {
 		for write in writes {
 			match write {
 				tangram_index::Write::PutSandbox(put) if put.stopped_boot.is_some() => {
-					let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(put.id.clone()));
-					let key = Self::pack(subspace, &key);
-					let result = txn.get(&key, false).await;
-					let existing = crate::retry!(result)
-						.map(|bytes| tangram_index::sandbox::Sandbox::deserialize(&bytes))
-						.transpose()?;
+					let existing = crate::propagate!(
+						Self::try_get_sandbox_with_transaction(txn, subspace, &put.id).await
+					);
 					if !put.is_applied(existing.as_ref()) {
 						return Ok(ControlFlow::Break(false));
 					}
@@ -506,11 +519,11 @@ impl Index {
 						)
 						.await
 					);
-					let key = crate::Key::Runner(crate::runner::Key::SchedulerSandbox {
+					let key = crate::Key::Runner(crate::runner::Key::SchedulerSandboxData {
 						sandbox: put.sandbox.clone(),
 						scheduler: put.scheduler.clone(),
 					});
-					let result = txn.get(&Self::pack(subspace, &key), false).await;
+					let result = Self::try_get_value(txn, subspace, &key).await;
 					let request = crate::retry!(result);
 					if !put.is_applied(record.as_ref(), request.as_deref()) {
 						return Ok(ControlFlow::Break(false));

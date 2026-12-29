@@ -29,9 +29,8 @@ impl Index {
 		subspace: &Subspace,
 		runner: &tg::runner::Id,
 	) -> tg::Result<ControlFlow<Option<tangram_index::runner::Runner>, fdb::FdbError>> {
-		let key = Key::Runner(crate::runner::Key::Runner(runner.clone()));
-		let key = Self::pack(subspace, &key);
-		let result = txn.get(&key, false).await;
+		let key = Key::Runner(crate::runner::Key::RunnerData(runner.clone()));
+		let result = Self::try_get_value(txn, subspace, &key).await;
 		let bytes = crate::retry!(result);
 		let output = bytes
 			.as_deref()
@@ -147,27 +146,22 @@ impl Index {
 		let scheduler = scheduler.to_bytes();
 		let prefix = Self::pack(
 			subspace,
-			&(Kind::SchedulerSandbox.to_i32().unwrap(), scheduler.as_ref()),
+			&(
+				Kind::SchedulerSandboxData.to_i32().unwrap(),
+				scheduler.as_ref(),
+			),
 		);
-		let entry = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::WantAll,
-			..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
-		};
-		let result = txn
-			.get_ranges_keyvalues(entry, false)
-			.try_collect::<Vec<_>>()
-			.await;
-		let entries = crate::retry!(result);
+		let entries = crate::propagate!(Self::get_values(txn, subspace, prefix).await);
 		let sandboxes = entries
-			.iter()
-			.map(|entry| {
-				let key = Self::unpack(subspace, entry.key())?;
-				let Key::Runner(crate::runner::Key::SchedulerSandbox { sandbox, .. }) = key else {
+			.into_iter()
+			.map(|(key, value)| {
+				let Key::Runner(crate::runner::Key::SchedulerSandboxData { sandbox, .. }) = key
+				else {
 					return Err(tg::error!("unexpected key type"));
 				};
 				let sandbox = tangram_index::runner::SchedulerSandbox {
 					id: sandbox,
-					request: entry.value().to_vec(),
+					request: value,
 				};
 				Ok(sandbox)
 			})

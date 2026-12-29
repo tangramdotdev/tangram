@@ -510,6 +510,7 @@ impl Server {
 					let options = tangram_index_fdb::Options {
 						cleaning_partition_total: options.cleaning_partition_total,
 						cluster: options.cluster.clone(),
+						fragment_size: options.fragment_size,
 						instance: options.instance.clone(),
 						max_process_depth: config
 							.roles
@@ -519,7 +520,6 @@ impl Server {
 							}),
 						object_permission_time_to_touch: config.object.permission_time_to_touch,
 						permissions_partition_total: options.permissions_partition_total,
-						process_data_fragment_size: options.process_data_fragment_size,
 						process_permission_time_to_touch: config.process.permission_time_to_touch,
 						read_batch_size: options.read.batch_size,
 						read_concurrency: options.read.concurrency,

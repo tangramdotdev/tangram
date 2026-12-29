@@ -34,26 +34,16 @@ impl Index {
 		let scheduler = scheduler.to_bytes();
 		let prefix = Self::pack(
 			subspace,
-			&(Kind::SchedulerProcess.to_i32().unwrap(), scheduler.as_ref()),
+			&(
+				Kind::SchedulerProcessData.to_i32().unwrap(),
+				scheduler.as_ref(),
+			),
 		);
-		let range = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::WantAll,
-			..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
-		};
-		let result = txn
-			.get_ranges_keyvalues(range, false)
-			.try_collect::<Vec<_>>()
-			.await;
-		let entries = crate::retry!(result);
+		let entries = crate::propagate!(Self::get_values(txn, subspace, prefix).await);
 		let mut processes = Vec::new();
-		for entry in &entries {
-			let key = Self::unpack(subspace, entry.key())?;
-			let Key::Runner(crate::runner::Key::SchedulerProcess { process, .. }) = key else {
+		for (key, request) in entries {
+			let Key::Runner(crate::runner::Key::SchedulerProcessData { process, .. }) = key else {
 				return Err(tg::error!("unexpected key type"));
-			};
-			let SchedulerProcess::Queued(request) = SchedulerProcess::deserialize(entry.value())?
-			else {
-				continue;
 			};
 			let process = tangram_index::scheduler::process::QueuedProcess {
 				id: process,
@@ -69,6 +59,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		arg: &tangram_index::scheduler::process::put::Arg,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		let key = Key::Runner(crate::runner::Key::SchedulerProcess {
 			process: arg.process.clone(),
@@ -78,7 +69,14 @@ impl Index {
 			Self::try_get_scheduler_process_with_transaction(txn, subspace, &key).await
 		);
 		let change = SchedulerProcess::put(existing.as_ref(), &arg.request);
-		Self::apply_scheduler_process_change(txn, subspace, &arg.scheduler, &arg.process, &change)?;
+		Self::apply_scheduler_process_change(
+			txn,
+			subspace,
+			&arg.scheduler,
+			&arg.process,
+			&change,
+			fragment_size,
+		)?;
 
 		Ok(ControlFlow::Break(()))
 	}
@@ -87,6 +85,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		arg: &tangram_index::scheduler::process::delete::Arg,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		let key = Key::Runner(crate::runner::Key::SchedulerProcess {
 			process: arg.process.clone(),
@@ -96,7 +95,14 @@ impl Index {
 			Self::try_get_scheduler_process_with_transaction(txn, subspace, &key).await
 		);
 		let change = SchedulerProcess::delete(existing.as_ref(), arg.deleted_at);
-		Self::apply_scheduler_process_change(txn, subspace, &arg.scheduler, &arg.process, &change)?;
+		Self::apply_scheduler_process_change(
+			txn,
+			subspace,
+			&arg.scheduler,
+			&arg.process,
+			&change,
+			fragment_size,
+		)?;
 
 		Ok(ControlFlow::Break(()))
 	}
@@ -162,6 +168,7 @@ impl Index {
 		Ok(ControlFlow::Break(count))
 	}
 
+	/// Only a delete can prevent a put or another delete. Leave the queued request in its own range.
 	async fn try_get_scheduler_process_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
@@ -184,23 +191,34 @@ impl Index {
 		scheduler: &tg::scheduler::Id,
 		process: &tg::process::Id,
 		change: &Change,
+		fragment_size: usize,
 	) -> tg::Result<()> {
 		let Change::Store(record) = change else {
 			return Ok(());
 		};
-		let key = Key::Runner(crate::runner::Key::SchedulerProcess {
+		let data = Key::Runner(crate::runner::Key::SchedulerProcessData {
 			process: process.clone(),
 			scheduler: scheduler.clone(),
 		});
-		let value = record.serialize()?;
-		txn.set(&Self::pack(subspace, &key), &value);
-		if let SchedulerProcess::Deleted(deleted_at) = record {
-			let key = Key::Runner(crate::runner::Key::SchedulerProcessDeletedAt {
-				deleted_at: *deleted_at,
-				process: process.clone(),
-				scheduler: scheduler.clone(),
-			});
-			txn.set(&Self::pack(subspace, &key), &[]);
+		match record {
+			SchedulerProcess::Queued(request) => {
+				Self::put_value(txn, subspace, &data, request, fragment_size);
+			},
+			SchedulerProcess::Deleted(deleted_at) => {
+				Self::delete_value(txn, subspace, &data);
+				let key = Key::Runner(crate::runner::Key::SchedulerProcess {
+					process: process.clone(),
+					scheduler: scheduler.clone(),
+				});
+				let value = record.serialize()?;
+				txn.set(&Self::pack(subspace, &key), &value);
+				let key = Key::Runner(crate::runner::Key::SchedulerProcessDeletedAt {
+					deleted_at: *deleted_at,
+					process: process.clone(),
+					scheduler: scheduler.clone(),
+				});
+				txn.set(&Self::pack(subspace, &key), &[]);
+			},
 		}
 
 		Ok(())
