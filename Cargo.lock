@@ -10692,6 +10692,7 @@ dependencies = [
  "tangram_server_push",
  "tangram_server_read",
  "tangram_server_remote",
+ "tangram_server_response",
  "tangram_server_runner",
  "tangram_server_sandbox",
  "tangram_server_scheduler",
@@ -10959,7 +10960,6 @@ dependencies = [
  "mime",
  "num",
  "tangram_client",
- "tangram_database",
  "tangram_futures",
  "tangram_http",
  "tangram_index",
@@ -11085,7 +11085,7 @@ dependencies = [
  "tangram_server_messenger",
  "tangram_server_process_core",
  "tangram_server_read_core",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_server_runner_core",
  "tangram_server_sandbox_core",
  "tangram_server_scheduler_core",
@@ -11180,7 +11180,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_grant_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
 ]
 
 [[package]]
@@ -11233,7 +11233,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_node_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
 ]
 
 [[package]]
@@ -11305,7 +11305,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_grant_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_server_tag_common",
  "tokio",
  "tracing",
@@ -11470,7 +11470,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_node_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
 ]
 
 [[package]]
@@ -11596,7 +11596,6 @@ version = "0.0.0"
 dependencies = [
  "dashmap",
  "deser",
- "deser-json",
  "fnv",
  "futures",
  "http",
@@ -11609,17 +11608,32 @@ dependencies = [
  "tangram_server_core",
  "tangram_server_grant_common",
  "tangram_server_node_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_uri",
+]
+
+[[package]]
+name = "tangram_server_response"
+version = "0.0.0"
+dependencies = [
+ "deser-json",
+ "futures",
+ "indoc",
+ "tangram_client",
+ "tangram_database",
+ "tangram_server_core",
+ "tangram_server_response_core",
  "tracing",
 ]
 
 [[package]]
-name = "tangram_server_remote_core"
+name = "tangram_server_response_core"
 version = "0.0.0"
 dependencies = [
  "deser",
  "tangram_client",
+ "tangram_database",
+ "tangram_server_database",
 ]
 
 [[package]]
@@ -11707,7 +11721,7 @@ dependencies = [
  "tangram_messenger",
  "tangram_serialize",
  "tangram_server_core",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_server_runner_core",
  "tangram_server_sandbox_common",
  "tangram_server_sandbox_core",
@@ -11887,7 +11901,7 @@ dependencies = [
  "tangram_server_core",
  "tangram_server_grant_common",
  "tangram_server_node_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_server_tag_common",
 ]
 
@@ -11945,7 +11959,7 @@ dependencies = [
  "tangram_index",
  "tangram_server_core",
  "tangram_server_node_common",
- "tangram_server_remote_core",
+ "tangram_server_response_core",
  "tangram_uri",
  "tokio",
  "tracing",

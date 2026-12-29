@@ -72,6 +72,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 	let push = Box::new(tangram_server_push::Component::new());
 	let read = Box::new(tangram_server_read::Component::new());
 	let remote = Box::new(tangram_server_remote::Component::new());
+	let response = Box::new(tangram_server_response::Component::new());
 	let runner = Box::new(tangram_server_runner::Component::new(arg)?);
 	let sandbox = Box::new(tangram_server_sandbox::Component::new(arg)?);
 	let scheduler = Box::new(tangram_server_scheduler::Component::new(arg));
@@ -117,6 +118,7 @@ fn components(arg: &tangram_server_core::component::Arg<'_>) -> tg::Result<Compo
 		push,
 		read,
 		remote,
+		response,
 		runner,
 		sandbox,
 		scheduler,

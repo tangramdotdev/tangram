@@ -56,7 +56,7 @@ impl Component {
 				&selector,
 				location,
 				false,
-				tg::remote::cache::TimeToLive::default(),
+				tg::response::TimeToLive::default(),
 			)
 			.await?
 		else {

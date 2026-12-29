@@ -74,6 +74,7 @@ tangram_server_pull = { workspace = true }
 tangram_server_push = { workspace = true }
 tangram_server_read = { workspace = true }
 tangram_server_remote = { workspace = true }
+tangram_server_response = { workspace = true }
 tangram_server_runner = { workspace = true }
 tangram_server_sandbox = { workspace = true }
 tangram_server_scheduler = { workspace = true }

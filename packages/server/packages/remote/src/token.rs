@@ -1,6 +1,6 @@
 use {
-	crate::Component, futures::FutureExt as _, indoc::formatdoc, std::ops::ControlFlow,
-	tangram_client::prelude::*, tangram_database::prelude::*, tangram_server_core::Session,
+	crate::Component, futures::FutureExt as _, std::ops::ControlFlow, tangram_client::prelude::*,
+	tangram_database::prelude::*, tangram_server_core::Session,
 };
 
 impl Component {
@@ -15,7 +15,7 @@ impl Component {
 			return Err(tg::error!("failed to find the remote"));
 		};
 		let remote = remote.to_owned();
-		let n = session
+		session
 			.server
 			.database
 			.run(|transaction| {
@@ -35,9 +35,6 @@ impl Component {
 			})
 			.await
 			.map_err(|error| tg::error!(!error, "failed to set the remote token"))?;
-		if n == 0 {
-			return Err(tg::error!("failed to find the remote"));
-		}
 		Ok(())
 	}
 
@@ -46,22 +43,38 @@ impl Component {
 		remote: &str,
 		principal: &tg::Principal,
 		token: Option<&str>,
-	) -> tg::Result<ControlFlow<u64, tangram_server_core::database::Error>> {
+	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
+		// Check whether the token changed.
+		let selector = tg::remote::Selector::Name(remote.to_owned());
+		let row = match Self::try_get_remote_row_with_transaction(transaction, &selector, principal)
+			.await?
+		{
+			ControlFlow::Break(row) => {
+				row.ok_or_else(|| tg::error!("failed to find the remote"))?
+			},
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
+		if row.token.as_deref() == token {
+			return Ok(ControlFlow::Break(()));
+		}
+
+		// Update the token and invalidate the responses.
 		let p = transaction.p();
-		let statement = formatdoc!(
-			r"
-				update remotes
-				set token = {p}3
-				where name = {p}1 and (
-					(principal is null and cast({p}2 as text) is null) or
-					principal = {p}2
-				);
-			",
-		);
-		let principal = Self::remote_principal_parameter(principal);
-		let params = tangram_database::params![remote, principal, token];
+		let statement = format!("update remotes set token = {p}2 where id = {p}1;");
+		let params = tangram_database::params![row.id.to_string(), token];
 		let result = transaction.execute(statement.into(), params).await;
-		let n = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		Ok(ControlFlow::Break(n))
+		tangram_server_core::database::retry!(result, "failed to update the remote token");
+		let location = tg::Location::with_remote(remote);
+		match tangram_server_response_core::delete_responses_with_transaction(
+			transaction,
+			Some(location),
+		)
+		.await?
+		{
+			ControlFlow::Break(_) => {},
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		}
+
+		Ok(ControlFlow::Break(()))
 	}
 }

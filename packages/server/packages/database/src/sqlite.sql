@@ -173,13 +173,13 @@ create table tags (
 
 create index tags_parent_index on tags (parent);
 
-create table remote_cache (
+create table responses (
+	location text not null,
 	principal text not null,
-	remote text not null,
 	request text not null,
 	response text not null,
 	timestamp integer not null,
-	primary key (principal, remote, request)
+	primary key (location, principal, request)
 );
 
 create table remotes (

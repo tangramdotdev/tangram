@@ -42,7 +42,7 @@ pub trait Component: crate::Component {
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
 		length: Option<u64>,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<tg::match_::Output>>;
 
 	fn try_resolve_with_selector<'a>(
@@ -51,6 +51,6 @@ pub trait Component: crate::Component {
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<Option<tg::resolve::Output>>>;
 }

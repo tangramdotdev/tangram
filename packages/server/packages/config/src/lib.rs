@@ -100,6 +100,8 @@ pub struct Config {
 
 	pub remotes: Remotes,
 
+	pub responses: Responses,
+
 	pub roles: BTreeSet<Role>,
 
 	pub runner: Runner,
@@ -227,7 +229,6 @@ pub struct Regions {
 
 #[derive(Clone, Debug, Default)]
 pub struct Remotes {
-	pub cache: RemoteCache,
 	pub client: Client,
 	pub entries: Option<BTreeMap<String, Remote>>,
 }
@@ -879,7 +880,7 @@ pub struct Client {
 }
 
 #[derive(Clone, Debug)]
-pub struct RemoteCache {
+pub struct Responses {
 	pub time_to_live: Duration,
 }
 
@@ -1499,6 +1500,7 @@ impl Default for Config {
 			region: None,
 			regions: Regions::default(),
 			remotes: Remotes::default(),
+			responses: Responses::default(),
 			roles: default_roles(),
 			runner: Runner::default(),
 			sandbox: Sandbox::default(),
@@ -1978,7 +1980,7 @@ impl Default for Read {
 	}
 }
 
-impl Default for RemoteCache {
+impl Default for Responses {
 	fn default() -> Self {
 		Self {
 			time_to_live: Duration::from_mins(5),

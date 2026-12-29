@@ -69,6 +69,14 @@ pub struct Remote {
 
 impl Location {
 	#[must_use]
+	pub fn with_remote(name: impl Into<String>) -> Self {
+		Self::Remote(Remote {
+			name: name.into(),
+			region: None,
+		})
+	}
+
+	#[must_use]
 	pub fn without_region(mut self) -> Self {
 		match &mut self {
 			Self::Local(local) => local.region = None,

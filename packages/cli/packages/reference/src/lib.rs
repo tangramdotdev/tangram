@@ -309,12 +309,12 @@ pub async fn get_module(cli: &mut Cli, reference: &tg::Reference) -> tg::Result<
 }
 
 impl TimeToLive {
-	pub fn get(&self) -> tg::remote::cache::TimeToLive {
+	pub fn get(&self) -> tg::response::TimeToLive {
 		if self.no_time_to_live {
-			tg::remote::cache::TimeToLive::Infinite
+			tg::response::TimeToLive::Infinite
 		} else {
 			self.time_to_live
-				.map_or_default(tg::remote::cache::TimeToLive::Duration)
+				.map_or_default(tg::response::TimeToLive::Duration)
 		}
 	}
 }

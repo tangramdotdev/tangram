@@ -20,7 +20,7 @@ async fn request_arg_preserves_location_and_pagination() {
 			reverse: true,
 			secrets: true,
 			tags: false,
-			time_to_live: tg::remote::cache::TimeToLive::Infinite,
+			time_to_live: tg::response::TimeToLive::Infinite,
 			users: false,
 		};
 		let mut request = http::Request::builder()
@@ -42,7 +42,7 @@ async fn request_arg_preserves_location_and_pagination() {
 		assert!(arg.recursive);
 		assert!(arg.reverse);
 		assert!(!arg.tags);
-		assert_eq!(arg.time_to_live, tg::remote::cache::TimeToLive::Infinite);
+		assert_eq!(arg.time_to_live, tg::response::TimeToLive::Infinite);
 		assert!(!arg.users);
 	}
 }

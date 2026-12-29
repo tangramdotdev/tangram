@@ -134,26 +134,26 @@ impl Component {
 			})
 			.into(),
 		);
-		arg.time_to_live = tg::remote::cache::TimeToLive::default();
+		arg.time_to_live = tg::response::TimeToLive::default();
 		let cache_arg = arg.clone();
 
-		let request = tangram_server_remote_core::cache::Request::GroupGet(
-			tangram_server_remote_core::cache::GroupGetRequest {
+		let request = tangram_server_response_core::Request::GroupGet(
+			tangram_server_response_core::GroupGetRequest {
 				arg: cache_arg,
 				id: id.clone(),
 			},
 		);
-		if let Some(tangram_server_remote_core::cache::Response::GroupGet(response)) = session
+		if let Some(tangram_server_response_core::Response::GroupGet(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(session, location.clone(), &request, time_to_live)
 			.await?
 		{
 			let mut output = response.output;
 
 			if let Some(output) = &mut output {
-				output.location = Some(location.clone());
+				output.location = Some(location);
 			}
 
 			return Ok(output);
@@ -165,19 +165,19 @@ impl Component {
 		let mut output = client.try_get_group(&group, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the group"),
 		)?;
-		let response = tangram_server_remote_core::cache::Response::GroupGet(
-			tangram_server_remote_core::cache::GroupGetResponse {
+		let response = tangram_server_response_core::Response::GroupGet(
+			tangram_server_response_core::GroupGetResponse {
 				output: output.clone(),
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(session, location.clone(), &request, &response)
 			.await?;
 		if let Some(output) = &mut output {
-			output.location = Some(location.clone());
+			output.location = Some(location);
 		}
 
 		Ok(output)

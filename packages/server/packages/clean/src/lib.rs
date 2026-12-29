@@ -1,9 +1,8 @@
 use {
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	num::ToPrimitive as _,
-	std::{ops::ControlFlow, panic::AssertUnwindSafe, time::Duration},
+	std::{panic::AssertUnwindSafe, time::Duration},
 	tangram_client::prelude::*,
-	tangram_database::{self as db, prelude::*},
 	tangram_futures::{stream::Ext as _, task::Task},
 	tangram_http::{body::Boxed as BoxBody, request::Ext as _},
 	tangram_index::prelude::*,
@@ -177,13 +176,12 @@ impl Component {
 			}
 		}
 
-		// Delete the remote cache.
+		// Delete the responses.
 		output.responses = session
 			.server
-			.database
-			.run(|transaction| {
-				async move { Self::delete_remote_cache_with_transaction(transaction).await }.boxed()
-			})
+			.components
+			.response
+			.delete_responses(session, None)
 			.await?;
 
 		// Report the limit when unfinished work restricted the clean.
@@ -196,16 +194,6 @@ impl Component {
 		}
 
 		Ok::<_, tg::Error>(output)
-	}
-
-	async fn delete_remote_cache_with_transaction(
-		transaction: &tangram_server_core::database::Transaction<'_>,
-	) -> tg::Result<ControlFlow<u64, tangram_server_core::database::Error>> {
-		let statement = "delete from remote_cache;";
-		let result = transaction.execute(statement.into(), db::params![]).await;
-		let count =
-			tangram_server_core::database::retry!(result, "failed to delete the remote cache");
-		Ok(ControlFlow::Break(count))
 	}
 
 	pub(crate) async fn clean_request(

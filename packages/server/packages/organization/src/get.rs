@@ -136,27 +136,26 @@ impl Component {
 			})
 			.into(),
 		);
-		arg.time_to_live = tg::remote::cache::TimeToLive::default();
+		arg.time_to_live = tg::response::TimeToLive::default();
 		let cache_arg = arg.clone();
 
-		let request = tangram_server_remote_core::cache::Request::OrganizationGet(
-			tangram_server_remote_core::cache::OrganizationGetRequest {
+		let request = tangram_server_response_core::Request::OrganizationGet(
+			tangram_server_response_core::OrganizationGetRequest {
 				arg: cache_arg,
 				id: id.clone(),
 			},
 		);
-		if let Some(tangram_server_remote_core::cache::Response::OrganizationGet(response)) =
-			session
-				.server
-				.components
-				.remote
-				.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
-				.await?
+		if let Some(tangram_server_response_core::Response::OrganizationGet(response)) = session
+			.server
+			.components
+			.response
+			.try_get_response(session, location.clone(), &request, time_to_live)
+			.await?
 		{
 			let mut output = response.output;
 
 			if let Some(output) = &mut output {
-				output.location = Some(location.clone());
+				output.location = Some(location);
 			}
 
 			return Ok(output);
@@ -171,19 +170,19 @@ impl Component {
 			.map_err(
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the organization"),
 			)?;
-		let response = tangram_server_remote_core::cache::Response::OrganizationGet(
-			tangram_server_remote_core::cache::OrganizationGetResponse {
+		let response = tangram_server_response_core::Response::OrganizationGet(
+			tangram_server_response_core::OrganizationGetResponse {
 				output: output.clone(),
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(session, location.clone(), &request, &response)
 			.await?;
 		if let Some(output) = &mut output {
-			output.location = Some(location.clone());
+			output.location = Some(location);
 		}
 
 		Ok(output)

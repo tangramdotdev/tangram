@@ -5,11 +5,9 @@ use {
 	tangram_client::prelude::*,
 	tangram_http::body::Boxed as BoxBody,
 	tangram_server_core::Session,
-	tangram_server_remote_core::cache::{Request, Response},
 	tangram_uri::Uri,
 };
 
-mod cache;
 mod client;
 mod config;
 mod delete;
@@ -169,36 +167,6 @@ impl tangram_server_core::remote::Component for Component {
 		token: Option<String>,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		self.set_remote_token(session, remote, token).boxed()
-	}
-
-	fn try_get_cached_remote_response<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		remote: &'a str,
-		request: &'a Request,
-		time_to_live: tg::remote::cache::TimeToLive,
-	) -> BoxFuture<'a, tg::Result<Option<Response>>> {
-		self.try_get_cached_remote_response(session, remote, request, time_to_live)
-			.boxed()
-	}
-
-	fn put_cached_remote_response<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		remote: &'a str,
-		request: &'a Request,
-		response: &'a Response,
-	) -> BoxFuture<'a, tg::Result<()>> {
-		self.put_cached_remote_response(session, remote, request, response)
-			.boxed()
-	}
-
-	fn invalidate_remote_cache<'a>(
-		&'a self,
-		session: &'a tangram_server_core::Session,
-		remote: &'a str,
-	) -> BoxFuture<'a, ()> {
-		self.invalidate_remote_cache(session, remote).boxed()
 	}
 
 	fn request<'a>(

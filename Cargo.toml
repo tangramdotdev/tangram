@@ -162,7 +162,8 @@ members = [
   "packages/server/packages/read",
   "packages/server/packages/read/packages/core",
   "packages/server/packages/remote",
-  "packages/server/packages/remote/packages/core",
+  "packages/server/packages/response",
+  "packages/server/packages/response/packages/core",
   "packages/server/packages/runner",
   "packages/server/packages/runner/packages/core",
   "packages/server/packages/sandbox",
@@ -520,7 +521,8 @@ tangram_server_push = { path = "packages/server/packages/push" }
 tangram_server_read = { path = "packages/server/packages/read" }
 tangram_server_read_core = { path = "packages/server/packages/read/packages/core" }
 tangram_server_remote = { path = "packages/server/packages/remote" }
-tangram_server_remote_core = { path = "packages/server/packages/remote/packages/core" }
+tangram_server_response = { path = "packages/server/packages/response" }
+tangram_server_response_core = { path = "packages/server/packages/response/packages/core" }
 tangram_server_runner = { path = "packages/server/packages/runner" }
 tangram_server_runner_core = { path = "packages/server/packages/runner/packages/core" }
 tangram_server_sandbox = { path = "packages/server/packages/sandbox" }

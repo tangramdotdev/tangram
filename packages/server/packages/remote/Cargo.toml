@@ -18,7 +18,6 @@ workspace = true
 
 [dependencies]
 deser = { workspace = true }
-deser-json = { workspace = true }
 dashmap = { workspace = true }
 fnv = { workspace = true }
 futures = { workspace = true }
@@ -32,6 +31,5 @@ tangram_index = { workspace = true }
 tangram_server_core = { workspace = true }
 tangram_server_grant_common = { workspace = true }
 tangram_server_node_common = { workspace = true }
-tangram_server_remote_core = { workspace = true }
+tangram_server_response_core = { workspace = true }
 tangram_uri = { workspace = true }
-tracing = { workspace = true }

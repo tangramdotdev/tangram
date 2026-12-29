@@ -14,7 +14,7 @@ pub struct Arg {
 	pub location: Option<tg::location::Arg>,
 
 	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
-	pub time_to_live: tg::remote::cache::TimeToLive,
+	pub time_to_live: tg::response::TimeToLive,
 }
 
 #[derive(

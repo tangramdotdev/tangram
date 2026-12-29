@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A negative remote get with follow can be served from the principal-scoped remote cache.
+# A negative remote get with follow can be served from the response cache for the principal.
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {

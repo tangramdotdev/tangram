@@ -401,7 +401,7 @@ impl tangram_server_core::get::Component for Component {
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
 		length: Option<u64>,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<tg::match_::Output>> {
 		self.match_tags_for_resolve(session, pattern, location, cached, length, time_to_live)
 			.boxed()
@@ -413,7 +413,7 @@ impl tangram_server_core::get::Component for Component {
 		selector: &'a tg::Selector<tg::Id>,
 		location: Option<&'a tg::location::Arg>,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> BoxFuture<'a, tg::Result<Option<tg::resolve::Output>>> {
 		self.try_resolve_with_selector(session, selector, location, cached, time_to_live)
 			.boxed()

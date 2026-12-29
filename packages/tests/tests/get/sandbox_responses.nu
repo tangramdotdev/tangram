@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Only destroyed sandbox get responses can be served from the principal-scoped remote cache.
+# Only destroyed sandbox get responses can be served from the response cache for the principal.
 
 let root_token = random chars
 let remote = server spawn --cloud --name remote --config {

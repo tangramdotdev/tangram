@@ -64,7 +64,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			reverse: true,
 			secrets: false,
 			tags: true,
-			time_to_live: tg::remote::cache::TimeToLive::default(),
+			time_to_live: tg::response::TimeToLive::default(),
 			users: false,
 		};
 		let compatible = client
@@ -86,7 +86,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 			reverse: true,
 			secrets: false,
 			tags: true,
-			time_to_live: tg::remote::cache::TimeToLive::default(),
+			time_to_live: tg::response::TimeToLive::default(),
 			users: false,
 		};
 		let latest = client

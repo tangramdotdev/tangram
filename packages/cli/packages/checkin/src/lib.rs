@@ -269,12 +269,12 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 }
 
 impl TagTimeToLive {
-	fn get(&self) -> tg::remote::cache::TimeToLive {
+	fn get(&self) -> tg::response::TimeToLive {
 		if self.no_tag_time_to_live {
-			tg::remote::cache::TimeToLive::Infinite
+			tg::response::TimeToLive::Infinite
 		} else {
 			self.tag_time_to_live
-				.map_or_default(tg::remote::cache::TimeToLive::Duration)
+				.map_or_default(tg::response::TimeToLive::Duration)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# Local tag reads accept every spelling of the remote cache lifetime flags.
+# Local tag reads accept every spelling of the response ttl flags.
 let local = server spawn
 let id = tg put 'tg.file("content")' | referent node
 tg tag -p foo/a $id

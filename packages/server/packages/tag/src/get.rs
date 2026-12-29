@@ -157,26 +157,26 @@ impl Component {
 			})
 			.into(),
 		);
-		arg.time_to_live = tg::remote::cache::TimeToLive::default();
+		arg.time_to_live = tg::response::TimeToLive::default();
 		let cache_arg = arg.clone();
 
-		let request = tangram_server_remote_core::cache::Request::TagGet(
-			tangram_server_remote_core::cache::TagGetRequest {
+		let request = tangram_server_response_core::Request::TagGet(
+			tangram_server_response_core::TagGetRequest {
 				arg: cache_arg,
 				id: id.clone(),
 			},
 		);
-		if let Some(tangram_server_remote_core::cache::Response::TagGet(response)) = session
+		if let Some(tangram_server_response_core::Response::TagGet(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(session, location.clone(), &request, time_to_live)
 			.await?
 		{
 			let mut output = response.output;
 
 			if let Some(tag) = &mut output {
-				tag.location = Some(location.clone());
+				tag.location = Some(location);
 			}
 
 			return Ok(output);
@@ -189,19 +189,19 @@ impl Component {
 			.try_get_tag(&tag, arg)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote.name, "failed to get the tag"))?;
-		let response = tangram_server_remote_core::cache::Response::TagGet(
-			tangram_server_remote_core::cache::TagGetResponse {
+		let response = tangram_server_response_core::Response::TagGet(
+			tangram_server_response_core::TagGetResponse {
 				output: output.clone(),
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(session, location.clone(), &request, &response)
 			.await?;
 		if let Some(tag) = &mut output {
-			tag.location = Some(location.clone());
+			tag.location = Some(location);
 		}
 
 		Ok(output)

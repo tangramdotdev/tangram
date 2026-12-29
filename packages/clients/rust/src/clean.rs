@@ -26,7 +26,7 @@ pub struct Output {
 	#[tangram_serialize(id = 6)]
 	pub processes: u64,
 
-	/// The number of cached remote responses cleared.
+	/// The number of cached responses cleared.
 	#[tangram_serialize(id = 0)]
 	pub responses: u64,
 
