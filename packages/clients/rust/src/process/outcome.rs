@@ -48,7 +48,7 @@ impl Outcome {
 		output: Option<&tg::Value>,
 	) {
 		let ancestor = tg::object::Ancestor::new(id.clone().into(), None);
-		let mut objects = output.map(tg::Value::objects).unwrap_or_default();
+		let mut objects = output.map_or_default(tg::Value::objects);
 		if let Some(error) = error {
 			if let Some(object) = error.state().object() {
 				objects.extend(object.children());
