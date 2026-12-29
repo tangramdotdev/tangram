@@ -44,6 +44,21 @@ impl verify::Output {
 				});
 			}
 		}
+		self.limit_conditions();
+	}
+
+	/// Keep one condition, so that the conditions do not grow as permissions pass between processes. Prefer the subtree permission, and then a sync, which can also supply the bytes.
+	fn limit_conditions(&mut self) {
+		let subtree = Set::Object(object::Set::SUBTREE);
+		let condition = std::mem::take(&mut self.conditions)
+			.into_iter()
+			.min_by_key(|condition| {
+				(
+					!condition.permissions.contains(subtree),
+					condition.sync.is_none(),
+				)
+			});
+		self.conditions.extend(condition);
 	}
 
 	/// Reuse the parent's proof across all descendants reached through its bytes.
@@ -65,11 +80,14 @@ impl verify::Output {
 				..condition.clone()
 			})
 			.collect();
-		Self {
+		let mut output = Self {
 			conditions,
 			expires_at: self.expires_at,
 			..Self::with_permissions(permissions)
-		}
+		};
+		output.limit_conditions();
+
+		output
 	}
 }
 
@@ -301,6 +319,39 @@ mod tests {
 		};
 		assert_eq!(condition.root.as_ref(), Some(&parent));
 		assert_eq!(condition.expires_at, 37);
+	}
+
+	#[test]
+	fn a_handoff_keeps_one_condition() {
+		let source = tg::Principal::Process(tg::process::Id::new());
+		let subtree = Set::Object(object::Set::SUBTREE);
+		let conditions = (0..8)
+			.map(|_| verify::Condition {
+				expires_at: 37,
+				permissions: subtree,
+				root: None,
+				subject: tg::Principal::Process(tg::process::Id::new()).to_subject(),
+				sync: Some(tg::sync::Key {
+					nonce: tg::Nonce::new(),
+					principal: tg::Principal::Root,
+				}),
+			})
+			.collect::<Vec<_>>();
+		for permissions in [Set::Object(object::Set::empty()), subtree] {
+			let mut output = verify::Output::with_permissions(permissions);
+			output.conditions.clone_from(&conditions);
+			let parent = tg::object::Id::from(tg::blob::Id::new(b"parent"));
+			let child = output.descendant_permissions(&parent);
+			assert_eq!(child.permissions, permissions);
+			assert_eq!(child.conditions.len(), 1);
+			output.prepare_handoff_conditions(&source, object::Set::SUBTREE);
+			assert_eq!(output.permissions, permissions);
+			let [condition] = output.conditions.as_slice() else {
+				panic!()
+			};
+			assert_eq!(condition.subject, conditions[0].subject);
+			assert_eq!(condition.sync, conditions[0].sync);
+		}
 	}
 
 	#[test]

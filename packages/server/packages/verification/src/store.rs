@@ -273,14 +273,12 @@ impl PermissionCache {
 		if !entry.is_valid(now) {
 			return;
 		}
-		self.near_cache_permissions(
-			&key.principal,
-			std::slice::from_ref(&key.resource),
-			&entry,
-			parent.as_ref(),
-			now,
-		);
-		if let Some(sender) = self.sender.get() {
+		let inserted = self
+			.near_cache
+			.lock()
+			.unwrap()
+			.insert(&key, entry.clone(), parent, now);
+		if inserted && let Some(sender) = self.sender.get() {
 			sender.send(Write::Put(key, entry)).await.ok();
 		}
 	}
@@ -326,6 +324,35 @@ impl PermissionCache {
 	}
 }
 
+impl Resource {
+	/// Insert an entry, unless it is conditional and another conditional entry already covers its permissions, and return whether it was inserted. Keeping one conditional entry prevents a process from accumulating an entry for each of its children that has the resource.
+	fn insert(&mut self, entry: Entry) -> bool {
+		let refresh = self.entries.iter().any(|existing| {
+			existing.condition == entry.condition && existing.permissions == entry.permissions
+		});
+		if entry.condition.is_some() && !refresh {
+			let covers = |left: &Entry, right: &Entry| {
+				right
+					.permissions
+					.iter()
+					.all(|permission| left.authorizes(*permission))
+			};
+			if self
+				.entries
+				.iter()
+				.any(|existing| existing.condition.is_some() && covers(existing, &entry))
+			{
+				return false;
+			}
+			self.entries
+				.retain(|existing| existing.condition.is_none() || !covers(&entry, existing));
+		}
+		entry.merge_into(&mut self.entries);
+
+		true
+	}
+}
+
 impl NearCache {
 	fn new(capacity: u64) -> Self {
 		Self {
@@ -347,10 +374,18 @@ impl NearCache {
 		}
 	}
 
-	fn insert(&mut self, key: &Key, entry: Entry, parent: Option<tg::object::Id>, now: i64) {
+	/// Insert an entry and return whether it was needed.
+	fn insert(
+		&mut self,
+		key: &Key,
+		entry: Entry,
+		parent: Option<tg::object::Id>,
+		now: i64,
+	) -> bool {
 		self.expire(now);
+		let mut inserted = false;
 		self.update(key, |resource| {
-			entry.merge_into(&mut resource.entries);
+			inserted = resource.insert(entry);
 			if resource.parent.is_none() {
 				resource.parent = parent;
 			}
@@ -366,6 +401,8 @@ impl NearCache {
 				resource.entries.remove(index);
 			});
 		}
+
+		inserted
 	}
 
 	fn remove_principal(&mut self, principal: &tg::Principal) {
@@ -462,6 +499,67 @@ mod tests {
 		assert_eq!(cache.get(&key, 1), Vec::<Entry>::new());
 		cache.near_cache_permissions(&principal, &[first], &subtree_entry(30), None, 1);
 		assert_eq!(cache.get(&key, 1)[0].expires_at, 30);
+	}
+
+	#[tokio::test]
+	async fn a_resource_keeps_one_conditional_entry() {
+		let cache = PermissionCache::new(100);
+		let (sender, receiver) = async_channel::bounded(16);
+		cache.sender.set(sender).unwrap();
+		let key = Key {
+			principal: tg::Principal::Process(tg::process::Id::new()),
+			resource: tg::file::Id::new(b"file").into(),
+		};
+		let conditional = |permission, expires_at| Entry {
+			condition: Some(Condition {
+				root: None,
+				subject: tg::authorization::Subject::Process(tg::process::Id::new()),
+				sync: None,
+			}),
+			expires_at,
+			permissions: vec![tg::authorization::Permission::Object(permission)],
+		};
+		let node = tg::authorization::permission::object::Permission::Node;
+		let subtree = tg::authorization::permission::object::Permission::Subtree;
+
+		// Replace a narrower conditional entry with a broader one.
+		let narrow = conditional(node, 10);
+		let broad = conditional(subtree, 10);
+		for entry in [&narrow, &broad] {
+			cache
+				.cache_permissions(key.clone(), entry.clone(), None, 0)
+				.await;
+			assert_eq!(cache.get(&key, 0), std::slice::from_ref(entry));
+			assert_eq!(
+				receiver.try_recv().unwrap(),
+				Write::Put(key.clone(), entry.clone())
+			);
+		}
+
+		// Skip the conditional entries that the first one covers without writing them to the backend.
+		for permission in [node, subtree] {
+			cache
+				.cache_permissions(key.clone(), conditional(permission, 20), None, 0)
+				.await;
+			assert_eq!(cache.get(&key, 0), std::slice::from_ref(&broad));
+			assert!(receiver.is_empty());
+		}
+
+		// Keep an unconditional entry beside the conditional one.
+		let direct = subtree_entry(10);
+		cache
+			.cache_permissions(key.clone(), direct.clone(), None, 0)
+			.await;
+		assert_eq!(cache.get(&key, 0), [broad, direct]);
+		receiver.try_recv().unwrap();
+
+		// Insert a conditional entry after the first one expires.
+		let later = conditional(subtree, 20);
+		cache
+			.cache_permissions(key.clone(), later.clone(), None, 10)
+			.await;
+		assert_eq!(cache.get(&key, 10), std::slice::from_ref(&later));
+		assert_eq!(receiver.try_recv().unwrap(), Write::Put(key, later));
 	}
 
 	#[tokio::test]
