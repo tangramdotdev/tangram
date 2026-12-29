@@ -10,12 +10,12 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		arg: &tangram_index::runner::put::Arg,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
-		let key = Key::Runner(crate::runner::Key::Runner(arg.id.clone()));
-		let key = Self::pack(subspace, &key);
+		let key = Key::Runner(crate::runner::Key::RunnerData(arg.id.clone()));
 		let bytes = tangram_serialize::to_vec(&arg.runner)
 			.map_err(|error| tg::error!(!error, "failed to encode the runner record"))?;
-		txn.set(&key, &bytes);
+		Self::put_value(txn, subspace, &key, &bytes, fragment_size);
 
 		Ok(ControlFlow::Break(Ok(())))
 	}

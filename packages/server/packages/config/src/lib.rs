@@ -618,12 +618,12 @@ pub struct FdbIndex {
 
 	pub cluster: PathBuf,
 
+	/// The maximum size in bytes of each stored value fragment.
+	pub fragment_size: usize,
+
 	pub instance: Option<String>,
 
 	pub permissions_partition_total: u64,
-
-	/// The maximum size in bytes of each fragment of stored process data.
-	pub process_data_fragment_size: usize,
 
 	pub read: FdbIndexRead,
 
@@ -1780,9 +1780,9 @@ impl Default for FdbIndex {
 		Self {
 			cleaning_partition_total: 1,
 			cluster: PathBuf::from("/etc/foundationdb/fdb.cluster"),
+			fragment_size: 10_000,
 			instance: None,
 			permissions_partition_total: 1,
-			process_data_fragment_size: 10_000,
 			read: FdbIndexRead::default(),
 			storage_and_metadata_partition_total: 1,
 			storage_relation_batch_size: 1024,

@@ -13,7 +13,7 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		arg: &tangram_index::process::put::Arg,
 		partition_totals: crate::PartitionTotals,
-		process_data_fragment_size: usize,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
 		let partition_total = partition_totals.cleaning;
 		let id = &arg.id;
@@ -51,12 +51,7 @@ impl Index {
 
 		// Get the sandbox that the merge reads.
 		let sandbox = if let Some(sandbox) = arg.context_sandbox(existing.as_ref()) {
-			let key = Key::Sandbox(crate::sandbox::Key::Sandbox(sandbox));
-			let key = Self::pack(subspace, &key);
-			let result = txn.get(&key, false).await;
-			crate::retry!(result)
-				.map(|bytes| tangram_index::sandbox::Sandbox::deserialize(&bytes))
-				.transpose()?
+			crate::propagate!(Self::try_get_sandbox_with_transaction(txn, subspace, &sandbox).await)
 		} else {
 			None
 		};
@@ -190,7 +185,8 @@ impl Index {
 		// Replace the stored data with the written data.
 		if let Some(data) = &data {
 			let bytes = tangram_index::process::data::serialize(data)?;
-			Self::put_process_data(txn, subspace, id, &bytes, process_data_fragment_size);
+			let key = Key::Process(crate::process::Key::ProcessData(id.clone()));
+			Self::put_value(txn, subspace, &key, &bytes, fragment_size);
 		}
 
 		if added.children
@@ -506,21 +502,15 @@ impl Index {
 		subspace: &fdbt::Subspace,
 		args: &[tangram_index::process::put::Arg],
 		partition_totals: crate::PartitionTotals,
-		process_data_fragment_size: usize,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
 		let mut rejection = None;
 		for process in args {
 			// Put the process.
 			let result = crate::propagate!(
-				Self::put_process(
-					txn,
-					subspace,
-					process,
-					partition_totals,
-					process_data_fragment_size
-				)
-				.boxed()
-				.await
+				Self::put_process(txn, subspace, process, partition_totals, fragment_size)
+					.boxed()
+					.await
 			);
 			if let Err(error) = result {
 				rejection.get_or_insert(error);
@@ -556,38 +546,5 @@ impl Index {
 		let result = rejection.map_or(Ok(()), Err);
 
 		Ok(ControlFlow::Break(result))
-	}
-
-	pub(crate) fn put_process_data(
-		txn: &fdb::Transaction,
-		subspace: &fdbt::Subspace,
-		id: &tg::process::Id,
-		bytes: &[u8],
-		fragment_size: usize,
-	) {
-		// Clear the existing fragments, so that a shorter value does not leave stale fragments behind.
-		Self::delete_process_data(txn, subspace, id);
-
-		// Write the fragments.
-		for (position, fragment) in bytes.chunks(fragment_size).enumerate() {
-			let key = Key::Process(crate::process::Key::ProcessData {
-				position: position.to_i64().unwrap(),
-				process: id.clone(),
-			});
-			let key = Self::pack(subspace, &key);
-			txn.set(&key, fragment);
-		}
-	}
-
-	pub(crate) fn delete_process_data(
-		txn: &fdb::Transaction,
-		subspace: &fdbt::Subspace,
-		id: &tg::process::Id,
-	) {
-		let id_bytes = id.to_bytes();
-		let prefix = (Kind::ProcessData.to_i32().unwrap(), id_bytes.as_ref());
-		let prefix = Self::pack(subspace, &prefix);
-		let (begin, end) = fdbt::Subspace::from_bytes(prefix).range();
-		txn.clear_range(&begin, &end);
 	}
 }

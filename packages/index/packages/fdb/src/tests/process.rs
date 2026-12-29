@@ -18,6 +18,7 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 	crate::Options {
 		cleaning_partition_total: 1,
 		cluster,
+		fragment_size: 16,
 		instance: Some(format!(
 			"index_process_test_{:032x}/",
 			rand::random::<u128>()
@@ -25,7 +26,6 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		max_process_depth: None,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
 		permissions_partition_total: 1,
-		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
 		read_batch_size: 4,
 		read_concurrency: 4,
@@ -113,12 +113,9 @@ fn process_data(
 
 async fn count_process_data_fragments(index: &Index, id: &tg::process::Id) -> usize {
 	crate::run(&index.database, async |txn| {
-		let id_bytes = id.to_bytes();
-		let prefix = Index::pack(
-			&index.subspace,
-			&(Kind::ProcessData.to_i32().unwrap(), id_bytes.as_ref()),
-		);
-		let range = foundationdb::RangeOption::from(&fdbt::Subspace::from_bytes(prefix));
+		let key = crate::Key::Process(crate::process::Key::ProcessData(id.clone()));
+		let fragments = index.subspace.subspace(&key);
+		let range = foundationdb::RangeOption::from(&fragments);
 		let result = txn
 			.get_ranges_keyvalues(range, false)
 			.try_collect::<Vec<_>>()
@@ -559,12 +556,16 @@ async fn touching_a_process_with_data_returns_its_data() {
 }
 
 #[test]
-fn a_zero_process_data_fragment_size_is_rejected() {
-	let options = crate::Options {
-		process_data_fragment_size: 0,
-		..options_with_cluster("fdb.cluster".into())
-	};
-	assert!(Index::validate_options(&options).is_err());
+fn validate_the_fragment_size_against_the_value_limit() {
+	let mut options = options_with_cluster("fdb.cluster".into());
+	for fragment_size in [1, 100_000] {
+		options.fragment_size = fragment_size;
+		assert!(Index::validate_options(&options).is_ok());
+	}
+	for fragment_size in [0, 100_001] {
+		options.fragment_size = fragment_size;
+		assert!(Index::validate_options(&options).is_err());
+	}
 }
 
 async fn count_delegations(index: &Index, subject: &tg::authorization::Subject) -> usize {

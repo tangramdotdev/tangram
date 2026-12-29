@@ -99,7 +99,7 @@ pub enum Kind {
 	Capture = 90,
 	RunnerScheduler = 91,
 	SchedulerRunner = 92,
-	SchedulerSandbox = 93,
+	SchedulerSandboxData = 93,
 	Scheduler = 94,
 	SandboxScheduler = 95,
 	SchedulerProcess = 96,
@@ -109,8 +109,11 @@ pub enum Kind {
 	Secret = 100,
 	RunnerPush = 101,
 	RunnerPushCreatedAt = 102,
-	Runner = 104,
 	PermissionUpdateRemoved = 103,
+	RunnerData = 104,
+	SandboxData = 105,
+	SchedulerProcessData = 106,
+	RunnerPushData = 107,
 }
 
 impl fdbt::TuplePack for Key {
@@ -277,9 +280,15 @@ impl fdbt::TuplePack for Key {
 				(Kind::Sandbox.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
 
-			Key::Runner(crate::runner::Key::Runner(runner)) => {
-				(Kind::Runner.to_i32().unwrap(), runner.to_bytes().as_ref()).pack(w, tuple_depth)
+			Key::Sandbox(crate::sandbox::Key::SandboxData(id)) => {
+				(Kind::SandboxData.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
+
+			Key::Runner(crate::runner::Key::RunnerData(runner)) => (
+				Kind::RunnerData.to_i32().unwrap(),
+				runner.to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
 
 			Key::Runner(crate::runner::Key::RunnerScheduler(runner)) => (
 				Kind::RunnerScheduler.to_i32().unwrap(),
@@ -293,6 +302,18 @@ impl fdbt::TuplePack for Key {
 				sequence,
 			}) => (
 				Kind::RunnerPush.to_i32().unwrap(),
+				runner.to_bytes().as_ref(),
+				priority.to_i32().unwrap(),
+				*sequence,
+			)
+				.pack(w, tuple_depth),
+
+			Key::Runner(crate::runner::Key::RunnerPushData {
+				priority,
+				runner,
+				sequence,
+			}) => (
+				Kind::RunnerPushData.to_i32().unwrap(),
 				runner.to_bytes().as_ref(),
 				priority.to_i32().unwrap(),
 				*sequence,
@@ -334,6 +355,13 @@ impl fdbt::TuplePack for Key {
 			)
 				.pack(w, tuple_depth),
 
+			Key::Runner(crate::runner::Key::SchedulerProcessData { process, scheduler }) => (
+				Kind::SchedulerProcessData.to_i32().unwrap(),
+				scheduler.to_bytes().as_ref(),
+				process.to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
+
 			Key::Runner(crate::runner::Key::SchedulerProcessDeletedAt {
 				deleted_at,
 				process,
@@ -346,8 +374,8 @@ impl fdbt::TuplePack for Key {
 			)
 				.pack(w, tuple_depth),
 
-			Key::Runner(crate::runner::Key::SchedulerSandbox { sandbox, scheduler }) => (
-				Kind::SchedulerSandbox.to_i32().unwrap(),
+			Key::Runner(crate::runner::Key::SchedulerSandboxData { sandbox, scheduler }) => (
+				Kind::SchedulerSandboxData.to_i32().unwrap(),
 				scheduler.to_bytes().as_ref(),
 				sandbox.to_bytes().as_ref(),
 			)
@@ -521,12 +549,9 @@ impl fdbt::TuplePack for Key {
 			)
 				.pack(w, tuple_depth),
 
-			Key::Process(crate::process::Key::ProcessData { position, process }) => (
-				Kind::ProcessData.to_i32().unwrap(),
-				process.to_bytes().as_ref(),
-				position,
-			)
-				.pack(w, tuple_depth),
+			Key::Process(crate::process::Key::ProcessData(process)) => {
+				(Kind::ProcessData, process.to_bytes().as_ref()).pack(w, tuple_depth)
+			},
 
 			Key::Process(crate::process::Key::ChildProcess { child, parent }) => (
 				Kind::ChildProcess.to_i32().unwrap(),
@@ -1188,11 +1213,19 @@ impl fdbt::TupleUnpack<'_> for Key {
 				Ok((input, Key::Sandbox(crate::sandbox::Key::Sandbox(id))))
 			},
 
-			Kind::Runner => {
+			Kind::SandboxData => {
+				let (input, id_bytes): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::sandbox::Id::from_slice(&id_bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid sandbox id".into()))?;
+				Ok((input, Key::Sandbox(crate::sandbox::Key::SandboxData(id))))
+			},
+
+			Kind::RunnerData => {
 				let (input, runner): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let runner = tg::runner::Id::from_slice(&runner)
 					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
-				Ok((input, Key::Runner(crate::runner::Key::Runner(runner))))
+				Ok((input, Key::Runner(crate::runner::Key::RunnerData(runner))))
 			},
 
 			Kind::RunnerScheduler => {
@@ -1218,6 +1251,26 @@ impl fdbt::TupleUnpack<'_> for Key {
 				Ok((
 					input,
 					Key::Runner(crate::runner::Key::RunnerPush {
+						priority,
+						runner,
+						sequence,
+					}),
+				))
+			},
+
+			Kind::RunnerPushData => {
+				let (input, runner): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, priority): (_, i32) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, sequence): (_, u64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let runner = tg::runner::Id::from_slice(&runner)
+					.map_err(|_| fdbt::PackError::Message("invalid runner id".into()))?;
+				let priority = tangram_index::runner::push::Priority::from_i32(priority)
+					.ok_or_else(|| {
+						fdbt::PackError::Message("invalid runner push priority".into())
+					})?;
+				Ok((
+					input,
+					Key::Runner(crate::runner::Key::RunnerPushData {
 						priority,
 						runner,
 						sequence,
@@ -1274,7 +1327,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 				))
 			},
 
-			Kind::SchedulerSandbox => {
+			Kind::SchedulerSandboxData => {
 				let (input, scheduler): (_, Vec<u8>) =
 					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let (input, sandbox): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
@@ -1284,7 +1337,7 @@ impl fdbt::TupleUnpack<'_> for Key {
 					.map_err(|_| fdbt::PackError::Message("invalid sandbox id".into()))?;
 				Ok((
 					input,
-					Key::Runner(crate::runner::Key::SchedulerSandbox { sandbox, scheduler }),
+					Key::Runner(crate::runner::Key::SchedulerSandboxData { sandbox, scheduler }),
 				))
 			},
 
@@ -1299,6 +1352,20 @@ impl fdbt::TupleUnpack<'_> for Key {
 				Ok((
 					input,
 					Key::Runner(crate::runner::Key::SchedulerProcess { process, scheduler }),
+				))
+			},
+
+			Kind::SchedulerProcessData => {
+				let (input, scheduler): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let (input, process): (_, Vec<u8>) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let scheduler = tg::scheduler::Id::from_slice(&scheduler)
+					.map_err(|_| fdbt::PackError::Message("invalid scheduler id".into()))?;
+				let process = tg::process::Id::from_slice(&process)
+					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
+				Ok((
+					input,
+					Key::Runner(crate::runner::Key::SchedulerProcessData { process, scheduler }),
 				))
 			},
 
@@ -1613,12 +1680,11 @@ impl fdbt::TupleUnpack<'_> for Key {
 			Kind::ProcessData => {
 				let (input, process_bytes): (_, Vec<u8>) =
 					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
-				let (input, position): (_, i64) = fdbt::TupleUnpack::unpack(input, tuple_depth)?;
 				let process = tg::process::Id::from_slice(&process_bytes)
 					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
 				Ok((
 					input,
-					Key::Process(crate::process::Key::ProcessData { position, process }),
+					Key::Process(crate::process::Key::ProcessData(process)),
 				))
 			},
 

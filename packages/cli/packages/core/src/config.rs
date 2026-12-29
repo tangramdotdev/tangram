@@ -1053,15 +1053,15 @@ pub struct FdbIndex {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cluster: Option<PathBuf>,
 
+	/// The maximum size in bytes of each stored value fragment.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub fragment_size: Option<usize>,
+
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub instance: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub permissions_partition_total: Option<u64>,
-
-	/// The maximum size in bytes of each fragment of stored process data.
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub process_data_fragment_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub read: Option<FdbIndexRead>,

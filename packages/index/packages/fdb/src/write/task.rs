@@ -8,9 +8,9 @@ use {
 
 pub(crate) struct Arg {
 	pub database: Arc<fdb::Database>,
+	pub fragment_size: usize,
 	pub metrics: crate::Metrics,
 	pub partition_totals: crate::PartitionTotals,
-	pub process_data_fragment_size: usize,
 	pub queue: Arc<Queue>,
 	pub subspace: fdbt::Subspace,
 
@@ -141,7 +141,7 @@ impl Index {
 						&arg.subspace,
 						writes,
 						arg.partition_totals,
-						arg.process_data_fragment_size,
+						arg.fragment_size,
 						maybe_committed,
 					)
 					.await
