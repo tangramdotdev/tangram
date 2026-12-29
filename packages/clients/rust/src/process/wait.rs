@@ -97,7 +97,7 @@ impl<O> tg::Process<O> {
 			}
 			future = instance.wait_process_future(&process, arg.clone()).await?;
 		};
-		let outcome: tg::process::Outcome = data.try_into()?;
+		let outcome = tg::process::Outcome::try_from_data_with_process(data, id)?;
 
 		self.disarm();
 

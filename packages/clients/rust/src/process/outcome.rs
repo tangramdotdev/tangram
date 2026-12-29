@@ -1,5 +1,8 @@
 use crate::prelude::*;
 
+#[cfg(test)]
+mod tests;
+
 pub use self::data::Data;
 
 pub mod data;
@@ -33,6 +36,31 @@ impl Outcome {
 }
 
 impl Outcome {
+	pub(super) fn try_from_data_with_process(data: Data, id: &tg::process::Id) -> tg::Result<Self> {
+		let outcome = Self::try_from_data(data)?;
+		Self::set_ancestors(id, outcome.error.as_ref(), outcome.output.as_ref());
+		Ok(outcome)
+	}
+
+	pub(super) fn set_ancestors(
+		id: &tg::process::Id,
+		error: Option<&tg::Error>,
+		output: Option<&tg::Value>,
+	) {
+		let ancestor = tg::object::Ancestor::new(id.clone().into(), None);
+		let mut objects = output.map_or_default(tg::Value::objects);
+		if let Some(error) = error {
+			if let Some(object) = error.state().object() {
+				objects.extend(object.children());
+			} else {
+				error.state().set_ancestor(Some(ancestor.clone()));
+			}
+		}
+		for object in objects {
+			object.state().set_ancestor(Some(ancestor.clone()));
+		}
+	}
+
 	pub fn try_from_data(data: Data) -> tg::Result<Self> {
 		let error = data
 			.error

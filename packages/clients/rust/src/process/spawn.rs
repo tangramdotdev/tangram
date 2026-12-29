@@ -604,16 +604,16 @@ impl<O: 'static> tg::Process<O> {
 		let output = progress(stream).await?;
 		raw_sender.send(()).ok();
 		let connection = (options.mode == tg::process::attach::Mode::Run).then_some(connection);
-		let outcome = output
-			.outcome
-			.map(tg::process::Outcome::try_from_data)
-			.transpose()?;
 		let id = output
 			.process
 			.as_ref()
 			.right()
 			.cloned()
 			.ok_or_else(|| tg::error!("expected a sandboxed process id"))?;
+		let outcome = output
+			.outcome
+			.map(|data| tg::process::Outcome::try_from_data_with_process(data, &id))
+			.transpose()?;
 		let location = output.location.clone();
 		let stderr = if provide_stderr {
 			super::stdio::Reader::from_process(tg::process::stdio::Stream::Stderr)

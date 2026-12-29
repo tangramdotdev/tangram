@@ -107,7 +107,9 @@ async def wait_process_once(client: "Client", id, arg):
         if event.get("event") == "end":
             return None, outcome
         elif event.get("event") == "outcome":
-            outcome = Outcome.from_data(json.loads(event["data"]))
+            outcome = Outcome.from_data(
+                json.loads(event["data"]), id if id.startswith("pcs_") else None
+            )
         elif event.get("event") == "error":
             data = json.loads(event["data"])
             error = (
