@@ -134,6 +134,13 @@ impl PermissionCache {
 			..Default::default()
 		};
 		while let Some(batch) = batches.next().await {
+			if server.checkpoints.is_some() {
+				for write in &batch {
+					if let Write::Put(key, _) = write {
+						tangram_server_core::checkpoint!(server, "verification.cache.write", principal = %key.principal, resource = %key.resource).await;
+					}
+				}
+			}
 			// Keep puts and deletions in queue order while batching adjacent writes of the same kind.
 			let result = retry::retry(&options, || async {
 				let now = server.clock.unix_timestamp();
