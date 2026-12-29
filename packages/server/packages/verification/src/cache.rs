@@ -355,6 +355,7 @@ impl Component {
 		for (position, key, entries) in found {
 			let item = &mut items[position];
 			for entry in entries {
+				tangram_server_core::checkpoint!(session.server, "verification.cache.entry", resource = %key.resource).await;
 				item.apply_entry(
 					position,
 					entry,
