@@ -325,27 +325,21 @@ impl PermissionCache {
 }
 
 impl Resource {
-	/// Insert an entry, unless it is conditional and another conditional entry already covers its permissions, and return whether it was inserted. Keeping one conditional entry prevents a process from accumulating an entry for each of its children that has the resource.
+	/// Insert an entry and return whether it was inserted. Keep one conditional entry, preferring broader permissions, and then a sync, which can also supply the bytes.
 	fn insert(&mut self, entry: Entry) -> bool {
 		let refresh = self.entries.iter().any(|existing| {
 			existing.condition == entry.condition && existing.permissions == entry.permissions
 		});
 		if entry.condition.is_some() && !refresh {
-			let covers = |left: &Entry, right: &Entry| {
-				right
-					.permissions
-					.iter()
-					.all(|permission| left.authorizes(*permission))
-			};
-			if self
-				.entries
-				.iter()
-				.any(|existing| existing.condition.is_some() && covers(existing, &entry))
-			{
+			let covered = self.entries.iter().any(|existing| {
+				let preferred = entry.covers(existing) && entry.has_sync() && !existing.has_sync();
+				existing.condition.is_some() && existing.covers(&entry) && !preferred
+			});
+			if covered {
 				return false;
 			}
 			self.entries
-				.retain(|existing| existing.condition.is_none() || !covers(&entry, existing));
+				.retain(|existing| existing.condition.is_none() || !entry.covers(existing));
 		}
 		entry.merge_into(&mut self.entries);
 
@@ -545,12 +539,28 @@ mod tests {
 			assert!(receiver.is_empty());
 		}
 
+		// Replace the conditional entry with one that a sync can prove, and then skip an entry without a sync.
+		let mut synced = conditional(subtree, 10);
+		synced.condition.as_mut().unwrap().sync = Some(tg::sync::Key {
+			nonce: tg::Nonce::new(),
+			principal: tg::Principal::Root,
+		});
+		for entry in [synced.clone(), conditional(subtree, 20)] {
+			cache.cache_permissions(key.clone(), entry, None, 0).await;
+			assert_eq!(cache.get(&key, 0), std::slice::from_ref(&synced));
+		}
+		assert_eq!(
+			receiver.try_recv().unwrap(),
+			Write::Put(key.clone(), synced.clone())
+		);
+		assert!(receiver.is_empty());
+
 		// Keep an unconditional entry beside the conditional one.
 		let direct = subtree_entry(10);
 		cache
 			.cache_permissions(key.clone(), direct.clone(), None, 0)
 			.await;
-		assert_eq!(cache.get(&key, 0), [broad, direct]);
+		assert_eq!(cache.get(&key, 0), [synced, direct]);
 		receiver.try_recv().unwrap();
 
 		// Insert a conditional entry after the first one expires.
