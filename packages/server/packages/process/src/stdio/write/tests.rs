@@ -1,6 +1,6 @@
 use super::*;
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn local_control_failure_does_not_wait_forever() {
 	let response = future::err(tg::error!("the control channel failed")).boxed();
 	let wait = future::pending().boxed().shared();
