@@ -87,6 +87,7 @@ impl Component {
 			let search = arg.search;
 			let searches = arg.searches.clone();
 			let settings = (
+				arg.searches.is_some(),
 				arg.resolve_principals,
 				arg.resolve_syncs,
 				arg.current_sync.clone(),
@@ -135,8 +136,10 @@ impl Component {
 		}
 
 		let mut outputs = Vec::new();
-		for (((searches, (resolve_principals, resolve_syncs, current_sync, subject)), _), group) in
-			groups
+		for (
+			((searches, (overridden, resolve_principals, resolve_syncs, current_sync, subject)), _),
+			group,
+		) in groups
 		{
 			let (positions, items): (Vec<_>, Vec<_>) = group.into_iter().unzip();
 			let lookup = cache::Lookup {
@@ -144,9 +147,10 @@ impl Component {
 				current_sync: current_sync.as_ref(),
 				pending: BTreeSet::new(),
 				resolve_principals,
+				resolve_syncs,
+				search_overrides: searches.as_ref().filter(|_| overridden),
 				searches: searches.as_ref(),
 				session,
-				resolve_syncs,
 			};
 			let results = self
 				.verify_batch_inner(&lookup, items, subject.as_ref())
