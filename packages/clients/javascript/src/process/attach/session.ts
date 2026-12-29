@@ -10,7 +10,7 @@ export class Session {
 	#error: unknown;
 	#input: Channel<Attach.ClientMessage>;
 	#nextId = 1;
-	#outcome = Promise.withResolvers<tg.Process.Outcome | null>();
+	#outcome = Promise.withResolvers<tg.Process.Outcome.Data | null>();
 	#outcomeReceived = false;
 	output: tg.Process.Spawn.Output | null = null;
 	#requests = new Map<
@@ -88,9 +88,7 @@ export class Session {
 					break;
 				case "outcome":
 					this.#outcomeReceived = true;
-					this.#outcome.resolve(
-						tg.Process.Outcome.fromData(notification.value),
-					);
+					this.#outcome.resolve(notification.value);
 					break;
 			}
 		}
@@ -160,7 +158,7 @@ export class Session {
 				{ code: "ECONNRESET" },
 			);
 		}
-		return outcome;
+		return tg.Process.Outcome.fromData(outcome, this.output!.process);
 	}
 
 	close(): void {

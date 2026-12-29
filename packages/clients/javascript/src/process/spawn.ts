@@ -694,7 +694,7 @@ export let spawnSandboxed = async <O extends tg.Value = tg.Value>(
 	let connection = mode === "run" ? opened.connection : null;
 	let outcome =
 		output.outcome !== undefined && output.outcome !== null
-			? tg.Process.Outcome.fromData(output.outcome)
+			? tg.Process.Outcome.fromData(output.outcome, output.process)
 			: null;
 	let location =
 		output.location !== undefined && output.location !== null

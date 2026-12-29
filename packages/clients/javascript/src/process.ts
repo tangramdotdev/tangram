@@ -405,17 +405,27 @@ export class Process<O extends tg.Value = tg.Value> {
 		return tg.property(async (client = tg.client) => {
 			await this.load(client);
 			let command = this.#state!.command;
-			return typeof command === "string" ? tg.Command.withId(command) : command;
+			if (typeof command !== "string") return command;
+			let handle = tg.Command.withId(command);
+			tg.Object.State.applyAncestors([handle], [this.#state!.id]);
+			return handle;
 		});
+	}
+
+	async #commandObject(client = tg.client): Promise<tg.Command.Object> {
+		let command = await this.command(client);
+		if (command instanceof tg.Command) return await command.object(client);
+		let object = tg.Command.Object.fromData(command);
+		tg.Object.State.applyAncestors(tg.Command.Object.children(object), [
+			this.#state!.id,
+		]);
+		return object;
 	}
 
 	/** Get this process's command's args. */
 	get args(): tg.Property<Array<tg.Command.Value>> {
 		return tg.property(async (client = tg.client) => {
-			let command = await this.command(client);
-			return command instanceof tg.Command
-				? await command.args(client)
-				: (command.args ?? []).map(tg.Command.Value.fromData);
+			return (await this.#commandObject(client)).args;
 		});
 	}
 
@@ -437,16 +447,7 @@ export class Process<O extends tg.Value = tg.Value> {
 	): Promise<
 		{ [name: string]: tg.Command.Value } | tg.Command.Value | undefined
 	> {
-		let command = await this.command;
-		let env =
-			command instanceof tg.Command
-				? await command.env
-				: globalThis.Object.fromEntries(
-						globalThis.Object.entries(command.env ?? {}).map(([key, value]) => [
-							key,
-							tg.Command.Value.fromData(value),
-						]),
-					);
+		let env = (await this.#commandObject()).env;
 		if (name === undefined) {
 			return { ...env };
 		} else {
@@ -457,11 +458,7 @@ export class Process<O extends tg.Value = tg.Value> {
 	/** Get this process's command's executable. */
 	get executable(): tg.Property<tg.Command.Executable> {
 		return tg.property(async (client = tg.client) => {
-			let command = await this.command(client);
-			if (command instanceof tg.Command) {
-				return await command.executable(client);
-			}
-			return tg.Command.Executable.fromData(command.executable);
+			return (await this.#commandObject(client)).executable;
 		});
 	}
 
@@ -1488,6 +1485,9 @@ export namespace Process {
 			if (data.output !== undefined) {
 				output.output = tg.Value.fromData(data.output);
 			}
+			tg.Process.Outcome.applyAncestors(output, data.id);
+			if (output.log !== null)
+				tg.Object.State.applyAncestors([output.log], [data.id]);
 			return output;
 		};
 	}

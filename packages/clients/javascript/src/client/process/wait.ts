@@ -116,7 +116,10 @@ async function waitProcessOnce(
 			return { outcome };
 		} else if (event.event === "outcome") {
 			let data: tg.Process.Outcome.Data = JSON.parse(event.data);
-			outcome = tg.Process.Outcome.fromData(data);
+			outcome = tg.Process.Outcome.fromData(
+				data,
+				id.startsWith("pcs_") ? id : undefined,
+			);
 		} else if (event.event === "error") {
 			let data = JSON.parse(event.data) as tg.Error.Data | tg.Error.Id;
 			let error = tg.Error.fromData(data);

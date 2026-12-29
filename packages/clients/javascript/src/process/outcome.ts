@@ -15,7 +15,24 @@ export namespace Outcome {
 		output?: tg.Value.Data;
 	};
 
-	export let fromData = (data: tg.Process.Outcome.Data): tg.Process.Outcome => {
+	export let applyAncestors = (
+		outcome: Pick<Outcome, "error" | "output">,
+		id: tg.Process.Id,
+	) => {
+		let objects =
+			outcome.output === undefined ? [] : tg.Value.objects(outcome.output);
+		if (outcome.error !== null) {
+			let object = outcome.error.state.object;
+			if (object === null) objects.push(outcome.error);
+			else objects.push(...tg.Object.Object.children(object));
+		}
+		tg.Object.State.applyAncestors(objects, [id]);
+	};
+
+	export let fromData = (
+		data: tg.Process.Outcome.Data,
+		process?: number | tg.Process.Id,
+	): tg.Process.Outcome => {
 		let outcome: Outcome = {
 			checksum: data.checksum ?? null,
 			error:
@@ -27,6 +44,7 @@ export namespace Outcome {
 		if ("output" in data) {
 			outcome.output = tg.Value.fromData(data.output);
 		}
+		if (typeof process === "string") applyAncestors(outcome, process);
 		return outcome;
 	};
 

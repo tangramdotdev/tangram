@@ -63,3 +63,25 @@ test("a wait whose server sends an error event fails without being sent again", 
 		assert.equal(sends, 1);
 	});
 });
+
+test("wait passes the process ID to the first output read", async () => {
+	await withEncodings(async () => {
+		let client = new Client();
+		client.sendIdempotent = async () =>
+			response(
+				'event: outcome\ndata: {"exit":0,"output":{"kind":"object","value":"dir_result"}}\n\nevent: end\ndata: \n\n',
+			);
+		let outcome = await client.waitProcess(id, {});
+		let directory = tg.Directory.expect(outcome.output);
+		let reads: Array<Array<string>> = [];
+		client.getObject = async (_, arg) => {
+			reads.push(arg?.ancestors ?? []);
+			return {
+				data: { kind: "directory", value: { entries: {} } },
+				permissions: [],
+			};
+		};
+		await directory.entries(client);
+		assert.deepEqual(reads, [[id]]);
+	});
+});

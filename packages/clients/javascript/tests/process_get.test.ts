@@ -41,3 +41,28 @@ test("named process children roundtrip through handles", () => {
 	const child = tg.Process.State.childFromData(data);
 	assert.deepEqual(tg.Process.State.childToData(child), data);
 });
+
+test("process state and outcomes give their objects a process ancestor", () => {
+	const id = "pcs_00081061050r3gg28a1c60t3gf20";
+	const data: tg.Process.Outcome.Data = {
+		exit: 1,
+		error: "err_failure",
+		output: [{ kind: "object", value: "dir_result" }],
+	};
+	const state = tg.Process.State.fromData({
+		...data,
+		command: "cmd_source",
+		created_at: 0,
+		host: "test",
+		id,
+		log: "blb_log",
+		status: "finished",
+	});
+	assert.deepEqual(state.log!.state.ancestors, [id]);
+	const outcome = tg.Process.Outcome.fromData(data, id);
+	for (const value of [state, outcome]) {
+		assert.deepEqual(value.error!.state.ancestors, [id]);
+		assert.deepEqual(tg.Value.objects(value.output!)[0]!.state.ancestors, [id]);
+	}
+	assert.deepEqual(tg.Process.Outcome.toData(outcome), data);
+});

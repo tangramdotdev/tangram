@@ -280,7 +280,10 @@ impl<O> Process<O> {
 		let state = self.load_with_instance(instance).await?;
 		let command = match &state.command {
 			tg::Either::Left(command) => tg::Either::Left(command.as_ref().clone()),
-			tg::Either::Right(id) => tg::Either::Right(tg::Command::with_id(id.clone())),
+			tg::Either::Right(id) => tg::Either::Right(tg::Command::with_id_and_ancestors(
+				id.clone(),
+				&[state.id.clone().into()],
+			)),
 		};
 		Ok(command)
 	}
