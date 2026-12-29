@@ -71,17 +71,8 @@ impl Component {
 		session: &Session,
 		progress: &tg::progress::Handle<tg::clean::Output>,
 	) -> tg::Result<tg::clean::Output> {
-		let mut output = tg::clean::Output {
-			cached_responses: 0,
-			checkout_bytes: 0,
-			checkout_files: 0,
-			checkouts: 0,
-			object_bytes: 0,
-			objects: 0,
-			processes: 0,
-			sandboxes: 0,
-			unfinished_cutoff: None,
-		};
+		let mut output = tg::clean::Output::default();
+		let mut unfinished_cutoff: Option<i64> = None;
 		let batch_size = session.server.config.indexer.cleaning.batch_size;
 		let now = session.server.clock.unix_timestamp();
 		let object_time_to_live = Duration::from_secs(0);
@@ -167,18 +158,16 @@ impl Component {
 			let objects = inner_output.objects.len().to_u64().unwrap();
 			let processes = inner_output.processes.len().to_u64().unwrap();
 			let sandboxes = inner_output.sandboxes.len().to_u64().unwrap();
-			output.checkout_bytes += inner_output.checkout_bytes;
-			output.checkout_files += inner_output.checkout_files;
-			output.checkouts += checkouts;
-			output.object_bytes += inner_output.object_bytes;
-			output.objects += objects;
+			output.checkouts.bytes += inner_output.checkout_bytes;
+			output.checkouts.count += checkouts;
+			output.objects.bytes += inner_output.object_bytes;
+			output.objects.count += objects;
 			output.processes += processes;
 			output.sandboxes += sandboxes;
-			output.unfinished_cutoff =
-				match (output.unfinished_cutoff, inner_output.unfinished_cutoff) {
-					(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),
-					(existing, cutoff) => existing.or(cutoff),
-				};
+			unfinished_cutoff = match (unfinished_cutoff, inner_output.unfinished_cutoff) {
+				(Some(existing), Some(cutoff)) => Some(existing.min(cutoff)),
+				(existing, cutoff) => existing.or(cutoff),
+			};
 			progress.increment("checkouts", checkouts);
 			progress.increment("objects", objects);
 			progress.increment("processes", processes);
@@ -189,13 +178,22 @@ impl Component {
 		}
 
 		// Delete the remote cache.
-		output.cached_responses = session
+		output.responses = session
 			.server
 			.database
 			.run(|transaction| {
 				async move { Self::delete_remote_cache_with_transaction(transaction).await }.boxed()
 			})
 			.await?;
+
+		// Report the limit when unfinished work restricted the clean.
+		if let Some(cutoff) = unfinished_cutoff {
+			let cutoff = jiff::Timestamp::from_second(cutoff)
+				.map_or_else(|_| cutoff.to_string(), |cutoff| cutoff.to_string());
+			let message =
+				format!("kept the items touched after {cutoff} because work is still pending");
+			progress.log(Some(tg::progress::Level::Info), message);
+		}
 
 		Ok::<_, tg::Error>(output)
 	}

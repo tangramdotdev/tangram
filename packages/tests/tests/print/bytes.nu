@@ -7,10 +7,15 @@ let id = tg write --no-checkout-pointers $contents
 tg index
 let size = tg object metadata $id --json | from json | get node.size
 assert (tg object metadata $id --table | str contains '1.5 KB')
-assert (tg clean --fields object_bytes --table | str contains '1.5 KB')
+assert (tg clean --fields objects --table | str contains '1 (1.5 KB)')
 tg write --no-checkout-pointers $contents | ignore
-assert equal (tg clean --fields object_bytes --json | from json) {object_bytes: $size}
+assert equal (tg clean --fields objects --json | from json) {objects: {bytes: $size, count: 1}}
 
 # Report the bytes in a checkout separately.
 tg write --checkout-pointers $contents | ignore
-assert (tg clean --fields checkout_bytes --table | str contains '1.5 KB')
+assert (tg clean --fields checkouts --table | str contains '1 (1.5 KB)')
+
+# List the clean summary fields in alphabetical order.
+let record = tg clean --table
+let labels = $record | lines | where {str starts-with "│"} | each {split row "│" | get 1 | str trim} | compact --empty
+assert equal $labels [Checkouts Objects Processes Responses Sandboxes]

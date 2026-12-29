@@ -12,6 +12,6 @@ tg object get $id
 # Clean, and check that the artifact is no longer readable.
 let output = tg --no-quiet clean | complete
 success $output 'the clean should succeed'
-assert (not ($output.stderr | str contains 'because processes are running')) 'the clean should not be limited'
+assert (not ($output.stderr | str contains 'because work is still pending')) 'the clean should not be limited'
 let get = tg object get $id | complete
 failure $get 'the artifact should be removed'

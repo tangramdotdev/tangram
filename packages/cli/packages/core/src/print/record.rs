@@ -51,24 +51,16 @@ impl Record for tg::checkpoint::wait::Output {
 
 impl Record for tg::clean::Output {
 	fn fields(&self, _pretty: bool) -> tg::Result<Fields> {
+		let summary = |value: &tg::clean::Summary| {
+			let bytes = tg::bytes::format(value.bytes);
+			Cell::number(format!("{} ({bytes})", value.count))
+		};
 		let mut fields = Fields::new();
-		fields.insert("cached_responses", Cell::number(self.cached_responses));
-		fields.insert(
-			"checkout_bytes",
-			Cell::number(tg::bytes::format(self.checkout_bytes)),
-		);
-		fields.insert("checkout_files", Cell::number(self.checkout_files));
-		fields.insert("checkouts", Cell::number(self.checkouts));
-		fields.insert(
-			"object_bytes",
-			Cell::number(tg::bytes::format(self.object_bytes)),
-		);
-		fields.insert("objects", Cell::number(self.objects));
+		fields.insert("checkouts", summary(&self.checkouts));
+		fields.insert("objects", summary(&self.objects));
 		fields.insert("processes", Cell::number(self.processes));
+		fields.insert("responses", Cell::number(self.responses));
 		fields.insert("sandboxes", Cell::number(self.sandboxes));
-		if let Some(value) = &self.unfinished_cutoff {
-			fields.insert("unfinished_cutoff", Cell::timestamp(*value));
-		}
 		Ok(fields)
 	}
 }

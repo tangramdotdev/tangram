@@ -263,7 +263,6 @@ fn print_amounts(cli: &Cli, action: &str, amounts: &tg::push::Amounts) {
 		(amounts.tags, "tag", "tags"),
 		(amounts.sandboxes, "sandbox", "sandboxes"),
 		(amounts.processes, "process", "processes"),
-		(amounts.objects, "object", "objects"),
 	]
 	.into_iter()
 	.filter(|(amount, _, _)| *amount > 0)
@@ -272,7 +271,12 @@ fn print_amounts(cli: &Cli, action: &str, amounts: &tg::push::Amounts) {
 		format!("{amount} {name}")
 	})
 	.collect::<Vec<_>>();
-	if amounts.bytes > 0 {
+	if amounts.objects > 0 {
+		let count = amounts.objects;
+		let name = if count == 1 { "object" } else { "objects" };
+		let bytes = tg::bytes::format(amounts.bytes);
+		values.push(format!("{count} {name} ({bytes})"));
+	} else if amounts.bytes > 0 {
 		values.push(tg::bytes::format(amounts.bytes));
 	}
 	if values.is_empty() {

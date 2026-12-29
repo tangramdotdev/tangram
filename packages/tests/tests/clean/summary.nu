@@ -18,11 +18,11 @@ let size = [$blob $file] | each { |id| tg object metadata $id | from json | get 
 let output = tg --no-quiet clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal ($summary | columns | sort) [cached_responses checkout_bytes checkout_files checkouts object_bytes objects processes sandboxes]
-assert equal $summary.objects 2
-assert equal $summary.object_bytes $size
-assert equal $summary.checkout_files 0
-assert equal $summary.checkout_bytes 0
+assert equal ($summary | columns | sort) [checkouts objects processes responses sandboxes]
+assert equal $summary.objects.count 2
+assert equal $summary.objects.bytes $size
+assert equal $summary.checkouts.count 0
+assert equal $summary.checkouts.bytes 0
 assert (not ($output.stderr | str contains 'info cleaned')) $output.stderr
 failure (tg object get --bytes $blob | complete) "the cleaned blob should no longer be readable"
 failure (tg object get --bytes $file | complete) "the cleaned file should no longer be readable"
@@ -32,5 +32,5 @@ assert equal (tg read retained) 'retained'
 let output = tg clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal $summary.objects 0
-assert equal $summary.object_bytes 0
+assert equal $summary.objects.count 0
+assert equal $summary.objects.bytes 0

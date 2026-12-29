@@ -9370,7 +9370,6 @@ dependencies = [
 name = "tangram_cli_clean"
 version = "0.0.0"
 dependencies = [
- "jiff 1.1.1",
  "num",
  "tangram_cli_core",
  "tangram_client",

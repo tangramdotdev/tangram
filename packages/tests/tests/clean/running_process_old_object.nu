@@ -28,7 +28,8 @@ tg process status --until started $process | ignore
 # Clean while the process runs. The clean removes the object and reports the time after which it kept every item, which is the process's creation less the time to touch and one second.
 let output = tg --no-quiet clean | complete
 success $output 'the clean should succeed'
-assert ($output.stderr | str contains 'kept the items touched after 2026-01-01T00:59:59Z because processes are running') $'the clean should report the limit, got: ($output.stderr)'
+assert ('unfinished_cutoff' not-in ($output.stdout | from json))
+assert ($output.stderr | str contains 'kept the items touched after 2026-01-01T00:59:59Z because work is still pending') $'the clean should report the limit, got: ($output.stderr)'
 let get = tg object get $object | complete
 failure $get 'the old object should be removed'
 
@@ -38,4 +39,4 @@ let outcome = tg wait $process | from json
 assert equal $outcome.exit 0 'the process should succeed'
 let output = tg --no-quiet clean | complete
 success $output 'the clean should succeed'
-assert (not ($output.stderr | str contains 'because processes are running')) $'the clean should not be limited, got: ($output.stderr)'
+assert (not ($output.stderr | str contains 'because work is still pending')) $'the clean should not be limited, got: ($output.stderr)'

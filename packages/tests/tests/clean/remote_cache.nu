@@ -19,7 +19,7 @@ tg --url $local.url tag retained $retained
 let output = tg --url $local.url clean | complete
 success $output
 let summary = $output.stdout | from json
-assert ($summary.cached_responses > 0)
+assert ($summary.responses > 0)
 failure (tg --url $local.url get --remote --cached --no-ttl 'cached?follow=true' | complete)
 assert equal (tg --url $local.url read retained) 'local'
 
@@ -27,7 +27,7 @@ assert equal (tg --url $local.url read retained) 'local'
 let output = tg --url $local.url clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal $summary.cached_responses 0
+assert equal $summary.responses 0
 
 # Resolve the remote tag again after its cached response was cleared.
 assert equal (tg --url $local.url get 'cached?follow=true' | referent node) $blob

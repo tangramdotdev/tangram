@@ -14,24 +14,23 @@ let object_bytes = tg object metadata $id | from json | get node.size
 let output = tg clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal $summary.checkouts 1
-assert equal $summary.checkout_files 1
-assert equal $summary.checkout_bytes 5
-assert equal $summary.objects 2
-assert equal $summary.object_bytes $object_bytes
+assert equal $summary.checkouts.count 1
+assert equal $summary.checkouts.bytes 5
+assert equal $summary.objects.count 2
+assert equal $summary.objects.bytes $object_bytes
 failure (tg read $id | complete) 'the cleaned file should no longer be readable'
 
 # A second clean reports no checkout files or bytes.
 let output = tg clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal $summary.checkout_files 0
-assert equal $summary.checkout_bytes 0
-assert equal $summary.objects 0
-assert equal $summary.object_bytes 0
+assert equal $summary.checkouts.count 0
+assert equal $summary.checkouts.bytes 0
+assert equal $summary.objects.count 0
+assert equal $summary.objects.bytes 0
 server stop $local
 
-# Count files recursively when deleting a directory checkout.
+# Count a directory checkout once and sum its regular file sizes.
 let local = server spawn --name directory
 let path = artifact {
 	first: 'hello'
@@ -43,7 +42,6 @@ tg checkout $id | ignore
 let output = tg clean | complete
 success $output
 let summary = $output.stdout | from json
-assert equal $summary.checkouts 1
-assert equal $summary.checkout_files 2
-assert equal $summary.checkout_bytes 11
+assert equal $summary.checkouts.count 1
+assert equal $summary.checkouts.bytes 11
 failure (tg object get --bytes $id | complete) 'the cleaned directory should no longer be readable'
