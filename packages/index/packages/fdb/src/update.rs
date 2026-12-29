@@ -2206,8 +2206,12 @@ impl Index {
 				.filter(|(_, permission, _)| *permission == node)
 				.map(|(subject, _, expires_at)| (subject.clone(), *expires_at)),
 		);
-		// Derive subtree permissions only after the object children are indexed, reading the children only when there is a node proof.
-		let child_cover = if indexed && !nodes.is_empty() {
+
+		// Reading the children cannot improve on a permanent, non-materialized subtree permission.
+		let child_cover = if indexed
+			&& !nodes.is_empty()
+			&& !Self::has_non_materialized_cover(&entries, subject, subtree, None)
+		{
 			crate::propagate!(
 				Self::get_resources_covers_with_transaction(
 					txn,
@@ -2279,12 +2283,18 @@ impl Index {
 			)
 			.await
 		);
-		let entries = crate::propagate!(
-			Self::get_resource_permission_entries_for_subject_with_transaction(
-				txn, subspace, &resource, subject,
+
+		// Promote only the permissions that remain after reconciliation.
+		let entries = if materialized_changed {
+			crate::propagate!(
+				Self::get_resource_permission_entries_for_subject_with_transaction(
+					txn, subspace, &resource, subject,
+				)
+				.await
 			)
-			.await
-		);
+		} else {
+			entries
+		};
 		let direct_changed = crate::propagate!(
 			Self::promote_process_direct_permissions_for_subject(
 				txn,
@@ -2313,7 +2323,8 @@ impl Index {
 		};
 		let permissions = entries
 			.iter()
-			.filter(|entry| entry.grant || entry.direct.is_some() || entry.materialized.is_some())
+			.filter(|entry| entry.direct != Some(tangram_index::permission::Expiration::Never))
+			.filter(|entry| entry.effective_expires_at().is_some())
 			.map(|entry| entry.permission)
 			.collect::<BTreeSet<_>>();
 		if permissions.is_empty() {

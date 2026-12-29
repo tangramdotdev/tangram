@@ -397,3 +397,79 @@ async fn permanent_process_permissions_follow_the_queue_order() {
 		}
 	}
 }
+
+#[tokio::test]
+async fn permanent_subtree_permissions_replace_materialized_permissions() {
+	run(async |index| {
+		// Give the process a temporary node permission on an empty directory.
+		let object = directory(&[]);
+		let resource = tg::Id::from(object.id.clone());
+		let subject = tg::authorization::Subject::Process(tg::process::Id::new());
+		let node = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let mut arg = tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: node.into(),
+			resource: resource.clone(),
+			source: tangram_index::permission::Source::Direct {
+				expires_at: Some(10),
+			},
+			subject: subject.clone(),
+			time_to_touch: None,
+			version: None,
+		};
+		put(index, vec![object]).await;
+		index
+			.put_permissions(std::slice::from_ref(&arg))
+			.await
+			.unwrap();
+		drain(index).await;
+
+		// The empty directory inherits the expiration of the node permission.
+		let entries = async || {
+			crate::run(&index.database, async |txn| {
+				Index::get_resource_permission_entries_for_subject_with_transaction(
+					txn,
+					&index.subspace,
+					&resource,
+					&subject,
+				)
+				.await
+			})
+			.await
+			.unwrap()
+		};
+		let before = entries().await;
+		let entry = before
+			.iter()
+			.find(|entry| entry.permission == subtree)
+			.unwrap();
+		assert_eq!(
+			entry.materialized,
+			Some(tangram_index::permission::Expiration::At(10))
+		);
+
+		// Capture both permissions and remove the obsolete materialized permission.
+		arg.permissions.insert(subtree.into());
+		arg.source = tangram_index::permission::Source::Direct { expires_at: None };
+		index.put_permissions(&[arg]).await.unwrap();
+		drain(index).await;
+		let after = entries().await;
+		for permission in [node, subtree] {
+			let entry = after
+				.iter()
+				.find(|entry| entry.permission == permission)
+				.unwrap();
+			assert_eq!(
+				entry.direct,
+				Some(tangram_index::permission::Expiration::Never)
+			);
+			assert_eq!(entry.materialized, None);
+		}
+	})
+	.await;
+}
