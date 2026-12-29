@@ -5,6 +5,9 @@ use {
 	tangram_index::prelude::*,
 };
 
+/// The current time in the tests, which is a few hours after the epoch because the aggregation visits every hour since the earliest delta.
+const NOW: i64 = 9000;
+
 fn object_id(value: u64) -> tg::object::Id {
 	tg::object::Id::new(tg::object::Kind::Blob, &value.to_le_bytes().to_vec().into())
 }
@@ -303,21 +306,11 @@ async fn object_put_touched_at_does_not_regress() {
 	}
 }
 
-fn now() -> i64 {
-	i64::try_from(
-		std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap()
-			.as_secs(),
-	)
-	.unwrap()
-}
-
 async fn get_usage(
 	index: &Index,
 	account: &tangram_index::usage::Account,
 ) -> tangram_index::usage::Aggregate {
-	let now = jiff::Timestamp::new(now(), 0).unwrap();
+	let now = jiff::Timestamp::from_second(NOW).unwrap();
 	let period =
 		tangram_index::usage::Period::containing(tangram_index::usage::PeriodKind::Hour, now);
 
@@ -376,7 +369,7 @@ async fn account_storage_deduplicates_a_diamond_and_cleans() {
 				max_object_touched_at: i64::MAX,
 				max_process_touched_at: i64::MAX,
 				max_sandbox_touched_at: 1,
-				now: now(),
+				now: NOW,
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
@@ -675,7 +668,7 @@ async fn account_storage_traverses_a_tagged_process_log_indexed_later() {
 				max_object_touched_at: i64::MAX,
 				max_process_touched_at: i64::MAX,
 				max_sandbox_touched_at: 1,
-				now: now(),
+				now: NOW,
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
@@ -845,7 +838,7 @@ async fn account_storage_is_retained_by_a_tag() {
 			max_object_touched_at: i64::MAX,
 			max_process_touched_at: i64::MAX,
 			max_sandbox_touched_at: 1,
-			now: now(),
+			now: NOW,
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
@@ -874,7 +867,7 @@ async fn account_storage_is_retained_by_a_tag() {
 				max_object_touched_at: i64::MAX,
 				max_process_touched_at: i64::MAX,
 				max_sandbox_touched_at: 1,
-				now: now(),
+				now: NOW,
 				partition_end: 1,
 				partition_start: 0,
 				time_to_touch: std::time::Duration::ZERO,
@@ -1092,7 +1085,7 @@ async fn touching_an_object_with_its_account_updates_both_lifetimes() {
 			max_object_touched_at: 5,
 			max_process_touched_at: 5,
 			max_sandbox_touched_at: 5,
-			now: now(),
+			now: NOW,
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
@@ -1147,7 +1140,7 @@ async fn touching_a_process_with_its_account_updates_both_lifetimes() {
 			max_object_touched_at: 5,
 			max_process_touched_at: 5,
 			max_sandbox_touched_at: 5,
-			now: now(),
+			now: NOW,
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
@@ -1194,7 +1187,7 @@ async fn touching_with_an_account_honors_time_to_touch() {
 			max_object_touched_at: 5,
 			max_process_touched_at: 5,
 			max_sandbox_touched_at: 5,
-			now: now(),
+			now: NOW,
 			partition_end: 1,
 			partition_start: 0,
 			time_to_touch: std::time::Duration::ZERO,
@@ -1544,7 +1537,7 @@ async fn tag_account_transfer_uses_held_permissions_without_incoming_proofs() {
 			let first_account = tangram_index::usage::Account::User(tg::user::Id::new());
 			let second_account = tangram_index::usage::Account::User(tg::user::Id::new());
 			let tag_id = tg::tag::Id::new();
-			let created_at = now() - 3;
+			let created_at = NOW - 3;
 			let object = object_id(1000);
 			let process = tg::process::Id::new();
 			let (target, resource, permissions, stored) = if is_process {
