@@ -12,6 +12,7 @@ use {
 #[derive(Default)]
 pub struct Table {
 	header: Option<Row>,
+	row_headers: bool,
 	rows: Vec<Row>,
 }
 
@@ -35,7 +36,8 @@ impl Table {
 	pub(super) fn sort(&mut self) {
 		if let Some(header) = &mut self.header {
 			let mut indices = (0..header.0.len()).collect::<Vec<_>>();
-			indices.sort_by_key(|&i| (header.0[i].text != "ID", &header.0[i].text));
+			indices[usize::from(self.row_headers)..]
+				.sort_by_key(|&i| (header.0[i].text != "ID", &header.0[i].text));
 			if indices.iter().copied().eq(0..indices.len()) {
 				return;
 			}
@@ -78,6 +80,7 @@ impl Table {
 			.collect::<tg::Result<Vec<_>>>()?;
 		Ok(Self {
 			header: Some(header),
+			row_headers: false,
 			rows,
 		})
 	}
@@ -86,17 +89,19 @@ impl Table {
 		let Some(header) = &mut self.header else {
 			return Ok(());
 		};
-		let indices = names
-			.iter()
-			.map(|&name| {
-				let title = title(name);
-				header
-					.0
-					.iter()
-					.position(|cell| cell.text.eq_ignore_ascii_case(&title))
-					.ok_or_else(|| tg::error!(%name, "unknown column"))
-			})
-			.collect::<tg::Result<Vec<_>>>()?;
+		let mut indices = Vec::with_capacity(names.len() + usize::from(self.row_headers));
+		if self.row_headers {
+			indices.push(0);
+		}
+		for &name in names {
+			let title = title(name);
+			let index = header
+				.0
+				.iter()
+				.position(|cell| cell.text.eq_ignore_ascii_case(&title))
+				.ok_or_else(|| tg::error!(%name, "unknown column"))?;
+			indices.push(index);
+		}
 		for row in std::iter::once(header).chain(&mut self.rows) {
 			row.0 = indices.iter().map(|&i| row.0[i].clone()).collect();
 		}
@@ -108,7 +113,27 @@ impl Table {
 		let header = Row::new(headers.map(Cell::header));
 		Self {
 			header: Some(header),
+			row_headers: false,
 			rows: Vec::new(),
+		}
+	}
+
+	#[must_use]
+	pub(super) fn with_row_headers<const N: usize, K: Display>(
+		headers: [&str; N],
+		rows: impl IntoIterator<Item = (K, [Cell; N])>,
+	) -> Self {
+		let header = Row(std::iter::once(Cell::label(""))
+			.chain(headers.map(Cell::header))
+			.collect());
+		let rows = rows
+			.into_iter()
+			.map(|(label, cells)| Row(std::iter::once(Cell::label(label)).chain(cells).collect()))
+			.collect();
+		Self {
+			header: Some(header),
+			row_headers: true,
+			rows,
 		}
 	}
 
@@ -122,7 +147,11 @@ impl Table {
 				Row::new([label, value])
 			})
 			.collect();
-		Self { header: None, rows }
+		Self {
+			header: None,
+			row_headers: false,
+			rows,
+		}
 	}
 
 	pub fn rows(&self) -> impl Iterator<Item = &[Cell]> {

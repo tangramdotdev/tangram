@@ -77,12 +77,17 @@ assert equal ($selected | where id == $process | first | get status) finished
 failure (tg process list --raw --columns id | complete)
 let header = tg pcs ls --any-status --columns created_at,id --table | lines | get 1
 assert equal ($header | split row "│" | str trim | compact --empty) ["CREATED AT" ID]
+let rows = tg process metadata $process --all-columns --table | lines
+assert equal ($rows.1 | split row "│" | str trim) ["" "" COUNT DEPTH SIZE SOLVABLE SOLVED ""]
+assert equal ($rows.3 | split row "│" | get 1 | str trim) "Process Subtree"
+assert equal ($rows.4 | split row "│" | get 1 | str trim) "Command Node"
+assert equal ($rows.5 | split row "│" | get 1 | str trim) "Command Subtree"
 let all = tg process metadata $process --all-columns --json | from json
-assert equal $all.0.scope Subtree
-assert equal $all.0.objects Processes
-let metadata = tg process metadata $process --columns scope,objects --json | from json
-assert equal ($metadata | columns) [scope objects]
-assert equal ($metadata | first) {scope: Subtree, objects: Processes}
+assert equal $all.0.scope "Process Subtree"
+let metadata = tg process metadata $process --columns depth,count --json | from json
+assert equal ($metadata | columns) [scope depth count]
+assert equal $metadata.1.scope "Command Node"
+failure (tg process metadata $process --columns objects | complete)
 assert equal (tg process status $process --columns status --json | from json) [{status: finished}]
 let rows = tg process list --all-columns --any-status --print=table
 assert ($rows | str contains "│ STATUS")

@@ -778,7 +778,7 @@ mod tests {
 		data.update_contents(contents);
 		assert_eq!(data.lines[0].to_string(), "ID  test");
 		assert_eq!(data.lines[2].to_string(), "Metadata");
-		assert!(data.lines[3].to_string().contains("OBJECTS"));
+		assert!(data.lines[3].to_string().trim_start().starts_with("COUNT"));
 		assert!(
 			data.lines[3].spans[0]
 				.style
@@ -791,7 +791,7 @@ mod tests {
 				.add_modifier
 				.contains(Modifier::DIM)
 		);
-		assert!(data.lines[4].to_string().contains("Processes"));
+		assert!(data.lines[4].to_string().starts_with("Process Subtree"));
 		assert_eq!(data.clipboard_text(), "raw");
 		data.toggle();
 		assert_eq!(data.num_lines, 1);
@@ -809,7 +809,7 @@ mod tests {
 		assert_eq!(data.lines[3].to_string(), "Metadata");
 		let header = data.lines[4].to_string();
 		let row = data.lines.last().unwrap().to_string();
-		assert_eq!(header.split_whitespace().nth(2), Some("SCOPE"));
-		assert_eq!(row.split_whitespace().nth(2), Some("Subtree"));
+		assert_eq!(header.split_whitespace().next(), Some("COUNT"));
+		assert_eq!(row.split_whitespace().next(), Some("Subtree"));
 	}
 }

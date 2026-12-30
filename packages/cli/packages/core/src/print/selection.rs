@@ -16,6 +16,7 @@ pub struct Selection {
 pub struct Source {
 	pub aliases: &'static [(&'static str, &'static [&'static str])],
 	pub payload: Option<&'static str>,
+	pub row_header: Option<&'static str>,
 	pub rows: Rows,
 	pub scalar: bool,
 }
@@ -88,9 +89,11 @@ impl Selection {
 			.payload
 			.and_then(|key| item.get(key))
 			.unwrap_or(item);
-		names
-			.iter()
-			.filter_map(|&name| {
+		self.source
+			.row_header
+			.into_iter()
+			.chain(names.iter().copied())
+			.filter_map(|name| {
 				let value = if self.source.scalar {
 					item
 				} else {

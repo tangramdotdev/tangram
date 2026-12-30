@@ -8,15 +8,13 @@ use {
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
-	pub columns: Columns,
+	pub columns: metadata::Columns,
 
 	#[usage(flatten)]
 	pub options: Options,
 
 	pub reference: tg::Reference,
 }
-
-tangram_cli_core::columns!(count, depth, scope, size, solvable, solved);
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct Options {

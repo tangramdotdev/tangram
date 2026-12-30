@@ -1,17 +1,16 @@
 use {
-	super::{Cell, Row, Table},
+	super::{Cell, Table},
 	tangram_client::prelude::*,
 };
+
+crate::columns!(count, depth, size, solvable, solved; row_header: Some("scope"));
 
 #[derive(deser::Serialize)]
 pub struct Entry {
 	#[deser(flatten)]
 	data: tg::object::metadata::Subtree,
 
-	#[deser(skip_serializing_if = Option::is_none)]
-	objects: Option<&'static str>,
-
-	scope: &'static str,
+	scope: String,
 }
 
 #[must_use]
@@ -31,13 +30,11 @@ pub fn object_rows(data: &tg::object::Metadata) -> [Entry; 2] {
 	[
 		Entry {
 			data: node,
-			objects: None,
-			scope: "Node",
+			scope: "Node".into(),
 		},
 		Entry {
 			data: data.subtree.clone(),
-			objects: None,
-			scope: "Subtree",
+			scope: "Subtree".into(),
 		},
 	]
 }
@@ -56,8 +53,7 @@ pub fn process_rows(data: &tg::process::Metadata) -> Vec<Entry> {
 	};
 	let mut rows = vec![Entry {
 		data: processes,
-		objects: Some("Processes"),
-		scope: "Subtree",
+		scope: "Process Subtree".into(),
 	}];
 	for (name, node, subtree) in [
 		(
@@ -80,8 +76,7 @@ pub fn process_rows(data: &tg::process::Metadata) -> Vec<Entry> {
 		for (scope, objects) in [("Node", node), ("Subtree", subtree)] {
 			let entry = Entry {
 				data: objects.clone(),
-				objects: Some(name),
-				scope,
+				scope: format!("{name} {scope}"),
 			};
 			rows.push(entry);
 		}
@@ -91,20 +86,9 @@ pub fn process_rows(data: &tg::process::Metadata) -> Vec<Entry> {
 
 #[must_use]
 pub fn table(entries: &[Entry]) -> Table {
-	let mut table = if entries.first().is_some_and(|entry| entry.objects.is_some()) {
-		Table::new([
-			"Scope", "Objects", "Count", "Depth", "Size", "Solvable", "Solved",
-		])
-	} else {
-		Table::new(["Scope", "Count", "Depth", "Size", "Solvable", "Solved"])
-	};
-	for entry in entries {
-		let mut cells = vec![Cell::text(entry.scope)];
-		if let Some(objects) = entry.objects {
-			cells.push(Cell::text(objects));
-		}
+	let rows = entries.iter().map(|entry| {
 		let data = &entry.data;
-		cells.extend([
+		let cells = [
 			data.count.map_or_else(Cell::empty, Cell::number),
 			data.depth.map_or_else(Cell::empty, Cell::number),
 			data.size
@@ -112,9 +96,8 @@ pub fn table(entries: &[Entry]) -> Table {
 				.map_or_else(Cell::empty, Cell::number),
 			data.solvable.map_or_else(Cell::empty, Cell::boolean),
 			data.solved.map_or_else(Cell::empty, Cell::boolean),
-		]);
-		table.push(Row(cells));
-	}
-	table.sort();
-	table
+		];
+		(&entry.scope, cells)
+	});
+	Table::with_row_headers(["Count", "Depth", "Size", "Solvable", "Solved"], rows)
 }

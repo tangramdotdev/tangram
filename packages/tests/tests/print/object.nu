@@ -4,6 +4,13 @@ use ../../util/test.nu *
 let local = server spawn
 let id = tg put 'tg.file("hello")' | referent node
 tg index
+let header = tg metadata $id --table | lines | get 1
+assert equal ($header | split row "│" | str trim) ["" "" COUNT DEPTH SIZE SOLVABLE SOLVED ""]
+let rows = tg object metadata $id --columns size,count --table | lines
+assert equal ($rows.1 | split row "│" | str trim) ["" "" SIZE COUNT ""]
+assert equal ($rows.3 | split row "│" | get 1 | str trim) Node
+assert equal ($rows.4 | split row "│" | get 1 | str trim) Subtree
+failure (tg metadata $id --columns scope | complete)
 let bytes = tg object get --bytes $id | into binary
 let full = tg object get --raw --metadata --availability $id | from json
 assert equal ($full.bytes | decode base64) $bytes
