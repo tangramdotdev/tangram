@@ -267,12 +267,9 @@ impl Component {
 			input
 		};
 
-		// The first routing hop pushes the command objects, so later hops and the destination do not.
-		let push = !arg.push;
-		arg.push = true;
-
-		// Push the command objects concurrently with the attach, using the same nonce.
-		let push = push.then(|| {
+		// Push the command objects on the first hop of a spawn that can create a process.
+		let push = (spawn_arg.cached != Some(true) && !arg.push).then(|| {
+			arg.push = true;
 			let nonce = *arg.nonce.get_or_insert_with(tg::Nonce::new);
 			self.push_process_attach_command(session, &spawn_arg.command, &location, nonce)
 		});

@@ -120,7 +120,8 @@ impl Component {
 		if let Some(process) = &authenticated_process
 			&& let tg::Principal::Process(id) = &session.context.principal
 		{
-			if process.location.is_none()
+			if arg.cached != Some(true)
+				&& process.location.is_none()
 				&& let Some(runner) =
 					Self::try_get_process_sandbox_runner(session, &process.sandbox).await?
 			{
@@ -758,7 +759,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.clone()),
 		});
-		self.spawn_process_push_command(session, &arg.command, &location)
+		self.spawn_process_push_command(session, &arg, &location)
 			.await
 			.map_err(|error| tg::error!(!error, region = %region, "failed to push the command"))?;
 		let mut arg = tg::process::spawn::Arg {
@@ -805,7 +806,7 @@ impl Component {
 			name: remote.clone(),
 			region: region.clone(),
 		});
-		self.spawn_process_push_command(session, &arg.command, &destination)
+		self.spawn_process_push_command(session, &arg, &destination)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to push the command"))?;
 		let mut arg = tg::process::spawn::Arg {

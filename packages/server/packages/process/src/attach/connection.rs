@@ -33,6 +33,7 @@ impl Component {
 		// Create a sync for the command objects when an upstream hop will push them.
 		let nonce = if options.arg.push
 			&& let tg::Either::Left(spawn) = &mut options.arg.process
+			&& spawn.cached != Some(true)
 			&& !tg::process::spawn::command_objects(&spawn.command)?.is_empty()
 		{
 			let nonce = options

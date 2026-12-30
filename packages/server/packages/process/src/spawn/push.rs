@@ -7,10 +7,13 @@ impl Component {
 	pub(super) async fn spawn_process_push_command(
 		&self,
 		session: &Session,
-		command: &tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
+		arg: &tg::process::spawn::Arg,
 		location: &tg::Location,
 	) -> tg::Result<()> {
-		let objects = tg::process::spawn::command_objects(command)?;
+		if arg.cached == Some(true) {
+			return Ok(());
+		}
+		let objects = tg::process::spawn::command_objects(&arg.command)?;
 		if objects.is_empty() {
 			return Ok(());
 		}
