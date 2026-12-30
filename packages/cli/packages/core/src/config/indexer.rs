@@ -239,6 +239,9 @@ pub struct IndexerRequest {
 	pub timeout: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub wait_batch_size: Option<usize>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub wait_concurrency: Option<usize>,
 }
 

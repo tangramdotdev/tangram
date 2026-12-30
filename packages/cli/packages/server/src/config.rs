@@ -2270,6 +2270,7 @@ mod tests {
 			"indexer": {
 				"request": {
 					"concurrency": 3,
+					"wait_batch_size": 123,
 					"wait_concurrency": 5,
 				},
 				"archive_queue": { "concurrency": 4 },
@@ -2280,6 +2281,7 @@ mod tests {
 		.unwrap();
 		let target = resolve_server_config(&source).unwrap();
 		assert_eq!(target.indexer.request.concurrency, 3);
+		assert_eq!(target.indexer.request.wait_batch_size, 123);
 		assert_eq!(target.indexer.request.wait_concurrency, 5);
 		assert_eq!(target.indexer.archive_queue.concurrency, 4);
 		assert_eq!(target.indexer.index_queue.concurrency, 7);

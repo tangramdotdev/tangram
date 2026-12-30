@@ -794,6 +794,11 @@ impl Config {
 				}
 			}
 
+			if indexer.request.wait_batch_size == 0 {
+				return Err(tg::error!(
+					"the index wait batch size must be greater than zero"
+				));
+			}
 			if indexer.request.concurrency == 0 || indexer.request.wait_concurrency == 0 {
 				return Err(tg::error!(
 					"the indexer request concurrency must be greater than zero"
@@ -812,6 +817,11 @@ impl Config {
 		}
 
 		// Validate the indexer configuration.
+		if self.indexer.request.wait_batch_size == 0 {
+			return Err(tg::error!(
+				"the index wait batch size must be greater than zero"
+			));
+		}
 		if self.indexer.request.wait_concurrency == 0 {
 			return Err(tg::error!(
 				"the index wait concurrency must be greater than zero"
