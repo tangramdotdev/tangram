@@ -15,7 +15,7 @@ pub struct Args {
 	#[usage(long, requires = "--raw")]
 	pub availability: bool,
 
-	/// Include blob contents in TGON.
+	/// Include blob contents in TGON (the default when getting a blob).
 	#[usage(long, conflicts = ["--json", "--raw", "--table", "--fields"])]
 	pub blobs: bool,
 

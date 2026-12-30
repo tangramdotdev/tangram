@@ -40,3 +40,11 @@ for flag in [--blobs --compact --depth=1 --json --pretty --print=tgon --raw --ta
 }
 failure (tg object get --raw --print=tgon $id | complete)
 failure (tg get --raw --print=tgon $id | complete)
+
+# Expand a requested blob by default, but keep file contents behind --blobs.
+let blob = "hello" | tg write | referent node
+assert equal (tg get $blob) 'tg.blob("hello")'
+assert equal (tg object get $blob) 'tg.blob("hello")'
+assert equal (tg get $blob --depth=0) $blob
+assert (tg get $id --depth=inf | str contains $blob)
+assert equal (tg get $id --depth=inf --blobs) 'tg.file("hello")'

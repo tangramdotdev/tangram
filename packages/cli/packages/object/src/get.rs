@@ -36,7 +36,7 @@ pub struct Args {
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct PrintOptions {
-	/// Include blob contents in TGON.
+	/// Include blob contents in TGON (the default when getting a blob).
 	#[usage(long)]
 	pub blobs: bool,
 
@@ -102,7 +102,7 @@ pub async fn print_output(
 	let object = tg::Object::with_referent(object);
 	object.state().load_output(output)?;
 	let print = print::ValueOptions {
-		blobs: options.blobs,
+		blobs: options.blobs || matches!(object, tg::Object::Blob(_)),
 		depth: Some(options.depth.unwrap_or(print::Depth::Finite(1))),
 		style: options.style,
 		..Default::default()
