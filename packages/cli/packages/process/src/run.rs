@@ -225,6 +225,9 @@ pub(crate) async fn run_inner(
 			let (view_sender, view_receiver) = tokio::sync::oneshot::channel();
 			let (view_ready_sender, view_ready_receiver) = tokio::sync::oneshot::channel();
 			let client = client.clone();
+			let location = process
+				.location()
+				.and_then(|location| location.to_location());
 			let root = tg::Named::new(
 				tangram_cli_viewer::Item::Process(process.clone()),
 				process.name().clone(),
@@ -240,6 +243,7 @@ pub(crate) async fn run_inner(
 				let _exit_sender = exit_sender;
 				let outcome = local_set.block_on(&runtime, async move {
 					let viewer_options = tangram_cli_viewer::Options {
+						ancestors: false,
 						collapse_process_children: matches!(view, View::Inline),
 						config,
 						depth: None,
@@ -254,6 +258,7 @@ pub(crate) async fn run_inner(
 						expand_values: false,
 						graph: false,
 						inline: matches!(view, View::Inline),
+						location,
 					};
 					let mut viewer = tangram_cli_viewer::Viewer::new(
 						&client,

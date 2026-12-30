@@ -43,6 +43,7 @@ impl Help {
 			("g / G", "First or last row"),
 			("Enter", "Push selection as root"),
 			("⌫ / Delete", "Pop root"),
+			("a", "Toggle ancestor mode and descendant mode"),
 			("t", "Toggle processes and graph"),
 			("F", "Show or hide successful processes in the process tree"),
 			("f", "Next failure in the expanded tree"),

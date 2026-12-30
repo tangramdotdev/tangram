@@ -19,3 +19,8 @@ let paths = tg ancestors $file --json | from json
 assert ($paths | any { $in == [$parent $child] })
 assert equal (tg ancestors $file --until process --json | from json) [[$child]]
 assert equal (tg ancestors $child --until process --json | from json) [[$parent]]
+
+# In ancestor mode, a process expands to its own parents.
+let tree = tg tree --ancestors --depth 2 $file | ansi strip
+assert ($tree | str contains $child)
+assert ($tree | str contains $parent)

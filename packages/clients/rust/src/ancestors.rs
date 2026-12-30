@@ -11,6 +11,11 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Vec::is_empty)]
 	pub after: Vec<tg::Id>,
 
+	/// The maximum number of edges to follow from the target.
+	#[deser(as = Option<ValueOrString>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub depth: Option<u32>,
+
 	#[deser(as = Option<ValueOrString>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub limit: Option<u64>,
