@@ -183,7 +183,10 @@ impl Session {
 				tg::index::Update::StorageAndMetadata,
 			]
 			.into();
-			if let Err(error) = session.wait_for_index(false, updates).await {
+			if let Err(error) = session
+				.wait_for_index(crate::indexer::Writes::Indexers, updates)
+				.await
+			{
 				tracing::warn!(%principal, error = %error.trace(), "failed to await indexing before evicting permissions");
 				return;
 			}

@@ -424,7 +424,9 @@ impl Component {
 			tg::index::Update::StorageAndMetadata,
 		]
 		.into();
-		session.wait_for_index(false, updates).await?;
+		session
+			.wait_for_index(tangram_server_core::indexer::Writes::Indexers, updates)
+			.await?;
 		Ok(())
 	}
 
