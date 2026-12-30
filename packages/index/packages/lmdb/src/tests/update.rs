@@ -808,6 +808,113 @@ async fn process_subtree_permissions_materialize_the_longest_cover() {
 }
 
 #[tokio::test]
+async fn object_revocation_skips_only_the_process_itself() {
+	// Exercise both ways of intersecting the log's processes and the subject's permissions.
+	for extra in [0, 8] {
+		let (_dir, index) = super::new_index();
+		let log = object_id(0);
+		put_log_object(&index, &log).await;
+		let mut ids = [(); 3].map(|()| tg::process::Id::new());
+		ids.sort();
+		let subject = tg::authorization::Subject::Process(ids[1].clone());
+		let mut permission = subtree_permission_arg(&log, &subject);
+		permission.source = tangram_index::permission::Source::Direct { expires_at: None };
+		let mut writes = vec![tangram_index::Write::PutPermission(Box::new(
+			permission.clone(),
+		))];
+		for id in &ids {
+			let mut process = process_with_log(id, &log, None);
+			process
+				.permissions
+				.push(process_node_permission(id, subject.clone()));
+			writes.push(tangram_index::Write::PutProcess(Box::new(process)));
+		}
+		for _ in 0..extra {
+			let process = process_with_log(&tg::process::Id::new(), &log, None);
+			writes.push(tangram_index::Write::PutProcess(Box::new(process)));
+		}
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		drain_permission_updates(&index).await;
+		let covered = || {
+			ids.each_ref().map(|id| {
+				has_materialized_node_log_objects(&process_permission_entries(&index, id, &ids[1]))
+			})
+		};
+		assert_eq!(covered(), [true, false, true]);
+
+		// Only the log and the two other processes need updates.
+		let arg = tangram_index::permission::delete::Arg {
+			permissions: object_subtree().into(),
+			resource: log.clone().into(),
+			source: tangram_index::permission::Source::Direct { expires_at: None },
+			subject: subject.clone(),
+		};
+		index.delete_permissions(&[arg]).await.unwrap();
+		assert_eq!(drain_permission_updates(&index).await, 3);
+		assert_eq!(covered(), [false, false, false]);
+
+		index.put_permissions(&[permission]).await.unwrap();
+		drain_permission_updates(&index).await;
+		assert_eq!(covered(), [true, false, true]);
+	}
+}
+
+#[tokio::test]
+async fn child_revocation_still_updates_the_parents_own_subtree_permission() {
+	use tg::authorization::{Permission, Subject, permission::process as proc};
+	let (_dir, index) = super::new_index();
+	let log = object_id(0);
+	let parent = tg::process::Id::new();
+	let child = tg::process::Id::new();
+	let subject = Subject::Process(parent.clone());
+	let node = process_node_permission(&child, subject.clone());
+	let delete = tangram_index::permission::delete::Arg {
+		permissions: node.permissions,
+		resource: node.resource.clone(),
+		source: node.source,
+		subject: node.subject.clone(),
+	};
+	let mut child_put = process_with_log(&child, &log, Some(&parent));
+	child_put.children = Some(Vec::new());
+	child_put.permissions.push(node);
+	let mut parent_put = process_with_log(&parent, &log, None);
+	parent_put
+		.permissions
+		.push(process_node_permission(&parent, subject));
+	parent_put.children = Some(vec![tg::process::data::Child {
+		cached: false,
+		location: None,
+		process: tg::Named::with_node(child),
+	}]);
+	let writes = vec![
+		tangram_index::Write::PutProcess(Box::new(child_put)),
+		tangram_index::Write::PutProcess(Box::new(parent_put)),
+	];
+	index
+		.write(tangram_index::write::Arg { writes })
+		.await
+		.unwrap()
+		.unwrap();
+	drain_permission_updates(&index).await;
+	let covered = || {
+		process_permission_entries(&index, &parent, &parent)
+			.iter()
+			.any(|entry| {
+				entry.permission == Permission::Process(proc::Permission::Subtree)
+					&& entry.materialized.is_some()
+			})
+	};
+	assert!(covered());
+	index.delete_permissions(&[delete]).await.unwrap();
+	drain_permission_updates(&index).await;
+	assert!(!covered());
+}
+
+#[tokio::test]
 async fn permission_updates_reach_a_shared_object_process_through_the_subject_permissions() {
 	let (_dir, index) = super::new_index();
 	let log = object_id(0);
@@ -1106,14 +1213,12 @@ async fn put_log_object(index: &Index, log: &tg::object::Id) {
 	drain_permission_updates(index).await;
 }
 
-fn put_process_with_log_writes(
+fn process_with_log(
 	process: &tg::process::Id,
 	log: &tg::object::Id,
 	parent: Option<&tg::process::Id>,
-) -> Vec<tangram_index::Write> {
-	let subject = tg::authorization::Subject::Process(process.clone());
-	let creator = tg::Principal::Process(process.clone());
-	let put_process = tangram_index::process::put::Arg {
+) -> tangram_index::process::put::Arg {
+	tangram_index::process::put::Arg {
 		account: None,
 		boot: None,
 		cached: false,
@@ -1131,15 +1236,21 @@ fn put_process_with_log_writes(
 		output: None,
 		parent: parent.cloned(),
 		permissions: Vec::new(),
-		principal: creator.clone(),
+		principal: tg::Principal::Process(process.clone()),
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
 		strict: false,
 		time_to_touch: std::time::Duration::ZERO,
 		touched_at: 0,
-	};
-	let put_node_permission = tangram_index::permission::put::Arg {
+	}
+}
+
+fn process_node_permission(
+	process: &tg::process::Id,
+	subject: tg::authorization::Subject,
+) -> tangram_index::permission::put::Arg {
+	tangram_index::permission::put::Arg {
 		created_at: 0,
 		permissions: tg::authorization::Permission::Process(
 			tg::authorization::permission::process::Permission::Node,
@@ -1149,10 +1260,20 @@ fn put_process_with_log_writes(
 		source: tangram_index::permission::Source::Direct {
 			expires_at: Some(i64::MAX),
 		},
-		subject: subject.clone(),
+		subject,
 		time_to_touch: None,
 		version: None,
-	};
+	}
+}
+
+fn put_process_with_log_writes(
+	process: &tg::process::Id,
+	log: &tg::object::Id,
+	parent: Option<&tg::process::Id>,
+) -> Vec<tangram_index::Write> {
+	let subject = tg::authorization::Subject::Process(process.clone());
+	let put_process = process_with_log(process, log, parent);
+	let put_node_permission = process_node_permission(process, subject.clone());
 	let put_log_permission = tangram_index::permission::put::Arg {
 		created_at: 0,
 		permissions: tg::authorization::Permission::Object(

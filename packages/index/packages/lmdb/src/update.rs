@@ -2609,16 +2609,37 @@ impl Index {
 		let mut related_iter = db
 			.prefix_iter(transaction, &prefix)
 			.map_err(|error| tg::error!(!error, "failed to get the related resources"))?;
-		let prefix = Self::pack(
-			subspace,
-			&(
-				crate::Kind::SubjectPermission.to_i32().unwrap(),
-				subject.to_string(),
-			),
+		// Process relationships can only intersect permissions on process IDs.
+		let kind = crate::Kind::SubjectPermission.to_i32().unwrap();
+		let name = subject.to_string();
+		let (start, end) = match relation {
+			Relation::ObjectParents(_) => {
+				let prefix = Self::pack(subspace, &(kind, name));
+				fdbt::Subspace::from_bytes(prefix).range()
+			},
+			Relation::ObjectProcesses(_) | Relation::ProcessParents(_) => {
+				// ID bytes sort by kind, then algorithm and body.
+				let first = tg::Id::new(tg::id::Kind::Process, tg::id::Body::UuidV7([0; 16]));
+				let last = tg::Id::new(tg::id::Kind::Process, tg::id::Body::Blake3([255; 32]));
+				let start = Self::pack(subspace, &(kind, &name, first.to_bytes().as_ref()));
+				let mut end = Self::pack(subspace, &(kind, &name, last.to_bytes().as_ref()));
+				end.push(0);
+				(start, end)
+			},
+		};
+		let range = (
+			std::ops::Bound::Included(start.as_slice()),
+			std::ops::Bound::Excluded(end.as_slice()),
 		);
 		let mut subject_iter = db
-			.prefix_iter(transaction, &prefix)
+			.range(transaction, &range)
 			.map_err(|error| tg::error!(!error, "failed to get the subject permissions"))?;
+		// A process has its own object aspects inherently. Changes to its children
+		// can still affect its own subtree permissions.
+		let skip = match (relation, subject) {
+			(Relation::ObjectProcesses(_), tg::authorization::Subject::Process(id)) => Some(id),
+			_ => None,
+		};
 		let mut related = Vec::new();
 		let mut resources = BTreeSet::new();
 		let related_exhausted = loop {
@@ -2644,6 +2665,9 @@ impl Index {
 				) => tg::Id::from(process),
 				_ => return Err(tg::error!("unexpected key type")),
 			};
+			if skip.is_some_and(|id| **id == resource) {
+				continue;
+			}
 			related.push(resource);
 			let Some(entry) = subject_iter.next() else {
 				break false;
@@ -2656,7 +2680,9 @@ impl Index {
 			else {
 				return Err(tg::error!("unexpected key type"));
 			};
-			resources.insert(resource);
+			if skip.is_none_or(|id| **id != resource) {
+				resources.insert(resource);
+			}
 		};
 		drop(related_iter);
 		drop(subject_iter);
