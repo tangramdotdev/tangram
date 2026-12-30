@@ -9282,7 +9282,6 @@ dependencies = [
  "tangram_cli_process",
  "tangram_client",
  "tangram_javascript",
- "tangram_util",
  "tokio",
  "usage-rs",
  "v8",
@@ -9295,7 +9294,6 @@ dependencies = [
  "tangram_cli_core",
  "tangram_client",
  "tangram_python",
- "tangram_util",
  "tokio",
  "usage-rs",
 ]

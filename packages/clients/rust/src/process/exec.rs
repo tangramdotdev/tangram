@@ -1,4 +1,7 @@
-use {crate::prelude::*, std::os::unix::process::CommandExt as _};
+use {
+	crate::prelude::*,
+	std::{os::unix::process::CommandExt as _, path::PathBuf},
+};
 
 pub async fn exec(arg: tg::process::Arg) -> tg::Result<()> {
 	let instance = tg::instance()?;
@@ -30,10 +33,13 @@ impl<O> tg::Process<O> {
 		validate_stdio(&arg.stdout, tg::process::stdio::Stream::Stdout)?;
 		validate_stdio(&arg.stderr, tg::process::stdio::Stream::Stderr)?;
 
-		let output_path = std::env::var_os("TANGRAM_OUTPUT").map(Into::into);
-		let prepared =
-			tg::Process::<tg::Value>::prepare_unsandboxed_command(instance, &arg, output_path)
-				.await?;
+		let output_path = std::env::var_os("TANGRAM_OUTPUT").map(PathBuf::from);
+		let prepared = tg::Process::<tg::Value>::prepare_unsandboxed_command(
+			instance,
+			&arg,
+			output_path.as_deref(),
+		)
+		.await?;
 
 		let executable = super::spawn::resolve_executable(&prepared.executable, &prepared.env)?;
 		let mut command = std::process::Command::new(&executable);

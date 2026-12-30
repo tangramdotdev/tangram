@@ -34,11 +34,9 @@ export let execUnsandboxed = async (
 	validateStdio(arg.stdout ?? "inherit", "stdout");
 	validateStdio(arg.stderr ?? "inherit", "stderr");
 
-	tg.assert(typeof tg.process.env.TANGRAM_OUTPUT === "string");
-	let prepared = await spawn.prepareUnsandboxedCommand(
-		arg,
-		tg.process.env.TANGRAM_OUTPUT,
-	);
+	let outputPath = tg.process.env.TANGRAM_OUTPUT;
+	tg.assert(outputPath === undefined || typeof outputPath === "string");
+	let prepared = await spawn.prepareCommand(arg, outputPath);
 	return await tg.host.exec({
 		args: prepared.args,
 		cwd: prepared.cwd,

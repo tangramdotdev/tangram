@@ -449,6 +449,21 @@ export let prepareUnsandboxedCommand = async (
 	arg: tg.Process.Spawn.Arg,
 	outputPath?: string | null,
 ): Promise<tg.Process.PreparedUnsandboxedCommandOutput> => {
+	let tempPath = await tg.host.mkdtemp();
+	outputPath ??= tg.path.join(tempPath, "output");
+	try {
+		let prepared = await prepareCommand(arg, outputPath);
+		return { ...prepared, outputPath, tempPath };
+	} catch (error) {
+		await tg.host.remove(tempPath);
+		throw error;
+	}
+};
+
+export let prepareCommand = async (
+	arg: tg.Process.Spawn.Arg,
+	outputPath: string | undefined,
+) => {
 	if (arg.tty !== undefined) {
 		throw new Error("tty is not supported for unsandboxed processes");
 	}
@@ -488,8 +503,6 @@ export let prepareUnsandboxedCommand = async (
 		);
 	}
 
-	let tempPath = await tg.host.mkdtemp();
-	outputPath ??= tg.path.join(tempPath, "output");
 	let artifacts = await checkoutArtifacts(command);
 	let secrets = await readSecrets(command);
 	let env = await renderEnv(command.env, artifacts, secrets, outputPath);
@@ -521,8 +534,6 @@ export let prepareUnsandboxedCommand = async (
 		cwd: command.cwd,
 		env,
 		executable,
-		tempPath,
-		outputPath,
 	};
 };
 
@@ -814,7 +825,7 @@ function renderCommand(
 	command: tg.Command.Object,
 	artifacts: Map<tg.Artifact.Id, string>,
 	secrets: Map<string, string>,
-	outputPath: string,
+	outputPath: string | undefined,
 ): { args: Array<string>; executable: string } {
 	let args = renderArgs(command.args, artifacts, secrets, outputPath);
 	return {
@@ -845,7 +856,7 @@ function renderArgs(
 	args: Array<tg.Command.Value>,
 	artifacts: Map<tg.Artifact.Id, string>,
 	secrets: Map<string, string>,
-	outputPath: string,
+	outputPath: string | undefined,
 ): Array<string> {
 	return args.map((arg) => {
 		if (arg.kind === "string") {
@@ -860,7 +871,7 @@ async function renderEnv(
 	env: { [key: string]: tg.Command.Value },
 	artifacts: Map<tg.Artifact.Id, string>,
 	secrets: Map<string, string>,
-	outputPath: string,
+	outputPath: string | undefined,
 ): Promise<{ [key: string]: string }> {
 	for (let key of Object.keys(env)) {
 		if (key.startsWith("TANGRAM_ENV_")) {
@@ -902,7 +913,9 @@ async function renderEnv(
 		delete rendered[key];
 	}
 	let arg = tg.client.arg();
-	rendered.TANGRAM_OUTPUT = outputPath;
+	if (outputPath !== undefined) {
+		rendered.TANGRAM_OUTPUT = outputPath;
+	}
 	if (arg.token !== undefined) {
 		rendered.TANGRAM_TOKEN = arg.token;
 	}
@@ -916,7 +929,7 @@ function renderValueString(
 	value: tg.Value,
 	artifacts: Map<tg.Artifact.Id, string>,
 	secrets: Map<string, string>,
-	outputPath: string,
+	outputPath: string | undefined,
 ): string {
 	if (typeof value === "string") {
 		return value;
@@ -945,7 +958,7 @@ function renderValueString(
 					return renderSecret(component, secrets);
 				}
 				if (component.name === "output") {
-					return outputPath;
+					return requireOutputPath(outputPath);
 				}
 				throw new Error("invalid placeholder");
 			})
@@ -956,11 +969,18 @@ function renderValueString(
 	}
 	if (value instanceof tg.Placeholder) {
 		if (value.name === "output") {
-			return outputPath;
+			return requireOutputPath(outputPath);
 		}
 		throw new Error("invalid placeholder");
 	}
 	return tg.Value.stringify(value);
+}
+
+function requireOutputPath(path: string | undefined): string {
+	if (path === undefined) {
+		throw new Error("the output placeholder requires TANGRAM_OUTPUT");
+	}
+	return path;
 }
 
 function renderStdio(

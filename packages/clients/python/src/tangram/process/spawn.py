@@ -483,6 +483,8 @@ async def prepare_local(command, client, output_path):
             return "".join(render(component) for component in value.components)
         if isinstance(value, Placeholder):
             if value.name == "output":
+                if output_path is None:
+                    raise ValueError("the output placeholder requires TANGRAM_OUTPUT")
                 return output_path
             raise ValueError("invalid placeholder")
         if isinstance(value, Secret):
@@ -531,7 +533,8 @@ async def prepare_local(command, client, output_path):
         "URL",
     ):
         env.pop(f"TANGRAM_{name}", None)
-    env["TANGRAM_OUTPUT"] = output_path
+    if output_path is not None:
+        env["TANGRAM_OUTPUT"] = output_path
     for name in ("token", "url"):
         value = client.arg().get(name)
         if value is not None:
@@ -684,6 +687,17 @@ def _command_from_arg(arg):
 async def prepare_unsandboxed_command(
     arg, output_path=None, *, client: Client | None = None
 ):
+    temp_path = await host.mkdtemp()
+    output_path = output_path or os.path.join(temp_path, "output")
+    try:
+        prepared = await prepare_command(arg, output_path, client=client)
+    except BaseException:
+        await host.remove(temp_path)
+        raise
+    return {**prepared, "temp_path": temp_path, "output_path": output_path}
+
+
+async def prepare_command(arg, output_path, *, client: Client | None = None):
     from ..client import client as default_client
 
     client = client or default_client
@@ -694,8 +708,6 @@ async def prepare_unsandboxed_command(
     if str(arg.get("stdin") or "inherit").startswith("blb_"):
         raise ValueError("blob stdin is not supported for unsandboxed processes")
     command = _command_from_arg(arg["command"])
-    temp_path = await host.mkdtemp()
-    output_path = output_path or os.path.join(temp_path, "output")
     executable, args, env, cwd = await prepare_local(command, client, output_path)
     debug = arg.get("debug")
     if debug is not None:
@@ -709,8 +721,6 @@ async def prepare_unsandboxed_command(
         "cwd": cwd,
         "env": env,
         "executable": executable,
-        "temp_path": temp_path,
-        "output_path": output_path,
         "command": command,
     }
 
