@@ -769,7 +769,7 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = futures::channel::mpsc::unbounded();
-		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+		let stream = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -874,7 +874,7 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 		..Default::default()
 	};
 	let (sender, receiver) = futures::channel::mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};

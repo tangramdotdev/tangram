@@ -129,10 +129,7 @@ pub trait Instance:
 		'a,
 		tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-				),
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				tg::Error,
 			>,
 		>,
@@ -289,16 +286,13 @@ where
 		'a,
 		tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-				),
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				tg::Error,
 			>,
 		>,
 	> {
 		self.sync(arg, stream)
-			.map_ok(|flow| flow.map_break(|(header, stream)| (header, stream.boxed())))
+			.map_ok(|flow| flow.map_break(futures::StreamExt::boxed))
 			.boxed()
 	}
 

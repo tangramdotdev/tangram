@@ -93,10 +93,7 @@ impl Component {
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-			),
+			BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			tg::Error,
 		>,
 	> {
@@ -114,10 +111,7 @@ impl Component {
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-			),
+			BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			tg::Error,
 		>,
 	> {
@@ -131,9 +125,9 @@ impl Component {
 					.await?
 			},
 			tg::Location::Local(_) => {
-				let (header, stream) = self.sync_local(session, arg, stream).await?;
+				let stream = self.sync_local(session, arg, stream).await?;
 				let stream = stream.with_stopper(session.context.stopper.clone()).boxed();
-				ControlFlow::Break((header, stream))
+				ControlFlow::Break(stream)
 			},
 			tg::Location::Remote(tg::location::Remote {
 				name: remote,
@@ -152,10 +146,7 @@ impl Component {
 		session: &Session,
 		mut inner: InnerArg,
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
-	) -> tg::Result<(
-		tg::sync::Header,
-		BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>> {
 		let arg = &mut inner.arg;
 
 		// Check that the caller may submit roots for this runner.
@@ -258,7 +249,6 @@ impl Component {
 				.cache_permissions(cache::Arg::new(id, permissions).condition(entry))
 				.await;
 		}
-		let header = tg::sync::Header { nonce: arg.nonce };
 
 		// Start the transfer.
 		let capacity = session.server.config.sync.channel_capacity;
@@ -317,7 +307,7 @@ impl Component {
 			.map_ok(ControlFlow::Break)
 			.attach(task);
 
-		Ok((header, stream.boxed()))
+		Ok(stream.boxed())
 	}
 
 	async fn sync_region(
@@ -329,10 +319,7 @@ impl Component {
 		region: String,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-			),
+			BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			tg::Error,
 		>,
 	> {
@@ -363,7 +350,7 @@ impl Component {
 			.sync(arg, stream)
 			.await
 			.map_err(|error| tg::error!(!error, region = %region, "failed to sync"))?
-			.map_break(|(header, stream)| (header, stream.boxed()))
+			.map_break(futures::StreamExt::boxed)
 			.map_continue(|error| tg::error!(!error, region = %region, "failed to sync"));
 		Ok(output)
 	}
@@ -378,10 +365,7 @@ impl Component {
 		region: Option<String>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-			),
+			BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 			tg::Error,
 		>,
 	> {
@@ -410,7 +394,7 @@ impl Component {
 			.sync(arg, stream)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to sync"))?
-			.map_break(|(header, stream)| (header, stream.boxed()))
+			.map_break(futures::StreamExt::boxed)
 			.map_continue(|error| tg::error!(!error, remote = %remote, "failed to sync"));
 		Ok(output)
 	}
@@ -443,13 +427,10 @@ impl Component {
 			trust: false,
 		};
 		let stream = ReceiverStream::new(receiver).boxed();
-		let (header, input) = match self.sync_inner(session, inner, stream).await? {
+		let input = match self.sync_inner(session, inner, stream).await? {
 			ControlFlow::Break(result) => result,
 			ControlFlow::Continue(error) => return Err(error),
 		};
-		if header.nonce != nonce {
-			return Err(tg::error!("unexpected sync nonce"));
-		}
 		let key = tg::sync::Key {
 			nonce: tg::Nonce::new(),
 			principal: session.context.principal.clone(),
@@ -727,7 +708,7 @@ impl Component {
 			.sync_inner(session, arg, stream)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the sync"))?;
-		let (header, stream) = match output {
+		let stream = match output {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => {
 				return Err(tg::error!(unavailable, !error, "failed to start the sync"));
@@ -741,8 +722,6 @@ impl Component {
 			tangram_server_core::http::until_closed(stream),
 			max_frame_size,
 		);
-		let body = tangram_http::body::header::set(body, &header, output_encoding.serialization())
-			.map_err(|error| tg::error!(!error, "failed to serialize the header"))?;
 
 		// Create the response.
 		let mut response = http::Response::builder();
@@ -823,10 +802,7 @@ impl tangram_server_core::sync::Component for Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-				),
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				tg::Error,
 			>,
 		>,
@@ -843,10 +819,7 @@ impl tangram_server_core::sync::Component for Component {
 		'a,
 		tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
-				),
+				BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 				tg::Error,
 			>,
 		>,

@@ -37,7 +37,7 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
@@ -116,7 +116,7 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
@@ -212,7 +212,7 @@ async fn mixed_principal_puts_preserve_order_and_isolate_permissions() -> tg::Re
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};

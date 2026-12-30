@@ -192,12 +192,9 @@ impl tg::Instance for tg::Session {
 	) -> impl Future<
 		Output = tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
-					+ Send
-					+ 'static,
-				),
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+				+ Send
+				+ 'static,
 				tg::Error,
 			>,
 		>,

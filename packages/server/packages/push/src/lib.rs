@@ -650,7 +650,7 @@ impl Component {
 								source_session
 									.sync(source_arg.for_remote(remote), source_input_stream)
 									.await
-									.map(|output| output.map_break(|(_, stream)| stream.boxed()))
+									.map(|output| output.map_break(futures::StreamExt::boxed))
 							} else {
 								let inner_arg = tangram_server_core::sync::InnerArg {
 									arg: source_arg,
@@ -663,7 +663,6 @@ impl Component {
 									.sync
 									.sync_inner(&session, inner_arg, source_input_stream)
 									.await
-									.map(|output| output.map_break(|(_, stream)| stream.boxed()))
 							}
 							.map_err(|error| {
 								tg::error!(!error, "failed to create the source stream")
@@ -724,7 +723,7 @@ impl Component {
 							})?;
 
 						// End the attempt if the destination could not be reached.
-						let (_, destination_output_stream) = match destination_output {
+						let destination_output_stream = match destination_output {
 							ControlFlow::Break(output) => output,
 							ControlFlow::Continue(error) => {
 								let error =

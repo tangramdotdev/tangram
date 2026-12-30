@@ -250,7 +250,7 @@ impl Component {
 		let result = client
 			.sync_with_region_secret(primary_region_arg, region_secret, input)
 			.await;
-		let (_, output) = tangram_futures::retry::once(result)
+		let output = tangram_futures::retry::once(result)
 			.map_err(|error| tg::error!(!error, "failed to start the primary region sync"))?;
 		let mut output = std::pin::pin!(output.map(tangram_futures::retry::once));
 		let mut get_end_received = false;

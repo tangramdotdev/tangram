@@ -96,7 +96,8 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 		..Default::default()
 	};
 	let (mut sender, receiver) = mpsc::unbounded();
-	let (header, stream) = match alice.sync(arg, receiver.boxed()).await? {
+	let nonce = arg.nonce;
+	let stream = match alice.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
@@ -228,11 +229,11 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 
 			let arg = tg::sync::Arg {
 				get: vec![get],
-				nonce: header.nonce,
+				nonce,
 				..Default::default()
 			};
 			let (sender, receiver) = mpsc::unbounded();
-			let (_, stream) = match alice.sync(arg, receiver.boxed()).await? {
+			let stream = match alice.sync(arg, receiver.boxed()).await? {
 				ControlFlow::Break(output) => output,
 				ControlFlow::Continue(error) => return Err(error),
 			};
@@ -276,12 +277,12 @@ async fn verify(scenario: Scenario) -> tg::Result<()> {
 			return Ok(());
 		}
 		let arg = tg::sync::Arg {
-			nonce: header.nonce,
+			nonce,
 			..Default::default()
 		};
 		let (next, receiver) = mpsc::unbounded();
 		sender = next;
-		let (_, output) = match alice.sync(arg, receiver.boxed()).await? {
+		let output = match alice.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -356,7 +357,7 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};

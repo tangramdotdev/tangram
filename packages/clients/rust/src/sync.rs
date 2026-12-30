@@ -176,20 +176,6 @@ pub struct Root<T> {
 #[derive(
 	Clone,
 	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	tangram_serialize::Deserialize,
-	tangram_serialize::Serialize,
-)]
-pub struct Header {
-	#[tangram_serialize(id = 0)]
-	pub nonce: tg::Nonce,
-}
-
-#[derive(
-	Clone,
-	Debug,
 	derive_more::TryUnwrap,
 	deser::Deserialize,
 	deser::Serialize,
@@ -891,10 +877,7 @@ impl tg::Session {
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
-			),
+			impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
 			tg::Error,
 		>,
 	> {
@@ -908,10 +891,7 @@ impl tg::Session {
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
-			),
+			impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + use<>,
 			tg::Error,
 		>,
 	> {
@@ -972,20 +952,10 @@ impl tg::Session {
 		}
 
 		// Decode the response, which ends early if the connection is lost.
-		let Some((header, stream)) = tangram_http::frame::decode_with_header(
-			response,
-			tg::sync::CONTENT_TYPE,
-			self.client().http.max_header_length,
-			max_frame_size,
-		)
-		.await?
-		else {
-			let error = tg::error!("the sync stream ended before its header");
-			return Ok(ControlFlow::Continue(error));
-		};
+		let stream = tangram_http::frame::decode(response, tg::sync::CONTENT_TYPE, max_frame_size)?;
 		let stream = crate::http::response_items(stream);
 
-		Ok(ControlFlow::Break((header, stream)))
+		Ok(ControlFlow::Break(stream))
 	}
 }
 

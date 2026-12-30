@@ -13,13 +13,13 @@ async fn sync_nonces_can_be_reused_after_restart() -> tg::Result<()> {
 
 	// Reuse the nonce after restarting the server.
 	let nonce = tg::Nonce::new();
-	assert_eq!(open(&server, Some("root"), nonce).await?, nonce);
+	open(&server, Some("root"), nonce).await?;
 	server.restart().await?;
-	assert_eq!(open(&server, Some("root"), nonce).await?, nonce);
+	open(&server, Some("root"), nonce).await?;
 
 	// Anonymous callers share a separate namespace.
-	assert_eq!(open(&server, None, nonce).await?, nonce);
-	assert_eq!(open(&server, None, nonce).await?, nonce);
+	open(&server, None, nonce).await?;
+	open(&server, None, nonce).await?;
 
 	server.stop().await?;
 
@@ -63,13 +63,11 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let nonce = arg.nonce;
-	let (header, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
 	let mut stream = stream.map(tangram_futures::retry::once);
-	assert_eq!(header.nonce, nonce);
 
 	// A runner cannot push as root, even when the connection was opened by the server.
 	for sequence in 0..2 {
@@ -112,7 +110,7 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 }
 
 /// Open a sync that gets a missing object.
-async fn open(server: &Server, token: Option<&str>, nonce: tg::Nonce) -> tg::Result<tg::Nonce> {
+async fn open(server: &Server, token: Option<&str>, nonce: tg::Nonce) -> tg::Result<()> {
 	let missing = tg::blob::Id::new(tg::process::Id::new().to_string().as_bytes());
 	let arg = tg::sync::Arg {
 		get: vec![tg::sync::Root::new(tg::node::Arg::with_node(
@@ -125,15 +123,13 @@ async fn open(server: &Server, token: Option<&str>, nonce: tg::Nonce) -> tg::Res
 		.client()?
 		.session(&tg::Context::new(token.map(str::to_owned)));
 
-	// Keep the request open until the header arrives, then end it.
-	let (sender, receiver) = mpsc::unbounded::<tg::Result<tg::sync::Message>>();
+	// Keep the request open until the server accepts the sync.
+	let (sender, receiver) = mpsc::unbounded();
 	let result = session.sync(arg, receiver.boxed()).await;
 	drop(sender);
-	let header = match result? {
-		ControlFlow::Break((header, _)) => header,
-		ControlFlow::Continue(error) => return Err(error),
-	};
-	Ok(header.nonce)
+	drop(tangram_futures::retry::once(result)?);
+
+	Ok(())
 }
 
 #[tokio::test]
@@ -173,7 +169,7 @@ async fn sync_requires_exactly_one_end_of_roots_before_the_put_end() -> tg::Resu
 				.into_iter()
 				.map(|message| Ok(Message::Put(message))),
 		);
-		let (_, stream) = match session
+		let stream = match session
 			.sync(tg::sync::Arg::default(), input.boxed())
 			.await?
 		{
@@ -229,7 +225,7 @@ async fn initial_roots_complete_independently_after_end_roots() -> tg::Result<()
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
@@ -320,7 +316,7 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 		..Default::default()
 	};
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};
@@ -392,7 +388,7 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
 	let (sender, receiver) = mpsc::unbounded();
-	let (_, stream) = match session
+	let stream = match session
 		.sync(tg::sync::Arg::default(), receiver.boxed())
 		.await?
 	{
@@ -507,7 +503,7 @@ async fn a_missing_child_only_fails_the_subtree_root() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = mpsc::unbounded();
-		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+		let stream = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -622,7 +618,7 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 			..Default::default()
 		};
 		let (sender, receiver) = mpsc::unbounded();
-		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+		let stream = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -788,12 +784,12 @@ async fn overlapping_process_roots_share_only_the_requested_dependencies() -> tg
 		};
 		let (to_source, from_destination) = mpsc::unbounded();
 		let (to_destination, from_source) = mpsc::unbounded();
-		let (_, source_stream) = match session.sync(put, from_destination.boxed()).await? {
+		let source_stream = match session.sync(put, from_destination.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
 		let source_stream = source_stream.map(tangram_futures::retry::once);
-		let (_, destination_stream) = match peer.sync(get, from_source.boxed()).await? {
+		let destination_stream = match peer.sync(get, from_source.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -916,7 +912,7 @@ async fn overlapping_process_roots_answer_a_request_for_a_child_log() -> tg::Res
 		if early {
 			sender.unbounded_send(Ok(request.clone())).unwrap();
 		}
-		let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+		let stream = match session.sync(arg, receiver.boxed()).await? {
 			ControlFlow::Break(output) => output,
 			ControlFlow::Continue(error) => return Err(error),
 		};
@@ -997,7 +993,7 @@ async fn too_many_requests_out_of_scope_fail_a_lazy_sync() -> tg::Result<()> {
 		)],
 		..Default::default()
 	};
-	let (_, stream) = match session.sync(arg, receiver.boxed()).await? {
+	let stream = match session.sync(arg, receiver.boxed()).await? {
 		ControlFlow::Break(output) => output,
 		ControlFlow::Continue(error) => return Err(error),
 	};

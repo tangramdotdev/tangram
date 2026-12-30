@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::{FutureExt as _, Stream, StreamExt as _, stream::BoxStream},
+	futures::{FutureExt as _, Stream, stream::BoxStream},
 	std::ops::ControlFlow,
 	tokio::io::{AsyncBufRead, AsyncRead, AsyncWrite},
 };
@@ -234,12 +234,9 @@ where
 	) -> impl Future<
 		Output = tg::Result<
 			ControlFlow<
-				(
-					tg::sync::Header,
-					impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
-					+ Send
-					+ 'static,
-				),
+				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
+				+ Send
+				+ 'static,
 				tg::Error,
 			>,
 		>,
@@ -247,19 +244,11 @@ where
 		match self {
 			tg::Either::Left(s) => s
 				.sync(arg, stream)
-				.map(|result| {
-					result.map(|flow| {
-						flow.map_break(|(header, stream)| (header, stream.left_stream()))
-					})
-				})
+				.map(|result| result.map(|flow| flow.map_break(futures::StreamExt::left_stream)))
 				.left_future(),
 			tg::Either::Right(s) => s
 				.sync(arg, stream)
-				.map(|result| {
-					result.map(|flow| {
-						flow.map_break(|(header, stream)| (header, stream.right_stream()))
-					})
-				})
+				.map(|result| result.map(|flow| flow.map_break(futures::StreamExt::right_stream)))
 				.right_future(),
 		}
 	}

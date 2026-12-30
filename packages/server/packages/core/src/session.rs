@@ -352,12 +352,7 @@ impl tg::Instance for Session {
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
 	) -> tg::Result<
 		ControlFlow<
-			(
-				tg::sync::Header,
-				impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>
-				+ Send
-				+ 'static,
-			),
+			impl Stream<Item = tg::Result<ControlFlow<tg::sync::Message, tg::Error>>> + Send + 'static,
 			tg::Error,
 		>,
 	> {
