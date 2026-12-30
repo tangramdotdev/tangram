@@ -647,9 +647,15 @@ impl Cli {
 		if !self.args.verbosity.verbose() {
 			return;
 		}
+		eprintln!("{}", Self::format_resolved_referent(referent));
+	}
+
+	pub(crate) fn format_resolved_referent<T: std::fmt::Display>(
+		referent: &tg::Referent<T>,
+	) -> String {
 		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
 		let referent = Self::format_referent(referent, color);
-		self.print_info_message(&format!("resolved {referent}"));
+		format!("{} resolved {referent}", "info".blue().bold())
 	}
 
 	#[must_use]

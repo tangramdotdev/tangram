@@ -23,6 +23,7 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
+	tangram_util::tty::Frame as TerminalFrame,
 };
 
 mod data;
@@ -94,7 +95,7 @@ pub enum Outcome {
 	Terminate,
 }
 
-struct CursorGuard(std::fs::File);
+struct CursorGuard(Option<std::fs::File>);
 
 struct Signals {
 	interrupt: tokio::signal::unix::Signal,
@@ -105,7 +106,8 @@ struct TerminalSession {
 	alternate_screen: bool,
 	mouse_capture: bool,
 	raw_mode: bool,
-	terminal: tui::Terminal<tui::backend::CrosstermBackend<std::fs::File>>,
+	terminal: tui::Terminal<tui::backend::CrosstermBackend<TerminalFrame>>,
+	tty: std::fs::File,
 }
 
 impl Viewer {
@@ -184,10 +186,7 @@ impl Viewer {
 
 			// Render a frame.
 			if dirty || !self.tree.is_finished() {
-				if let Err(error) = terminal
-					.terminal
-					.draw(|frame| self.render(frame.area(), frame.buffer_mut()))
-				{
+				if let Err(error) = terminal.draw(self) {
 					break Err(tg::error!(!error, "failed to render the frame"));
 				}
 				dirty = false;
@@ -240,27 +239,15 @@ impl Viewer {
 
 	pub async fn run_inline(&mut self, stopper: Stopper, print_final: bool) -> tg::Result<Outcome> {
 		self.tree.set_visibility(true, false);
-		let mut tty = if std::io::stderr().is_terminal() {
+
+		// Restore the cursor if the viewer exits before the last frame.
+		let tty = if self.tree.has_process() && std::io::stderr().is_terminal() {
 			tangram_util::tty::open_controlling_tty()
 				.filter(|tty| tangram_util::tty::is_foreground_controlling_tty(tty.as_raw_fd()))
 		} else {
 			None
 		};
-
-		// Hide the cursor if necessary.
-		let cursor_guard = if self.tree.has_process()
-			&& let Some(tty) = tty.as_mut()
-		{
-			let guard = tty
-				.try_clone()
-				.map(CursorGuard)
-				.map_err(|error| tg::error!(!error, "failed to clone the terminal"))?;
-			ct::queue!(tty, ct::cursor::Hide)
-				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-			Some(guard)
-		} else {
-			None
-		};
+		let mut cursor_guard = CursorGuard(tty);
 
 		// Run the render loop.
 		let mut frame = Inline::default();
@@ -285,8 +272,7 @@ impl Viewer {
 
 			// Keep log views only for rows that fit in the current terminal.
 			if !printing {
-				if self.tree.has_process()
-					&& let Some(tty) = tty.as_mut()
+				if let Some(tty) = cursor_guard.0.as_mut()
 					&& let Some(size) = tangram_util::tty::get_tty_size(tty.as_raw_fd())
 				{
 					let columns = usize::from(size.cols);
@@ -310,25 +296,33 @@ impl Viewer {
 			};
 		};
 
-		// Finish the live display.
-		if self.tree.has_process()
-			&& let Some(tty) = tty.as_mut()
-		{
+		// Replace the live display with the final tree when stdout shares the terminal.
+		let mut tree = print_final.then(|| frame.render(usize::MAX));
+		if let Some(tty) = cursor_guard.0.as_mut() {
+			let mut frame = TerminalFrame::new(true);
 			ct::queue!(
-				tty,
+				frame,
 				ct::cursor::MoveToColumn(0),
 				ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
-				ct::cursor::Show,
+				ct::cursor::Show
 			)
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
+			if tangram_util::tty::is_foreground_controlling_tty(libc::STDOUT_FILENO)
+				&& let Some(tree) = tree.take()
+			{
+				let choice = anstream::stdout().current_choice();
+				let mut writer = anstream::AutoStream::new(frame.buffer(), choice);
+				writeln!(writer, "{tree}").unwrap();
+			}
+			frame
+				.write_to(tty)
+				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
+			cursor_guard.0 = None;
 		}
 
-		// Show the cursor before printing the final tree.
-		drop(cursor_guard);
-
-		// Render the tree one more time if necessary.
-		if print_final {
-			println!("{}", frame.render(usize::MAX));
+		// Preserve the final tree on redirected stdout.
+		if let Some(tree) = tree {
+			println!("{tree}");
 		}
 
 		Ok(outcome)
@@ -805,7 +799,7 @@ impl Signals {
 impl TerminalSession {
 	fn new(tty: std::fs::File, alternate_screen: bool) -> tg::Result<Self> {
 		// Create the terminal.
-		let backend = tui::backend::CrosstermBackend::new(tty);
+		let backend = tui::backend::CrosstermBackend::new(TerminalFrame::new(true));
 		let terminal = tui::Terminal::new(backend)
 			.map_err(|error| tg::error!(!error, "failed to create the terminal backend"))?;
 		let mut session = Self {
@@ -813,6 +807,7 @@ impl TerminalSession {
 			mouse_capture: false,
 			raw_mode: false,
 			terminal,
+			tty,
 		};
 
 		// Enable raw mode.
@@ -826,7 +821,7 @@ impl TerminalSession {
 
 		// Enable mouse capture.
 		session.mouse_capture = true;
-		ct::execute!(
+		ct::queue!(
 			session.terminal.backend_mut(),
 			ct::event::EnableMouseCapture
 		)
@@ -835,7 +830,7 @@ impl TerminalSession {
 		// Enter the alternate screen.
 		if alternate_screen {
 			session.alternate_screen = true;
-			ct::execute!(
+			ct::queue!(
 				session.terminal.backend_mut(),
 				ct::terminal::EnterAlternateScreen
 			)
@@ -844,26 +839,45 @@ impl TerminalSession {
 
 		Ok(session)
 	}
+
+	fn draw(&mut self, viewer: &mut Viewer) -> std::io::Result<()> {
+		self.terminal
+			.draw(|frame| viewer.render(frame.area(), frame.buffer_mut()))?;
+		self.present()?;
+		Ok(())
+	}
+
+	fn present(&mut self) -> std::io::Result<()> {
+		self.terminal
+			.backend_mut()
+			.writer_mut()
+			.write_to(&mut self.tty)?;
+		Ok(())
+	}
 }
 
 impl Drop for CursorGuard {
 	fn drop(&mut self) {
-		ct::execute!(&mut self.0, ct::cursor::Show).ok();
+		if let Some(tty) = self.0.as_mut() {
+			ct::execute!(tty, ct::cursor::Show).ok();
+		}
 	}
 }
 
 impl Drop for TerminalSession {
 	fn drop(&mut self) {
 		if self.mouse_capture {
-			ct::execute!(self.terminal.backend_mut(), ct::event::DisableMouseCapture).ok();
+			ct::queue!(self.terminal.backend_mut(), ct::event::DisableMouseCapture).ok();
 		}
 		if self.alternate_screen {
-			ct::execute!(
+			ct::queue!(
 				self.terminal.backend_mut(),
 				ct::terminal::LeaveAlternateScreen
 			)
 			.ok();
 		}
+		ct::queue!(self.terminal.backend_mut(), ct::cursor::Show).ok();
+		self.present().ok();
 		if self.raw_mode {
 			ct::terminal::disable_raw_mode().ok();
 		}
@@ -886,9 +900,12 @@ fn yank(contents: &str) {
 }
 
 fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Result<()> {
+	let mut frame = TerminalFrame::new(true);
+
 	// Clear the previous frame and let the terminal scroll as the tree grows.
 	ct::queue!(
-		writer,
+		frame,
+		ct::cursor::Hide,
 		ct::cursor::MoveToColumn(0),
 		ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
 	)
@@ -896,23 +913,23 @@ fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Resu
 	let mut rows = 0;
 	for (index, line) in tree.lines().enumerate() {
 		let separator = if index == 0 { "" } else { "\r\n" };
-		write!(writer, "{separator}{line}")
+		write!(frame, "{separator}{line}")
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 		rows = index;
 	}
 
 	// Return to the first row of the frame, which may have scrolled up.
 	if rows > 0 {
-		ct::queue!(writer, ct::cursor::MoveUp(rows.to_u16().unwrap()))
+		ct::queue!(frame, ct::cursor::MoveUp(rows.to_u16().unwrap()))
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 	}
-	ct::queue!(writer, ct::cursor::MoveToColumn(0))
+	ct::queue!(frame, ct::cursor::MoveToColumn(0))
 		.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 
-	// Flush the terminal.
-	writer
-		.flush()
-		.map_err(|error| tg::error!(!error, "failed to flush the terminal"))?;
+	// Present the frame after restoring the cursor position.
+	frame
+		.write_to(writer)
+		.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
 
 	Ok(())
 }
@@ -1020,6 +1037,8 @@ mod tests {
 		for tree in ["root", "root\nchild\nleaf", "root\nnext"] {
 			let mut bytes = Vec::new();
 			render_inline_frame(&mut bytes, tree).unwrap();
+			assert!(bytes.starts_with(b"\x1b[?2026h"));
+			assert!(bytes.ends_with(b"\x1b[?2026l"));
 			parser.process(&bytes);
 		}
 

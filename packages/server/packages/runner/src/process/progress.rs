@@ -5,7 +5,7 @@ use {
 	futures::{FutureExt as _, Stream, StreamExt as _, TryStreamExt as _, future},
 	indexmap::IndexMap,
 	num::ToPrimitive as _,
-	std::{fmt::Write as _, pin::pin},
+	std::{fmt::Write as _, io::Write as _, pin::pin},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	tangram_server_core::Session,
@@ -14,6 +14,7 @@ use {
 };
 
 struct State {
+	frame: tangram_util::tty::Frame,
 	indicators: IndexMap<String, tg::progress::Indicator>,
 	lines: Option<u16>,
 	rendered: Option<(Bytes, u16)>,
@@ -42,7 +43,7 @@ impl Component {
 			},
 			tg::process::Stdio::Null => self.write_progress_stream_to_null(stream).await?,
 			tg::process::Stdio::Pipe | tg::process::Stdio::Tty => {
-				self.write_progress_stream_to_tty(session, progress, stream)
+				self.write_progress_stream_to_tty(session, progress, stream, stderr.is_tty())
 					.await?
 			},
 			tg::process::Stdio::Blob(_) | tg::process::Stdio::Inherit => {
@@ -134,10 +135,12 @@ impl Component {
 		session: &Session,
 		progress: tokio::sync::mpsc::UnboundedSender<Bytes>,
 		stream: impl Stream<Item = tg::Result<tg::progress::Event<T>>> + Send + 'static,
+		is_tty: bool,
 	) -> tg::Result<T> {
 		let capacity = session.server.config.runner.progress.channel_capacity;
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		let mut state = State {
+			frame: tangram_util::tty::Frame::new(is_tty),
 			indicators: IndexMap::new(),
 			lines: None,
 			rendered: None,
@@ -155,9 +158,10 @@ impl Component {
 					let either = future::select(next, tick).await;
 					match either {
 						future::Either::Left((Some(Ok(event)), _)) => {
-							let is_message = event.is_diagnostic() || event.is_log();
+							let is_message =
+								event.is_diagnostic() || event.is_log() || event.is_resolved();
 							if is_message {
-								state.clear().await;
+								state.queue_clear();
 							}
 							match event {
 								tg::progress::Event::Output(value) => {
@@ -165,11 +169,12 @@ impl Component {
 									output.replace(value);
 								},
 								event => {
-									state.update(event).await;
+									state.update(event);
 								},
 							}
 							if is_message {
-								state.restore().await;
+								state.restore();
+								state.send().await;
 							}
 							is_message
 						},
@@ -182,8 +187,9 @@ impl Component {
 							break;
 						},
 						future::Either::Right(_) => {
-							state.clear().await;
-							state.print().await?;
+							state.queue_clear();
+							state.print();
+							state.send().await;
 							false
 						},
 					}
@@ -208,11 +214,10 @@ impl Component {
 }
 
 impl State {
-	async fn update<T>(&mut self, event: tg::progress::Event<T>) {
+	fn update<T>(&mut self, event: tg::progress::Event<T>) {
 		match event {
 			tg::progress::Event::Diagnostic(diagnostic) => {
-				let output = format!("{diagnostic}\n");
-				self.sender.send(output.into()).await.ok();
+				writeln!(self.frame, "{diagnostic}").unwrap();
 			},
 
 			tg::progress::Event::Indicators(indicators) => {
@@ -223,7 +228,7 @@ impl State {
 			},
 
 			tg::progress::Event::Resolved(edge) => {
-				self.sender.send(format!("info {edge}\n").into()).await.ok();
+				writeln!(self.frame, "info {edge}").unwrap();
 			},
 			tg::progress::Event::Log(log) => {
 				let output = match log.level {
@@ -238,7 +243,7 @@ impl State {
 					},
 					None => format!("{}\n", log.message),
 				};
-				self.sender.send(output.into()).await.ok();
+				self.frame.write_all(output.as_bytes()).unwrap();
 			},
 
 			tg::progress::Event::Output(_) => (),
@@ -246,22 +251,26 @@ impl State {
 	}
 
 	async fn clear(&mut self) {
+		self.queue_clear();
+		self.rendered = None;
+		self.send().await;
+	}
+
+	fn queue_clear(&mut self) {
 		match self.lines.take() {
 			Some(n) if n > 0 => {
-				let mut message = Vec::new();
 				crossterm::queue!(
-					&mut message,
+					self.frame,
 					crossterm::cursor::MoveToPreviousLine(n),
 					crossterm::terminal::Clear(crossterm::terminal::ClearType::FromCursorDown),
 				)
 				.unwrap();
-				self.sender.send(message.into()).await.ok();
 			},
 			_ => (),
 		}
 	}
 
-	async fn print(&mut self) -> tg::Result<()> {
+	fn print(&mut self) {
 		let size = (64usize, 64usize);
 
 		// Render the indicators.
@@ -294,24 +303,25 @@ impl State {
 			buffer.extend_from_slice(b"\r\n");
 		}
 
-		// Send the event.
-		let buffer = Bytes::from(buffer);
-		self.sender.send(buffer.clone()).await.ok();
-
-		// Update the number of lines.
+		// Save the indicators for redraws after messages.
 		let lines = self.indicators.len().to_u16().unwrap();
-		self.lines.replace(lines);
-		self.rendered.replace((buffer, lines));
-
-		Ok(())
+		self.rendered = Some((buffer.into(), lines));
+		self.restore();
 	}
 
-	async fn restore(&mut self) {
-		let Some((buffer, lines)) = self.rendered.clone() else {
+	fn restore(&mut self) {
+		let Some((buffer, lines)) = &self.rendered else {
 			return;
 		};
-		self.sender.send(buffer).await.ok();
-		self.lines.replace(lines);
+		self.frame.write_all(buffer).unwrap();
+		self.lines.replace(*lines);
+	}
+
+	async fn send(&mut self) {
+		let bytes = self.frame.take();
+		if !bytes.is_empty() {
+			self.sender.send(bytes.into()).await.ok();
+		}
 	}
 }
 
