@@ -485,6 +485,12 @@ fn resolve_verification_permissions(
 	if let Some(max_ancestor_hints) = source.max_ancestor_hints {
 		target.max_ancestor_hints = max_ancestor_hints;
 	}
+	if let Some(max_ancestor_retries) = source.max_ancestor_retries {
+		target.max_ancestor_retries = max_ancestor_retries;
+	}
+	if let Some(max_ancestor_visits) = source.max_ancestor_visits {
+		target.max_ancestor_visits = max_ancestor_visits;
+	}
 	if let Some(max_tag_read_attempts) = source.max_tag_read_attempts {
 		target.max_tag_read_attempts = max_tag_read_attempts;
 	}
@@ -2207,6 +2213,8 @@ mod tests {
 					"cache": { "enabled": true, "named_ttl": 5, "near_cache_capacity": 42, "ttl": 15 },
 					"unnamed": false,
 					"max_ancestor_hints": 7,
+					"max_ancestor_retries": 2,
+					"max_ancestor_visits": 100,
 					"searches": { "unnamed": {
 						"final": {
 							"ancestor": { "max_edges": 2 },
@@ -2234,6 +2242,8 @@ mod tests {
 		assert_eq!(verification.permissions.cache.near_cache_capacity, 42);
 		assert!(!verification.permissions.unnamed);
 		assert_eq!(verification.permissions.max_ancestor_hints, 7);
+		assert_eq!(verification.permissions.max_ancestor_retries, 2);
+		assert_eq!(verification.permissions.max_ancestor_visits, 100);
 		let searches = &verification.permissions.searches.unnamed;
 		assert_eq!(searches.final_.ancestor.max_edges, 2);
 		assert_eq!(searches.final_.descendant.max_edges, 3);

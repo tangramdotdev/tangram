@@ -84,6 +84,12 @@ pub trait Instance:
 	+ Sync
 	+ 'static
 {
+	fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> impl Future<Output = tg::Result<tg::ancestors::Output>> + Send;
+
 	fn arg(&self) -> tg::Arg;
 
 	fn check(
@@ -318,6 +324,14 @@ pub trait Instance:
 }
 
 impl tg::Instance for tg::Client {
+	async fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
+		self.session(&self.context).ancestors(id, arg).await
+	}
+
 	fn arg(&self) -> tg::Arg {
 		self.session(&self.context).arg()
 	}

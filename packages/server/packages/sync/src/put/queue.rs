@@ -698,6 +698,14 @@ impl Component {
 					permissions = ?authorization.permissions,
 					"authorization denied"
 				);
+				// Finish this attempt before the peer can retry the object.
+				if node.descendants {
+					state
+						.graph
+						.lock()
+						.unwrap()
+						.finish_object_remote_descendants(&node.id, node.eager);
+				}
 				if node.send
 					&& (subject.is_some()
 						|| !state.graph.lock().unwrap().object_remote_missing(&node.id))
@@ -713,13 +721,6 @@ impl Component {
 					let message = state.missing_object(session, &node.id, node.subject);
 					let message = tg::sync::PutMessage::Missing(message);
 					state.sender.send(Ok(message)).await.ok();
-				}
-				if node.descendants {
-					state
-						.graph
-						.lock()
-						.unwrap()
-						.finish_object_remote_descendants(&node.id, node.eager);
 				}
 				state.queue.finish_node();
 				continue;

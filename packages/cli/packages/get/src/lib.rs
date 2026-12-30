@@ -5,6 +5,7 @@ use {
 	usage_rs as usage,
 };
 
+pub mod ancestors;
 pub mod resolve;
 
 /// Resolve a reference and get its target.

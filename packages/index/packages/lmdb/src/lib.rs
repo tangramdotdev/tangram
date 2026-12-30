@@ -288,6 +288,18 @@ impl Drop for Index {
 }
 
 impl tangram_index::Index for Index {
+	async fn advance_ancestor_paths(
+		&self,
+		paths: tangram_index::ancestors::Paths,
+	) -> tg::Result<tangram_index::ancestors::Paths> {
+		let request = tangram_index::read::Request::AncestorPaths(Box::new(paths));
+		let response = self.send_read_request(request).await?;
+		let tangram_index::read::Response::AncestorPaths(paths) = response else {
+			return Err(tg::error!("unexpected read response"));
+		};
+		Ok(*paths)
+	}
+
 	async fn read_verification_facts(
 		&self,
 		requests: Vec<tangram_index::verify::facts::Request>,

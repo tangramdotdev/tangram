@@ -446,8 +446,9 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
 		});
+		let key = Self::object_get_task_key(session, id, location, arg);
 		let Some(output) = self
-			.try_get_object_location(session, id, location, arg)
+			.try_get_object_from_location_task(session, key)
 			.await
 			.map_err(
 				|error| tg::error!(!error, %id, region = %region, "failed to get the object"),
@@ -493,44 +494,56 @@ impl Component {
 		remote: &tangram_server_core::location::Remote,
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		let Some(output) = self
-			.try_get_object_location(session, id, location, arg)
-			.await
-			.map_err(|error| {
-				tg::error!(
-					!error,
-					%id,
-					remote = %remote.name,
-					"failed to get the object"
-				)
-			})?
+		// Try the supplied path or the path in the permission cache first.
+		let location = tg::Location::with_remote(&remote.name);
+		let mut key = Self::object_get_task_key(session, id, location, arg);
+		if let Some(output) = self
+			.try_get_object_from_location_task(session, key.clone())
+			.await?
+		{
+			return Ok(Some(output));
+		}
+
+		// Retry a miss with each eligible process path, one at a time.
+		let Some(mut paths) = tangram_server_core::ancestors::Paths::try_for_remote(
+			session,
+			id,
+			&remote.name,
+			key.ancestors,
+			None,
+		)
+		.await?
 		else {
 			return Ok(None);
 		};
-		Ok(Some(output))
+		while let Some(path) = paths.try_next().await? {
+			key.ancestors = path;
+			if let Some(output) = self
+				.try_get_object_from_location_task(session, key.clone())
+				.await?
+			{
+				return Ok(Some(output));
+			}
+		}
+
+		Ok(None)
 	}
 
-	async fn try_get_object_location(
-		&self,
+	fn object_get_task_key(
 		session: &Session,
 		id: &tg::object::Id,
 		location: tg::Location,
 		arg: &tg::object::get::Arg,
-	) -> tg::Result<Option<tg::object::get::Output>> {
+	) -> crate::TaskKey {
 		let ancestors = Self::forward_object_ancestors(session, id, &arg.ancestors);
-		let key = crate::TaskKey {
+		crate::TaskKey {
 			ancestors,
 			availability: arg.availability,
 			id: id.clone(),
 			location,
 			metadata: arg.metadata,
 			principal: session.context.principal.clone(),
-		};
-		self.try_get_object_from_location_task(session, key).await
+		}
 	}
 
 	async fn try_get_object_from_location_task(

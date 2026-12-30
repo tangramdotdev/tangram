@@ -243,6 +243,14 @@ impl Session {
 }
 
 impl tg::Instance for Session {
+	async fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
+		self.server.components.get.ancestors(self, id, arg).await
+	}
+
 	fn arg(&self) -> tg::Arg {
 		self.server.arg()
 	}

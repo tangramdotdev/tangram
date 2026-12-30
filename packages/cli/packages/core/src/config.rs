@@ -600,6 +600,14 @@ pub struct VerificationPermissions {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub max_ancestor_hints: Option<usize>,
 
+	/// Limit additional requests with discovered paths per object and remote. Set this to zero to disable retries.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub max_ancestor_retries: Option<usize>,
+
+	/// Limit parent visits per ancestor page or remote object lookup, including paths that do not match.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub max_ancestor_visits: Option<usize>,
+
 	/// Limit attempts to read a tag and verify its target permissions, including the initial read.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub max_tag_read_attempts: Option<usize>,

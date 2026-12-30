@@ -68,8 +68,14 @@ pub trait Component: crate::Component {
 #[derive(Default)]
 pub struct InnerArg {
 	pub arg: tg::sync::Arg,
+
 	pub authenticated_region: bool,
+
 	pub process: bool,
+
+	/// The configured source of a pull initiated by this server.
+	pub source_remote: Option<String>,
+
 	pub trust: bool,
 }
 

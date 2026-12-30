@@ -24,6 +24,14 @@ mod user;
 mod watch;
 
 impl tg::Instance for Server {
+	async fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
+		self.session(&self.context).ancestors(id, arg).await
+	}
+
 	fn arg(&self) -> tg::Arg {
 		self.arg()
 	}

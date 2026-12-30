@@ -38,6 +38,19 @@ impl Index {
 }
 
 impl index::Index for Index {
+	async fn advance_ancestor_paths(
+		&self,
+		paths: index::ancestors::Paths,
+	) -> tg::Result<index::ancestors::Paths> {
+		match self {
+			#[cfg(feature = "foundationdb")]
+			Self::Fdb(index) => index.advance_ancestor_paths(paths).await,
+
+			#[cfg(feature = "lmdb")]
+			Self::Lmdb(index) => index.advance_ancestor_paths(paths).await,
+		}
+	}
+
 	async fn read_verification_facts(
 		&self,
 		requests: Vec<index::verify::facts::Request>,

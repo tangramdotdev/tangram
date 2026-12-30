@@ -49,6 +49,12 @@ pub trait Instance:
 	+ Sync
 	+ 'static
 {
+	fn ancestors<'a>(
+		&'a self,
+		id: &'a tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::ancestors::Output>>;
+
 	fn arg(&self) -> tg::Arg;
 
 	fn check(&self, arg: tg::check::Arg) -> BoxFuture<'_, tg::Result<tg::check::Output>>;
@@ -177,6 +183,14 @@ impl<T> Instance for T
 where
 	T: tg::instance::Instance,
 {
+	fn ancestors<'a>(
+		&'a self,
+		id: &'a tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::ancestors::Output>> {
+		self.ancestors(id, arg).boxed()
+	}
+
 	fn arg(&self) -> tg::Arg {
 		tg::instance::Instance::arg(self)
 	}

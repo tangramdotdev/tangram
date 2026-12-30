@@ -5,6 +5,7 @@ mod tests;
 
 pub use self::write::{Affinity, Write};
 
+pub mod ancestors;
 pub mod capture;
 pub mod checkout;
 pub mod clean;
@@ -53,6 +54,11 @@ pub trait Index:
 	+ usage::Index
 	+ user::Index
 {
+	fn advance_ancestor_paths(
+		&self,
+		paths: ancestors::Paths,
+	) -> impl Future<Output = tg::Result<ancestors::Paths>> + Send;
+
 	fn read_verification_facts(
 		&self,
 		requests: Vec<crate::verify::facts::Request>,
