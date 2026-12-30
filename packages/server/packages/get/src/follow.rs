@@ -77,7 +77,7 @@ impl Component {
 		match &location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
-			}) => {
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
 				return self
 					.try_resolve_with_follow_region_id(session, id, options, region, arg)
 					.await;
@@ -87,7 +87,7 @@ impl Component {
 					.try_resolve_with_follow_remote_id(session, id, options, remote.clone(), arg)
 					.await;
 			},
-			tg::Location::Local(tg::location::Local { region: None }) => (),
+			tg::Location::Local(_) => (),
 		}
 
 		let mut index_output = session
@@ -151,7 +151,7 @@ impl Component {
 		});
 		let mut options = options.clone();
 		options.follow = true;
-		options.location = Some(tg::Location::Local(tg::location::Local::default()).into());
+		options.location = Some(source.clone().into());
 		let reference = tg::Reference::with_node_and_options(
 			tg::reference::Node::Id(id.clone()),
 			options.clone(),
@@ -373,30 +373,20 @@ impl Component {
 
 			let target = if id.kind() == tg::id::Kind::Tag {
 				let id = tg::tag::Id::try_from(id.clone())?;
-				let output = match location.clone() {
-					Some(tg::Location::Local(_)) => {
-						session
-							.server
-							.components
-							.tag
-							.try_get_tag_local(session, &id)
-							.await?
-					},
-					Some(tg::Location::Remote(remote)) => {
-						let arg = tg::tag::get::Arg {
-							cached,
-							location: options.location.clone(),
-							time_to_live,
-						};
-						session
-							.server
-							.components
-							.tag
-							.try_get_tag_remote(session, &id, arg, remote)
-							.await?
-					},
-					None => return Ok(None),
+				let Some(source) = &location else {
+					return Ok(None);
 				};
+				let arg = tg::tag::get::Arg {
+					cached,
+					location: options.location.clone(),
+					time_to_live,
+				};
+				let output = session
+					.server
+					.components
+					.tag
+					.try_get_tag_at_location(session, &id, arg, source.clone())
+					.await?;
 				let Some(output) = output else {
 					return Ok(None);
 				};
@@ -518,7 +508,7 @@ impl Component {
 		match &location {
 			Some(tg::Location::Local(tg::location::Local {
 				region: Some(region),
-			})) => {
+			})) if Some(region.as_str()) != session.server.config.region.as_deref() => {
 				return self
 					.try_get_region_tag_target(session, region, specifier, cached, time_to_live)
 					.await;
@@ -564,7 +554,7 @@ impl Component {
 		});
 		let options = tg::reference::Options {
 			follow: true,
-			location: Some(tg::Location::Local(tg::location::Local::default()).into()),
+			location: Some(source.clone().into()),
 			..tg::reference::Options::default()
 		};
 		let reference = tg::Reference::with_node_and_options(

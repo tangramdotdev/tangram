@@ -923,10 +923,21 @@ impl Component {
 		arg: &tg::process::spawn::Arg,
 		remotes: &[tangram_server_core::location::Remote],
 	) -> tg::Result<Option<Output>> {
-		let mut futures = remotes
-			.iter()
-			.map(|remote| self.try_get_cached_process_remote(session, arg, &remote.name, None))
-			.collect::<FuturesUnordered<_>>();
+		let mut futures = FuturesUnordered::new();
+		for remote in remotes {
+			if let Some(regions) = &remote.regions {
+				for region in regions {
+					futures.push(self.try_get_cached_process_remote(
+						session,
+						arg,
+						&remote.name,
+						Some(region),
+					));
+				}
+			} else {
+				futures.push(self.try_get_cached_process_remote(session, arg, &remote.name, None));
+			}
+		}
 		let mut result = Ok(None);
 		while let Some(next) = futures.next().await {
 			match next {
@@ -956,9 +967,15 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, %remote, "failed to get the remote client"))?;
 
+		// Let an unrestricted remote check its own regions without forwarding to its remotes.
+		let cache_location = if region.is_none() {
+			tg::Location::Local(tg::location::Local::default()).into()
+		} else {
+			tg::location::Arg::default()
+		};
 		let mut arg = tg::process::spawn::Arg {
 			cached: Some(true),
-			cache_location: Some(tg::location::Arg::default()),
+			cache_location: Some(cache_location),
 			location: Some(
 				tg::Location::Local(tg::location::Local {
 					region: region.map(ToOwned::to_owned),
@@ -985,7 +1002,7 @@ impl Component {
 		stream: impl Stream<Item = tg::Result<tg::progress::Event<Option<tg::process::spawn::Output>>>>
 		+ Send
 		+ 'static,
-		mut location: tg::Location,
+		location: tg::Location,
 	) -> tg::Result<Option<Output>> {
 		// Drain an opened lookup even if it loses, so a lease in the response is released.
 		let session = session.clone();
@@ -995,14 +1012,7 @@ impl Component {
 				let Some(mut output) = event?.try_unwrap_output().ok().flatten() else {
 					continue;
 				};
-				if let tg::Location::Remote(remote) = &mut location {
-					remote.region = match output.location.take() {
-						Some(tg::Location::Local(local)) => local.region,
-						Some(tg::Location::Remote(remote)) => remote.region,
-						None => None,
-					};
-				}
-				output.location = Some(location);
+				Self::update_spawn_process_output_location(&mut output, &location);
 				return Ok::<_, tg::Error>(Some(Output::new(&session, output)));
 			}
 			Ok(None)

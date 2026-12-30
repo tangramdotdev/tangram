@@ -226,7 +226,9 @@ impl Component {
 
 		let options = tg::referent::Options {
 			ancestors: selector.ancestors.clone(),
-			location: Some(tg::Location::Local(tg::location::Local::default())),
+			location: Some(tg::Location::Local(tg::location::Local {
+				region: session.server.config.region.clone(),
+			})),
 			..tg::referent::Options::default()
 		};
 		let referent = tg::Referent::new(tg::referent::Node::Id(id), options);
@@ -308,11 +310,7 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		let location = tg::location::Arg(vec![tg::location::arg::Component::Local(
-			tg::location::arg::LocalComponent {
-				regions: remote.regions.clone(),
-			},
-		)]);
+		let location = remote.local_arg();
 		let cache_options = tg::reference::Options {
 			location: Some(location.clone()),
 			..tg::reference::Options::default()
@@ -357,15 +355,8 @@ impl Component {
 					.options
 					.ancestors
 					.clone_from(&selector.ancestors);
-				let region = match output.referent.options.location.as_ref() {
-					Some(tg::Location::Local(local)) => local.region.clone(),
-					_ => None,
-				};
-				let location = tg::Location::Remote(tg::location::Remote {
-					name: remote.name.clone(),
-					region,
-				});
-				output.referent.options.location = Some(location.clone());
+				output.referent.options.location =
+					Some(remote.location(output.referent.options.location.as_ref()));
 			}
 			if let Some(output) = &output
 				&& !matches!(output.referent.node, tg::referent::Node::Id(_))
@@ -430,15 +421,8 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		if let Some(output) = &mut output {
-			let region = match output.referent.options.location.as_ref() {
-				Some(tg::Location::Local(local)) => local.region.clone(),
-				_ => None,
-			};
-			let location = tg::Location::Remote(tg::location::Remote {
-				name: remote.name.clone(),
-				region,
-			});
-			output.referent.options.location = Some(location.clone());
+			output.referent.options.location =
+				Some(remote.location(output.referent.options.location.as_ref()));
 		}
 		if let Some(output) = &output
 			&& !matches!(output.referent.node, tg::referent::Node::Id(_))

@@ -331,11 +331,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::signal::post::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			signal,
 		};
 		let Some(()) = client.try_post_process_signal(process, arg).await.map_err(

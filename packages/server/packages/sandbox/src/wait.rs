@@ -282,11 +282,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::wait::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(future) = client.try_wait_sandbox_future(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to wait for the sandbox"),

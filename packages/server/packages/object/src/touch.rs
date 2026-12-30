@@ -220,11 +220,7 @@ impl Component {
 
 		let arg = tg::object::touch::Arg {
 			ancestors: Self::forward_object_ancestors(session, id, ancestors),
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(()) = client.try_touch_object(id, arg).await.map_err(
 			|error| tg::error!(!error, %id, remote = %remote.name, "failed to touch the object"),

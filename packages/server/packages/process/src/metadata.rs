@@ -272,11 +272,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::metadata::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(metadata) = client.try_get_process_metadata(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the process metadata"),

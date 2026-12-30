@@ -717,11 +717,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::status::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			timeout,
 		};
 		let Some(stream) = client.try_get_process_status(process, arg).await.map_err(

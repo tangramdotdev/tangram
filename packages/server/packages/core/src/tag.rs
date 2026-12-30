@@ -68,12 +68,12 @@ pub trait Component: crate::Component {
 		id: &'a tg::tag::Id,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>>;
 
-	fn try_get_tag_remote<'a>(
+	fn try_get_tag_at_location<'a>(
 		&'a self,
 		session: &'a Session,
 		id: &'a tg::tag::Id,
 		arg: tg::tag::get::Arg,
-		remote: tg::location::Remote,
+		location: tg::Location,
 	) -> BoxFuture<'a, tg::Result<Option<tg::tag::get::Output>>>;
 
 	fn try_get_tag_data_with_transaction<'a>(

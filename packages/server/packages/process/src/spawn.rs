@@ -775,7 +775,7 @@ impl Component {
 		while let Some(event) = stream.next().await {
 			if let Some(output) = progress.forward(Ok(event?)) {
 				let output = output.map(|mut output| {
-					output.location = Some(location.clone());
+					Self::update_spawn_process_output_location(&mut output, &location);
 					output
 				});
 				return Ok(output);
@@ -828,22 +828,42 @@ impl Component {
 		while let Some(event) = stream.next().await {
 			if let Some(output) = progress.forward(Ok(event?)) {
 				let output = output.map(|mut output| {
-					let region = match output.location.take() {
-						Some(tg::Location::Local(local)) => local.region,
-						Some(tg::Location::Remote(remote)) => remote.region,
-						None => None,
-					};
-					let location = tg::Location::Remote(tg::location::Remote {
-						name: remote.clone(),
-						region,
-					});
-					output.location = Some(location);
+					Self::update_spawn_process_output_location(&mut output, &destination);
 					output
 				});
 				return Ok(output);
 			}
 		}
 		Err(tg::error!("expected an output"))
+	}
+
+	// Preserve the region of a cache hit when it differs from the region that received the spawn.
+	pub(super) fn update_spawn_process_output_location(
+		output: &mut tg::process::spawn::Output,
+		location: &tg::Location,
+	) {
+		match location {
+			tg::Location::Local(_) => {
+				if matches!(
+					output.location,
+					None | Some(tg::Location::Local(tg::location::Local { region: None }))
+				) {
+					output.location = Some(location.clone());
+				}
+			},
+			tg::Location::Remote(remote) => {
+				let region = match output.location.take() {
+					Some(tg::Location::Local(local)) => local.region,
+					Some(tg::Location::Remote(remote)) => remote.region,
+					None => None,
+				}
+				.or_else(|| remote.region.clone());
+				output.location = Some(tg::Location::Remote(tg::location::Remote {
+					name: remote.name.clone(),
+					region,
+				}));
+			},
+		}
 	}
 
 	pub(super) fn update_spawn_process_arg_for_location(arg: &mut tg::process::spawn::Arg) {

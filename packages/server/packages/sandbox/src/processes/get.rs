@@ -830,11 +830,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::processes::get::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			..arg
 		};
 		let Some(stream) = client.try_get_sandbox_processes(id, arg).await.map_err(

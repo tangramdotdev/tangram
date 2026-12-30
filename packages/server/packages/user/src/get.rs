@@ -48,6 +48,26 @@ impl Component {
 		};
 
 		match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(ref region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				let client = session.get_region_session(region).await.map_err(
+					|error| tg::error!(!error, %region, "failed to get the region client"),
+				)?;
+				let selector = tg::user::Selector::Id(id);
+				let arg = tg::user::get::Arg {
+					location: Some(location.clone().into()),
+					..arg
+				};
+				let mut output = client
+					.try_get_user(&selector, arg)
+					.await
+					.map_err(|error| tg::error!(!error, %region, "failed to get the user"))?;
+				if let Some(output) = &mut output {
+					output.location = Some(location);
+				}
+				Ok(output)
+			},
 			tg::Location::Local(_) => self.try_get_user_local(session, &id).await,
 			tg::Location::Remote(remote) => {
 				self.try_get_user_remote(session, &id, arg, remote).await
@@ -86,7 +106,9 @@ impl Component {
 		};
 		let output = tg::user::get::Output {
 			data,
-			location: Some(tg::Location::Local(tg::location::Local::default())),
+			location: Some(tg::Location::Local(tg::location::Local {
+				region: session.server.config.region.clone(),
+			})),
 		};
 
 		Ok(Some(output))

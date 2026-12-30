@@ -297,24 +297,16 @@ impl Component {
 			creator: arg.creator.clone(),
 			cursor: arg.cursor.clone(),
 			limit: Some(u64::try_from(limit).unwrap()),
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			owner: arg.owner.clone(),
 			status: arg.status,
 		};
 		let output = client.list_sandboxes(arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to list the sandboxes"),
 		)?;
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
 		let mut page = Page::try_from(output)?;
 		for output in &mut page.items {
-			output.location = Some(location.clone());
+			output.location = Some(remote.location(output.location.as_ref()));
 		}
 
 		Ok(page)

@@ -1,5 +1,5 @@
 use {
-	crate::Component,
+	crate::{Component, TaskLocation},
 	bytes::Bytes,
 	futures::{
 		FutureExt as _, StreamExt as _, future,
@@ -73,6 +73,7 @@ impl Component {
 			if !current {
 				return Ok(None);
 			}
+			tangram_server_core::checkpoint!(session.server, "object.get.local", id = %id).await;
 			node = self
 				.try_get_object_local_with_server(&session.server, id, false)
 				.await?;
@@ -443,9 +444,7 @@ impl Component {
 		region: &str,
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
-		let location = tg::Location::Local(tg::location::Local {
-			region: Some(region.to_owned()),
-		});
+		let location = TaskLocation::Region(region.to_owned());
 		let key = Self::object_get_task_key(session, id, location, arg);
 		let Some(output) = self
 			.try_get_object_from_location_task(session, key)
@@ -495,7 +494,7 @@ impl Component {
 		arg: &tg::object::get::Arg,
 	) -> tg::Result<Option<tg::object::get::Output>> {
 		// Try the supplied path or the path in the permission cache first.
-		let location = tg::Location::with_remote(&remote.name);
+		let location = TaskLocation::Remote(remote.clone());
 		let mut key = Self::object_get_task_key(session, id, location, arg);
 		if let Some(output) = self
 			.try_get_object_from_location_task(session, key.clone())
@@ -532,7 +531,7 @@ impl Component {
 	fn object_get_task_key(
 		session: &Session,
 		id: &tg::object::Id,
-		location: tg::Location,
+		location: TaskLocation,
 		arg: &tg::object::get::Arg,
 	) -> crate::TaskKey {
 		let ancestors = Self::forward_object_ancestors(session, id, &arg.ancestors);
@@ -578,22 +577,18 @@ impl Component {
 			metadata,
 			principal: _,
 		} = key;
-		let source = location.clone();
+		let is_remote = matches!(location, TaskLocation::Remote(_));
 
 		let (mut output, trusted) = match location {
-			tg::Location::Local(local) => {
-				let region = local
-					.region
-					.as_ref()
-					.ok_or_else(|| tg::error!("expected the region to be set"))?;
+			TaskLocation::Region(region) => {
 				let client = session
-					.get_region_session_for_process(region)
+					.get_region_session_for_process(&region)
 					.await
 					.map_err(
 						|error| tg::error!(!error, region = %region, "failed to get the region client"),
 					)?;
 				let location = tg::Location::Local(tg::location::Local {
-					region: Some(region.to_owned()),
+					region: Some(region.clone()),
 				});
 				let arg = tg::object::get::Arg {
 					ancestors,
@@ -606,7 +601,7 @@ impl Component {
 				)?;
 				(output, false)
 			},
-			tg::Location::Remote(remote) => {
+			TaskLocation::Remote(remote) => {
 				let client = session
 					.server
 					.components
@@ -623,15 +618,7 @@ impl Component {
 				let arg = tg::object::get::Arg {
 					ancestors,
 					availability,
-					location: Some(remote.region.as_deref().map_or_else(
-						|| tg::Location::Local(tg::location::Local::default()).into(),
-						|region| {
-							tg::Location::Local(tg::location::Local {
-								region: Some(region.to_owned()),
-							})
-							.into()
-						},
-					)),
+					location: Some(remote.local_arg()),
 					metadata,
 				};
 				let trusted = client.trusted();
@@ -652,7 +639,7 @@ impl Component {
 			}
 		}
 		// Ignore the permissions from an untrusted remote.
-		if !source.is_local()
+		if is_remote
 			&& !trusted
 			&& let Some(output) = &mut output
 		{

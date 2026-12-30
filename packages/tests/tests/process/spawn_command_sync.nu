@@ -4,7 +4,13 @@ use ../../util/test.nu *
 for location in [remote 'local(east)'] {
 	for inline in [false true] {
 		let root_token = random chars
-		let instance = instance --primary-region east --regions [{ name: east } { name: west }]
+		let instance = instance --cloud=($location != 'remote') --primary-region east --regions [{ name: east } { name: west }] --config {
+			cache: { kind: lmdb, map_size: 10_485_760 },
+			checkout: { enabled: true },
+			index: { kind: lmdb, map_size: 10_485_760 },
+			multi_server: false,
+			roles: [api indexer scheduler runner],
+		}
 
 		# Spawn a scheduler with checkpoints enabled and no local runner.
 		let store = { object_max_batch: 1 }
@@ -37,7 +43,7 @@ for location in [remote 'local(east)'] {
 		let local = if $location == 'remote' {
 			server spawn --name local --config $config
 		} else {
-			server spawn --instance $instance --region west --directory (mktemp -d) --name local --config $config
+			server spawn --instance $instance --region west --name local --config $config
 		}
 
 		# Store an executable command only on the local server.
@@ -71,7 +77,7 @@ for location in [remote 'local(east)'] {
 
 		# Hold execution to isolate spawn ordering from concurrent artifact checkout.
 		let run_watch = tg --url $runner.url checkpoint watch runner.process.run | from json | get watch
-		let push_watch = tg --url $local.url checkpoint watch process.spawn.command.push.finished | from json | get watch
+		let push_watch = tg --url $local.url --token $root_token checkpoint watch process.spawn.command.push.finished | from json | get watch
 		let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 		let command = if $inline {
 			{ executable: { artifact: $file }, host: $host }
@@ -100,8 +106,8 @@ for location in [remote 'local(east)'] {
 		let output = $events | lines | where { $in starts-with 'data: ' } | last | str substring 6.. | from json
 		# The direct spawn client has exited while the command graph is still in flight.
 		tg --url $remote.url --token $root_token checkpoint unwatch sync.get.store.object $store_watch
-		success (tg --url $local.url checkpoint wait --timeout 30s process.spawn.command.push.finished $push_watch | complete) "the command push should complete after the spawn response"
-		tg --url $local.url checkpoint unwatch process.spawn.command.push.finished $push_watch
+		success (tg --url $local.url --token $root_token checkpoint wait --timeout 30s process.spawn.command.push.finished $push_watch | complete) "the command push should complete after the spawn response"
+		tg --url $local.url --token $root_token checkpoint unwatch process.spawn.command.push.finished $push_watch
 		success (tg --url $remote.url --token $root_token get $blob | complete) "the remote should store the command blob once the push finishes"
 		tg --url $runner.url checkpoint unwatch runner.process.run $run_watch
 		let result = tg --url $remote.url --token $root_token process wait $output.process | from json

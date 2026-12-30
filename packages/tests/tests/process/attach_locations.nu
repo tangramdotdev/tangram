@@ -6,15 +6,21 @@ let port = port
 let log = mktemp
 let ready = mktemp -d | path join ready
 ^mkfifo $ready
-let instance = instance --primary-region west --regions [
+let instance = instance --cloud --primary-region west --regions [
 	{ name: west }
 	{ name: east, url: $'http://127.0.0.1:($port)' }
-]
-let remote_east = server spawn --instance $instance --region east --name remote-east --directory (mktemp -d)
+] --config {
+	cache: { kind: lmdb, map_size: 10_485_760 },
+	checkout: { enabled: true },
+	index: { kind: lmdb, map_size: 10_485_760 },
+	multi_server: false,
+	roles: [api indexer scheduler runner],
+}
+let remote_east = server spawn --instance $instance --region east --name remote-east
 let socket = $remote_east.directory | path join socket
 let proxy = job spawn { node $proxy_path $socket $port $log $ready }
 success (timeout 30s cat $ready | complete) "the proxy should listen"
-let remote_west = server spawn --instance $instance --region west --name remote-west --directory (mktemp -d) --url (instance region url $instance west)
+let remote_west = server spawn --instance $instance --region west --name remote-west --url (instance region url $instance west)
 let local_missing = server spawn --name local-missing
 let local = server spawn --name local --config {
 	remotes: { entries: { default: { url: $remote_west.url }, missing: { url: $local_missing.url } } }

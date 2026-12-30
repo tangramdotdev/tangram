@@ -255,11 +255,7 @@ impl Component {
 
 		let arg = tg::object::metadata::Arg {
 			ancestors: Self::forward_object_ancestors(session, id, ancestors),
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(metadata) = client
 			.try_get_object_metadata(id, arg)
