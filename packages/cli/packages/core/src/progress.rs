@@ -1,6 +1,8 @@
 use {
-	crate::Cli,
-	anstream::{eprint, eprintln},
+	crate::{
+		Cli,
+		terminal::{Stderr, eprint, eprintln},
+	},
 	crossterm::{self as ct, style::Stylize as _},
 	futures::{FutureExt as _, Stream, StreamExt as _, TryStreamExt as _, future},
 	indexmap::IndexMap,
@@ -263,6 +265,6 @@ impl<T> State<T> {
 	}
 
 	fn write_frame(&mut self) {
-		self.frame.write_to(&mut std::io::stderr()).unwrap();
+		self.frame.write_to(&mut Stderr).unwrap();
 	}
 }

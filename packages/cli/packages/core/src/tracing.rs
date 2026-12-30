@@ -57,10 +57,11 @@ impl Cli {
 				let output_layer = match format {
 					crate::config::TracingFormat::Json => tracing_subscriber::fmt::layer()
 						.with_span_events(span_events(config_tracing))
-						.with_writer(std::io::stderr)
+						.with_writer(|| crate::terminal::Stderr)
 						.json()
 						.boxed(),
 					crate::config::TracingFormat::Pretty => tracing_tree::HierarchicalLayer::new(2)
+						.with_writer(|| crate::terminal::Stderr)
 						.with_bracketed_fields(true)
 						.with_span_retrace(true)
 						.boxed(),
@@ -97,6 +98,7 @@ impl Cli {
 			.with(telemetry_logs_layer)
 			.init();
 		std::panic::set_hook(Box::new(|info| {
+			crate::terminal::notify_panic();
 			let payload = info.payload_as_str();
 			let location = info.location().map(ToString::to_string);
 			let backtrace = std::backtrace::Backtrace::force_capture();

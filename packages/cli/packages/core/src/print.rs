@@ -7,8 +7,8 @@
 //! Validate the selected format before a command makes changes. Keep diagnostics on stderr.
 
 use {
-	crate::Cli,
-	anstream::{eprintln, println},
+	crate::{Cli, terminal::eprintln},
+	anstream::println,
 	crossterm::style::{Color, Stylize as _},
 	futures::{Stream, TryStreamExt as _},
 	std::{fmt::Write as _, io::IsTerminal as _, pin::pin},
