@@ -157,32 +157,21 @@ impl Panes {
 		(!area.is_empty()).then_some(area)
 	}
 
-	pub fn show_tree(&mut self) {
-		self.hidden[Pane::Tree as usize] = false;
-		self.focus = Pane::Tree;
+	pub fn show(&mut self, pane: Pane) {
+		self.drag = None;
+		self.hidden[pane as usize] = false;
+		self.focus = pane;
 	}
 
-	pub fn toggle(&mut self, pane: Pane, process: bool) {
+	pub fn hide(&mut self, process: bool) {
+		let pane = self.focus;
+		self.cycle(false, process);
+		if self.focus == pane {
+			return;
+		}
 		self.drag = None;
-		if pane == Pane::Log && !process {
-			return;
-		}
-		if !ORDER.iter().any(|&pane| self.visible(pane, process)) {
-			self.show_tree();
-		}
-		let visible = self.visible(pane, process);
-		if visible
-			&& !ORDER
-				.iter()
-				.any(|&other| other != pane && self.visible(other, process))
-		{
-			return;
-		}
 		self.zoomed = false;
-		self.hidden[pane as usize] = visible;
-		if self.focus == pane && visible {
-			self.cycle(false, process);
-		}
+		self.hidden[pane as usize] = true;
 	}
 
 	pub fn cycle(&mut self, backwards: bool, process: bool) {
@@ -321,13 +310,13 @@ mod tests {
 			..ViewerLayout::default()
 		};
 		let mut panes = Panes::new(layout);
-		panes.toggle(Pane::Tree, true);
+		panes.hide(true);
 		let saved = panes.settings();
 		assert_eq!(saved.tree, BoolOr::Bool(false));
-		panes.toggle(Pane::Tree, true);
+		panes.show(Pane::Tree);
 		assert_eq!(panes.settings().tree, layout.tree);
 		let mut restored = Panes::new(saved);
-		restored.toggle(Pane::Tree, true);
+		restored.show(Pane::Tree);
 		assert_eq!(restored.settings().tree, BoolOr::Value(1.0 / 3.0));
 	}
 
@@ -335,11 +324,13 @@ mod tests {
 	fn skips_hidden_panes_and_keeps_a_visible_pane() {
 		let mut panes = Panes::new(ViewerLayout::default());
 		let area = Rect::new(0, 0, 120, 40);
-		panes.toggle(Pane::Data, true);
-		panes.cycle(false, true);
+		panes.show(Pane::Data);
+		panes.hide(true);
 		assert_eq!(panes.focus, Pane::Log);
-		panes.toggle(Pane::Tree, true);
-		panes.toggle(Pane::Log, true);
+		panes.cycle(false, true);
+		assert_eq!(panes.focus, Pane::Tree);
+		panes.hide(true);
+		panes.hide(true);
 		panes.layout(area, true);
 		assert_eq!(panes.area(Pane::Log), Some(area));
 		let settings = panes.settings();
@@ -347,7 +338,7 @@ mod tests {
 		assert_eq!(panes.settings(), settings);
 		assert_eq!(panes.area(Pane::Tree), Some(area));
 		assert_eq!(panes.focus, Pane::Tree);
-		panes.toggle(Pane::Data, false);
+		panes.show(Pane::Data);
 		panes.layout(area, false);
 		assert!(panes.area(Pane::Data).is_some());
 	}
@@ -356,7 +347,8 @@ mod tests {
 	fn zoom_follows_focus_and_restores_the_layout() {
 		let mut panes = Panes::new(ViewerLayout::default());
 		let area = Rect::new(0, 0, 120, 40);
-		panes.toggle(Pane::Log, true);
+		panes.show(Pane::Log);
+		panes.hide(true);
 		panes.ratios[0] = 0.6;
 		panes.layout(area, true);
 		let original = panes.areas;

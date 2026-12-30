@@ -34,12 +34,19 @@ pub struct Display {
 	contents: Contents,
 	hits: Vec<(usize, usize)>,
 	lines: Vec<Line<'static>>,
+	metadata: Option<MetadataLayout>,
 	num_columns: usize,
 	num_lines: usize,
 	rect: Option<Rect>,
 	scroll: (usize, usize),
 	pub(super) search: Option<Search>,
 	pub settings: Settings,
+}
+
+#[derive(Clone, Copy)]
+struct MetadataLayout {
+	column: usize,
+	row: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -277,6 +284,7 @@ impl Display {
 			contents: Contents::default(),
 			hits: Vec::new(),
 			lines: Vec::new(),
+			metadata: None,
 			num_columns: 0,
 			num_lines: 1,
 			rect: None,
@@ -286,7 +294,42 @@ impl Display {
 		}
 	}
 
-	pub fn render(&mut self, rect: Rect, buffer: &mut Buffer) {
+	pub fn render(&mut self, frame: Rect, buffer: &mut Buffer) {
+		let area = frame.inner(Margin::new(1, 1));
+		self.render_contents(area, buffer);
+
+		// Join the header rule to the pane border.
+		if let Some(MetadataLayout { column, row }) = self.metadata {
+			if let Some(offset) = (row + 1).checked_sub(self.scroll.0)
+				&& offset < usize::from(area.height)
+			{
+				let y = area.y + u16::try_from(offset).unwrap();
+				buffer[(frame.x, y)].set_symbol("├");
+				buffer[(area.right(), y)].set_symbol("┤");
+			}
+
+			// Join the label separator to the bottom border when a metadata row reaches it.
+			let end = self.scroll.0 + usize::from(area.height);
+			if end > row
+				&& end <= self.num_lines
+				&& end != row + 2
+				&& let Some(rect) = self.rect
+				&& let Some(offset) = column.checked_sub(self.scroll.1)
+				&& offset < usize::from(rect.width)
+			{
+				let x = rect.x + u16::try_from(offset).unwrap();
+				buffer[(x, area.bottom())].set_symbol("┴");
+			}
+		}
+	}
+
+	fn render_contents(&mut self, area: Rect, buffer: &mut Buffer) {
+		// Leave a margin inside the frame for formatted records.
+		let rect = if self.formatted() && area.width >= 12 {
+			area.inner(Margin::new(1, 0))
+		} else {
+			area
+		};
 		if self
 			.rect
 			.replace(rect)
@@ -304,10 +347,18 @@ impl Display {
 			.min(self.num_columns.saturating_sub(usize::from(rect.width)));
 		let column = self.scroll.1.to_u16().unwrap_or(u16::MAX);
 		if self.formatted() {
-			for (y, line) in rect.rows().zip(self.lines.iter().skip(self.scroll.0)) {
+			for (offset, row) in rect.rows().enumerate() {
+				let index = self.scroll.0 + offset;
+				let Some(line) = self.lines.get(index) else {
+					break;
+				};
+				if self.metadata.is_some_and(|layout| index == layout.row + 1) {
+					let rule = Rect::new(area.x, row.y, area.width, 1);
+					render_rule(rule, buffer);
+				}
 				tui::widgets::Paragraph::new(line.clone())
 					.scroll((0, column))
-					.render(y, buffer);
+					.render(row, buffer);
 			}
 		} else {
 			let row = self.scroll.0.to_u16().unwrap_or(u16::MAX);
@@ -398,6 +449,7 @@ impl Display {
 
 	fn layout(&mut self) {
 		self.lines.clear();
+		self.metadata = None;
 		if self.formatted() {
 			let width = self.rect.map_or(80, |rect| usize::from(rect.width));
 			self.lines = self.formatted_lines(width, self.search.is_none());
@@ -435,9 +487,25 @@ impl Display {
 				|| self.contents.value.is_some())
 	}
 
-	fn formatted_lines(&self, width: usize, wrap: bool) -> Vec<Line<'static>> {
+	fn formatted_lines(&mut self, width: usize, wrap: bool) -> Vec<Line<'static>> {
+		let label_width = self
+			.contents
+			.table
+			.iter()
+			.chain(&self.contents.metadata)
+			.flat_map(Table::rows)
+			.filter_map(|row| row.first())
+			.map(|cell| cell.contents().width())
+			.max()
+			.unwrap_or_default();
+		// Align the record and metadata when there is room for a value column.
+		let labels = if wrap && (self.contents.metadata.is_none() || width < label_width + 11) {
+			label_width.min((width / 3).max(1))
+		} else {
+			label_width
+		};
 		let mut lines = if let Some(table) = &self.contents.table {
-			record_lines(table, self.settings.table_format, width, wrap)
+			record_lines(table, self.settings.table_format, width, wrap, labels)
 		} else if let Some(value) = &self.contents.value {
 			tgon::render(value, self.settings.value_format, wrap.then_some(width)).lines
 		} else {
@@ -448,12 +516,32 @@ impl Display {
 				.collect()
 		};
 		if let Some(metadata) = &self.contents.metadata {
-			lines.push(Line::default());
-			lines.push(Line::from("Metadata".bold().dim()));
-			lines.extend(metadata_lines(metadata));
+			let spacer = if self.contents.table.is_some() && labels == label_width {
+				record_continuation(labels)
+			} else {
+				Line::default()
+			};
+			lines.push(spacer);
+			self.metadata = Some(MetadataLayout {
+				column: label_width + 1,
+				row: lines.len(),
+			});
+			lines.extend(metadata_lines(metadata, label_width));
 		}
 
 		lines
+	}
+
+	pub fn section_hint(&self) -> Option<&'static str> {
+		self.section_target()
+			.map(|row| if row == 0 { "data" } else { "metadata" })
+	}
+
+	fn section_target(&self) -> Option<usize> {
+		let row = self.metadata?.row;
+		let height = self.rect.map_or(1, |rect| usize::from(rect.height));
+		let target = row.min(self.num_lines.saturating_sub(height));
+		(target > 0).then_some(if self.scroll.0 >= target { 0 } else { target })
 	}
 
 	fn clipboard_text(&self) -> &str {
@@ -480,6 +568,11 @@ impl Display {
 			Key::Char('k') | Key::Up => self.up(),
 			Key::Char('h') | Key::Left => self.left(),
 			Key::Char('l') | Key::Right => self.right(),
+			Key::Char('m') => {
+				if let Some(row) = self.section_target() {
+					self.scroll = (row, 0);
+				}
+			},
 			Key::Char('p') if self.format_hint().is_some() => {
 				if self.contents.table.is_some() {
 					self.settings.table_format = self.settings.table_format.next();
@@ -513,7 +606,15 @@ impl Default for Settings {
 	}
 }
 
-fn metadata_lines(table: &Table) -> Vec<Line<'static>> {
+fn render_rule(area: Rect, buffer: &mut Buffer) {
+	for column in area.columns() {
+		buffer[(column.x, area.y)]
+			.set_symbol("─")
+			.set_style(Style::default().dim());
+	}
+}
+
+fn metadata_lines(table: &Table, labels: usize) -> Vec<Line<'static>> {
 	let mut widths = Vec::new();
 	for row in table.rows() {
 		widths.resize(row.len(), 0);
@@ -521,32 +622,38 @@ fn metadata_lines(table: &Table) -> Vec<Line<'static>> {
 			*width = (*width).max(field.contents().width());
 		}
 	}
-	table
-		.rows()
-		.enumerate()
-		.map(|(row_index, row)| {
-			let mut line = Line::default();
-			for (index, field) in row.iter().enumerate() {
-				let width = widths[index];
-				let padding = " ".repeat(width - field.contents().width());
-				if index > 0 {
-					line.push_span(" ");
-				}
-				if field.is_right() {
-					line.push_span(padding.clone());
-				}
-				let mut style = style(field);
-				if row_index == 0 || (field.foreground().is_none() && !field.is_right()) {
-					style = style.dim();
-				}
-				line.push_span(Span::styled(field.contents().to_owned(), style));
-				if !field.is_right() && index + 1 < row.len() {
-					line.push_span(padding);
-				}
+	widths[0] = labels;
+	let mut lines = Vec::new();
+	for (row_index, row) in table.rows().enumerate() {
+		let mut line = Line::default();
+		for (index, field) in row.iter().enumerate() {
+			let width = widths[index];
+			let padding = " ".repeat(width - field.contents().width());
+			if index == 1 {
+				line.push_span(" │ ".dim());
+			} else if index > 1 {
+				line.push_span("  ");
 			}
-			line
-		})
-		.collect()
+			if field.is_right() {
+				line.push_span(padding.clone());
+			}
+			let mut style = style(field);
+			if index == 0 && row_index > 0 {
+				style = style.bold();
+			} else if row_index == 0 || (field.foreground().is_none() && !field.is_right()) {
+				style = style.dim();
+			}
+			line.push_span(Span::styled(field.contents().to_owned(), style));
+			if !field.is_right() && index + 1 < row.len() {
+				line.push_span(padding);
+			}
+		}
+		lines.push(line);
+		if row_index == 0 {
+			lines.push(Line::from(format!("{}┼", "─".repeat(widths[0] + 1)).dim()));
+		}
+	}
+	lines
 }
 
 pub(super) fn compact_value(value: &tg::Value) -> String {
@@ -557,24 +664,18 @@ pub(super) fn compact_value(value: &tg::Value) -> String {
 	value.print(options)
 }
 
+fn record_continuation(labels: usize) -> Line<'static> {
+	Line::from(vec![Span::raw(" ".repeat(labels)), " │ ".dim()])
+}
+
 fn record_lines(
 	table: &Table,
 	format: tgon::Format,
 	width: usize,
 	wrap: bool,
+	labels: usize,
 ) -> Vec<Line<'static>> {
-	let labels = table
-		.rows()
-		.filter_map(|row| row.first())
-		.map(|cell| cell.contents().width())
-		.max()
-		.unwrap_or_default();
-	let labels = if wrap {
-		labels.min((width / 3).max(1))
-	} else {
-		labels
-	};
-	let available = width.saturating_sub(labels + 2).max(2);
+	let available = width.saturating_sub(labels + 3).max(2);
 	let mut lines = Vec::new();
 	for row in table.rows() {
 		let [label, value] = row else { continue };
@@ -588,9 +689,9 @@ fn record_lines(
 		};
 		let mut line = Line::from(vec![
 			Span::styled(label_text.clone(), style(label).bold()),
-			Span::raw(" ".repeat(labels + 2 - label_text.width())),
+			Span::raw(" ".repeat(labels - label_text.width())),
+			" │ ".dim(),
 		]);
-		let continuation = || Line::raw(" ".repeat(labels + 2));
 		let text = if let Some(value) = value.value() {
 			tgon::render(value, format, wrap.then_some(available))
 		} else {
@@ -599,7 +700,7 @@ fn record_lines(
 		for (index, row) in text.lines.into_iter().enumerate() {
 			if index > 0 {
 				lines.push(line);
-				line = continuation();
+				line = record_continuation(labels);
 			}
 			let mut used = 0;
 			for span in row.spans {
@@ -618,7 +719,7 @@ fn record_lines(
 							));
 						}
 						lines.push(line);
-						line = continuation();
+						line = record_continuation(labels);
 						start = offset;
 						used = 0;
 					}
@@ -691,7 +792,7 @@ mod tests {
 		let table = Table::record([("Output", Field::tgon(value.clone()))]);
 		data.update_contents(Contents::new(raw.clone(), table));
 		let area = Rect::new(0, 0, 10, 6);
-		data.render(area, &mut Buffer::empty(area));
+		data.render_contents(area, &mut Buffer::empty(area));
 		assert_eq!(data.clipboard_text(), raw);
 		data.start_search(super::Search::new("true".into()));
 		assert_eq!(data.hits.len(), 1);
@@ -723,11 +824,11 @@ mod tests {
 		let mut data = Display::new(super::Settings::default());
 		data.update_contents(Contents::text("界 Test.\nother\nTEST.\ntest?".into()));
 		let area = Rect::new(0, 0, 12, 1);
-		data.render(area, &mut Buffer::empty(area));
+		data.render_contents(area, &mut Buffer::empty(area));
 		data.start_search(super::Search::new("test.".into()));
 		assert_eq!(data.search.as_ref().unwrap().status(), "1/2 /test.");
 		let mut buffer = Buffer::empty(area);
-		data.render(area, &mut buffer);
+		data.render_contents(area, &mut buffer);
 		assert_eq!(buffer[(3, 0)].bg, Color::Yellow);
 		data.find(true);
 		assert_eq!(data.scroll.0, 2);
@@ -747,7 +848,7 @@ mod tests {
 		]);
 		data.update_contents(Contents::new("started".into(), initial));
 		let area = Rect::new(0, 0, 40, 2);
-		data.render(area, &mut Buffer::empty(area));
+		data.render_contents(area, &mut Buffer::empty(area));
 		data.down();
 		let finished = Table::record([
 			("Status", Field::success("finished")),
@@ -756,7 +857,7 @@ mod tests {
 			("Host", Field::text("local")),
 		]);
 		data.update_contents(Contents::new("finished".into(), finished));
-		data.render(area, &mut Buffer::empty(area));
+		data.render_contents(area, &mut Buffer::empty(area));
 		assert!(data.lines[data.scroll.0].to_string().starts_with("ID"));
 		assert!(data.lines[0].to_string().contains("finished"));
 
@@ -777,27 +878,57 @@ mod tests {
 		let contents = Contents::new("raw".into(), table).with_metadata(Some(metadata));
 		let mut data = Display::new(super::Settings::default());
 		data.update_contents(contents);
-		assert_eq!(data.lines[0].to_string(), "ID  test");
-		assert_eq!(data.lines[2].to_string(), "Metadata");
-		assert!(data.lines[3].to_string().trim_start().starts_with("COUNT"));
-		assert!(
-			data.lines[3].spans[0]
-				.style
-				.add_modifier
-				.contains(Modifier::DIM)
-		);
-		assert!(
-			data.lines[4].spans[0]
-				.style
-				.add_modifier
-				.contains(Modifier::DIM)
-		);
-		assert!(data.lines[4].to_string().starts_with("Process Subtree"));
+		let frame = Rect::new(0, 0, 64, 7);
+		let mut buffer = Buffer::empty(frame);
+		crate::render_block_and_get_area("Data", true, frame, &mut buffer);
+		data.render(frame, &mut buffer);
+		let row = |y| {
+			(0..frame.width)
+				.map(|x| buffer[(x, y)].symbol())
+				.collect::<String>()
+		};
+		assert!(row(1).starts_with("│ ID              │ test"));
+		assert_eq!(row(2), format!("│{}│{}│", " ".repeat(17), " ".repeat(44)));
+		assert!(row(3).contains("│ COUNT  DEPTH"));
+		assert_eq!(row(4), format!("├{}┼{}┤", "─".repeat(17), "─".repeat(44)));
+		assert!(row(5).starts_with("│ Process Subtree │"));
+		assert_eq!(buffer[(18, 6)].symbol(), "┴");
+		assert!(buffer[(18, 1)].modifier.contains(Modifier::DIM));
+		assert!(buffer[(2, 5)].modifier.contains(Modifier::BOLD));
 		assert_eq!(data.clipboard_text(), "raw");
 		data.toggle();
 		assert_eq!(data.num_lines, 1);
+		assert_eq!(data.section_hint(), None);
 		data.toggle();
-		assert_eq!(data.lines[2].to_string(), "Metadata");
+		assert_eq!(data.section_hint(), Some("metadata"));
+	}
+
+	#[test]
+	fn jumps_between_sections_after_wrapping_and_resizing() {
+		let table = Table::record([("ID", Field::id("x".repeat(120)))]);
+		let metadata = metadata::process(&tg::process::Metadata::default());
+		let contents = Contents::new("raw".into(), table).with_metadata(Some(metadata));
+		let mut data = Display::new(super::Settings::default());
+		data.update_contents(contents);
+		let key = crossterm::event::KeyCode::Char('m');
+		for area in [Rect::new(0, 0, 30, 4), Rect::new(0, 0, 60, 14)] {
+			data.render_contents(area, &mut Buffer::empty(area));
+			assert!(data.lines[1].to_string().contains("│ "));
+			let header = data.metadata.unwrap().row;
+			for line in &data.lines[header - 2..=header] {
+				assert_eq!(line.to_string().find('│'), Some(16));
+			}
+			data.right();
+			data.handle(key);
+			data.render_contents(area, &mut Buffer::empty(area));
+			assert_eq!(data.scroll.1, 0);
+			assert_eq!(data.section_hint(), Some("data"));
+			let start = data.metadata.unwrap().row;
+			assert!(data.lines[start].to_string().contains("COUNT"));
+			assert!(data.scroll.0 <= start && start < data.scroll.0 + usize::from(area.height));
+			data.handle(key);
+			assert_eq!(data.scroll, (0, 0));
+		}
 	}
 
 	#[test]
@@ -807,10 +938,14 @@ mod tests {
 		let mut data = Display::new(super::Settings::default());
 		data.update_contents(contents);
 		assert_eq!(data.lines[1].to_string(), "world");
-		assert_eq!(data.lines[3].to_string(), "Metadata");
-		let header = data.lines[4].to_string();
-		let row = data.lines.last().unwrap().to_string();
-		assert_eq!(header.split_whitespace().next(), Some("COUNT"));
-		assert_eq!(row.split_whitespace().next(), Some("Subtree"));
+		assert_eq!(data.lines[2].to_string(), "");
+		assert!(data.lines[3].to_string().contains("│ COUNT"));
+		assert!(
+			data.lines
+				.last()
+				.unwrap()
+				.to_string()
+				.starts_with("Subtree")
+		);
 	}
 }

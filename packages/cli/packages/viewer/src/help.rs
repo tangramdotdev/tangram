@@ -28,7 +28,8 @@ impl Help {
 		let commands = [
 			("", "Viewer"),
 			("Tab / Shift+Tab", "Focus next or previous pane"),
-			("1 / 2 / 3", "Toggle Tree, Data or Log"),
+			("1 / 2 / 3", "Show and focus Tree, Data or Log"),
+			("H", "Hide the focused pane"),
 			("z", "Zoom or restore the focused pane"),
 			("s", "Rotate the split"),
 			("Drag border", "Resize adjacent panes"),
@@ -45,8 +46,8 @@ impl Help {
 			("⌫ / Delete", "Pop root"),
 			("a", "Toggle ancestor mode and descendant mode"),
 			("t", "Toggle processes and graph"),
-			("F", "Show or hide successful processes in the process tree"),
-			("f", "Next failure in the expanded tree"),
+			("S", "Show or hide successful processes in the process tree"),
+			("f / F", "Next or previous failure in the expanded tree"),
 			(
 				"u / U",
 				"Next or previous unfinished process in the expanded tree",
@@ -55,12 +56,13 @@ impl Help {
 			("", "Data"),
 			("h j k l", "Scroll horizontally or vertically"),
 			("g / G", "Top or bottom"),
+			("m", "Jump between Data and Metadata"),
 			("p", "Toggle compact and pretty TGON"),
 			("r", "Toggle raw data"),
 			("y", "Copy data"),
 			("", "Log"),
 			("j / k", "Scroll down or up"),
-			("G", "Follow output"),
+			("g / G", "Jump to the beginning or follow output"),
 			("PageUp / Down", "Scroll a page in Data or Log"),
 		];
 		let mut lines = Vec::new();

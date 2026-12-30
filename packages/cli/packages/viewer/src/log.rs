@@ -262,6 +262,13 @@ impl Log {
 			Key::Char('k') | Key::Up => Event::Scroll(-1),
 			Key::PageDown => Event::Scroll(height),
 			Key::PageUp => Event::Scroll(-height),
+			Key::Char('g') | Key::Home => {
+				self.start_search(None);
+				Event::Seek(Hit {
+					line: 0,
+					position: 0,
+				})
+			},
 			Key::Char('G') | Key::End => {
 				self.start_search(None);
 				Event::Tail

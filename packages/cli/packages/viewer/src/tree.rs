@@ -45,7 +45,7 @@ pub struct Tree {
 
 #[derive(Clone, Copy)]
 pub(super) enum Find {
-	Failure,
+	Failure { backwards: bool },
 	Search { backwards: bool },
 	Unfinished { backwards: bool },
 }
@@ -2973,7 +2973,7 @@ impl Tree {
 			.filter_map(|(index, node)| {
 				let node = node.borrow();
 				let matches = match find {
-					Find::Failure => matches!(node.indicator, Some(Indicator::Failed)),
+					Find::Failure { .. } => matches!(node.indicator, Some(Indicator::Failed)),
 					Find::Search { .. } => node.matches(self.search.as_ref()?),
 					Find::Unfinished { .. } => matches!(
 						node.status,
@@ -2987,7 +2987,9 @@ impl Tree {
 			0
 		} else if matches!(
 			find,
-			Find::Search { backwards: true } | Find::Unfinished { backwards: true }
+			Find::Failure { backwards: true }
+				| Find::Search { backwards: true }
+				| Find::Unfinished { backwards: true }
 		) {
 			(hits.partition_point(|index| *index < start) + hits.len() - 1) % hits.len()
 		} else {
@@ -3915,13 +3917,13 @@ mod tests {
 		let root = viewer.tree.selected.clone();
 
 		// Start with the tree hidden.
-		viewer.panes.toggle(Pane::Tree, true);
+		viewer.panes.hide(true);
 		viewer.render(area, &mut buffer);
 		assert!(root.borrow().expansion.is_none());
 		assert!(root.borrow().subscription.is_some());
 
 		// Select an expanded child and start loading its row.
-		viewer.panes.show_tree();
+		viewer.panes.show(Pane::Tree);
 		viewer.render(area, &mut buffer);
 		let child = Tree::create_node(&client, &root, None, Some(process()));
 		root.borrow_mut().children.push(child.clone());
@@ -4113,10 +4115,18 @@ mod tests {
 		tree.toggle_successes();
 		assert_eq!(tree.nodes().len(), 3);
 
+		// Wrap backwards through failures in the expanded tree.
+		for node in [&root, &parent, &child] {
+			node.borrow_mut().indicator = Some(Indicator::Failed);
+		}
+		assert!(tree.find(Find::Failure { backwards: true }));
+		assert!(std::rc::Rc::ptr_eq(&tree.selected, &child));
+
 		// Keep failures reachable with the filter enabled.
-		child.borrow_mut().indicator = Some(Indicator::Failed);
+		tree.select(root.clone());
+		parent.borrow_mut().indicator = Some(Indicator::Succeeded);
 		tree.toggle_successes();
-		assert!(tree.find(Find::Failure));
+		assert!(tree.find(Find::Failure { backwards: false }));
 		assert!(std::rc::Rc::ptr_eq(&tree.selected, &child));
 	}
 

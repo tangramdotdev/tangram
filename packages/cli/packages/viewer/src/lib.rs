@@ -384,8 +384,7 @@ impl Viewer {
 			});
 			let title = data.display.title();
 			let title = self.pane_title(&title, area);
-			let area =
-				render_block_and_get_area(&title, self.panes.focus == Pane::Data, area, buffer);
+			render_block_and_get_area(&title, self.panes.focus == Pane::Data, area, buffer);
 			self.data.as_mut().unwrap().display.render(area, buffer);
 		} else {
 			self.hide_data();
@@ -469,12 +468,31 @@ impl Viewer {
 		match self.panes.focus {
 			Pane::Data => {
 				hint("↑↓", "scroll");
+				hint(
+					"r",
+					if self
+						.data
+						.as_ref()
+						.map_or(self.data_settings.raw, |data| data.display.settings.raw)
+					{
+						"data"
+					} else {
+						"raw"
+					},
+				);
 				if let Some(action) = self
 					.data
 					.as_ref()
 					.and_then(|data| data.display.format_hint())
 				{
 					hint("p", action);
+				}
+				if let Some(action) = self
+					.data
+					.as_ref()
+					.and_then(|data| data.display.section_hint())
+				{
+					hint("m", action);
 				}
 				hint("y", "yank");
 			},
@@ -505,7 +523,8 @@ impl Viewer {
 					hint("t", "tree");
 				}
 				if self.tree.process_tree() {
-					hint("F", self.tree.successes_hint());
+					hint("S", self.tree.successes_hint());
+					hint("f/F", "failure");
 					hint("u/U", "unfinished");
 				}
 				hint("↵", "push");
@@ -515,25 +534,14 @@ impl Viewer {
 		hint("Tab", "focus");
 		hint("z", if self.panes.zoomed { "restore" } else { "zoom" });
 		hint(
-			"r",
-			if self
-				.data
-				.as_ref()
-				.map_or(self.data_settings.raw, |data| data.display.settings.raw)
-			{
-				"data"
-			} else {
-				"raw"
-			},
-		);
-		hint(
 			if self.tree.process_selected() {
 				"123"
 			} else {
 				"12"
 			},
-			"panes",
+			"select",
 		);
+		hint("H", "hide");
 		if used <= width {
 			line.spans.extend(help.spans);
 		}
@@ -630,18 +638,20 @@ impl Viewer {
 				Key::Char('n' | 'N') if self.search_status().is_some() => {
 					self.find(code == Key::Char('N'));
 				},
-				Key::Char('F') if self.tree.process_tree() => {
-					self.panes.show_tree();
+				Key::Char('S') if self.tree.process_tree() => {
+					self.panes.show(Pane::Tree);
 					self.tree.toggle_successes();
 				},
-				Key::Char('f') => {
-					self.panes.show_tree();
-					if !self.tree.find(Find::Failure) {
+				Key::Char('f' | 'F') => {
+					self.panes.show(Pane::Tree);
+					if !self.tree.find(Find::Failure {
+						backwards: code == Key::Char('F'),
+					}) {
 						self.message = " No failed process in the expanded tree".into();
 					}
 				},
 				Key::Char('u' | 'U') => {
-					self.panes.show_tree();
+					self.panes.show(Pane::Tree);
 					if !self.tree.find(Find::Unfinished {
 						backwards: code == Key::Char('U'),
 					}) {
@@ -649,31 +659,31 @@ impl Viewer {
 					}
 				},
 				Key::Char('a') => {
-					self.panes.show_tree();
+					self.panes.show(Pane::Tree);
 					self.tree.toggle_direction();
 				},
 				Key::Char('t') if !self.tree.ancestor_mode() => {
-					self.panes.show_tree();
+					self.panes.show(Pane::Tree);
 					self.tree.toggle();
 				},
-				Key::Char('r') => {
+				Key::Char('r') if self.panes.focus == Pane::Data => {
 					if let Some(data) = &mut self.data {
 						data.display.toggle();
 					} else {
 						self.data_settings.raw = !self.data_settings.raw;
 					}
 				},
-				Key::Char('1') => self.panes.toggle(Pane::Tree, self.tree.process_selected()),
-				Key::Char('2') => self.panes.toggle(Pane::Data, self.tree.process_selected()),
-				Key::Char('3') => self.panes.toggle(Pane::Log, self.tree.process_selected()),
+				Key::Esc if self.search_status().is_some() => self.start_search(None),
+				Key::Esc if self.panes.zoomed => self.panes.zoom(),
+				Key::Char('1') | Key::Esc => self.panes.show(Pane::Tree),
+				Key::Char('2') => self.panes.show(Pane::Data),
+				Key::Char('3') if self.tree.process_selected() => self.panes.show(Pane::Log),
+				Key::Char('H') => self.panes.hide(self.tree.process_selected()),
 				Key::Char('s') => self.panes.rotate(),
 				Key::Char('z') => self.panes.zoom(),
 				Key::Tab | Key::BackTab => self
 					.panes
 					.cycle(code == Key::BackTab, self.tree.process_selected()),
-				Key::Esc if self.search_status().is_some() => self.start_search(None),
-				Key::Esc if self.panes.zoomed => self.panes.zoom(),
-				Key::Esc => self.panes.show_tree(),
 				_ => match self.panes.focus {
 					Pane::Tree => self.tree.handle(event),
 					Pane::Data => {
@@ -926,6 +936,7 @@ fn render_block_and_get_area(title: &str, focused: bool, area: Rect, buffer: &mu
 mod tests {
 	use {
 		super::{Item, Options, Pane, Viewer, render_inline_frame},
+		crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers},
 		ratatui::prelude::{Buffer, Rect},
 		tangram_client::prelude::*,
 	};
@@ -943,21 +954,48 @@ mod tests {
 		let area = Rect::new(0, 0, 80, 24);
 		let mut buffer = Buffer::empty(area);
 
+		let key = |c: char| {
+			let modifiers = if c.is_uppercase() {
+				KeyModifiers::SHIFT
+			} else {
+				KeyModifiers::NONE
+			};
+			Event::Key(KeyEvent::new(KeyCode::Char(c), modifiers))
+		};
+
 		// Open the log only when the pane becomes visible.
-		viewer.panes.toggle(Pane::Log, true);
+		viewer.handle(&key('3'));
+		assert_eq!(viewer.panes.focus, Pane::Log);
+		viewer.handle(&key('H'));
 		viewer.render(area, &mut buffer);
 		assert!(viewer.log.is_none());
-		viewer.panes.toggle(Pane::Log, true);
+		viewer.handle(&key('3'));
+		viewer.handle(&key('3'));
+		assert_eq!(viewer.panes.focus, Pane::Log);
 		viewer.render(area, &mut buffer);
 		assert!(viewer.log.is_some());
 
 		assert!(viewer.data.is_some());
-		viewer.panes.toggle(Pane::Data, true);
+		viewer.handle(&key('2'));
+		assert_eq!(viewer.panes.focus, Pane::Data);
+		viewer.handle(&key('H'));
 		viewer.render(area, &mut buffer);
 		assert!(viewer.data.is_none());
-		viewer.panes.toggle(Pane::Data, true);
+		viewer.handle(&key('2'));
+		viewer.handle(&key('2'));
+		assert_eq!(viewer.panes.focus, Pane::Data);
 		viewer.render(area, &mut buffer);
 		assert!(viewer.data.is_some());
+
+		// Toggle raw data only while the data pane has focus.
+		let raw = viewer.data.as_ref().unwrap().display.settings.raw;
+		viewer.handle(&key('1'));
+		assert_eq!(viewer.panes.focus, Pane::Tree);
+		viewer.handle(&key('r'));
+		assert_eq!(viewer.data.as_ref().unwrap().display.settings.raw, raw);
+		viewer.handle(&key('2'));
+		viewer.handle(&key('r'));
+		assert_ne!(viewer.data.as_ref().unwrap().display.settings.raw, raw);
 
 		// Close the log when another pane fills the screen.
 		viewer.panes.zoom();
