@@ -229,7 +229,8 @@ async fn cleaning_respects_other_partitions_and_newer_versions() {
 		drain(index).await;
 		crate::run(&index.database, async |txn| {
 			let id = &blocker_id;
-			Index::enqueue_update_propagate(txn, &index.subspace, id, &kind, &expected, 2).await
+			Index::enqueue_update_propagate(txn, &index.subspace, id, &kind, &expected, 2, false)
+				.await
 		})
 		.await
 		.unwrap();
@@ -374,8 +375,16 @@ async fn replacing_propagated_versions_replaces_cleanup_entries() {
 
 			// Lowering the propagated version must replace the cleanup entry as well.
 			crate::run(&index.database, async |txn| {
-				Index::enqueue_update_propagate(txn, &index.subspace, &id, &kind, &previous, 2)
-					.await
+				Index::enqueue_update_propagate(
+					txn,
+					&index.subspace,
+					&id,
+					&kind,
+					&previous,
+					2,
+					false,
+				)
+				.await
 			})
 			.await
 			.unwrap();

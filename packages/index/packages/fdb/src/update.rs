@@ -4083,8 +4083,17 @@ impl Index {
 		};
 
 		// Enqueue a propagation for every node.
+		let from_object = matches!(id, tg::Either::Left(_));
 		let result = future::try_join_all(nodes.iter().map(|(id, kind)| {
-			Self::enqueue_update_propagate(txn, subspace, id, kind, version, partition_total)
+			Self::enqueue_update_propagate(
+				txn,
+				subspace,
+				id,
+				kind,
+				version,
+				partition_total,
+				from_object,
+			)
 		}))
 		.await;
 		for result in result? {
@@ -4639,6 +4648,7 @@ impl Index {
 		kind: &Kind,
 		version: &fdbt::Versionstamp,
 		partition_total: u64,
+		from_object: bool,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		let key = Self::pack(
 			subspace,
@@ -4647,7 +4657,53 @@ impl Index {
 				kind: kind.clone(),
 			}),
 		);
-		let result = txn.get(&key, false).await;
+		// A parent already has its child's object permissions. Keep process-to-parent
+		// propagation, which can change the parent's subtree permissions.
+		let result = if from_object
+			&& let (
+				tg::Either::Right(child),
+				Kind::Permission(subject @ tg::authorization::Subject::Process(parent)),
+			) = (id, kind)
+		{
+			let resource = child.clone().into();
+			let parent_key = Self::pack(
+				subspace,
+				&crate::Key::Process(crate::process::Key::ChildProcess {
+					child: child.clone(),
+					parent: parent.clone(),
+				}),
+			);
+			let (pending, linked, entries, previous) = futures::join!(
+				txn.get(&key, false),
+				txn.get(&parent_key, false),
+				Self::get_resource_permission_entries_for_subject_with_transaction(
+					txn, subspace, &resource, subject
+				),
+				Self::try_get_update_propagated_version(txn, subspace, id, kind)
+			);
+			let linked = crate::retry!(linked).is_some();
+			let entries = crate::propagate!(entries);
+			let previous = crate::propagate!(previous);
+			// Preserve the wait version for pending work and for replay after a newer
+			// propagation. A late parent link may also leave materialized entries to clear.
+			if matches!(&pending, Ok(None))
+				&& previous.as_ref().is_none_or(|previous| previous <= version)
+				&& linked
+				&& let [entry] = entries.as_slice()
+				&& entry.permission
+					== tg::authorization::Permission::Process(
+						tg::authorization::permission::process::Permission::Parent,
+					)
+				&& entry.direct.is_some()
+				&& !entry.grant
+				&& entry.materialized.is_none()
+			{
+				return Ok(ControlFlow::Break(()));
+			}
+			pending
+		} else {
+			txn.get(&key, false).await
+		};
 		let source = crate::retry!(result)
 			.map(|bytes| deserialize_source_update(kind, &bytes))
 			.transpose()?;
