@@ -256,7 +256,7 @@ fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
 		&& usage::argv::spec::view_for_program(Args::spec(), &program)
 			.is_some_and(|view| view.id == "tgx")
 	{
-		run.options.spawn.build = true;
+		run.options.spawn.build.enabled = true;
 	}
 
 	// Apply the environment before dispatching native commands.
