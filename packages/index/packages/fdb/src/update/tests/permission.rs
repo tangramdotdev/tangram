@@ -557,3 +557,43 @@ async fn shared_object_permissions_preserve_delegation_order() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn command_and_delegation_share_one_permission_update() {
+	let totals = crate::PartitionTotals {
+		cleaning: 1,
+		permissions: 2,
+		storage_and_metadata: 1,
+		usage_aggregation: 1,
+		usage_propagation: 1,
+	};
+	super::run_with_partition_totals(totals, async |index| {
+		// A command in permission partition one would land in cleaning partition zero.
+		let command = (0..100)
+			.map(|i| tg::object::Id::from(tg::command::Id::new(format!("command_{i}").as_bytes())))
+			.find(|id| Index::partition_for_id(id.to_bytes().as_ref(), 2) == 1)
+			.unwrap();
+		let mut process = process(tg::process::Id::new(), command.clone());
+		process
+			.captures
+			.delegations
+			.push(tangram_index::delegation::put::Arg {
+				expires_at: 4_000_000_000,
+				resource: command.into(),
+				source: tg::authorization::Subject::Public,
+				subject: tg::authorization::Subject::Process(process.id.clone()),
+				version: None,
+			});
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(process))];
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		let arg = crate::tests::update_arg(Kind::Permission, 100, 0, 1);
+		assert_eq!(index.update(arg).await.unwrap().count, 0);
+		let arg = crate::tests::update_arg(Kind::Permission, 100, 1, 2);
+		assert_eq!(index.update(arg).await.unwrap().count, 1);
+	})
+	.await;
+}

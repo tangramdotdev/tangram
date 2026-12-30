@@ -47,7 +47,7 @@ impl Index {
 					txn,
 					subspace,
 					delegation,
-					partition_totals.cleaning
+					partition_totals.permissions
 				)
 				.await
 			);
