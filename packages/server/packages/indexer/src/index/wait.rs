@@ -5,7 +5,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::task::{Stopper, Task},
 	tangram_index::prelude::*,
-	tangram_server_core::Server,
+	tangram_server_core::{Server, indexer::Writes},
 };
 
 #[cfg(test)]
@@ -18,7 +18,27 @@ pub(crate) type Sender = tokio::sync::mpsc::Sender<WaitArg>;
 type IndexerWaits =
 	FuturesUnordered<futures::future::BoxFuture<'static, (Vec<String>, tg::Result<()>)>>;
 
+struct Timing {
+	span: tracing::Span,
+	start: std::time::Instant,
+}
+
+impl Timing {
+	fn new() -> Self {
+		Self {
+			span: tracing::Span::current(),
+			start: std::time::Instant::now(),
+		}
+	}
+
+	fn record(&self, name: &'static str) {
+		self.span
+			.record(name, self.start.elapsed().as_secs_f64() * 1000.);
+	}
+}
+
 pub(crate) struct WaitArg {
+	timing: Timing,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
 	state: RequestState,
 	updates: BTreeSet<tg::index::Update>,
@@ -32,6 +52,7 @@ struct State {
 
 pub(crate) struct Request {
 	id: String,
+	timing: Timing,
 	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
 	state: RequestState,
 	updates: BTreeSet<tg::index::Update>,
@@ -56,7 +77,6 @@ enum Progress<T> {
 }
 
 impl Component {
-	#[tracing::instrument(name = "index.wait", level = "info", skip_all, err)]
 	pub(crate) async fn index_inner(&self, arg: &tg::index::Arg) -> tg::Result<()> {
 		let mut updates = arg
 			.updates
@@ -68,7 +88,20 @@ impl Component {
 				tg::index::Update::UsageAggregation,
 			]);
 		}
-		self.wait_for_index_state(RequestState::new(arg.database), updates)
+		let writes = if arg.database {
+			Writes::Both
+		} else {
+			Writes::Indexers
+		};
+		self.wait_for_writes(writes, updates).await
+	}
+
+	pub(crate) async fn wait_for_writes(
+		&self,
+		writes: Writes,
+		updates: BTreeSet<tg::index::Update>,
+	) -> tg::Result<()> {
+		self.wait_for_index_state(RequestState::new(writes), updates)
 			.await?;
 		Ok(())
 	}
@@ -84,6 +117,7 @@ impl Component {
 		Ok(())
 	}
 
+	#[tracing::instrument(name = "index.wait", level = "info", skip(self), fields(admission_ms = tracing::field::Empty, indexers_ms = tracing::field::Empty, database_ms = tracing::field::Empty, snapshot_ms = tracing::field::Empty, updates_ms = tracing::field::Empty), err)]
 	async fn wait_for_index_state(
 		&self,
 		state: RequestState,
@@ -91,6 +125,7 @@ impl Component {
 	) -> tg::Result<()> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let arg = WaitArg {
+			timing: Timing::new(),
 			sender,
 			state,
 			updates,
@@ -141,8 +176,11 @@ impl Component {
 			tokio::select! {
 				() = stopper.wait() => return,
 				request = receiver.recv(), if state.waits.len() < server.config.indexer.request.wait_concurrency => {
-					let Some(WaitArg { sender, state: request_state, updates }) = request else { return; };
+					let Some(WaitArg { mut timing, sender, state: request_state, updates }) = request else { return; };
+					timing.record("admission_ms");
+					timing.start = std::time::Instant::now();
 					let request = Request {
+						timing,
 						id: tangram_server_core::control::id(),
 						sender,
 						state: request_state,
@@ -289,6 +327,7 @@ impl State {
 			} else if let Some(request) = self.waits.get_mut(&id)
 				&& let RequestState::Inputs { indexers, .. } = &mut request.state
 			{
+				request.timing.record("indexers_ms");
 				*indexers = Progress::Complete;
 			}
 		}
@@ -392,6 +431,7 @@ impl State {
 					*database_index_queue = if batch.is_some() {
 						Progress::Pending(())
 					} else {
+						request.timing.record("database_ms");
 						Progress::Complete
 					};
 				}
@@ -442,12 +482,18 @@ impl State {
 		if !set_transaction {
 			return Ok(());
 		}
+		let start = std::time::Instant::now();
 		let transaction_id = read.await?;
 		for request in self.waits.values_mut() {
 			if let RequestState::Updates {
 				transaction_id: transaction @ None,
 			} = &mut request.state
 			{
+				request
+					.timing
+					.span
+					.record("snapshot_ms", start.elapsed().as_secs_f64() * 1000.);
+				request.timing.start = std::time::Instant::now();
 				*transaction = Some(transaction_id);
 			}
 		}
@@ -516,6 +562,7 @@ impl State {
 				.iter()
 				.all(|kind| oldests[kind].is_none_or(|oldest| oldest > transaction_id))
 		}) {
+			request.timing.record("updates_ms");
 			request.sender.send(Ok(())).ok();
 		}
 
@@ -524,15 +571,19 @@ impl State {
 }
 
 impl RequestState {
-	fn new(database: bool) -> Self {
-		let database_index_queue = if database {
+	fn new(writes: Writes) -> Self {
+		let database_index_queue = if writes != Writes::Indexers {
 			Progress::Ready
 		} else {
 			Progress::Complete
 		};
 		Self::Inputs {
 			database_index_queue,
-			indexers: Progress::Ready,
+			indexers: if writes == Writes::Database {
+				Progress::Complete
+			} else {
+				Progress::Ready
+			},
 		}
 	}
 }

@@ -3,9 +3,16 @@ use {
 	futures::{future::BoxFuture, stream::BoxStream},
 	std::{collections::BTreeSet, ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
-	tangram_futures::stream::TryExt as _,
 	tangram_http::body::Boxed as BoxBody,
 };
+
+/// Queues whose acknowledged writes must be visible before a read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Writes {
+	Indexers,
+	Database,
+	Both,
+}
 
 /// The indexer component.
 pub trait Component: crate::Component {
@@ -14,6 +21,12 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		arg: tg::index::Arg,
 	) -> BoxFuture<'a, tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<()>>>>>;
+
+	fn wait_for_writes(
+		&self,
+		writes: Writes,
+		updates: BTreeSet<tg::index::Update>,
+	) -> BoxFuture<'_, tg::Result<()>>;
 
 	fn wait_for_updates(
 		&self,
@@ -113,34 +126,31 @@ impl EnqueueArg {
 }
 
 impl Session {
-	/// Wait for the indexers to apply pending writes without waiting for derived updates.
 	pub async fn wait_for_index_writes(&self) -> tg::Result<()> {
-		self.wait_for_index(false, BTreeSet::new()).await?;
-		Ok(())
+		self.wait_for_index(Writes::Indexers, BTreeSet::new()).await
 	}
 
-	/// Include the database queue when waiting for named nodes and grants.
 	pub async fn wait_for_database_index_writes(&self) -> tg::Result<()> {
-		self.wait_for_index(true, BTreeSet::new()).await?;
-		Ok(())
+		self.wait_for_index(Writes::Database, BTreeSet::new()).await
 	}
 
 	pub async fn wait_for_index(
 		&self,
-		database: bool,
+		writes: Writes,
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
-		let arg = tg::index::Arg {
-			database,
-			updates: Some(updates),
-			..Default::default()
-		};
-		self.index(arg)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?
-			.try_last()
-			.await
-			.map_err(|error| tg::error!(!error, "failed to index"))?;
-		Ok(())
+		let wait = self
+			.server
+			.components
+			.indexer
+			.wait_for_writes(writes, updates);
+		if let Some(stopper) = &self.context.stopper {
+			tokio::select! {
+				() = stopper.clone().wait() => Err(tg::error!("the index wait was canceled")),
+				result = wait => result,
+			}
+		} else {
+			wait.await
+		}
 	}
 }

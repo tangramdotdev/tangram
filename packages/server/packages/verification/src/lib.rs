@@ -512,7 +512,9 @@ impl Component {
 	) -> tg::Result<()> {
 		// Retry direct grants and node storage as soon as the writes arrive.
 		tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
-		session.wait_for_database_index_writes().await?;
+		session
+			.wait_for_index(tangram_server_core::indexer::Writes::Both, BTreeSet::new())
+			.await?;
 		Self::read_index(session, items, subject, delegations).await?;
 
 		Ok(())

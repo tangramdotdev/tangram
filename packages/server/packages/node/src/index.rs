@@ -24,14 +24,34 @@ impl Component {
 			return Ok(outputs);
 		}
 
-		// Wait for indexing to catch up.
-		session.wait_for_database_index_writes().await?;
-
-		// Retry the missing IDs.
+		// Retry only the missing IDs.
 		let ids = missing
 			.iter()
 			.map(|&index| ids[index].clone())
 			.collect::<Vec<_>>();
+		// Named nodes come from the database queue. Objects, processes and
+		// sandboxes come from the indexers' private queues.
+		use tangram_server_core::indexer::Writes;
+		let named = |id: &tg::Id| {
+			matches!(
+				id.kind(),
+				tg::id::Kind::Group
+					| tg::id::Kind::Organization
+					| tg::id::Kind::Secret
+					| tg::id::Kind::Tag
+					| tg::id::Kind::User
+			)
+		};
+		let writes = if ids.iter().all(named) {
+			Writes::Database
+		} else if ids.iter().any(named) {
+			Writes::Both
+		} else {
+			Writes::Indexers
+		};
+		session
+			.wait_for_index(writes, std::collections::BTreeSet::new())
+			.await?;
 		let retries = session.server.index.contains_ids(&ids).await?;
 		for (index, output) in std::iter::zip(missing, retries) {
 			outputs[index] = output;

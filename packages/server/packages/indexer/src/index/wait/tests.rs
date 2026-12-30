@@ -15,6 +15,7 @@ fn insert(
 ) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
 	let request = Request {
+		timing: super::Timing::new(),
 		id: id.into(),
 		sender,
 		state: request_state,
@@ -115,7 +116,7 @@ async fn concurrent_waits_share_update_reads() {
 #[tokio::test]
 async fn writes_only_wait_for_both_inputs_without_reading_updates() {
 	let mut state = State::new();
-	let mut receiver = insert(&mut state, "writes", RequestState::new(true));
+	let mut receiver = insert(&mut state, "writes", RequestState::new(super::Writes::Both));
 	state.waits.get_mut("writes").unwrap().updates.clear();
 	state.start_indexer_wait(async { Ok(()) });
 	let (ids, result) = state.indexer_waits.next().await.unwrap();
@@ -267,7 +268,11 @@ async fn read_errors_complete_all_waits_and_allow_new_requests() {
 async fn inputs_run_concurrently_and_share_reads() {
 	let mut state = State::new();
 	let _receivers = Vec::from_fn(1024, |id| {
-		insert(&mut state, &id.to_string(), RequestState::new(true))
+		insert(
+			&mut state,
+			&id.to_string(),
+			RequestState::new(super::Writes::Both),
+		)
 	});
 	let barrier = Arc::new(tokio::sync::Barrier::new(2));
 	let calls = Arc::new(AtomicUsize::new(0));
@@ -323,7 +328,7 @@ async fn inputs_run_concurrently_and_share_reads() {
 async fn updates_wait_for_both_inputs_in_any_completion_order() {
 	for order in [[0, 1], [1, 0]] {
 		let mut state = State::new();
-		let mut receiver = insert(&mut state, "client", RequestState::new(true));
+		let mut receiver = insert(&mut state, "client", RequestState::new(super::Writes::Both));
 		state.start_indexer_wait(async { Ok(()) });
 		let (ids, result) = state.indexer_waits.next().await.unwrap();
 		let batch = tangram_server_core::database::index::queue::BatchId::new(10);
@@ -361,7 +366,7 @@ async fn updates_wait_for_both_inputs_in_any_completion_order() {
 #[tokio::test]
 async fn later_requests_keep_their_own_input_targets() {
 	let mut state = State::new();
-	let _first = insert(&mut state, "first", RequestState::new(true));
+	let _first = insert(&mut state, "first", RequestState::new(super::Writes::Both));
 	state.start_indexer_wait(async { Ok(()) });
 	let (ids, result) = state.indexer_waits.next().await.unwrap();
 	state.handle_indexer_wait(ids, &result);
@@ -371,7 +376,7 @@ async fn later_requests_keep_their_own_input_targets() {
 		.poll_inputs(|_| async { Ok(Some(first)) })
 		.await
 		.unwrap();
-	let _second = insert(&mut state, "second", RequestState::new(true));
+	let _second = insert(&mut state, "second", RequestState::new(super::Writes::Both));
 	state
 		.poll_inputs(|target| {
 			assert_eq!(target, Some(first));
@@ -410,7 +415,7 @@ async fn later_requests_keep_their_own_input_targets() {
 #[tokio::test]
 async fn canceled_waits_do_not_poll_or_reuse_old_queue_targets() {
 	let mut state = State::new();
-	let receiver = insert(&mut state, "first", RequestState::new(true));
+	let receiver = insert(&mut state, "first", RequestState::new(super::Writes::Both));
 	state.start_indexer_wait(std::future::pending());
 	state
 		.poll_inputs(|_| async {
@@ -427,7 +432,7 @@ async fn canceled_waits_do_not_poll_or_reuse_old_queue_targets() {
 		.poll_inputs(|_| async { panic!("idle waits must not read the queue") })
 		.await
 		.unwrap();
-	let receiver = insert(&mut state, "later", RequestState::new(true));
+	let receiver = insert(&mut state, "later", RequestState::new(super::Writes::Both));
 	state.start_indexer_wait(async { Ok(()) });
 	let (ids, result) = state.indexer_waits.next().await.unwrap();
 	assert_eq!(ids, ["later"]);
@@ -450,7 +455,11 @@ async fn canceled_waits_do_not_poll_or_reuse_old_queue_targets() {
 #[tokio::test]
 async fn waits_without_the_database_do_not_read_the_queue() {
 	let mut state = State::new();
-	let _receiver = insert(&mut state, "first", RequestState::new(false));
+	let _receiver = insert(
+		&mut state,
+		"first",
+		RequestState::new(super::Writes::Indexers),
+	);
 	state
 		.poll_inputs(|_| async { panic!("a wait without the database must not read the queue") })
 		.await
@@ -460,9 +469,9 @@ async fn waits_without_the_database_do_not_read_the_queue() {
 #[tokio::test]
 async fn an_indexer_error_only_fails_its_batch() {
 	let mut state = State::new();
-	let receiver = insert(&mut state, "first", RequestState::new(true));
+	let receiver = insert(&mut state, "first", RequestState::new(super::Writes::Both));
 	state.start_indexer_wait(async { Err(tg::error!("test failure")) });
-	let _later = insert(&mut state, "later", RequestState::new(true));
+	let _later = insert(&mut state, "later", RequestState::new(super::Writes::Both));
 	let (ids, result) = state.indexer_waits.next().await.unwrap();
 	state.handle_indexer_wait(ids, &result);
 	assert!(receiver.await.unwrap().is_err());
@@ -473,4 +482,23 @@ async fn an_indexer_error_only_fails_its_batch() {
 			..
 		}
 	));
+}
+
+#[tokio::test]
+async fn database_writes_skip_private_queues_and_update_snapshot() {
+	let mut state = State::new();
+	let receiver = insert(
+		&mut state,
+		"database",
+		RequestState::new(super::Writes::Database),
+	);
+	state.waits.get_mut("database").unwrap().updates.clear();
+	state.start_indexer_wait(async { panic!("unexpected private queue wait") });
+	assert!(state.indexer_waits.is_empty());
+	state.poll_inputs(|_| async { Ok(None) }).await.unwrap();
+	state
+		.set_update_target_transactions(async { panic!("unexpected snapshot") })
+		.await
+		.unwrap();
+	receiver.await.unwrap().unwrap();
 }
