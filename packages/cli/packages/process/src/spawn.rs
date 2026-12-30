@@ -468,18 +468,13 @@ pub(crate) async fn spawn_inner(
 	trailing: Vec<String>,
 ) -> tg::Result<InnerOutput> {
 	let client = cli.client().await?;
-	let location = options.location.get();
+	let destination = options.location.to_location()?;
 	let debug = options.debug.get();
-	if location
-		.as_ref()
-		.is_some_and(|location| location.to_location().is_none())
-	{
-		return Err(tg::error!("expected exactly one location"));
-	}
 
 	// Handle the build flag.
 	let build = std::mem::take(&mut options.build);
 	let reference = if let Some(spawn) = build.into_options(&options)? {
+		let source = spawn.location.to_location()?;
 		let build_args = crate::build::Args {
 			options: crate::build::Options {
 				spawn,
@@ -495,12 +490,32 @@ pub(crate) async fn spawn_inner(
 			.try_unwrap_object()
 			.ok()
 			.ok_or_else(|| tg::error!("expected the build to output an object"))?;
-		Some(tg::Reference::with_object(object.id()))
+		let id = object.id();
+
+		// Pull the output before running it elsewhere, since checkout only searches the default remote.
+		if let Some(source) = source
+			&& source.is_remote()
+			&& destination.as_ref() != Some(&source)
+		{
+			let arg = tg::pull::Arg {
+				nodes: vec![tg::node::Arg::with_node(id.clone().into())],
+				source: Some(source),
+				..Default::default()
+			};
+			let stream = client
+				.pull(arg)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to pull the build output"))?;
+			cli.render_progress_stream(stream).await?;
+		}
+
+		Some(tg::Reference::with_object(id))
 	} else {
 		reference
 	};
 
 	// Determine whether to sandbox.
+	let location = destination.map(tg::location::Arg::from);
 	let sandbox = options.sandboxed();
 
 	let mut executable = options.executable;
