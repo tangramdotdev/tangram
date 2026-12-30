@@ -723,30 +723,6 @@ impl tg::Session {
 		Ok(response_items(stream))
 	}
 
-	pub(crate) async fn response_stream_with_header<T, H>(
-		&self,
-		response: http::Response<Boxed>,
-		tangram_content_type: &str,
-	) -> tg::Result<(H, BoxStream<'static, tg::Result<T>>)>
-	where
-		H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<Event, Error = tg::Error>
-			+ 'static,
-	{
-		let encoding = Encoding::from_response(&response, tangram_content_type)?;
-		encoding
-			.decode_response_with_header(
-				response,
-				self.client().http.max_header_length,
-				self.client().sync.max_frame_size,
-			)
-			.await
-			.map(|(header, stream)| (header, stream.map(tangram_futures::retry::once).boxed()))
-			.map_err(|error| tg::error!(!error, "failed to deserialize the header"))
-	}
-
 	pub(crate) fn apply_context_headers<B>(&self, request: &mut http::Request<B>) {
 		let headers = request.headers_mut();
 		if let Some(token) = self.context().token() {

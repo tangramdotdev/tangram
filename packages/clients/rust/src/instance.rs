@@ -198,20 +198,18 @@ pub trait Instance:
 		&self,
 		arg: tg::pull::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::pull::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-		)>,
+		>,
 	> + Send;
 
 	fn push(
 		&self,
 		arg: tg::push::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::push::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-		)>,
+		>,
 	> + Send;
 
 	/// Sync, continuing if the request could not reach a server.
@@ -408,20 +406,18 @@ impl tg::Instance for tg::Client {
 	async fn pull(
 		&self,
 		arg: tg::pull::Arg,
-	) -> tg::Result<(
-		tg::pull::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-	)> {
+	> {
 		self.session(&self.context).pull(arg).await
 	}
 
 	async fn push(
 		&self,
 		arg: tg::push::Arg,
-	) -> tg::Result<(
-		tg::push::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-	)> {
+	> {
 		self.session(&self.context).push(arg).await
 	}
 

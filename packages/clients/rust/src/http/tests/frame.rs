@@ -216,7 +216,7 @@ async fn a_server_request_accepts_new_binary_fields() {
 }
 
 #[tokio::test]
-async fn progress_streams_preserve_headers_outputs_and_errors() {
+async fn progress_streams_preserve_outputs_and_errors() {
 	use {tangram_http::frame::Encoding, tg::progress::Event};
 
 	for accept in [
@@ -225,21 +225,13 @@ async fn progress_streams_preserve_headers_outputs_and_errors() {
 	] {
 		let encoding =
 			Encoding::from_accept(Some(&accept), tg::push::TANGRAM_CONTENT_TYPE).unwrap();
-		let id = tg::Id::from(tg::process::Id::new());
-		let header = tg::push::Header {
-			nodes: vec![id.clone()],
-		};
-		let output = tg::push::Output {
-			nodes: vec![id.clone()],
-			..Default::default()
-		};
+		let mut output = tg::push::Output::default();
+		output.transferred.processes = 1;
 		let stream = futures::stream::iter([
 			Ok(Event::Output(output)),
 			Err(tg::error!("the transfer failed")),
 		]);
 		let body = encoding.encode(stream.boxed(), 1024);
-		let body =
-			tangram_http::body::header::set(body, &header, encoding.serialization()).unwrap();
 		let content_type = encoding.content_type(tg::push::TANGRAM_CONTENT_TYPE);
 		assert_eq!(content_type, accept);
 		let response = http::Response::builder()
@@ -247,19 +239,13 @@ async fn progress_streams_preserve_headers_outputs_and_errors() {
 			.body(body)
 			.unwrap();
 		let encoding = Encoding::from_response(&response, tg::push::TANGRAM_CONTENT_TYPE).unwrap();
-		let (header, mut stream) = encoding
-			.decode_response_with_header::<Event<tg::push::Output>, tg::push::Header, tg::Error>(
-				response, 1024, 1024,
-			)
-			.await
-			.unwrap();
-
-		assert_eq!(header.nodes, std::slice::from_ref(&id));
+		let mut stream =
+			encoding.decode_response::<Event<tg::push::Output>, tg::Error>(response, 1024);
 		let Some(ControlFlow::Break(Event::Output(output))) = stream.try_next().await.unwrap()
 		else {
 			panic!("expected an output");
 		};
-		assert_eq!(output.nodes, [id]);
+		assert_eq!(output.transferred.processes, 1);
 		assert!(
 			stream
 				.try_next()

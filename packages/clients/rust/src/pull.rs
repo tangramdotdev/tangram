@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::Stream,
+	futures::{Stream, StreamExt as _},
 	tangram_http::request::builder::Ext as _,
 	tangram_util::deser::{is_default, is_false},
 };
@@ -61,8 +61,6 @@ pub struct Arg {
 	pub user_children: bool,
 }
 
-pub type Header = tg::push::Header;
-
 pub type Output = tg::push::Output;
 
 impl Default for Arg {
@@ -118,10 +116,9 @@ impl tg::Session {
 	pub async fn pull(
 		&self,
 		arg: tg::pull::Arg,
-	) -> tg::Result<(
-		tg::pull::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static + use<>,
-	)> {
+	> {
 		let method = http::Method::POST;
 		let uri = "/pull";
 		let request = http::request::Builder::default()
@@ -142,7 +139,9 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		self.response_stream_with_header(response, TANGRAM_CONTENT_TYPE)
-			.await
+		let stream = self
+			.response_stream(response, TANGRAM_CONTENT_TYPE)?
+			.map(tangram_futures::retry::once);
+		Ok(stream)
 	}
 }

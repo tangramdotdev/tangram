@@ -103,7 +103,7 @@ pub(crate) async fn run_inner(
 	default_view: View,
 ) -> tg::Result<Output> {
 	// Resolve the viewer before spawning the process.
-	if cli.args.quiet.get() {
+	if cli.args.verbosity.quiet() {
 		if matches!(options.view, Some(View::Fullscreen | View::Inline)) {
 			return Err(tg::error!(
 				"cannot use --quiet with --view=inline or --view=fullscreen"

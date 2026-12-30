@@ -18,7 +18,7 @@ let dir_id = tg checkin $path | referent node
 tg tag test $dir_id
 
 # Get the nested file using the path option with a resolved tag reference.
-let output = tg --no-quiet get --pretty "test?follow=true&get=foo/bar/file.txt" | complete
+let output = tg --verbose get --pretty "test?follow=true&get=foo/bar/file.txt" | complete
 
 # Verify the output is a file ID.
 snapshot $output.stdout '
@@ -31,5 +31,5 @@ assert not ($output.stderr | str contains "location=") "the file should not inhe
 assert ($output.stderr | str contains "path=foo/bar/file.txt") "the referent should include its path"
 assert ($output.stderr | str contains "tag=test") "the referent should include its tag"
 
-let output = tg --no-quiet get --pretty "test?follow=true&get=foo/bar/file.txt" | complete
+let output = tg --verbose get --pretty "test?follow=true&get=foo/bar/file.txt" | complete
 success $output

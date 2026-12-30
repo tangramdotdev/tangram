@@ -10,7 +10,7 @@ let path = artifact {
 let id = tg checkin $path | referent node
 tg tag foo $id
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg get foo | complete }
+let output = tg --verbose get foo | complete
 success $output
 let tag = $output.stdout | from json
 assert equal $tag.specifier foo
@@ -28,7 +28,7 @@ let file = tg get --pretty "foo?follow=true&get=file"
 assert equal $file 'tg.file(blb_01t10ptmtyxpb108ztd4np15vt0jm9qnfkfny07vr8yp7tebj04dgg)'
 
 tg tag -p package/1.0.0 $id
-let output = with-env { TANGRAM_QUIET: "false" } { tg get package | complete }
+let output = tg --verbose get package | complete
 success $output
 let group = $output.stdout | from json
 assert equal $group.specifier package

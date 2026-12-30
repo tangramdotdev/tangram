@@ -10,10 +10,14 @@ assert equal (tg resolve $path | referent node) $expected
 
 let resolved = tg resolve $path --raw | from json
 assert equal ($resolved.referent | referent node) $expected
-let result = tg --no-quiet get $path --raw | complete
+let result = tg --verbose get $path --raw | complete
 success $result
 assert ($result.stderr | str contains $expected)
 assert equal ($result.stdout | from json | get kind) object
+let normal = tg get --no-quiet $path --raw | complete
+success $normal
+assert equal $normal.stderr ""
+assert equal $normal.stdout $result.stdout
 let quiet = tg --quiet get $path --raw | complete
 success $quiet
 assert equal $quiet.stderr ""

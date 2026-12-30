@@ -745,7 +745,7 @@ impl Component {
 	async fn try_spawn_process_region(
 		&self,
 		session: &Session,
-		mut arg: tg::process::spawn::Arg,
+		arg: tg::process::spawn::Arg,
 		progress: &tg::progress::Handle<Option<tg::process::spawn::Output>>,
 		region: String,
 	) -> tg::Result<Option<tg::process::spawn::Output>> {
@@ -758,7 +758,7 @@ impl Component {
 		let location = tg::Location::Local(tg::location::Local {
 			region: Some(region.clone()),
 		});
-		self.spawn_process_push_command(session, &mut arg.command, &location)
+		self.spawn_process_push_command(session, &arg.command, &location)
 			.await
 			.map_err(|error| tg::error!(!error, region = %region, "failed to push the command"))?;
 		let mut arg = tg::process::spawn::Arg {
@@ -786,7 +786,7 @@ impl Component {
 	async fn try_spawn_process_remote(
 		&self,
 		session: &Session,
-		mut arg: tg::process::spawn::Arg,
+		arg: tg::process::spawn::Arg,
 		progress: &tg::progress::Handle<Option<tg::process::spawn::Output>>,
 		remote: String,
 		region: Option<String>,
@@ -805,7 +805,7 @@ impl Component {
 			name: remote.clone(),
 			region: region.clone(),
 		});
-		self.spawn_process_push_command(session, &mut arg.command, &destination)
+		self.spawn_process_push_command(session, &arg.command, &destination)
 			.await
 			.map_err(|error| tg::error!(!error, remote = %remote, "failed to push the command"))?;
 		let mut arg = tg::process::spawn::Arg {

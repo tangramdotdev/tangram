@@ -210,28 +210,6 @@ impl Encoding {
 		decoder.response(self, max_frame_size)
 	}
 
-	pub async fn decode_response_with_header<T, H, E>(
-		self,
-		response: http::Response<Boxed>,
-		max_header_length: u64,
-		max_frame_size: u64,
-	) -> Result<(H, BoxStream<'static, Result<ControlFlow<T, E>, E>>)>
-	where
-		E: From<Error> + TryFrom<Event, Error = E> + Send + 'static,
-		H: deser::de::DeserializeOwned + for<'de> tangram_serialize::Deserialize<'de>,
-		T: for<'de> tangram_serialize::Deserialize<'de>
-			+ Send
-			+ TryFrom<Event, Error = E>
-			+ 'static,
-	{
-		let mut decoder = Decoder::new(response.into_body(), Disconnect::Error);
-		let header =
-			crate::body::header::get(&mut decoder.reader, max_header_length, self.serialization())
-				.await?;
-		let stream = decoder.response(self, max_frame_size);
-		Ok((header, stream))
-	}
-
 	pub fn decode<T, E>(
 		self,
 		request: http::Request<Boxed>,

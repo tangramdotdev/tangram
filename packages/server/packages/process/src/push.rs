@@ -3,10 +3,7 @@ use {
 	futures::TryStreamExt as _,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
-	tangram_server_core::{
-		Session,
-		process::{PushProcessObjectsArg, PushProcessObjectsOutput},
-	},
+	tangram_server_core::{Session, process::PushProcessObjectsArg},
 };
 
 impl Component {
@@ -14,7 +11,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: PushProcessObjectsArg,
-	) -> tg::Result<PushProcessObjectsOutput> {
+	) -> tg::Result<Task<tg::Result<()>>> {
 		let PushProcessObjectsArg {
 			eager,
 			location,
@@ -45,7 +42,7 @@ impl Component {
 			tag_targets: false,
 			user_children: false,
 		};
-		let (header, stream) = session
+		let stream = session
 			.server
 			.components
 			.push
@@ -62,9 +59,7 @@ impl Component {
 				"the process object push ended without an output"
 			))
 		});
-		let nodes = header.nodes;
-		let output = PushProcessObjectsOutput { nodes, task };
 
-		Ok(output)
+		Ok(task)
 	}
 }

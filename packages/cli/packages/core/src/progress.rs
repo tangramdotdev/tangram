@@ -50,7 +50,7 @@ impl Cli {
 		F: FnMut(&mut Self, &T),
 	{
 		// Print diagnostics and logs without animating progress when quiet or without a terminal.
-		let quiet = self.args.quiet.get();
+		let quiet = self.args.verbosity.quiet();
 		if quiet || !tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO) {
 			let mut stream = pin!(stream);
 			let mut output = None;
@@ -60,7 +60,7 @@ impl Cli {
 						self.print_diagnostic(diagnostic.try_into()?).await;
 					},
 					tg::progress::Event::Indicators(_) => (),
-					tg::progress::Event::Resolved(edge) => self.print_info_referent(&edge),
+					tg::progress::Event::Resolved(edge) => self.print_verbose_referent(&edge),
 					tg::progress::Event::Log(log) => {
 						if quiet
 							&& !matches!(
@@ -150,6 +150,7 @@ impl Cli {
 	{
 		match event {
 			tg::progress::Event::Diagnostic(diagnostic) => {
+				state.clear();
 				let diagnostic = diagnostic.try_into().unwrap();
 				self.print_diagnostic(diagnostic).await;
 				true
@@ -168,10 +169,12 @@ impl Cli {
 			},
 
 			tg::progress::Event::Resolved(edge) => {
-				self.print_info_referent(&edge);
+				state.clear();
+				self.print_verbose_referent(&edge);
 				true
 			},
 			tg::progress::Event::Log(log) => {
+				state.clear();
 				if let Some(level) = log.level {
 					write!(state.tty, "{} ", Self::progress_level_prefix(&level)).unwrap();
 				}

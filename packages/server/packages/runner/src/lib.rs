@@ -1542,7 +1542,7 @@ impl tangram_server_core::runner::Component for Component {
 		session: &'a tangram_server_core::Session,
 		location: tg::Location,
 		objects: Vec<tg::node::Arg<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>> {
+	) -> BoxFuture<'a, tg::Result<()>> {
 		self.push_queue
 			.push_scheduled_command(session, location, objects)
 			.boxed()

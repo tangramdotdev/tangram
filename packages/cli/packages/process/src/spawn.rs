@@ -343,7 +343,7 @@ pub(crate) async fn spawn(
 	let process = tg::Process::spawn_with_progress_with_instance(&client, arg, options, |stream| {
 		cli.render_progress_stream_with_output(stream, |cli, output| {
 			response = Some(output.clone());
-			if mode == tg::process::attach::Mode::Run && sandboxed {
+			if cli.args.verbosity.verbose() && mode == tg::process::attach::Mode::Run && sandboxed {
 				let message = crate::print::spawn(output);
 				cli.print_info_message(&message);
 			}

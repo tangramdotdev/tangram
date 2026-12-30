@@ -16,7 +16,7 @@ let directory = tg --url $local_source.url put 'tg.directory({ "public.txt": tg.
 tg --url $local_source.url index
 let file = tg --url $local_source.url object children $directory | from json | get 0
 
-let output = tg --url $local_source.url --no-quiet push --lazy $file | complete
+let output = tg --url $local_source.url --verbose push --lazy $file | complete
 success $output "An anonymous push should succeed."
 snapshot ($output.stderr | lines | where {|l| $l =~ '(transferred|skipped)'} | sort | str join "\n") '
 	info transferred 2 objects (51 B)
@@ -28,7 +28,7 @@ tg --url $remote.url index
 tg --url $local_source.url get --bytes $directory | tg --url $local_directory_source.url put --bytes --kind dir | referent node
 
 # The later anonymous push relies on the public file subtree and transfers only the directory.
-let output = tg --url $local_directory_source.url --no-quiet push --lazy $directory | complete
+let output = tg --url $local_directory_source.url --verbose push --lazy $directory | complete
 success $output "A later anonymous push should rely on the public file subtree."
 snapshot ($output.stderr | lines | where {|l| $l =~ '(transferred|skipped)'} | sort | str join "\n") '
 	info skipped 2 objects (51 B)

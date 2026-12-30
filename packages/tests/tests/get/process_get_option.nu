@@ -9,7 +9,7 @@ let path = artifact {
 }
 let spawned = tg build --detach --raw $path | from json
 
-let output = tg --no-quiet get $"($spawned.process)?path=foo" | complete
+let output = tg --verbose get $"($spawned.process)?path=foo" | complete
 success $output
 assert ($output.stderr | str contains "?path=foo") "the resolved referent should retain the path option"
 

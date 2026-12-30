@@ -43,6 +43,6 @@ tg --url $remote.url --token $alice.token grant $organization.id process_subtree
 tg --url $remote.url index --database
 
 # Bob cannot send the child, so the remote proves it through his membership and the push succeeds.
-let output = tg --url $bob_local.url --no-quiet push --lazy $parent --process-children --no-process-output-objects --no-process-error-objects | complete
+let output = tg --url $bob_local.url --verbose push --lazy $parent --process-children --no-process-output-objects --no-process-error-objects | complete
 success $output "Bob should rely on the child process through his organization."
 assert ($output.stderr | str contains 'skipped 1 process') "The push should report the child process as skipped."

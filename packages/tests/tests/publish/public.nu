@@ -27,7 +27,10 @@ let path = artifact {
 }
 tg --token $root_token tag put -p dep/1.0.0 $dependency
 tg --token $root_token index
-tg --token $root_token publish --public $path
+let output = tg --token $root_token publish --no-quiet --public $path | complete
+success $output
+assert equal $output.stdout ""
+assert equal $output.stderr ""
 tg --url $remote.url --token $alice.token index
 
 with-env { TANGRAM_CONFIG: $config } {

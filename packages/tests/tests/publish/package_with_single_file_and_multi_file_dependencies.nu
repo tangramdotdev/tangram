@@ -64,7 +64,7 @@ let main_path = artifact {
 let main_id = tg checkin $main_path | referent node
 
 # Publish and capture the output to check what gets published.
-let output = tg --no-quiet publish $main_path | complete
+let output = tg --verbose publish $main_path | complete
 success $output
 
 # Count how many packages are being published.

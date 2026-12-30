@@ -1,6 +1,6 @@
 use {tangram_cli_core::Cli, tangram_client::prelude::*, usage_rs as usage};
 
-/// Push nodes.
+/// Push nodes. Use --verbose for a summary.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]
@@ -25,9 +25,6 @@ pub struct Args {
 	#[usage(long)]
 	pub organization_children: bool,
 
-	#[usage(flatten)]
-	pub print: tangram_cli_core::print::StringOptions,
-
 	#[usage(long)]
 	pub process_children: bool,
 
@@ -46,6 +43,10 @@ pub struct Args {
 	/// Grant public read access.
 	#[usage(long)]
 	pub public: bool,
+
+	/// Print the skipped and transferred totals as JSON.
+	#[usage(long)]
+	pub raw: bool,
 
 	#[usage(required)]
 	pub references: Vec<tg::Reference>,
@@ -197,25 +198,28 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		tag_targets: args.tag_targets.get(),
 		user_children: args.user_children,
 	};
-	let (header, stream) = client
+	let stream = client
 		.push(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push"))?;
-	for node in &header.nodes {
-		cli.print_info_message(&node.to_string());
-	}
 	let output = cli.render_progress_stream(stream).await?;
-	print_summary(cli, &output);
-
-	if args.print.raw {
-		return Cli::print_raw(&output).await;
-	}
-	Cli::print_ids(&output.nodes, &args.print)?;
+	print_output(cli, &output, args.raw).await?;
 
 	Ok(())
 }
 
+pub async fn print_output(cli: &Cli, output: &tg::push::Output, raw: bool) -> tg::Result<()> {
+	print_summary(cli, output);
+	if raw {
+		Cli::print_raw(output).await?;
+	}
+	Ok(())
+}
+
 pub fn print_summary(cli: &Cli, output: &tg::push::Output) {
+	if !cli.args.verbosity.verbose() {
+		return;
+	}
 	print_amounts(cli, "skipped", &output.skipped);
 	print_amounts(cli, "transferred", &output.transferred);
 }

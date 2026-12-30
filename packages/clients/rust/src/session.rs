@@ -167,10 +167,9 @@ impl tg::Instance for tg::Session {
 		&self,
 		arg: tg::pull::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::pull::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-		)>,
+		>,
 	> {
 		self.pull(arg)
 	}
@@ -179,10 +178,9 @@ impl tg::Instance for tg::Session {
 		&self,
 		arg: tg::push::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::push::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-		)>,
+		>,
 	> {
 		self.push(arg)
 	}

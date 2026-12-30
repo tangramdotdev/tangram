@@ -110,10 +110,7 @@ pub trait Instance:
 		arg: tg::pull::Arg,
 	) -> BoxFuture<
 		'_,
-		tg::Result<(
-			tg::pull::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>>,
 	>;
 
 	fn push(
@@ -121,10 +118,7 @@ pub trait Instance:
 		arg: tg::push::Arg,
 	) -> BoxFuture<
 		'_,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	>;
 
 	fn sync<'a>(
@@ -272,14 +266,9 @@ where
 		arg: tg::pull::Arg,
 	) -> BoxFuture<
 		'_,
-		tg::Result<(
-			tg::pull::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>>,
 	> {
-		self.pull(arg)
-			.map_ok(|(header, stream)| (header, stream.boxed()))
-			.boxed()
+		self.pull(arg).map_ok(futures::StreamExt::boxed).boxed()
 	}
 
 	fn push(
@@ -287,14 +276,9 @@ where
 		arg: tg::push::Arg,
 	) -> BoxFuture<
 		'_,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	> {
-		self.push(arg)
-			.map_ok(|(header, stream)| (header, stream.boxed()))
-			.boxed()
+		self.push(arg).map_ok(futures::StreamExt::boxed).boxed()
 	}
 
 	fn sync<'a>(

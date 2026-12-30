@@ -39,6 +39,6 @@ tg --url $remote.url --token $alice.token grant $bob.user.id process_subtree,pro
 tg --url $remote.url index --database
 
 # The grant covers every resident field, so Bob relies on the private child subtree and the recursive lazy push succeeds.
-let output = tg --url $bob_local.url --no-quiet push --lazy $parent --process-children --process-command-objects --process-log-objects | complete
+let output = tg --url $bob_local.url --verbose push --lazy $parent --process-children --process-command-objects --process-log-objects | complete
 success $output "Bob should rely on the granted process subtree."
 assert ($output.stderr | str contains 'skipped 2 processes') $output.stderr

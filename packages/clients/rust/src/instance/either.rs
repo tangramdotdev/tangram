@@ -191,19 +191,18 @@ where
 		&self,
 		arg: tg::pull::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::pull::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-		)>,
+		>,
 	> {
 		match self {
 			tg::Either::Left(s) => s
 				.pull(arg)
-				.map(|result| result.map(|(header, stream)| (header, stream.left_stream())))
+				.map(|result| result.map(futures::StreamExt::left_stream))
 				.left_future(),
 			tg::Either::Right(s) => s
 				.pull(arg)
-				.map(|result| result.map(|(header, stream)| (header, stream.right_stream())))
+				.map(|result| result.map(futures::StreamExt::right_stream))
 				.right_future(),
 		}
 	}
@@ -212,19 +211,18 @@ where
 		&self,
 		arg: tg::push::Arg,
 	) -> impl Future<
-		Output = tg::Result<(
-			tg::push::Header,
+		Output = tg::Result<
 			impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-		)>,
+		>,
 	> {
 		match self {
 			tg::Either::Left(s) => s
 				.push(arg)
-				.map(|result| result.map(|(header, stream)| (header, stream.left_stream())))
+				.map(|result| result.map(futures::StreamExt::left_stream))
 				.left_future(),
 			tg::Either::Right(s) => s
 				.push(arg)
-				.map(|result| result.map(|(header, stream)| (header, stream.right_stream())))
+				.map(|result| result.map(futures::StreamExt::right_stream))
 				.right_future(),
 		}
 	}

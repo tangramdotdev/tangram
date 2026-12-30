@@ -285,7 +285,7 @@ impl Cli {
 	}
 
 	pub async fn print_diagnostic(&mut self, diagnostic: tg::Diagnostic) {
-		if self.args.quiet.get()
+		if self.args.verbosity.quiet()
 			&& matches!(
 				diagnostic.severity,
 				tg::diagnostic::Severity::Hint | tg::diagnostic::Severity::Info

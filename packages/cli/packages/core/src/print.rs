@@ -640,24 +640,16 @@ impl Cli {
 		Ok(())
 	}
 
-	pub fn print_ids(ids: &[tg::Id], options: &StringOptions) -> tg::Result<()> {
-		if options.json || options.format == Some(StringFormat::Json) {
-			println!("{}", json(&ids, options.style.pretty())?);
-		} else {
-			for id in ids {
-				println!("{id}");
-			}
-		}
-		Ok(())
-	}
-
-	pub fn print_info_referent<T>(&self, referent: &tg::Referent<T>)
+	pub fn print_verbose_referent<T>(&self, referent: &tg::Referent<T>)
 	where
 		T: std::fmt::Display,
 	{
+		if !self.args.verbosity.verbose() {
+			return;
+		}
 		let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-		let string = Self::format_referent(referent, color);
-		self.print_info_message(&string);
+		let referent = Self::format_referent(referent, color);
+		self.print_info_message(&format!("resolved {referent}"));
 	}
 
 	#[must_use]
@@ -733,7 +725,7 @@ impl Cli {
 	}
 
 	pub fn print_info_message(&self, string: &str) {
-		if self.args.quiet.get() {
+		if self.args.verbosity.quiet() {
 			return;
 		}
 		eprintln!("{} {string}", "info".blue().bold());

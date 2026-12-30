@@ -402,7 +402,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		source: Some(tg::Location::Local(tg::location::Local::default())),
 		..Default::default()
 	};
-	let (_, stream) = client
+	let stream = client
 		.push(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push items"))?;
@@ -428,10 +428,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.post_tag_batch(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to publish tags to remote"))?;
-	for item in &tags {
-		let message = format!("tagged {} {:?}", item.specifier, item.target.node);
-		cli.print_info_message(&message);
-	}
+	print_tags(cli, &tags);
 
 	// Build the exports of the published packages concurrently, spawning each build while fewer than the build concurrency are running.
 	let build_concurrency = cli.publish_config().build_concurrency;
@@ -505,7 +502,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		source: Some(tg::Location::Local(tg::location::Local::default())),
 		..Default::default()
 	};
-	let (_, stream) = client
+	let stream = client
 		.push(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to push the builds"))?;
@@ -534,10 +531,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.post_tag_batch(arg)
 		.await
 		.map_err(|error| tg::error!(!error, "failed to publish the build tags to remote"))?;
-	for item in &tags {
-		let message = format!("tagged {} {:?}", item.specifier, item.target.node);
-		cli.print_info_message(&message);
-	}
+	print_tags(cli, &tags);
 
 	Ok(())
 }
@@ -871,6 +865,16 @@ impl<'a> petgraph::visit::IntoNeighbors for &'a Graph {
 	}
 }
 
+fn print_tags(cli: &Cli, tags: &[tg::tag::batch::Item]) {
+	if !cli.args.verbosity.verbose() {
+		return;
+	}
+	for item in tags {
+		let message = format!("tagged {} {:?}", item.specifier, item.target.node);
+		cli.print_info_message(&message);
+	}
+}
+
 async fn push_tag_ancestors(
 	cli: &mut Cli,
 	client: &tg::Client,
@@ -923,7 +927,7 @@ async fn push_tag_ancestors(
 			tag_targets: false,
 			..Default::default()
 		};
-		let (_, stream) = client
+		let stream = client
 			.push(arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to push tag ancestors"))?;

@@ -12,7 +12,7 @@ tg --url $local.url index
 success (tg --url $local.url push $directory | complete)
 tg --url $remote.url index
 
-let output = tg --url $local.url --no-quiet push $directory | complete
+let output = tg --url $local.url --verbose push $directory | complete
 success $output
 assert ($output.stderr | str contains "skipped") "the available subtree should be skipped"
 assert not ($output.stderr | str contains "transferred") "the available subtree should not be transferred"

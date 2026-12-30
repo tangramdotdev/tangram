@@ -19,7 +19,7 @@ let path = artifact {
 		};
 	'
 }
-let output = tg --no-quiet publish --host $host $path | complete
+let output = tg --verbose publish --host $host $path | complete
 success $output "the publish should succeed"
 assert ($output.stderr =~ 'info transferred [1-9][0-9]* objects?') $output.stderr
 assert ($output.stderr | str contains "info transferred 1 process") $output.stderr

@@ -331,20 +331,18 @@ impl tg::Instance for Session {
 	async fn pull(
 		&self,
 		arg: tg::pull::Arg,
-	) -> tg::Result<(
-		tg::pull::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-	)> {
+	> {
 		self.server.components.pull.pull(self, arg).await
 	}
 
 	async fn push(
 		&self,
 		arg: tg::push::Arg,
-	) -> tg::Result<(
-		tg::push::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-	)> {
+	> {
 		self.server.components.push.push(self, arg).await
 	}
 

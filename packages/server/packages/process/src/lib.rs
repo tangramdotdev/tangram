@@ -3,12 +3,9 @@ use {
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	std::{collections::BTreeSet, ops::ControlFlow, sync::Arc},
 	tangram_client::prelude::*,
+	tangram_futures::task::Task,
 	tangram_http::body::Boxed as BoxBody,
-	tangram_server_core::{
-		Server, Session,
-		messenger::Messenger,
-		process::{PushProcessObjectsArg, PushProcessObjectsOutput},
-	},
+	tangram_server_core::{Server, Session, messenger::Messenger, process::PushProcessObjectsArg},
 	tangram_server_process_core::{Child, Processes, put::Options},
 	tangram_server_service as service,
 };
@@ -425,7 +422,7 @@ impl tangram_server_core::process::Component for Component {
 		&'a self,
 		session: &'a tangram_server_core::Session,
 		arg: PushProcessObjectsArg,
-	) -> BoxFuture<'a, tg::Result<PushProcessObjectsOutput>> {
+	) -> BoxFuture<'a, tg::Result<Task<tg::Result<()>>>> {
 		self.push_process_objects(session, arg).boxed()
 	}
 

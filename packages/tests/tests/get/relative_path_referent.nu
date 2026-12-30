@@ -10,16 +10,16 @@ let pkg = artifact {
 let parent = $pkg | path dirname
 let name = $pkg | path basename
 
-let output = with-env { TANGRAM_QUIET: "false" } { do --env { cd $parent; tg get $"./($name)" | complete } }
+let output = do --env { cd $parent; tg --verbose get $"./($name)" | complete }
 success $output
 assert equal ($output.stderr | lines | length) 1 "get should print one referent info message"
-assert ($output.stderr | str contains "info dir_") "the referent should contain the directory id"
+assert ($output.stderr | str contains "info resolved dir_") "the referent should contain the directory id"
 assert ($output.stderr | str contains "location=local") "the referent should contain the location"
 assert ($output.stderr | str contains "path=artifact") "the referent should contain the relative path"
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg get $pkg | complete }
+let output = tg --verbose get $pkg | complete
 success $output
 assert equal ($output.stderr | lines | length) 1 "get should print one referent info message"
-assert ($output.stderr | str contains "info dir_") "the referent should contain the directory id"
+assert ($output.stderr | str contains "info resolved dir_") "the referent should contain the directory id"
 assert ($output.stderr | str contains "location=local") "the referent should contain the location"
 assert ($output.stderr | url decode | str contains $"path=($pkg)") "the referent should contain the absolute path"

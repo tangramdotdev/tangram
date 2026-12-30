@@ -9,7 +9,7 @@ tg index
 
 failure (tg get $file --metadata | complete)
 failure (tg object get $file --metadata | complete)
-let output = tg --no-quiet get $file --metadata --raw | complete
+let output = tg --verbose get $file --metadata --raw | complete
 success $output
 let response = $output.stdout | from json
 assert equal $response.kind object
