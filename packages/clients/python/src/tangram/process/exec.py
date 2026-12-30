@@ -51,8 +51,8 @@ async def exec_unsandboxed(arg, *, client: Client | None = None):
     from . import env
 
     output_path = env.get("TANGRAM_OUTPUT")
-    assert_(isinstance(output_path, str))
-    prepared = await spawn.prepare_unsandboxed_command(arg, output_path, client=client)
+    assert_(output_path is None or isinstance(output_path, str))
+    prepared = await spawn.prepare_command(arg, output_path, client=client)
     return await host.exec(
         {
             "args": prepared["args"],

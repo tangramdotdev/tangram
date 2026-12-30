@@ -19,6 +19,7 @@ pub struct Args {
 
 pub enum Output {
 	Detached(tg::process::spawn::Output),
+	Reported,
 	Value(tg::Value),
 }
 
@@ -37,6 +38,7 @@ pub async fn print_build_output(
 		Output::Detached(output) => {
 			Cli::print_id(&output.process, &output, &options.print.string_options()?).await?;
 		},
+		Output::Reported => (),
 		Output::Value(value) => {
 			if !value.is_null() || options.print.format().is_some() {
 				cli.print_value(&value, options.print.clone(), None).await?;
@@ -47,7 +49,15 @@ pub async fn print_build_output(
 	Ok(())
 }
 
-pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
+pub async fn build(cli: &mut Cli, args: Args) -> tg::Result<Output> {
+	build_inner(cli, args, crate::run::Mode::Build).await
+}
+
+pub(crate) async fn build_inner(
+	cli: &mut Cli,
+	mut args: Args,
+	mode: crate::run::Mode,
+) -> tg::Result<Output> {
 	match args.options.spawn.sandbox.get() {
 		Some(tg::Either::Left(false)) => {
 			return Err(tg::error!("a build must be sandboxed"));
@@ -86,14 +96,8 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
 		return Err(tg::error!("a build must be cacheable"));
 	}
 
-	let output = crate::run::run_inner(
-		cli,
-		args.options,
-		args.reference,
-		args.trailing,
-		crate::run::View::Inline,
-	)
-	.await?;
+	let output =
+		crate::run::run_inner(cli, args.options, args.reference, args.trailing, mode).await?;
 
 	Ok(output)
 }
@@ -101,7 +105,7 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
 impl Output {
 	pub fn into_value(self) -> tg::Result<tg::Value> {
 		match self {
-			Self::Detached(_) => Err(tg::error!("expected a build value")),
+			Self::Detached(_) | Self::Reported => Err(tg::error!("expected a build value")),
 			Self::Value(value) => Ok(value),
 		}
 	}

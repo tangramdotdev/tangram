@@ -54,7 +54,7 @@ pub struct Options {
 	#[usage(flatten)]
 	pub spawn: crate::spawn::Options,
 
-	/// The view to display if the process's stdio is not attached.
+	/// Display a sandboxed process in the viewer, logging stdout and stderr by default.
 	#[usage(long = "view", value_enum, value_name = "VIEW")]
 	pub view: Option<View>,
 }
@@ -75,6 +75,13 @@ pub enum View {
 	Fullscreen,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Mode {
+	Build,
+	BuildStage,
+	Run,
+}
+
 /// The signals that tg run handles.
 struct Signals {
 	alarm: Signal,
@@ -90,7 +97,7 @@ struct Signals {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let options = args.options.clone();
-	let output = run_inner(cli, args.options, args.reference, args.trailing, View::None).await?;
+	let output = run_inner(cli, args.options, args.reference, args.trailing, Mode::Run).await?;
 	crate::build::print_build_output(cli, &options, output).await?;
 	Ok(())
 }
@@ -100,7 +107,7 @@ pub(crate) async fn run_inner(
 	mut options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
-	default_view: View,
+	mode: Mode,
 ) -> tg::Result<Output> {
 	// Resolve the viewer before spawning the process.
 	if cli.args.verbosity.quiet() {
@@ -110,7 +117,20 @@ pub(crate) async fn run_inner(
 			));
 		}
 	} else if !options.echo && !options.detach {
+		let default_view = match mode {
+			Mode::Build | Mode::BuildStage => View::Inline,
+			Mode::Run => View::None,
+		};
 		options.view.get_or_insert(default_view);
+	}
+
+	// Keep the terminal available for the viewer.
+	if matches!(options.view, Some(View::Fullscreen | View::Inline)) {
+		if !options.spawn.sandboxed() {
+			return Err(tg::error!("the viewer requires a sandbox, use --sandbox"));
+		}
+		options.spawn.stdout.get_or_insert(tg::process::Stdio::Log);
+		options.spawn.stderr.get_or_insert(tg::process::Stdio::Log);
 	}
 
 	// Validate the output format before spawning the process.
@@ -180,35 +200,36 @@ pub(crate) async fn run_inner(
 	};
 
 	// Determine the connection mode.
-	let mode = if options.detach {
+	let connection = if options.detach {
 		tg::process::attach::Mode::Spawn
 	} else {
 		tg::process::attach::Mode::Run
 	};
 
-	// Install the signal handlers before spawning a sandboxed process that this run awaits without a viewer, because the process does not receive the signals that are sent to tg run.
-	let mut signals = if !options.detach
-		&& options.spawn.sandboxed()
-		&& matches!(options.view, None | Some(View::None))
-	{
+	// Queue signals sent to the CLI before the child is ready to receive them.
+	let mut signals = if !options.detach && matches!(options.view, None | Some(View::None)) {
 		Some(Signals::new()?)
 	} else {
 		None
 	};
 
 	// Queue signals while spawning the process.
-	let (process, output) = {
+	let spawned = {
 		let spawn = Box::pin(crate::spawn::spawn(
 			cli,
-			options.spawn,
+			std::mem::take(&mut options.spawn),
 			reference,
 			trailing,
-			mode,
+			connection,
 		));
 		match &mut signals {
 			Some(signals) => signals.during_spawn(spawn).await?,
 			None => spawn.await?,
 		}
+	};
+
+	let Some((process, output)) = spawned else {
+		return Ok(Output::Reported);
 	};
 
 	// Return the spawn response for a detached process.
@@ -329,7 +350,7 @@ pub(crate) async fn run_inner(
 								cli.exit.replace(143.into());
 							},
 						}
-						return Ok(Output::Value(tg::Value::Null));
+						return Ok(Output::Reported);
 					},
 				}
 			},
@@ -345,10 +366,13 @@ pub(crate) async fn run_inner(
 					echo_task.abort();
 				}
 				cli.exit.replace((128 + signal as u8).into());
-				return Ok(Output::Value(tg::Value::Null));
+				return Ok(Output::Reported);
 			},
 		};
-		terminate_on_signal(signals);
+		// Leave signal handling to the outer run after its build finishes.
+		if !matches!(mode, Mode::BuildStage) {
+			terminate_on_signal(signals);
+		}
 
 		result
 	} else {
@@ -375,6 +399,35 @@ pub(crate) async fn run_inner(
 		cli.exit.replace(outcome.exit.into());
 	}
 
+	// Check out an available artifact even when the process failed.
+	let failed = outcome.error.is_some() || outcome.exit != 0;
+	let output = match (options.checkout.clone(), outcome.output) {
+		(Some(path), Some(value)) if value.is_artifact() => {
+			let artifact = value.clone().try_into()?;
+			match checkout_output(cli, &client, artifact, path, options.checkout_force).await {
+				Ok(path) => Some(path),
+				Err(error) if failed => {
+					cli.print_error(error).await;
+					Some(value)
+				},
+				Err(error) => return Err(error),
+			}
+		},
+		(Some(_), _) if !failed => return Err(tg::error!("expected an artifact")),
+		(_, output) => output,
+	};
+
+	// Report a failed process's output before propagating its error or exit status.
+	if !failed {
+		return Ok(Output::Value(output.unwrap_or(tg::Value::Null)));
+	}
+	if let Some(value) = output
+		&& let Err(error) =
+			crate::build::print_build_output(cli, &options, Output::Value(value)).await
+	{
+		cli.print_error(error).await;
+	}
+
 	// Handle an error.
 	if let Some(error) = outcome.error {
 		let error = error
@@ -399,56 +452,45 @@ pub(crate) async fn run_inner(
 		return Err(error);
 	}
 
-	// Handle non-zero exit.
-	if outcome.exit >= 1 && outcome.exit < 128 {
-		return Err(tg::error!("the process exited with code {}", outcome.exit));
-	}
-	if outcome.exit >= 128 {
-		return Err(tg::error!(
-			"the process exited with signal {}",
-			outcome.exit - 128
-		));
-	}
+	Ok(Output::Reported)
+}
 
-	// Get the output.
-	let output = outcome.output.unwrap_or(tg::Value::Null);
-
-	// Check out the output if requested.
-	if let Some(checkout) = options.checkout.clone() {
-		let artifact: tg::Artifact = output
-			.try_into()
-			.map_err(|_| tg::error!("expected an artifact"))?;
-		let path = if let Some(path) = checkout {
-			let path = tangram_util::fs::canonicalize_parent(path)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
-			Some(path)
-		} else {
-			None
-		};
-		let id = artifact.id();
-		let options = tg::checkout::Options {
-			dependencies: true,
-			extension: None,
-			force: options.checkout_force,
-			lock: None,
-			path,
-		};
-		let stream = artifact
-			.checkout_with_instance(&client, options)
+async fn checkout_output(
+	cli: &mut Cli,
+	client: &tg::Client,
+	artifact: tg::Artifact,
+	checkout: Option<PathBuf>,
+	force: bool,
+) -> tg::Result<tg::Value> {
+	let path = if let Some(path) = checkout {
+		let path = tangram_util::fs::canonicalize_parent(path)
 			.await
-			.map_err(
-				|error| tg::error!(!error, artifact = %id, "failed to create the checkout stream"),
-			)?;
-		let tg::checkout::Output { mut paths } = cli.render_progress_stream(stream).await.map_err(
-			|error| tg::error!(!error, artifact = %id, "failed to check out the artifact"),
+			.map_err(|error| tg::error!(!error, "failed to canonicalize the path"))?;
+		Some(path)
+	} else {
+		None
+	};
+	let id = artifact.id();
+	let options = tg::checkout::Options {
+		dependencies: true,
+		extension: None,
+		force,
+		lock: None,
+		path,
+	};
+	let stream = artifact
+		.checkout_with_instance(client, options)
+		.await
+		.map_err(
+			|error| tg::error!(!error, artifact = %id, "failed to create the checkout stream"),
 		)?;
-		let path = paths.pop().unwrap();
-		let value = path.display().to_string().into();
-		return Ok(Output::Value(value));
-	}
-
-	Ok(Output::Value(output))
+	let tg::checkout::Output { mut paths } = cli
+		.render_progress_stream(stream)
+		.await
+		.map_err(|error| tg::error!(!error, artifact = %id, "failed to check out the artifact"))?;
+	let path = paths.pop().unwrap();
+	let value = path.display().to_string().into();
+	Ok(value)
 }
 
 impl Signals {
@@ -569,6 +611,14 @@ async fn signal_process<O>(
 	process: &tg::Process<O>,
 	signal: tg::process::Signal,
 ) -> tg::Result<bool> {
+	// Handle the signal here if the child has exited and its output is still being collected.
+	if process.id().is_left() {
+		if !process.try_signal_unsandboxed(signal).await? {
+			terminate_with_signal(signal);
+		}
+		return Ok(false);
+	}
+
 	// Get the process.
 	let options = tg::process::get::Options::default();
 	let data = process
@@ -644,22 +694,7 @@ fn terminate_on_signal(mut signals: Signals) {
 
 /// Terminate with the default action of a signal, which does not shut down the runtime or flush the standard output, either of which can wait indefinitely for a blocked write.
 fn terminate_with_signal(signal: tg::process::Signal) -> ! {
-	// Get the number of the signal on this platform.
-	let signal = match signal {
-		tg::process::Signal::SIGABRT => libc::SIGABRT,
-		tg::process::Signal::SIGALRM => libc::SIGALRM,
-		tg::process::Signal::SIGFPE => libc::SIGFPE,
-		tg::process::Signal::SIGHUP => libc::SIGHUP,
-		tg::process::Signal::SIGILL => libc::SIGILL,
-		tg::process::Signal::SIGINT => libc::SIGINT,
-		tg::process::Signal::SIGKILL => libc::SIGKILL,
-		tg::process::Signal::SIGPIPE => libc::SIGPIPE,
-		tg::process::Signal::SIGQUIT => libc::SIGQUIT,
-		tg::process::Signal::SIGSEGV => libc::SIGSEGV,
-		tg::process::Signal::SIGTERM => libc::SIGTERM,
-		tg::process::Signal::SIGUSR1 => libc::SIGUSR1,
-		tg::process::Signal::SIGUSR2 => libc::SIGUSR2,
-	};
+	let signal = signal.number();
 
 	// SAFETY: signal, raise, and _exit have no memory safety preconditions.
 	unsafe {

@@ -28,6 +28,8 @@ pub(super) struct Inner {
 	pub(super) name: tg::Name,
 	pub(super) outcome: Mutex<Option<Outcome>>,
 	pub(super) owned: AtomicBool,
+	#[debug(ignore)]
+	pub(super) signals: Option<tokio::sync::mpsc::Sender<super::signal::Request>>,
 	pub(super) state: RwLock<Option<Arc<State>>>,
 	pub(super) stderr: tg::process::stdio::Reader,
 	pub(super) stdin: tg::process::stdio::Writer,
@@ -104,6 +106,7 @@ impl<O> Process<O> {
 			name,
 			outcome: Mutex::new(None),
 			owned,
+			signals: None,
 			state,
 			stderr,
 			stdin,
@@ -326,17 +329,9 @@ impl<O> Process<O> {
 	{
 		let instance = self.instance_with_instance(instance);
 		let instance = &instance;
-		if let Some(pid) = self.id().left() {
-			let pid = i32::try_from(*pid)
-				.map_err(|error| tg::error!(!error, "failed to convert the process id"))?;
-			let signal = i32::from(signal as u8);
-			// SAFETY: The call passes only integer process and signal identifiers to libc.
-			let ret = unsafe { libc::kill(pid, signal) };
-			if ret < 0 {
-				return Err(tg::error!(
-					source = std::io::Error::last_os_error(),
-					"failed to signal the process"
-				));
+		if self.id().is_left() {
+			if !self.try_signal_unsandboxed(signal).await? {
+				return Err(tg::error!("the process has exited"));
 			}
 			return Ok(());
 		}
@@ -351,6 +346,26 @@ impl<O> Process<O> {
 			.await?;
 
 		Ok(())
+	}
+
+	/// Ask the task that reaps the child to signal it, returning false if the child has exited.
+	pub async fn try_signal_unsandboxed(&self, signal: tg::process::Signal) -> tg::Result<bool> {
+		let sender = self
+			.0
+			.signals
+			.as_ref()
+			.ok_or_else(|| tg::error!("expected an unsandboxed process"))?;
+		let (reply, receiver) = tokio::sync::oneshot::channel();
+		let request = super::signal::Request { reply, signal };
+		if sender.send(request).await.is_err() {
+			return Ok(false);
+		}
+		let Ok(result) = receiver.await else {
+			return Ok(false);
+		};
+		result?;
+
+		Ok(true)
 	}
 
 	pub async fn output(&self, options: tg::process::wait::Options) -> tg::Result<O>

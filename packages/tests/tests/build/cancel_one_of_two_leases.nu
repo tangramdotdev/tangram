@@ -14,9 +14,12 @@ let path = artifact {
 	'
 }
 
-# Two detached builds of the same module deduplicate to one process with distinct leases.
-# The watch holds any published acquire lease response, so the second build returns only when the runner acquires the cached process lease directly.
+# Wait for the first build to start and become available to the second build's cache lookup.
 let first = tg build --detach --raw $path | from json
+tg process status --until started $first.process | ignore
+tg index
+
+# The watch holds any published acquire lease response, so the second build returns only when the runner acquires the cached process lease directly.
 let watch = tg checkpoint watch process.control.response.publish --params '{"kind":"acquire_lease"}' | from json | get watch
 let second = timeout 10s tg build --detach --raw $path | complete
 tg checkpoint unwatch process.control.response.publish $watch

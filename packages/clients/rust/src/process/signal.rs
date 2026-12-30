@@ -49,6 +49,33 @@ pub enum Signal {
 	SIGUSR2 = 12,
 }
 
+pub(super) struct Request {
+	pub reply: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	pub signal: Signal,
+}
+
+impl Signal {
+	/// Get the native signal number on this platform.
+	#[must_use]
+	pub fn number(self) -> libc::c_int {
+		match self {
+			Self::SIGABRT => libc::SIGABRT,
+			Self::SIGALRM => libc::SIGALRM,
+			Self::SIGFPE => libc::SIGFPE,
+			Self::SIGHUP => libc::SIGHUP,
+			Self::SIGILL => libc::SIGILL,
+			Self::SIGINT => libc::SIGINT,
+			Self::SIGKILL => libc::SIGKILL,
+			Self::SIGPIPE => libc::SIGPIPE,
+			Self::SIGQUIT => libc::SIGQUIT,
+			Self::SIGSEGV => libc::SIGSEGV,
+			Self::SIGTERM => libc::SIGTERM,
+			Self::SIGUSR1 => libc::SIGUSR1,
+			Self::SIGUSR2 => libc::SIGUSR2,
+		}
+	}
+}
+
 impl std::str::FromStr for Signal {
 	type Err = tg::Error;
 	fn from_str(s: &str) -> Result<Self, Self::Err> {

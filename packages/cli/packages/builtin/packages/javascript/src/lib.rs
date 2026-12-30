@@ -50,13 +50,7 @@ pub fn initialize_v8(thread_pool_size: u32) {
 	v8::V8::initialize();
 }
 
-pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
-	let exit = run_inner(cli, args).await?;
-	cli.exit.replace(exit.into());
-	Ok(())
-}
-
-async fn run_inner(cli: &Cli, args: Args) -> tg::Result<u8> {
+pub async fn run(cli: &Cli, args: Args) -> tg::Result<tg::process::Outcome> {
 	// Get the args.
 	let args_ = args
 		.arguments
@@ -148,24 +142,11 @@ async fn run_inner(cli: &Cli, args: Args) -> tg::Result<u8> {
 	.await
 	.map_err(|error| tg::error!(!error, "the javascript thread failed"))?;
 
-	// Write the serialized outcome to the file and mark it with an empty attribute.
-	if let Ok(output_path) = std::env::var("TANGRAM_OUTPUT")
-		&& (output.is_some() || error.is_some())
-	{
-		let outcome = tg::process::Outcome {
-			checksum: None,
-			error,
-			exit,
-			output,
-		};
-		let bytes = tangram_util::json::to_vec(&outcome.to_data())
-			.map_err(|error| tg::error!(!error, "failed to serialize the outcome"))?;
-		std::fs::write(&output_path, bytes).map_err(
-			|error| tg::error!(!error, path = %output_path, "failed to write the outcome"),
-		)?;
-		tg::file::xattrs::write_outcome(&output_path, b"")
-			.map_err(|error| tg::error!(!error, "failed to write the outcome xattr"))?;
-	}
-
-	Ok(exit)
+	let outcome = tg::process::Outcome {
+		checksum: None,
+		error,
+		exit,
+		output,
+	};
+	Ok(outcome)
 }

@@ -177,8 +177,6 @@ pub(super) struct PrepareUnsandboxedCommandOutput {
 	pub cwd: Option<PathBuf>,
 	pub env: BTreeMap<String, String>,
 	pub executable: PathBuf,
-	pub output_path: PathBuf,
-	pub temp: tangram_util::fs::Temp,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -644,6 +642,7 @@ impl<O: 'static> tg::Process<O> {
 			name,
 			outcome: Mutex::new(outcome),
 			owned,
+			signals: None,
 			state: RwLock::new(None),
 			stderr,
 			stdin,
@@ -661,7 +660,7 @@ impl<O: 'static> tg::Process<O> {
 	pub(super) async fn prepare_unsandboxed_command<I>(
 		instance: &I,
 		arg: &tg::process::spawn::Arg,
-		output_path: Option<PathBuf>,
+		output_path: Option<&Path>,
 	) -> tg::Result<PrepareUnsandboxedCommandOutput>
 	where
 		I: tg::Instance,
@@ -703,16 +702,10 @@ impl<O: 'static> tg::Process<O> {
 			));
 		}
 
-		let temp = tangram_util::fs::Temp::new()
-			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
-		tokio::fs::create_dir(temp.path())
-			.await
-			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
-		let output_path = output_path.unwrap_or_else(|| temp.path().join("output"));
 		let artifacts = checkout_artifacts(instance, &command, &ancestors).await?;
 		let secrets =
 			tg::secret::Values::read_with_instance(instance, command.rendered_secrets()).await?;
-		let mut env = render_env(instance, &command.env, &artifacts, &secrets, &output_path)?;
+		let mut env = render_env(instance, &command.env, &artifacts, &secrets, output_path)?;
 		let engine =
 			std::env::var("TANGRAM_JAVASCRIPT_ENGINE").unwrap_or_else(|_| "auto".to_owned());
 		env.insert("TANGRAM_JAVASCRIPT_ENGINE".to_owned(), engine);
@@ -728,7 +721,7 @@ impl<O: 'static> tg::Process<O> {
 				);
 			}
 		}
-		let (executable, args) = render_command(&command, &artifacts, &secrets, &output_path)?;
+		let (executable, args) = render_command(&command, &artifacts, &secrets, output_path)?;
 		let cwd = command.cwd.clone();
 
 		let output = PrepareUnsandboxedCommandOutput {
@@ -736,8 +729,6 @@ impl<O: 'static> tg::Process<O> {
 			cwd,
 			env,
 			executable,
-			output_path,
-			temp,
 		};
 
 		Ok(output)
@@ -750,7 +741,14 @@ impl<O: 'static> tg::Process<O> {
 	where
 		I: tg::Instance,
 	{
-		let prepared = Self::prepare_unsandboxed_command(instance, &arg, None).await?;
+		let temp = tangram_util::fs::Temp::new()
+			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
+		tokio::fs::create_dir(temp.path())
+			.await
+			.map_err(|error| tg::error!(!error, "failed to create a temp directory"))?;
+		let output_path = temp.path().join("output");
+		let prepared =
+			Self::prepare_unsandboxed_command(instance, &arg, Some(&output_path)).await?;
 
 		let executable = resolve_executable(&prepared.executable, &prepared.env)?;
 		let mut command_ = tokio::process::Command::new(&executable);
@@ -811,13 +809,21 @@ impl<O: 'static> tg::Process<O> {
 			super::stdio::Reader::unavailable(tg::process::stdio::Stream::Stdout)
 		};
 
+		let (signals, receiver) = tokio::sync::mpsc::channel(1);
 		let task = tangram_futures::task::Shared::spawn({
 			let instance = instance.clone();
-			let output_path = prepared.output_path;
 			let stdin = stdin.clone();
-			let temp = prepared.temp;
 			move |_| async move {
-				Self::wait_unsandboxed(instance, child, stdin, output_path, temp, interrupt).await
+				Self::wait_unsandboxed(
+					instance,
+					child,
+					stdin,
+					output_path,
+					temp,
+					interrupt,
+					receiver,
+				)
+				.await
 			}
 		});
 
@@ -831,6 +837,7 @@ impl<O: 'static> tg::Process<O> {
 			name: arg.name,
 			outcome: Mutex::new(None),
 			owned: std::sync::atomic::AtomicBool::new(true),
+			signals: Some(signals),
 			state: RwLock::new(None),
 			stderr,
 			stdin,
@@ -850,11 +857,32 @@ impl<O: 'static> tg::Process<O> {
 		output_path: PathBuf,
 		_temp: tangram_util::fs::Temp,
 		interrupt: Option<tangram_util::interrupt::Guard>,
+		mut signals: tokio::sync::mpsc::Receiver<super::signal::Request>,
 	) -> tg::Result<tg::process::outcome::Data>
 	where
 		I: tg::Instance,
 	{
-		let status = child.wait().await;
+		// Serialize signal delivery with reaping so a reused PID can never receive a signal.
+		let pid = child
+			.id()
+			.and_then(|pid| i32::try_from(pid).ok())
+			.ok_or_else(|| tg::error!("failed to get the process id"))?;
+		let status = loop {
+			tokio::select! {
+				biased;
+				status = child.wait() => break status,
+				Some(request) = signals.recv() => {
+					// SAFETY: The child has not been reaped and the signal number is valid on this platform.
+					let result = if unsafe { libc::kill(pid, request.signal.number()) } == 0 {
+						Ok(())
+					} else {
+						Err(tg::error!(source = std::io::Error::last_os_error(), "failed to signal the process"))
+					};
+					request.reply.send(result).ok();
+				},
+			}
+		};
+		drop(signals);
 		drop(interrupt);
 
 		// Close stdin and let the output readers close their pipes after draining them.
@@ -1052,7 +1080,7 @@ fn render_command(
 	command: &tg::command::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
-	output_path: &Path,
+	output_path: Option<&Path>,
 ) -> tg::Result<(PathBuf, Vec<String>)> {
 	let executable = render_executable(command, artifacts)?;
 	let args = render_args(&command.args, artifacts, secrets, output_path)?;
@@ -1117,7 +1145,7 @@ fn render_args(
 	args: &[tg::command::data::Value],
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
-	output_path: &Path,
+	output_path: Option<&Path>,
 ) -> tg::Result<Vec<String>> {
 	args.iter()
 		.map(|arg| match arg {
@@ -1137,7 +1165,7 @@ fn render_env<I>(
 	env: &BTreeMap<String, tg::command::data::Value>,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
-	output_path: &Path,
+	output_path: Option<&Path>,
 ) -> tg::Result<BTreeMap<String, String>>
 where
 	I: tg::Instance,
@@ -1190,10 +1218,12 @@ where
 	] {
 		output.remove(key);
 	}
-	output.insert(
-		"TANGRAM_OUTPUT".to_owned(),
-		output_path.to_string_lossy().into_owned(),
-	);
+	if let Some(output_path) = output_path {
+		output.insert(
+			"TANGRAM_OUTPUT".to_owned(),
+			output_path.to_string_lossy().into_owned(),
+		);
+	}
 	let arg = instance.arg();
 	if let Some(token) = arg.token {
 		output.insert("TANGRAM_TOKEN".to_owned(), token);
@@ -1208,8 +1238,13 @@ fn render_value_string(
 	value: &tg::value::Data,
 	artifacts: &BTreeMap<tg::artifact::Id, PathBuf>,
 	secrets: &tg::secret::Values,
-	output_path: &Path,
+	output_path: Option<&Path>,
 ) -> tg::Result<String> {
+	let output = || {
+		let path = output_path
+			.ok_or_else(|| tg::error!("the output placeholder requires TANGRAM_OUTPUT"))?;
+		Ok::<_, tg::Error>(path.to_string_lossy().into_owned())
+	};
 	match value {
 		tg::value::Data::String(string) => Ok(string.clone()),
 		tg::value::Data::Object(object) if object.is_artifact() => {
@@ -1230,7 +1265,7 @@ fn render_value_string(
 				.into()),
 			tg::template::data::Component::Placeholder(placeholder) => {
 				if placeholder.name == "output" {
-					Ok(output_path.to_string_lossy().into_owned().into())
+					Ok(output()?.into())
 				} else {
 					Err(tg::error!(name = %placeholder.name, "invalid placeholder"))
 				}
@@ -1251,7 +1286,7 @@ fn render_value_string(
 			.to_owned()),
 		tg::value::Data::Placeholder(placeholder) => {
 			if placeholder.name == "output" {
-				Ok(output_path.to_string_lossy().into_owned())
+				output()
 			} else {
 				Err(tg::error!(name = %placeholder.name, "invalid placeholder"))
 			}
