@@ -3,7 +3,7 @@ use {
 	futures::{StreamExt as _, stream::BoxStream},
 	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_server_core::{Session, object::ancestors::Paths},
+	tangram_server_core::{Session, ancestors::Paths},
 };
 
 pub(super) struct SyncGetInputArg {
@@ -451,7 +451,9 @@ impl Component {
 				}
 				graph.ancestors(&id.clone().into()).to_vec()
 			};
-			let Some(paths) = Paths::try_new(session, id, remote, ancestors).await? else {
+			let Some(paths) =
+				Paths::try_for_remote(session, id, remote, ancestors, Some(&state.id)).await?
+			else {
 				return Ok(false);
 			};
 			paths

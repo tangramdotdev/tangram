@@ -40,6 +40,7 @@ pub use {
 	tangram_server_messenger as messenger,
 };
 
+pub mod ancestors;
 pub mod authentication;
 pub mod authorization;
 pub mod billing;

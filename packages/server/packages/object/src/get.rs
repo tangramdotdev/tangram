@@ -505,11 +505,12 @@ impl Component {
 		}
 
 		// Retry a miss with each eligible process path, one at a time.
-		let Some(mut paths) = tangram_server_core::object::ancestors::Paths::try_new(
+		let Some(mut paths) = tangram_server_core::ancestors::Paths::try_for_remote(
 			session,
 			id,
 			&remote.name,
 			key.ancestors,
+			None,
 		)
 		.await?
 		else {
