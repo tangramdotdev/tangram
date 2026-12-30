@@ -203,7 +203,7 @@ impl Index {
 				subspace,
 				now,
 				batch_size.saturating_sub(permissions),
-				partition_total
+				partition_totals.permissions
 			)
 			.await
 		);

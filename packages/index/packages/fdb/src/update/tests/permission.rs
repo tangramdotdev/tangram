@@ -557,3 +557,206 @@ async fn shared_object_permissions_preserve_delegation_order() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn command_and_delegation_share_one_permission_update() {
+	let totals = crate::PartitionTotals {
+		cleaning: 1,
+		permissions: 2,
+		storage_and_metadata: 1,
+		usage_aggregation: 1,
+		usage_propagation: 1,
+	};
+	super::run_with_partition_totals(totals, async |index| {
+		// A command in permission partition one would land in cleaning partition zero.
+		let command = (0..100)
+			.map(|i| tg::object::Id::from(tg::command::Id::new(format!("command_{i}").as_bytes())))
+			.find(|id| Index::partition_for_id(id.to_bytes().as_ref(), 2) == 1)
+			.unwrap();
+		let mut process = process(tg::process::Id::new(), command.clone());
+		process
+			.captures
+			.delegations
+			.push(tangram_index::delegation::put::Arg {
+				expires_at: 4_000_000_000,
+				resource: command.into(),
+				source: tg::authorization::Subject::Public,
+				subject: tg::authorization::Subject::Process(process.id.clone()),
+				version: None,
+			});
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(process))];
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		let arg = crate::tests::update_arg(Kind::Permission, 100, 0, 1);
+		assert_eq!(index.update(arg).await.unwrap().count, 0);
+		let arg = crate::tests::update_arg(Kind::Permission, 100, 1, 2);
+		assert_eq!(index.update(arg).await.unwrap().count, 1);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn object_revocation_skips_only_the_process_itself() {
+	use tg::authorization::{
+		Permission, Subject,
+		permission::{object, process as proc},
+	};
+	for extra in [0, 8] {
+		run(async |index| {
+			let command = directory(&[]);
+			let mut ids = [(); 3].map(|()| tg::process::Id::new());
+			ids.sort();
+			let subject = Subject::Process(ids[1].clone());
+			let grant = |resource, permission: Permission, expires_at| {
+				tangram_index::permission::put::Arg {
+					created_at: 0,
+					permissions: permission.into(),
+					resource,
+					source: tangram_index::permission::Source::Direct { expires_at },
+					subject: subject.clone(),
+					time_to_touch: None,
+					version: None,
+				}
+			};
+			let object = grant(
+				command.id.clone().into(),
+				Permission::Object(object::Permission::Subtree),
+				None,
+			);
+			let mut writes = vec![
+				tangram_index::Write::PutObject(Box::new(command.clone())),
+				tangram_index::Write::PutPermission(Box::new(object.clone())),
+			];
+			let args = ids
+				.each_ref()
+				.map(|id| tangram_index::permission::get::Arg {
+					resource: id.clone().into(),
+					subject: subject.clone(),
+				});
+			for id in &ids {
+				let mut child = process(id.clone(), command.id.clone());
+				child.children = Some(vec![]);
+				child.permissions.push(grant(
+					id.clone().into(),
+					Permission::Process(proc::Permission::Node),
+					Some(4_000_000_000),
+				));
+				writes.push(tangram_index::Write::PutProcess(Box::new(child)));
+			}
+			// Exercise both sides of the intersection with the subject's permissions.
+			for _ in 0..extra {
+				writes.push(tangram_index::Write::PutProcess(Box::new(process(
+					tg::process::Id::new(),
+					command.id.clone(),
+				))));
+			}
+			index
+				.write(tangram_index::write::Arg { writes })
+				.await
+				.unwrap()
+				.unwrap();
+			drain(index).await;
+			let covered = async || {
+				index
+					.get_permissions(&args)
+					.await
+					.unwrap()
+					.iter()
+					.map(|output| {
+						output
+							.permissions
+							.contains(&Permission::Process(proc::Permission::NodeCommandObjects))
+					})
+					.collect::<Vec<_>>()
+			};
+			assert_eq!(covered().await, [true, false, true]);
+			revoke(index, &object).await;
+			let cutoff = index.get_transaction_id().await.unwrap();
+			let update = async || {
+				index
+					.update(crate::tests::update_arg(Kind::Permission, 100, 0, 2))
+					.await
+					.unwrap()
+					.count
+			};
+			assert_eq!(update().await, 1);
+			assert_eq!(update().await, 2);
+			wait(index, cutoff).await;
+			assert_eq!(covered().await, [false, false, false]);
+			index.put_permissions(&[object]).await.unwrap();
+			wait(index, index.get_transaction_id().await.unwrap()).await;
+			assert_eq!(covered().await, [true, false, true]);
+		})
+		.await;
+	}
+}
+
+#[tokio::test]
+async fn child_revocation_still_updates_the_parents_own_subtree_permission() {
+	use tg::authorization::{Permission, Subject, permission::process as proc};
+	run(async |index| {
+		let mut child = process(
+			tg::process::Id::new(),
+			tg::command::Id::new(b"child").into(),
+		);
+		child.children = Some(Vec::new());
+		let mut parent = process(
+			tg::process::Id::new(),
+			tg::command::Id::new(b"parent").into(),
+		);
+		parent.children = Some(vec![tg::process::data::Child {
+			cached: false,
+			location: None,
+			process: tg::Named::with_node(child.id.clone()),
+		}]);
+		let subject = Subject::Process(parent.id.clone());
+		let node = Permission::Process(proc::Permission::NodeCommandObjects);
+		let subtree = Permission::Process(proc::Permission::SubtreeCommandObjects);
+		let permission = |resource| tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: node.into(),
+			resource,
+			source: tangram_index::permission::Source::Direct {
+				expires_at: Some(4_000_000_000),
+			},
+			subject: subject.clone(),
+			time_to_touch: None,
+			version: None,
+		};
+		let arg = permission(child.id.clone().into());
+		child.permissions.push(arg.clone());
+		parent
+			.permissions
+			.push(permission(parent.id.clone().into()));
+		let get = tangram_index::permission::get::Arg {
+			resource: parent.id.clone().into(),
+			subject,
+		};
+		let permissions = async || {
+			index
+				.get_permissions(std::slice::from_ref(&get))
+				.await
+				.unwrap()
+				.remove(0)
+				.permissions
+		};
+		let writes = vec![
+			tangram_index::Write::PutProcess(Box::new(child)),
+			tangram_index::Write::PutProcess(Box::new(parent)),
+		];
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		drain(index).await;
+		assert!(permissions().await.contains(&subtree));
+		revoke(index, &arg).await;
+		wait(index, index.get_transaction_id().await.unwrap()).await;
+		assert_eq!(permissions().await, vec![node]);
+	})
+	.await;
+}

@@ -89,7 +89,7 @@ impl Index {
 							txn,
 							subspace,
 							&arg.subject,
-							partition_totals.cleaning
+							partition_totals.permissions
 						)
 						.await
 					);
@@ -237,7 +237,7 @@ impl Index {
 							txn,
 							subspace,
 							arg,
-							partition_totals.cleaning
+							partition_totals.permissions
 						)
 						.await
 					);
