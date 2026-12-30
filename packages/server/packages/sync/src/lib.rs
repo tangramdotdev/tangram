@@ -121,25 +121,17 @@ impl Component {
 			tg::Error,
 		>,
 	> {
-		let InnerArg {
-			arg,
-			authenticated_region,
-			process,
-			trust,
-		} = arg;
-		let location = session.local_location(arg.location.as_ref())?;
+		let location = session.local_location(arg.arg.location.as_ref())?;
 
 		let output = match location {
 			tg::Location::Local(tg::location::Local {
 				region: Some(region),
 			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
-				self.sync_region(session, arg, process, stream, region)
+				self.sync_region(session, arg.arg, arg.process, stream, region)
 					.await?
 			},
 			tg::Location::Local(_) => {
-				let (header, stream) = self
-					.sync_local(session, arg, stream, trust, authenticated_region)
-					.await?;
+				let (header, stream) = self.sync_local(session, arg, stream).await?;
 				let stream = stream.with_stopper(session.context.stopper.clone()).boxed();
 				ControlFlow::Break((header, stream))
 			},
@@ -147,7 +139,7 @@ impl Component {
 				name: remote,
 				region,
 			}) => {
-				self.sync_remote(session, arg, process, stream, remote, region)
+				self.sync_remote(session, arg.arg, arg.process, stream, remote, region)
 					.await?
 			},
 		};
@@ -158,14 +150,14 @@ impl Component {
 	async fn sync_local(
 		&self,
 		session: &Session,
-		mut arg: tg::sync::Arg,
+		mut inner: InnerArg,
 		stream: BoxStream<'static, tg::Result<tg::sync::Message>>,
-		trust: bool,
-		authenticated_region: bool,
 	) -> tg::Result<(
 		tg::sync::Header,
 		BoxStream<'static, tg::Result<ControlFlow<tg::sync::Message, tg::Error>>>,
 	)> {
+		let arg = &mut inner.arg;
+
 		// Check that the caller may submit roots for this runner.
 		if let Some(runner) = &arg.runner
 			&& !session.context.principal.is_root()
@@ -197,7 +189,7 @@ impl Component {
 		}
 
 		// Only object requests can carry a subject or be added after the transfer starts.
-		if individual(&arg) && !accepts_roots(&arg) {
+		if individual(arg) && !accepts_roots(arg) {
 			return Err(tg::error!("expected lazy object roots"));
 		}
 
@@ -276,15 +268,9 @@ impl Component {
 			let session = session.clone();
 			|_| {
 				async move {
-					let arg = InnerArg {
-						arg,
-						authenticated_region,
-						trust,
-						..Default::default()
-					};
 					let future = AssertUnwindSafe(component.sync_task(
 						&session,
-						arg,
+						inner,
 						stream,
 						sender.clone(),
 						key,
@@ -453,6 +439,7 @@ impl Component {
 			arg: arg.clone(),
 			authenticated_region: false,
 			process: matches!(direction, Direction::Push(..)),
+			source_remote: None,
 			trust: false,
 		};
 		let stream = ReceiverStream::new(receiver).boxed();
@@ -494,6 +481,7 @@ impl Component {
 		let InnerArg {
 			arg,
 			authenticated_region,
+			source_remote,
 			trust,
 			..
 		} = arg;
@@ -611,6 +599,7 @@ impl Component {
 					roots: get_roots,
 					graph,
 					sender: get_output_sender,
+					source_remote,
 					stream,
 					sync_arg: arg,
 					trust,

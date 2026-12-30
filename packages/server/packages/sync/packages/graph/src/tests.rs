@@ -50,6 +50,27 @@ fn inline_command_objects_are_distinct_process_children() {
 }
 
 #[test]
+fn only_a_missing_object_can_be_retried() {
+	let arg = tg::sync::Arg::default();
+	let mut graph = Graph::new(&arg, false);
+	let id = tg::object::Id::from(tg::blob::Id::new(b"output"));
+	let path = vec![tg::process::Id::new().into()];
+	let request = tg::node::Arg::new(id.clone(), path.clone());
+	graph.insert_remote_root(id.clone().into());
+	graph.update_object_remote_inner(true, true, &id, None, None, None);
+	assert!(graph.retry_object(request.clone()).is_err());
+
+	// Reopen the original eager subtree request with a new path.
+	graph.update_object_remote_missing(&id);
+	assert_eq!(graph.retry_object(request.clone()).unwrap(), (true, true));
+	assert_eq!(graph.ancestors(&id.clone().into()), path);
+	let (action, _) = graph.update_object_remote_inner(true, true, &id, None, None, None);
+	assert!(action.send && action.descendants);
+	graph.update_object_remote_sent(&id);
+	assert!(graph.retry_object(request).is_err());
+}
+
+#[test]
 fn received_object_is_not_stored_until_written() {
 	let id = tg::object::Id::from(tg::blob::Id::new(b"pending"));
 	let data = tg::object::Data::Blob(tg::blob::Data::Leaf(tg::blob::data::Leaf {

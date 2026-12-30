@@ -1,14 +1,16 @@
 use {
 	crate::{Component, get::State, graph::UpdateObjectLocalArg},
 	futures::{StreamExt as _, stream::BoxStream},
+	std::collections::BTreeMap,
 	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, object::ancestors::Paths},
 };
 
 pub(super) struct SyncGetInputArg {
 	pub checkout_sender: tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
 	pub index_object_sender: tokio::sync::mpsc::Sender<super::index::ObjectNode>,
 	pub index_process_sender: tokio::sync::mpsc::Sender<super::index::ProcessNode>,
+	pub source_remote: Option<String>,
 	pub state: std::sync::Arc<State>,
 	pub store_object_sender: tokio::sync::mpsc::Sender<super::store::ObjectNode>,
 	pub store_process_sender: tokio::sync::mpsc::Sender<super::store::ProcessNode>,
@@ -27,12 +29,14 @@ impl Component {
 			checkout_sender,
 			index_object_sender,
 			index_process_sender,
+			source_remote,
 			state,
 			store_object_sender,
 			store_process_sender,
 			mut stream,
 			trust,
 		} = arg;
+		let mut retries = BTreeMap::new();
 		let mut pending = super::pending::Pending::default();
 		let accepts_roots = crate::accepts_roots(&state.arg);
 		let mut ended = false;
@@ -91,6 +95,7 @@ impl Component {
 			}
 			match &message {
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(message)) => {
+					retries.remove(&message.id);
 					pending.remove(&message.id.clone().into());
 				},
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Process(message)) => {
@@ -337,6 +342,20 @@ impl Component {
 						kind if kind.is_object() => {
 							let id = tg::object::Id::try_from(id)?;
 
+							if let Some(remote) = &source_remote
+								&& message.subject.is_none()
+								&& Self::sync_get_retry_object(
+									session,
+									state,
+									remote,
+									&id,
+									&mut retries,
+								)
+								.await?
+							{
+								continue;
+							}
+
 							if pending.missing(&id.clone().into())? {
 								continue;
 							}
@@ -410,6 +429,46 @@ impl Component {
 			code = tg::error::Code::Cancellation,
 			"failed to receive the put end message"
 		))
+	}
+
+	/// Retry an outstanding object request on the same stream with the next eligible path.
+	async fn sync_get_retry_object<'a>(
+		session: &'a Session,
+		state: &State,
+		remote: &'a str,
+		id: &tg::object::Id,
+		retries: &mut BTreeMap<tg::object::Id, Paths<'a>>,
+	) -> tg::Result<bool> {
+		let mut paths = if let Some(paths) = retries.remove(id) {
+			paths
+		} else {
+			let ancestors = {
+				let graph = state.graph.lock().unwrap();
+				if graph.get_object_requested(id).is_none()
+					|| graph.get_object_local_availability(id).subtree
+				{
+					return Ok(false);
+				}
+				graph.ancestors(&id.clone().into()).to_vec()
+			};
+			let Some(paths) = Paths::try_new(session, id, remote, ancestors).await? else {
+				return Ok(false);
+			};
+			paths
+		};
+		let Some(path) = paths.try_next().await? else {
+			return Ok(false);
+		};
+		retries.insert(id.clone(), paths);
+		let request = tg::node::Arg::new(id.clone(), path);
+		let message = tg::sync::GetMessage::RetryObject(request);
+		state
+			.sender
+			.send(Ok(message))
+			.await
+			.map_err(|error| tg::error!(!error, "failed to retry the object"))?;
+
+		Ok(true)
 	}
 
 	async fn sync_get_input_node(

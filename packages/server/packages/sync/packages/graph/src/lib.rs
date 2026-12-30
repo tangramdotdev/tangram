@@ -1403,6 +1403,23 @@ impl Graph {
 		self.propagate_local();
 	}
 
+	/// Reopen a missing object with the same goal and a new verification path.
+	pub fn retry_object(&mut self, arg: tg::node::Arg<tg::object::Id>) -> tg::Result<(bool, bool)> {
+		let id = tg::Id::from(arg.node);
+		let Some((index, _, Node::Object(node))) = self.nodes.get_full_mut(&id) else {
+			return Err(tg::error!(%id, "unexpected object retry"));
+		};
+		if !node.remote_missing {
+			return Err(tg::error!(%id, "the object is not missing"));
+		}
+		let goal = std::mem::take(&mut node.remote_descendants);
+		node.remote_missing = false;
+		self.ancestors.insert(id, arg.ancestors);
+		self.update_remote_end(index);
+
+		Ok((goal.requested, goal.eager))
+	}
+
 	pub fn update_object_remote_missing(&mut self, id: &tg::object::Id) {
 		let index = self.nodes.ensure(id.clone().into());
 		let node = self

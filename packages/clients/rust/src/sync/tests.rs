@@ -64,6 +64,10 @@ fn json_preserves_defaults_and_variants() {
 		value!({ "kind": "put", "value": { "kind": "end" } }),
 		value!({ "kind": "put", "value": { "kind": "end_roots" } }),
 		value!({ "kind": "get", "value": { "kind": "node", "value": { "selector": id.to_string() } } }),
+		value!({ "kind": "get", "value": { "kind": "retry_object", "value": {
+			"ancestors": [tg::process::Id::new().to_string()],
+			"node": id.to_string()
+		} } }),
 		value!({ "kind": "put", "value": { "kind": "progress", "value": {} } }),
 	];
 	for json in messages {

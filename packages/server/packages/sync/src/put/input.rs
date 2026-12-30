@@ -259,6 +259,26 @@ impl Component {
 				tg::sync::GetMessage::Prioritize(_) => {
 					return Err(tg::error!("unexpected sync root"));
 				},
+				tg::sync::GetMessage::RetryObject(arg) => {
+					let limit = session
+						.server
+						.config
+						.verification
+						.permissions
+						.max_ancestor_hints;
+					if has_submissions
+						|| !state.arg.put.is_empty()
+						|| arg.ancestors.is_empty()
+						|| arg.ancestors.len() > limit
+					{
+						return Err(tg::error!("invalid object retry"));
+					}
+					let id = tg::Id::from(arg.node.clone());
+					let (descendants, eager) = state.graph.lock().unwrap().retry_object(arg)?;
+					state
+						.queue
+						.enqueue_with_descendants(descendants, eager, id)?;
+				},
 				tg::sync::GetMessage::End => {
 					if submissions.is_some() || !state.roots.lock().unwrap().is_empty() {
 						return Err(tg::error!("unfinished sync roots"));

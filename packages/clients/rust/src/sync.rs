@@ -232,8 +232,13 @@ pub enum GetMessage {
 
 	#[tangram_serialize(id = 2)]
 	Progress(ProgressMessage),
+
 	#[tangram_serialize(id = 6)]
 	Prioritize(GetPrioritizeMessage),
+
+	#[tangram_serialize(id = 7)]
+	RetryObject(tg::node::Arg<tg::object::Id>),
+
 	#[tangram_serialize(id = 5)]
 	Root(GetRootMessage),
 }

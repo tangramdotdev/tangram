@@ -714,10 +714,15 @@ impl Component {
 
 					// Create the destination future.
 					let destination_future = async {
+						let source_remote = match &source {
+							tg::Location::Local(_) => None,
+							tg::Location::Remote(remote) => Some(remote.name.clone()),
+						};
 						let inner_arg = tangram_server_core::sync::InnerArg {
 							arg: destination_arg,
 							authenticated_region: false,
 							process,
+							source_remote,
 							trust,
 						};
 						let destination_output = session
