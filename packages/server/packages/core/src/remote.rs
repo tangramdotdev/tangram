@@ -59,28 +59,6 @@ pub trait Component: crate::Component {
 		token: Option<String>,
 	) -> BoxFuture<'a, tg::Result<()>>;
 
-	fn try_get_cached_remote_response<'a>(
-		&'a self,
-		session: &'a Session,
-		remote: &'a str,
-		request: &'a tangram_server_remote_core::cache::Request,
-		time_to_live: tg::remote::cache::TimeToLive,
-	) -> BoxFuture<'a, tg::Result<Option<tangram_server_remote_core::cache::Response>>>;
-
-	fn put_cached_remote_response<'a>(
-		&'a self,
-		session: &'a Session,
-		remote: &'a str,
-		request: &'a tangram_server_remote_core::cache::Request,
-		response: &'a tangram_server_remote_core::cache::Response,
-	) -> BoxFuture<'a, tg::Result<()>>;
-
-	fn invalidate_remote_cache<'a>(
-		&'a self,
-		session: &'a Session,
-		remote: &'a str,
-	) -> BoxFuture<'a, ()>;
-
 	fn request<'a>(
 		&'a self,
 		session: &'a Session,

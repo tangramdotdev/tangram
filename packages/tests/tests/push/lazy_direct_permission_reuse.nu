@@ -31,5 +31,5 @@ tg --url $remote.url index --database
 let output = tg --url $bob_local.url --no-quiet push --lazy $directory | complete
 success $output "Bob should push the directory again."
 snapshot ($output.stderr | lines | where {|l| $l =~ '(transferred|skipped)'} | sort | str join "\n") '
-	info skipped 3 objects, 111 B
+	info skipped 3 objects (111 B)
 '

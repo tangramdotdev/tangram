@@ -25,7 +25,7 @@ for command in ['echo "$s"' 'printf %s "$s"'] {
 	tg checkpoint continue process.wait.attach $watch 0
 	tg checkpoint unwatch process.wait.attach $watch
 	let process = $hit.params.process
-	let output = timeout 30s tg log $process --streams stderr --length 6 | complete
+	let output = timeout 30s tg log $process --no-timeout --streams stderr --length 6 | complete
 	assert equal $output.stderr "ready\n" 'the process should write its output'
 
 	# Terminate tg run, which forwards the signal, and wait for the process to finish.

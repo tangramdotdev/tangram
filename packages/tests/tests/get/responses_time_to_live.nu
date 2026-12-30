@@ -1,10 +1,11 @@
 use ../../util/test.nu *
 
-# Remote cache reads use the configured default ttl and honor finite and infinite overrides.
+# Response cache reads use the configured default ttl and honor finite and infinite overrides.
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {
-	remotes: { cache: { ttl: 0 }, entries: { default: { url: $remote.url } } }
+	responses: { ttl: 0 }
+	remotes: { entries: { default: { url: $remote.url } } }
 }
 
 let first = tg --url $remote.url put 'tg.file("first")' | referent node

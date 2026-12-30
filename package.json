@@ -7,10 +7,10 @@
 		"packages/vscode"
 	],
 	"dependencies": {
-		"@types/bun": "^1.4.5",
+		"@types/bun": "^1.5.0",
 		"esbuild": "^0.28.2",
-		"oxfmt": "^0.83.0",
-		"oxlint": "^1.98.0",
+		"oxfmt": "^0.85.0",
+		"oxlint": "^1.100.0",
 		"typescript": "^7.1.2"
 	}
 }

@@ -18,6 +18,7 @@ pub enum Key {
 		process: tg::process::Id,
 		sandbox: tg::sandbox::Id,
 	},
+	SandboxData(tg::sandbox::Id),
 	SandboxProcess {
 		position: i64,
 		process: tg::process::Id,

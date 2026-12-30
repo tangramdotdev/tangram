@@ -100,6 +100,8 @@ pub struct Config {
 
 	pub remotes: Remotes,
 
+	pub responses: Responses,
+
 	pub roles: BTreeSet<Role>,
 
 	pub runner: Runner,
@@ -227,7 +229,6 @@ pub struct Regions {
 
 #[derive(Clone, Debug, Default)]
 pub struct Remotes {
-	pub cache: RemoteCache,
 	pub client: Client,
 	pub entries: Option<BTreeMap<String, Remote>>,
 }
@@ -617,12 +618,12 @@ pub struct FdbIndex {
 
 	pub cluster: PathBuf,
 
+	/// The maximum size in bytes of each stored value fragment.
+	pub fragment_size: usize,
+
 	pub instance: Option<String>,
 
 	pub permissions_partition_total: u64,
-
-	/// The maximum size in bytes of each fragment of stored process data.
-	pub process_data_fragment_size: usize,
 
 	pub read: FdbIndexRead,
 
@@ -879,7 +880,7 @@ pub struct Client {
 }
 
 #[derive(Clone, Debug)]
-pub struct RemoteCache {
+pub struct Responses {
 	pub time_to_live: Duration,
 }
 
@@ -1499,6 +1500,7 @@ impl Default for Config {
 			region: None,
 			regions: Regions::default(),
 			remotes: Remotes::default(),
+			responses: Responses::default(),
 			roles: default_roles(),
 			runner: Runner::default(),
 			sandbox: Sandbox::default(),
@@ -1778,9 +1780,9 @@ impl Default for FdbIndex {
 		Self {
 			cleaning_partition_total: 1,
 			cluster: PathBuf::from("/etc/foundationdb/fdb.cluster"),
+			fragment_size: 10_000,
 			instance: None,
 			permissions_partition_total: 1,
-			process_data_fragment_size: 10_000,
 			read: FdbIndexRead::default(),
 			storage_and_metadata_partition_total: 1,
 			storage_relation_batch_size: 1024,
@@ -1978,7 +1980,7 @@ impl Default for Read {
 	}
 }
 
-impl Default for RemoteCache {
+impl Default for Responses {
 	fn default() -> Self {
 		Self {
 			time_to_live: Duration::from_mins(5),

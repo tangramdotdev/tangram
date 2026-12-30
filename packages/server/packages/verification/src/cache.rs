@@ -15,6 +15,7 @@ pub(super) struct Lookup<'a> {
 	pub component: &'a Component,
 	pub current_sync: Option<&'a tg::sync::Key>,
 	pub pending: BTreeSet<(&'a tg::sync::Key, &'a Subject, &'a tg::Id)>,
+	pub search_overrides: Option<&'a tangram_server_core::config::PermissionSearchPhases>,
 	pub searches: Option<&'a tangram_server_core::config::PermissionSearchPhases>,
 	pub session: &'a Session,
 	pub(super) resolve_principals: bool,
@@ -354,6 +355,7 @@ impl Component {
 		for (position, key, entries) in found {
 			let item = &mut items[position];
 			for entry in entries {
+				tangram_server_core::checkpoint!(session.server, "verification.cache.entry", resource = %key.resource).await;
 				item.apply_entry(
 					position,
 					entry,

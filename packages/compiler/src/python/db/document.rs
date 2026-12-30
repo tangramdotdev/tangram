@@ -579,48 +579,22 @@ impl<'a> Converter<'a> {
 		}
 
 		// Convert the parameters, skipping the receiver of a method.
-		let parameters = &function.parameters;
 		let mut converted = Vec::new();
-		let positional = parameters
-			.posonlyargs
-			.iter()
-			.map(|parameter| (parameter, Some(ParameterKind::PositionalOnly)))
-			.chain(parameters.args.iter().map(|parameter| (parameter, None)));
-		for (index, (parameter, kind)) in positional.enumerate() {
-			if method && index == 0 {
+		for (index, parameter) in function.parameters.iter().enumerate() {
+			if method && index == 0 && parameter.is_positional() {
 				continue;
 			}
-			let parameter = self.parameter(
-				context,
-				&parameter.parameter,
-				parameter.default.as_deref(),
-				kind,
-				false,
-			);
-			converted.push(parameter);
-		}
-		if let Some(parameter) = &parameters.vararg {
-			converted.push(self.parameter(context, parameter, None, None, true));
-		}
-		for parameter in &parameters.kwonlyargs {
-			let parameter = self.parameter(
-				context,
-				&parameter.parameter,
-				parameter.default.as_deref(),
-				Some(ParameterKind::KeywordOnly),
-				false,
-			);
-			converted.push(parameter);
-		}
-		if let Some(parameter) = &parameters.kwarg {
-			let parameter = self.parameter(
-				context,
-				parameter,
-				None,
-				Some(ParameterKind::KeywordRest),
-				false,
-			);
-			converted.push(parameter);
+			let (kind, rest) = match parameter.kind {
+				ast::ParameterKind::KeywordOnly => (Some(ParameterKind::KeywordOnly), false),
+				ast::ParameterKind::Kwarg => (Some(ParameterKind::KeywordRest), false),
+				ast::ParameterKind::PositionalOnly => (Some(ParameterKind::PositionalOnly), false),
+				ast::ParameterKind::PositionalOrKeyword => (None, false),
+				ast::ParameterKind::Vararg => (None, true),
+			};
+			let default = parameter
+				.default()
+				.filter(|_| !parameter.kind.is_variadic());
+			converted.push(self.parameter(context, parameter, default, kind, rest));
 		}
 		for parameter in &mut converted {
 			parameter.comment = docstring.parameters.remove(&parameter.name);
@@ -683,34 +657,22 @@ impl<'a> Converter<'a> {
 		type_parameters
 			.type_params
 			.iter()
-			.map(|type_parameter| match type_parameter {
-				ast::TypeParam::ParamSpec(type_parameter) => TypeParameter {
-					constraint: None,
-					default: type_parameter
-						.default
-						.as_deref()
-						.map(|default| self.annotation(context, default)),
-					name: format!("**{}", type_parameter.name),
-				},
-				ast::TypeParam::TypeVar(type_parameter) => TypeParameter {
-					constraint: type_parameter
-						.bound
-						.as_deref()
-						.map(|bound| self.annotation(context, bound)),
-					default: type_parameter
-						.default
-						.as_deref()
-						.map(|default| self.annotation(context, default)),
-					name: type_parameter.name.to_string(),
-				},
-				ast::TypeParam::TypeVarTuple(type_parameter) => TypeParameter {
-					constraint: None,
-					default: type_parameter
-						.default
-						.as_deref()
-						.map(|default| self.annotation(context, default)),
-					name: format!("*{}", type_parameter.name),
-				},
+			.map(|type_parameter| {
+				let (bound, prefix) = match type_parameter.kind {
+					ast::TypeParamKind::ParamSpec => (None, "**"),
+					ast::TypeParamKind::TypeVar => (type_parameter.bound(), ""),
+					ast::TypeParamKind::TypeVarTuple => (None, "*"),
+				};
+				let constraint = bound.map(|bound| self.annotation(context, bound));
+				let default = type_parameter
+					.default()
+					.map(|default| self.annotation(context, default));
+				let name = format!("{prefix}{}", type_parameter.name);
+				TypeParameter {
+					constraint,
+					default,
+					name,
+				}
 			})
 			.collect()
 	}

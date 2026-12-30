@@ -2,7 +2,6 @@ use {
 	crate::{Index, Key, Kind},
 	foundationdb as fdb,
 	foundationdb_tuple::Subspace,
-	futures::TryStreamExt as _,
 	num_traits::ToPrimitive as _,
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
@@ -58,28 +57,19 @@ impl Index {
 		let runner = runner.to_bytes();
 		let prefix = Self::pack(
 			subspace,
-			&(Kind::RunnerPush.to_i32().unwrap(), runner.as_ref()),
+			&(Kind::RunnerPushData.to_i32().unwrap(), runner.as_ref()),
 		);
-		let entry = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::WantAll,
-			..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
-		};
-		let result = txn
-			.get_ranges_keyvalues(entry, false)
-			.try_collect::<Vec<_>>()
-			.await;
-		let entries = crate::retry!(result);
+		let entries = crate::propagate!(Self::get_values(txn, subspace, prefix).await);
 		let pushes = entries
-			.iter()
-			.map(|entry| {
-				let key = Self::unpack(subspace, entry.key())?;
-				let Key::Runner(crate::runner::Key::RunnerPush {
+			.into_iter()
+			.map(|(key, value)| {
+				let Key::Runner(crate::runner::Key::RunnerPushData {
 					priority, sequence, ..
 				}) = key
 				else {
 					return Err(tg::error!("unexpected key type"));
 				};
-				let push = tangram_serialize::from_slice(entry.value())
+				let push = tangram_serialize::from_slice(&value)
 					.map_err(|error| tg::error!(!error, "failed to decode the runner push"))?;
 				let entry = tangram_index::runner::push::Entry {
 					priority,
@@ -97,6 +87,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		arg: &tangram_index::runner::push::put::Arg,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		let key = Key::Runner(crate::runner::Key::RunnerPush {
 			priority: arg.priority,
@@ -107,12 +98,10 @@ impl Index {
 		let result = txn.get(&key, false).await;
 		let existing = crate::retry!(result);
 		if let Some(existing) = existing {
-			let existing =
-				tangram_serialize::from_slice::<tangram_index::runner::push::Push>(&existing)
-					.map_err(|error| tg::error!(!error, "failed to decode the runner push"))?;
-			if existing.created_at != arg.push.created_at {
+			let created_at = Self::runner_push_created_at(&existing)?;
+			if created_at != arg.push.created_at {
 				let old_created_at_key = Key::Runner(crate::runner::Key::RunnerPushCreatedAt {
-					created_at: existing.created_at,
+					created_at,
 					priority: arg.priority,
 					runner: arg.runner.clone(),
 					sequence: arg.sequence,
@@ -123,7 +112,13 @@ impl Index {
 		}
 		let value = tangram_serialize::to_vec(&arg.push)
 			.map_err(|error| tg::error!(!error, "failed to encode the runner push"))?;
-		txn.set(&key, &value);
+		txn.set(&key, &arg.push.created_at.to_be_bytes());
+		let data = Key::Runner(crate::runner::Key::RunnerPushData {
+			priority: arg.priority,
+			runner: arg.runner.clone(),
+			sequence: arg.sequence,
+		});
+		Self::put_value(txn, subspace, &data, &value, fragment_size);
 		let created_at_key = Key::Runner(crate::runner::Key::RunnerPushCreatedAt {
 			created_at: arg.push.created_at,
 			priority: arg.priority,
@@ -151,12 +146,16 @@ impl Index {
 		let Some(existing) = crate::retry!(result) else {
 			return Ok(ControlFlow::Break(()));
 		};
-		let existing =
-			tangram_serialize::from_slice::<tangram_index::runner::push::Push>(&existing)
-				.map_err(|error| tg::error!(!error, "failed to decode the runner push"))?;
+		let created_at = Self::runner_push_created_at(&existing)?;
 		txn.clear(&key);
+		let data = Key::Runner(crate::runner::Key::RunnerPushData {
+			priority: arg.priority,
+			runner: arg.runner.clone(),
+			sequence: arg.sequence,
+		});
+		Self::delete_value(txn, subspace, &data);
 		let created_at_key = Key::Runner(crate::runner::Key::RunnerPushCreatedAt {
-			created_at: existing.created_at,
+			created_at,
 			priority: arg.priority,
 			runner: arg.runner.clone(),
 			sequence: arg.sequence,
@@ -165,6 +164,14 @@ impl Index {
 		txn.clear(&created_at_key);
 
 		Ok(ControlFlow::Break(()))
+	}
+
+	/// Read the timestamp needed to remove the age key without loading the push's objects.
+	fn runner_push_created_at(bytes: &[u8]) -> tg::Result<i64> {
+		let bytes = bytes
+			.try_into()
+			.map_err(|error| tg::error!(!error, "failed to decode the runner push timestamp"))?;
+		Ok(i64::from_be_bytes(bytes))
 	}
 
 	pub(crate) async fn try_get_oldest_runner_push_created_at(

@@ -42,7 +42,7 @@ pub struct PageArg<'a> {
 
 	pub scope: Scope,
 
-	pub time_to_live: tg::remote::cache::TimeToLive,
+	pub time_to_live: tg::response::TimeToLive,
 }
 
 /// The specifiers that a page of local items is listed from.

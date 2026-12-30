@@ -88,7 +88,7 @@ pub struct Options {
 
 	#[deser(alias = "tag_ttl", default, skip_serializing_if = is_default)]
 	#[tangram_serialize(id = 10)]
-	pub tag_time_to_live: tg::remote::cache::TimeToLive,
+	pub tag_time_to_live: tg::response::TimeToLive,
 
 	#[deser(as = ValueOrString)]
 	#[deser(default = return_false(), skip_serializing_if = is_false)]
@@ -254,7 +254,7 @@ impl Default for Options {
 			root: false,
 			solve: true,
 			source_dependencies: true,
-			tag_time_to_live: tg::remote::cache::TimeToLive::default(),
+			tag_time_to_live: tg::response::TimeToLive::default(),
 			unsolved_dependencies: false,
 			watch: None,
 		}

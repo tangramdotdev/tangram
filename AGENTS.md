@@ -18,7 +18,13 @@ When a change spans several pull requests that build on each other, open them as
 
 ## Repository scripts
 
-Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`. Use `tg run .#shell -- cargo <arguments>` for the full development environment. The rustc proxy builds dependencies in sandboxes and workspace crates locally. Use `cargo update` through this shell to update `Cargo.lock`. Sandboxed builds use frozen, vendored dependencies. Local builds can download locked dependencies.
+Use Tangram as the interface for repository scripts: `tg run .#<export>` from the root, or `tg run ./packages/<package>#<export>` for a package. Pass script arguments after `--`, such as `tg run ./packages/tests#test -- --bootstrap --offline build`.
+
+The `env` export builds the development environment and accepts toolchain options such as `env({ channel: "stable" })`. With the shell integration loaded, run `tg env activate` from the root to use it, `tg env reload` to pick up changes, and `tg env deactivate` to restore the previous environment.
+
+From the repository root, run `tg run --build .#env -- cargo <arguments>` for one command or `tg run --build .#env -- bash` for a separate shell. The command runs in the current directory by default. From `scripts/`, use `tg run --build -C .. ..#env -- cargo <arguments>` to run at the root. The `-C` flag sets the command’s working directory and the reference is resolved from the caller’s directory. Run a command directly to use the caller’s tools.
+
+The rustc proxy builds dependencies in sandboxes and workspace crates locally. Use `tg run --build .#env -- cargo update` to update `Cargo.lock`. Sandboxed builds use frozen, vendored dependencies. Local builds can download locked dependencies.
 
 Keep tool definitions in `scripts/environment.tg.ts` independent of the CLI build. Give each check and formatter only the host tools it needs in `scripts/context.tg.ts`. Keep OS-specific operations in the existing Nushell, Python, and Node scripts. When adding JavaScript or Python runtime inputs, list them explicitly in `scripts/workspace.tg.ts`, which otherwise follows Cargo workspace members.
 

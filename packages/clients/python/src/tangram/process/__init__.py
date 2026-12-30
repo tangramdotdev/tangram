@@ -48,7 +48,6 @@ from ..location import Arg as LocationArg
 from ..location import ArgObject as LocationArgObject
 from ..mutation import UNSET, Mutation
 from ..named import Name, Named, NamedData
-from ..object import Object
 from ..resolve import Unresolved, capture, resolve
 from ..sandbox import Mount, MountValue, NetworkValue, SandboxArg
 from ..symlink import Symlink
@@ -242,7 +241,9 @@ class Process[O: ValueType]:
             connection=connection,
             lease=output.get("lease"),
             location=None if location is None else LocationArg.from_location(location),
-            outcome=Outcome.from_data(outcome) if outcome is not None else None,
+            outcome=Outcome.from_data(outcome, output["process"])
+            if outcome is not None
+            else None,
         )
         result.spawn_output = output
         return result
@@ -425,32 +426,23 @@ class Process[O: ValueType]:
 
         state = await self.load(client)
         command = state["command"]
-        return Command.with_id(command) if isinstance(command, str) else command
+        return (
+            Command.with_id(command, ancestors=[state["id"]])
+            if isinstance(command, str)
+            else command
+        )
 
     async def _command_field(self, field, default=None, client: Client | None = None):
         client = client or self.client
-        from ..command import Command, CommandValue
+        from ..command import Command, CommandObject
 
         command = await self.command(client)
         if isinstance(command, Command):
             return (await command.load(client)).get(field, default)
-        value = command.get(field, default)
-        if field == "args":
-            return [
-                CommandValue(item["kind"], Value.from_data(item["value"]))
-                for item in value
-            ]
-        if field == "env":
-            return {
-                key: CommandValue(item["kind"], Value.from_data(item["value"]))
-                for key, item in value.items()
-            }
-        if field == "executable":
-            executable = dict(value)
-            if executable.get("artifact") is not None:
-                executable["artifact"] = Object.with_id(executable["artifact"])
-            return executable
-        return value
+        obj = CommandObject.from_data(command)
+        for child in CommandObject.children(obj):
+            child._set_ancestors([self.id])
+        return obj.get(field, default)
 
     @tg.property
     async def args(self, client: Client | None = None) -> list[CommandValue]:
@@ -1109,10 +1101,13 @@ class State:
             Error.from_data(data["error"]) if data.get("error") is not None else None
         )
         state["log"] = (
-            Blob.with_id(data["log"]) if data.get("log") is not None else None
+            Blob.with_id(data["log"], ancestors=[data["id"]])
+            if data.get("log") is not None
+            else None
         )
         if "output" in data:
             state["output"] = Value.from_data(data["output"])
+        Outcome._apply_ancestors(data["id"], state["error"], state.get("output"))
         return state
 
     @staticmethod

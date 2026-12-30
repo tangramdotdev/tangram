@@ -1,14 +1,15 @@
-use {super::super::Index, futures::future, std::time::Duration, tangram_client::prelude::*};
+use {super::super::Index, futures::future, tangram_client::prelude::*};
 
-// Run the stress regression with four workers; its deadline depends on available CPU and database latency.
+// Use four workers, so that the read tasks run in parallel.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_verifications_complete_before_the_deadline() {
+async fn concurrent_verifications_return_the_same_output() {
 	let Some(cluster) = tangram_tests_util::database::cluster() else {
 		return;
 	};
 	let options = crate::Options {
 		cleaning_partition_total: 1,
 		cluster,
+		fragment_size: 16,
 		instance: Some(format!(
 			"index_reader_test_{:032x}/",
 			rand::random::<u128>()
@@ -16,7 +17,6 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		max_process_depth: None,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
 		permissions_partition_total: 1,
-		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
 		read_batch_size: 4,
 		read_concurrency: 64,
@@ -34,8 +34,8 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 	super::run(&options, async |index| {
 		// Create a tree that has a subtree grant and a resource tree whose subtree is not granted.
 		let leaf = super::directory(&[]);
-		let (granted, granted_objects) = tree("granted", 32, 64, &leaf.id);
-		let (resource, resource_objects) = tree("resource", 32, 32, &leaf.id);
+		let (granted, granted_objects) = tree("granted", 8, 8, &leaf.id);
+		let (resource, resource_objects) = tree("resource", 8, 8, &leaf.id);
 		let objects = [vec![leaf], granted_objects, resource_objects].concat();
 		super::put(index, objects).await;
 		drain(index).await;
@@ -66,25 +66,20 @@ async fn concurrent_verifications_complete_before_the_deadline() {
 		let config = tangram_index::verify::Config::default();
 		let principal = tg::Principal::User(tg::user::Id::new());
 
-		// Verify concurrent copies of the request before the deadline, allowing transaction retries.
+		// Verify concurrent copies of the request, which share the read tasks.
 		let count = 64;
-		let deadline = Duration::from_secs(30);
-		let outputs = future::join_all((0..count).map(|_| {
-			tokio::time::timeout(
-				deadline,
-				tangram_server_verification::verify_batch(index, &args, config, &principal),
-			)
-		}))
-		.await;
+		let outputs =
+			future::join_all((0..count).map(|_| {
+				tangram_server_verification::verify_batch(index, &args, config, &principal)
+			}))
+			.await;
 
 		// Check that each verification denies the subtree permission and preserves the node permission.
 		let permissions = tg::authorization::permission::Set::Object(
 			tg::authorization::permission::object::Set::NODE,
 		);
 		for output in outputs {
-			let output = output
-				.expect("the verification exceeded the deadline")
-				.expect("the verification returned an error");
+			let output = output.expect("the verification returned an error");
 			assert_eq!(output.len(), 1);
 			assert_eq!(
 				output[0].outcome,

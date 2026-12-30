@@ -100,6 +100,11 @@ impl State {
 		let id = value.id;
 		let log = value.log.map(tg::Blob::with_id);
 		let output = value.output.map(tg::Value::try_from_data).transpose()?;
+		if let Some(log) = &log {
+			log.state()
+				.set_ancestor(Some(tg::object::Ancestor::new(id.clone().into(), None)));
+		}
+		super::Outcome::set_ancestors(&id, error.as_ref(), output.as_ref());
 		let owner = value.owner;
 		let retry = value.retry;
 		let sandbox = value.sandbox;

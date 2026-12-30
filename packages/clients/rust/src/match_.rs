@@ -38,7 +38,7 @@ pub struct Arg {
 	pub tags: bool,
 
 	#[deser(alias = "ttl", default, skip_serializing_if = is_default)]
-	pub time_to_live: tg::remote::cache::TimeToLive,
+	pub time_to_live: tg::response::TimeToLive,
 
 	#[deser(default = return_true(), skip_serializing_if = is_true)]
 	pub users: bool,
@@ -60,7 +60,7 @@ impl Default for Arg {
 			reverse: false,
 			secrets: true,
 			tags: true,
-			time_to_live: tg::remote::cache::TimeToLive::default(),
+			time_to_live: tg::response::TimeToLive::default(),
 			users: true,
 		}
 	}

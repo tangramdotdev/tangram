@@ -165,7 +165,7 @@ impl Component {
 			.await
 	}
 
-	async fn try_get_remote_row_with_transaction(
+	pub(crate) async fn try_get_remote_row_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		remote: &tg::remote::Selector,
 		principal: &tg::Principal,

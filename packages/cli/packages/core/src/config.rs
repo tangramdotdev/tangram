@@ -152,6 +152,9 @@ pub struct Config {
 	pub repl: Option<ReplOptions>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub responses: Option<Responses>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub roles: Option<BTreeSet<Role>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -382,9 +385,6 @@ pub struct Regions {
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
 pub struct Remotes {
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub cache: Option<RemoteCache>,
-
 	/// Configure the clients that the server creates for its remotes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub client: Option<ServerClient>,
@@ -1053,15 +1053,15 @@ pub struct FdbIndex {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cluster: Option<PathBuf>,
 
+	/// The maximum size in bytes of each stored value fragment.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub fragment_size: Option<usize>,
+
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub instance: Option<String>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub permissions_partition_total: Option<u64>,
-
-	/// The maximum size in bytes of each fragment of stored process data.
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub process_data_fragment_size: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub read: Option<FdbIndexRead>,
@@ -1503,7 +1503,7 @@ pub struct ServerClient {
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
-pub struct RemoteCache {
+pub struct Responses {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
 	pub time_to_live: Option<Duration>,
@@ -3117,7 +3117,7 @@ mod tests {
 		}))
 		.unwrap();
 		let user: Config = deser_value::from_value(&deser_value::value!({
-			"remotes": { "cache": { "ttl": 5 } },
+			"responses": { "ttl": 5 },
 			"runner": { "stdio": { "drained_ttl": 3 } },
 			"version_check": { "interval": 30 },
 		}))
@@ -3129,7 +3129,7 @@ mod tests {
 
 		assert!(remotes.entries.unwrap().contains_key("origin"));
 		assert_eq!(
-			remotes.cache.unwrap().time_to_live,
+			config.responses.unwrap().time_to_live,
 			Some(Duration::from_secs(5))
 		);
 		assert_eq!(stdio.buffer_size, Some(4096));
@@ -3295,6 +3295,7 @@ mod tests {
 			("ttl", "runner_ttl", "process_permission_ttl"),
 		] {
 			let value = deser_value::value!({
+				"responses": {name: 15},
 				"sandbox": {name: 1.5, permission_name: 2},
 				"scheduler": {runner_name: 30},
 				"watch": {name: 5},
@@ -3304,6 +3305,7 @@ mod tests {
 			assert_eq!(
 				value,
 				deser_value::value!({
+					"responses": {"time_to_live": 15.0},
 					"sandbox": {"time_to_live": 1.5, "process_permission_time_to_live": 2.0},
 					"scheduler": {"runner_time_to_live": 30.0},
 					"watch": {"time_to_live": 5.0},
@@ -3315,6 +3317,7 @@ mod tests {
 	#[test]
 	fn rejects_duplicate_time_to_live_aliases() {
 		for value in [
+			deser_value::value!({"responses": {"time_to_live": 1, "ttl": 2}}),
 			deser_value::value!({"runner": {"stdio": {"drained_time_to_live": 1, "drained_ttl": 2}}}),
 			deser_value::value!({"sandbox": {"time_to_live": 1, "ttl": 2}}),
 			deser_value::value!({"scheduler": {"runner_time_to_live": 1, "runner_ttl": 2}}),

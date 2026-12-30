@@ -66,12 +66,12 @@ impl Component {
 				)
 				.await;
 			}
-			if let tg::Location::Remote(remote) = location {
+			if location.is_remote() {
 				session
 					.server
 					.components
-					.remote
-					.invalidate_remote_cache(&session, &remote.name)
+					.response
+					.invalidate_responses(&session, location)
 					.await;
 			}
 		});

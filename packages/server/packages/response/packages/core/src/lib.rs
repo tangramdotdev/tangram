@@ -1,13 +1,17 @@
-use tangram_client::prelude::*;
+use {
+	std::ops::ControlFlow,
+	tangram_client::prelude::*,
+	tangram_database::{self as db, prelude::*},
+};
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case", tag = "kind")]
 pub enum Request {
-	Resolve(ResolveRequest),
 	GroupGet(GroupGetRequest),
 	List(ListRequest),
 	Match(MatchRequest),
 	OrganizationGet(OrganizationGetRequest),
+	Resolve(ResolveRequest),
 	SandboxGet(SandboxGetRequest),
 	TagGet(TagGetRequest),
 	UserGet(UserGetRequest),
@@ -16,11 +20,11 @@ pub enum Request {
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
 #[deser(rename_all = "snake_case", tag = "kind")]
 pub enum Response {
-	Resolve(ResolveResponse),
 	GroupGet(GroupGetResponse),
 	List(ListResponse),
 	Match(MatchResponse),
 	OrganizationGet(OrganizationGetResponse),
+	Resolve(ResolveResponse),
 	SandboxGet(SandboxGetResponse),
 	TagGet(TagGetResponse),
 	UserGet(UserGetResponse),
@@ -112,16 +116,35 @@ pub struct UserGetResponse {
 	pub output: Option<tg::user::get::Output>,
 }
 
+pub async fn delete_responses_with_transaction(
+	transaction: &tangram_server_database::Transaction<'_>,
+	location: Option<tg::Location>,
+) -> tg::Result<ControlFlow<u64, tangram_server_database::Error>> {
+	let result = if let Some(location) = location {
+		let location = location.without_region().to_string();
+		let p = transaction.p();
+		let statement = format!("delete from responses where location = {p}1;");
+		transaction
+			.execute(statement.into(), db::params![location])
+			.await
+	} else {
+		let statement = "delete from responses;";
+		transaction.execute(statement.into(), db::params![]).await
+	};
+	let count = tangram_server_database::retry!(result, "failed to delete the responses");
+	Ok(ControlFlow::Break(count))
+}
+
 impl Request {
 	#[must_use]
 	pub fn matches_response(&self, response: &Response) -> bool {
 		matches!(
 			(self, response),
-			(Self::Resolve(_), Response::Resolve(_))
-				| (Self::GroupGet(_), Response::GroupGet(_))
+			(Self::GroupGet(_), Response::GroupGet(_))
 				| (Self::List(_), Response::List(_))
 				| (Self::Match(_), Response::Match(_))
 				| (Self::OrganizationGet(_), Response::OrganizationGet(_))
+				| (Self::Resolve(_), Response::Resolve(_))
 				| (Self::SandboxGet(_), Response::SandboxGet(_))
 				| (Self::TagGet(_), Response::TagGet(_))
 				| (Self::UserGet(_), Response::UserGet(_))

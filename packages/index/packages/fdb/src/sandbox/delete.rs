@@ -55,8 +55,9 @@ impl Index {
 
 			// Delete the sandbox.
 			let key = Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
-			let key = Self::pack(subspace, &key);
-			txn.clear(&key);
+			txn.clear(&Self::pack(subspace, &key));
+			let key = Key::Sandbox(crate::sandbox::Key::SandboxData(id.clone()));
+			Self::delete_value(txn, subspace, &key);
 		}
 		Ok(ControlFlow::Break(()))
 	}

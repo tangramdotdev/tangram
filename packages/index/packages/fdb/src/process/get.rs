@@ -255,28 +255,13 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::process::Id,
 	) -> tg::Result<ControlFlow<Option<tg::process::Data>, fdb::FdbError>> {
-		let bytes = id.to_bytes();
-		let prefix = Self::pack(
-			subspace,
-			&(Kind::ProcessData.to_i32().unwrap(), bytes.as_ref()),
-		);
-		let range = fdb::RangeOption {
-			mode: fdb::options::StreamingMode::WantAll,
-			..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
-		};
-		let result = txn
-			.get_ranges_keyvalues(range, false)
-			.try_collect::<Vec<_>>()
-			.await;
-		let entries = crate::retry!(result);
-		if entries.is_empty() {
+		let key = Key::Process(crate::process::Key::ProcessData(id.clone()));
+		let result = Self::try_get_value(txn, subspace, &key).await;
+		let Some(bytes) = crate::retry!(result) else {
 			return Ok(ControlFlow::Break(None));
-		}
-		let fragments = entries
-			.iter()
-			.map(|entry| entry.value())
-			.collect::<Vec<_>>();
-		let data = tangram_index::process::data::deserialize(&fragments)?;
+		};
+		let data = tangram_serialize::from_slice(&bytes)
+			.map_err(|error| tg::error!(!error, "failed to deserialize the process data"))?;
 
 		Ok(ControlFlow::Break(Some(data)))
 	}

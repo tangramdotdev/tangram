@@ -19,7 +19,7 @@ struct TryGetRemoteTagTargetArg {
 	remote: tg::location::Remote,
 	specifier: tg::Specifier,
 	target: tg::Either<tg::object::Id, tg::process::Id>,
-	time_to_live: tg::remote::cache::TimeToLive,
+	time_to_live: tg::response::TimeToLive,
 }
 
 impl Component {
@@ -211,8 +211,8 @@ impl Component {
 			options,
 			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Resolve(
-			tangram_server_remote_core::cache::ResolveRequest {
+		let request = tangram_server_response_core::Request::Resolve(
+			tangram_server_response_core::ResolveRequest {
 				arg: request_arg.clone(),
 				reference: reference.clone(),
 			},
@@ -227,13 +227,18 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
+		if let Some(tangram_server_response_core::Response::Resolve(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, arg.time_to_live)
+			.response
+			.try_get_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				arg.time_to_live,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 		{
 			let mut output = response.output;
 
@@ -259,18 +264,23 @@ impl Component {
 				output = event_output;
 			}
 		}
-		let response = tangram_server_remote_core::cache::Response::Resolve(
-			tangram_server_remote_core::cache::ResolveResponse {
+		let response = tangram_server_response_core::Response::Resolve(
+			tangram_server_response_core::ResolveResponse {
 				output: output.clone(),
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				&response,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
+			.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		if reference.options().get.is_none()
 			&& let Some(output) = &mut output
 		{
@@ -328,7 +338,7 @@ impl Component {
 		pattern: &tg::specifier::Pattern,
 		options: &tg::reference::Options,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<NamedNode>> {
 		if !pattern.is_empty() && !pattern.contains_operators() {
 			let specifier = pattern.to_specifier();
@@ -434,7 +444,7 @@ impl Component {
 		session: &Session,
 		node: NamedNode,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let tag = if node.id.kind() == tg::id::Kind::Tag {
 			node
@@ -457,7 +467,7 @@ impl Component {
 		session: &Session,
 		node: NamedNode,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<NamedNode>> {
 		let Some(location) = node.location.clone() else {
 			return Ok(None);
@@ -496,7 +506,7 @@ impl Component {
 		session: &Session,
 		tag: NamedNode,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let id = tg::tag::Id::try_from(tag.id)?;
 		let target = tag
@@ -547,7 +557,7 @@ impl Component {
 		region: &str,
 		specifier: tg::Specifier,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let source = tg::Location::Local(tg::location::Local {
 			region: Some(region.to_owned()),
@@ -622,8 +632,8 @@ impl Component {
 			options,
 			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Resolve(
-			tangram_server_remote_core::cache::ResolveRequest {
+		let request = tangram_server_response_core::Request::Resolve(
+			tangram_server_response_core::ResolveRequest {
 				arg: arg.clone(),
 				reference: reference.clone(),
 			},
@@ -639,13 +649,18 @@ impl Component {
 			)?;
 
 		// Get a cached response.
-		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
+		if let Some(tangram_server_response_core::Response::Resolve(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				time_to_live,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 		{
 			let mut output = response.output;
 
@@ -683,18 +698,23 @@ impl Component {
 				output = event_output;
 			}
 		}
-		let response = tangram_server_remote_core::cache::Response::Resolve(
-			tangram_server_remote_core::cache::ResolveResponse {
+		let response = tangram_server_response_core::Response::Resolve(
+			tangram_server_response_core::ResolveResponse {
 				output: output.clone(),
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				&response,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
+			.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		let output = output
 			.map(|mut output| {
 				let location = tg::Location::Remote(remote);
@@ -713,7 +733,7 @@ impl Component {
 		location: Option<&tg::location::Arg>,
 		cached: bool,
 		length: Option<u64>,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<tg::match_::Output> {
 		let mut pattern = pattern.clone();
 		if !pattern.is_empty() && !pattern.contains_operators() {

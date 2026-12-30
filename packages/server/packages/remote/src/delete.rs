@@ -40,7 +40,7 @@ impl Component {
 			return Ok(None);
 		};
 		let remote = remote.clone();
-		let name = session
+		let output = session
 			.server
 			.database
 			.run(|transaction| {
@@ -53,12 +53,8 @@ impl Component {
 			})
 			.await
 			.map_err(|error| tg::error!(!error, "failed to delete the remote"))?;
-		let Some(name) = name else {
-			return Ok(None);
-		};
-		self.delete_remote_cache(session, &name).await?;
 
-		Ok(Some(()))
+		Ok(output)
 	}
 
 	async fn delete_remote_primary_region(
@@ -85,7 +81,7 @@ impl Component {
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		remote: &tg::remote::Selector,
 		principal: &tg::Principal,
-	) -> tg::Result<ControlFlow<Option<String>, tangram_server_core::database::Error>> {
+	) -> tg::Result<ControlFlow<Option<()>, tangram_server_core::database::Error>> {
 		#[derive(db::row::Deserialize)]
 		struct Row {
 			name: String,
@@ -107,7 +103,21 @@ impl Component {
 			.await;
 		let row = tangram_server_core::database::retry!(result, "failed to execute the statement");
 
-		Ok(ControlFlow::Break(row.map(|row| row.name)))
+		let Some(row) = row else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let location = tg::Location::with_remote(row.name);
+		match tangram_server_response_core::delete_responses_with_transaction(
+			transaction,
+			Some(location),
+		)
+		.await?
+		{
+			ControlFlow::Break(_) => {},
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		}
+
+		Ok(ControlFlow::Break(Some(())))
 	}
 
 	pub(crate) async fn delete_remote_request(

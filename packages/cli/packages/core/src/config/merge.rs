@@ -60,6 +60,7 @@ merge! {
 		regions: section,
 		remotes: section,
 		repl: section,
+		responses: section,
 		roles,
 		runner: section,
 		sandbox: section,
@@ -95,7 +96,7 @@ merge! {
 		wakeup_interval,
 	}
 	super::Regions { client: section, entries, primary, secret }
-	super::Remotes { cache: section, client: section, entries }
+	super::Remotes { client: section, entries }
 	super::RunnerProgress { channel_capacity, log_delay, log_interval, update_interval }
 	super::RunnerStdio { buffer_chunks, buffer_size, drain_timeout, drained_time_to_live }
 	super::SchedulerDefaults { cpu, memory, storage }
@@ -255,7 +256,7 @@ merge! {
 	super::Read { default_size }
 	super::Retry { backoff, jitter, max_delay, max_retries }
 	super::ServerClient { pool: section, request_retry: section, stream_retry: section }
-	super::RemoteCache { time_to_live }
+	super::Responses { time_to_live }
 	super::Runner {
 		backend,
 		capacity: section,

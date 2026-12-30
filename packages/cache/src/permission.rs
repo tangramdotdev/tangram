@@ -80,6 +80,23 @@ impl Entry {
 			.any(|granted| granted.implies(permission))
 	}
 
+	/// Return whether the entry's permissions imply all of the other entry's permissions.
+	#[must_use]
+	pub fn covers(&self, other: &Self) -> bool {
+		other
+			.permissions
+			.iter()
+			.all(|permission| self.authorizes(*permission))
+	}
+
+	/// Return whether the entry is conditional and a sync can prove its condition.
+	#[must_use]
+	pub fn has_sync(&self) -> bool {
+		self.condition
+			.as_ref()
+			.is_some_and(|condition| condition.sync.is_some())
+	}
+
 	/// Return whether the entry has permissions and has not expired.
 	#[must_use]
 	pub fn is_valid(&self, now: i64) -> bool {

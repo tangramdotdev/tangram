@@ -1,7 +1,8 @@
 use {
 	ruff_db::system::{
-		DirectoryEntry, MemoryFileSystem, Metadata, SystemPath, SystemPathBuf, SystemVirtualPath,
-		WhichError, WhichResult, WritableSystem, walk_directory::WalkDirectoryBuilder,
+		DirectoryEntry, MemoryFileSystem, Metadata, ProgramVersion, SystemPath, SystemPathBuf,
+		SystemVirtualPath, WhichError, WhichResult, WritableSystem,
+		walk_directory::WalkDirectoryBuilder,
 	},
 	ruff_notebook::{Notebook, NotebookError},
 	std::io::Result,
@@ -48,6 +49,10 @@ impl ruff_db::system::System for System {
 	) -> std::result::Result<Notebook, NotebookError> {
 		let content = self.read_virtual_path_to_string(path)?;
 		Notebook::from_source_code(&content)
+	}
+
+	fn program_version(&self) -> Option<&ProgramVersion> {
+		None
 	}
 
 	fn current_directory(&self) -> &SystemPath {

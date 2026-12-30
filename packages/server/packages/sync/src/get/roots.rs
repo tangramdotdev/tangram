@@ -1114,6 +1114,13 @@ mod tests {
 		}
 	}
 
+	fn roots() -> Roots {
+		Roots {
+			lifetime: 1,
+			..Default::default()
+		}
+	}
+
 	fn directory(children: &[Id]) -> tg::object::Data {
 		let entries = children
 			.iter()
@@ -1152,7 +1159,7 @@ mod tests {
 	#[test]
 	fn shared_file_uses_one_blob_transfer_in_either_order() {
 		for early in [true, false] {
-			let mut state = Roots::default();
+			let mut state = roots();
 			let child = (id(), subject());
 			let blob = (id(), child.1.clone());
 			let parent = (id(), subject());
@@ -1202,7 +1209,7 @@ mod tests {
 
 	#[test]
 	fn failed_blob_transfer_resumes_traversal_for_the_other_subject() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let child = (id(), subject());
 		let blob = (id(), child.1.clone());
 		let parent = (child.0.clone(), subject());
@@ -1220,7 +1227,7 @@ mod tests {
 
 	#[test]
 	fn repeated_roots_complete_individually_without_repeating_the_transfer() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let key = (id(), subject());
 		state.add(root(&key, 0), false, 0);
 		state.add(root(&key, 1), false, 0);
@@ -1285,7 +1292,7 @@ mod tests {
 
 	#[test]
 	fn reuse_an_indexed_child_only_for_the_same_subject() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let child = (id(), subject());
 
 		// Reuse the indexed subtree without transferring it through this sync.
@@ -1304,7 +1311,7 @@ mod tests {
 
 	#[test]
 	fn indexing_a_cached_directory_includes_its_new_children() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let parent = (id(), subject());
 		let child = (id(), parent.1.clone());
 		state.add(root(&parent, 0), false, 0);
@@ -1344,7 +1351,7 @@ mod tests {
 
 	#[test]
 	fn a_cached_node_completes_before_a_later_subtree_lookup() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let key = (id(), subject());
 		let mut node = root(&key, 0);
 		node.availability.subtree = false;
@@ -1386,7 +1393,7 @@ mod tests {
 
 	#[test]
 	fn a_node_root_can_finish_while_its_parent_waits_for_another_subject() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let first = (id(), subject());
 		let parent = (id(), subject());
 		let file = (first.0.clone(), parent.1.clone());
@@ -1415,7 +1422,7 @@ mod tests {
 
 	#[test]
 	fn a_node_root_does_not_require_or_prove_its_children() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let key = (id(), subject());
 		let mut root = root(&key, 0);
 		root.availability.subtree = false;
@@ -1436,7 +1443,7 @@ mod tests {
 	#[tokio::test]
 	async fn verification_promotes_only_the_requested_subject_before_the_next_batch() {
 		use futures::FutureExt as _;
-		let mut state = Roots::default();
+		let mut state = roots();
 		let slow = (id(), subject());
 		let a = (id(), subject());
 		let b = (a.0.clone(), subject());
@@ -1478,7 +1485,7 @@ mod tests {
 
 	#[test]
 	fn promotion_reorders_queued_requests_and_never_repeats_a_sent_request() {
-		let mut state = Roots::default();
+		let mut state = roots();
 		let a = (id(), subject());
 		let b = (id(), subject());
 		state.add(root(&a, 0), false, 0);
@@ -1499,7 +1506,7 @@ mod tests {
 
 	#[test]
 	fn a_signed_root_requires_subtree_permission() {
-		let state = Roots::default();
+		let state = roots();
 		let root = id();
 		let file = id();
 		let subject = subject();

@@ -12,12 +12,14 @@ let tag = tg --url $remote.url tag get foo | from json | get id
 let stopped_object = tg --url $stopped.url put 'tg.file("stopped")' | referent node
 tg --url $stopped.url tag foo $stopped_object
 
-# Resolve with a remote cache ttl of zero, so that every get asks the remotes.
+# Resolve with a response ttl of zero, so that every get asks the remotes.
 let first_stopped = server spawn --name first-stopped --config {
-	remotes: { cache: { ttl: 0 }, entries: { a: { url: $stopped.url }, b: { url: $remote.url } } }
+	responses: { ttl: 0 }
+	remotes: { entries: { a: { url: $stopped.url }, b: { url: $remote.url } } }
 }
 let second_stopped = server spawn --name second-stopped --config {
-	remotes: { cache: { ttl: 0 }, entries: { a: { url: $remote.url }, b: { url: $stopped.url } } }
+	responses: { ttl: 0 }
+	remotes: { entries: { a: { url: $remote.url }, b: { url: $stopped.url } } }
 }
 
 # Each server prefers its first remote while both are running.

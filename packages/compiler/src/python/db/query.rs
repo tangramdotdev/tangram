@@ -223,6 +223,7 @@ impl Database {
 		);
 		let settings = ty_ide::InlayHintSettings {
 			call_argument_names: true,
+			parameter_types: false,
 			return_types: false,
 			variable_types: true,
 		};

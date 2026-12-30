@@ -78,6 +78,7 @@ pub mod pull;
 pub mod push;
 pub mod read;
 pub mod remote;
+pub mod response;
 pub mod runner;
 pub mod sandbox;
 pub mod scheduler;
@@ -170,6 +171,7 @@ pub struct Components {
 	pub push: Box<dyn self::push::Component>,
 	pub read: Box<dyn self::read::Component>,
 	pub remote: Box<dyn self::remote::Component>,
+	pub response: Box<dyn self::response::Component>,
 	pub runner: Box<dyn self::runner::Component>,
 	pub sandbox: Box<dyn self::sandbox::Component>,
 	pub scheduler: Box<dyn self::scheduler::Component>,

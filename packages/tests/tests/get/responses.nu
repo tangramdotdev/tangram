@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An exact remote get can be served from the principal-scoped remote cache.
+# An exact remote get can be served from the response cache for the principal.
 
 let remote = server spawn --cloud --name remote
 let local = server spawn --name local --config {

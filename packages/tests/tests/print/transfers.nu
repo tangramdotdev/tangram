@@ -12,8 +12,12 @@ let pull = tg --url $destination.url --no-quiet pull --eager --raw $id | complet
 success $pull
 for result in [$push $pull] {
 	assert equal ($result.stdout | from json | get transferred.objects) 2
-	assert ($result.stderr | str contains "info transferred 2 objects") $result.stderr
+	assert ($result.stderr | str contains "info transferred 2 objects (50 B)") $result.stderr
 }
+let repeated = tg --url $source.url --no-quiet push --eager --raw $id | complete
+success $repeated
+assert equal ($repeated.stdout | from json | get skipped.objects) 2
+assert ($repeated.stderr | str contains "info skipped 2 objects (50 B)") $repeated.stderr
 let quiet = tg --url $source.url --quiet push --eager --raw $id | complete
 success $quiet
 assert equal $quiet.stderr ""

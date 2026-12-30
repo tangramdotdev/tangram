@@ -262,8 +262,8 @@ impl Component {
 		session
 			.server
 			.components
-			.remote
-			.invalidate_remote_cache(session, &remote.name)
+			.response
+			.invalidate_responses(session, tg::Location::Remote(remote))
 			.await;
 
 		Ok(output)

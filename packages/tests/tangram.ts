@@ -34,4 +34,4 @@ export const databases = script("nu", "packages/tests/databases.nu", [
 	tools.nu,
 ]);
 
-export const test = script("nu", "packages/tests/test.nu", tools.shell);
+export const test = script("nu", "packages/tests/test.nu", tools.env);

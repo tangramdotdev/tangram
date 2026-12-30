@@ -134,7 +134,7 @@ class Session:
                 if value["kind"] == "outcome":
                     self._outcome_received = True
                     if not self._wait.done():
-                        self._wait.set_result(Outcome.from_data(value["value"]))
+                        self._wait.set_result(value["value"])
             self._finish()
         except asyncio.CancelledError:
             raise
@@ -210,7 +210,7 @@ class Session:
         outcome = await asyncio.shield(self._wait)
         if outcome is None:
             raise ConnectionError("the process connection closed before completion")
-        return outcome
+        return Outcome.from_data(outcome, self.output["process"])
 
     async def signal(self, signal: int | dict):
         response = await self._request(

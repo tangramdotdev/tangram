@@ -34,7 +34,6 @@ pub struct Usage {
 #[derive(Clone, Debug, Default)]
 pub struct Output {
 	pub checkout_bytes: u64,
-	pub checkout_files: u64,
 	pub checkouts: Vec<Checkout>,
 	pub done: bool,
 	pub object_bytes: u64,
@@ -78,7 +77,6 @@ impl Output {
 	/// Merge the output of a later clean into this output.
 	pub fn merge(&mut self, other: Self) {
 		self.checkout_bytes += other.checkout_bytes;
-		self.checkout_files += other.checkout_files;
 		self.checkouts.extend(other.checkouts);
 		self.done = other.done;
 		self.object_bytes += other.object_bytes;

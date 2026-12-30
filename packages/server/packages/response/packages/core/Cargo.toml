@@ -1,5 +1,5 @@
 [package]
-name = "tangram_server_remote_core"
+name = "tangram_server_response_core"
 
 description = { workspace = true }
 edition = { workspace = true }
@@ -19,3 +19,5 @@ workspace = true
 [dependencies]
 deser = { workspace = true }
 tangram_client = { workspace = true }
+tangram_database = { workspace = true }
+tangram_server_database = { workspace = true }

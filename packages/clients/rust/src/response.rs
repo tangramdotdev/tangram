@@ -47,7 +47,7 @@ impl std::str::FromStr for TimeToLive {
 			"infinite" => Self::Infinite,
 			value => {
 				let duration = humantime::parse_duration(value)
-					.map_err(|error| tg::error!(!error, "invalid cache ttl"))?;
+					.map_err(|error| tg::error!(!error, "invalid response ttl"))?;
 				Self::Duration(duration)
 			},
 		};

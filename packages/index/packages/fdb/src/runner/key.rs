@@ -2,7 +2,7 @@ use tangram_client::prelude::*;
 
 #[derive(Clone, Debug)]
 pub enum Key {
-	Runner(tg::runner::Id),
+	RunnerData(tg::runner::Id),
 	RunnerPush {
 		priority: tangram_index::runner::push::Priority,
 		runner: tg::runner::Id,
@@ -10,6 +10,11 @@ pub enum Key {
 	},
 	RunnerPushCreatedAt {
 		created_at: i64,
+		priority: tangram_index::runner::push::Priority,
+		runner: tg::runner::Id,
+		sequence: u64,
+	},
+	RunnerPushData {
 		priority: tangram_index::runner::push::Priority,
 		runner: tg::runner::Id,
 		sequence: u64,
@@ -30,12 +35,16 @@ pub enum Key {
 		process: tg::process::Id,
 		scheduler: tg::scheduler::Id,
 	},
+	SchedulerProcessData {
+		process: tg::process::Id,
+		scheduler: tg::scheduler::Id,
+	},
 	SchedulerProcessDeletedAt {
 		deleted_at: i64,
 		process: tg::process::Id,
 		scheduler: tg::scheduler::Id,
 	},
-	SchedulerSandbox {
+	SchedulerSandboxData {
 		sandbox: tg::sandbox::Id,
 		scheduler: tg::scheduler::Id,
 	},

@@ -237,14 +237,14 @@ impl Component {
 		let mut output = client.create_organization(arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to create the organization"),
 		)?;
+		let location = tg::Location::Remote(remote);
 		session
 			.server
 			.components
-			.remote
-			.invalidate_remote_cache(session, &remote.name)
+			.response
+			.invalidate_responses(session, location.clone())
 			.await;
-		let location = tg::Location::Remote(remote);
-		output.location = Some(location.clone());
+		output.location = Some(location);
 
 		Ok(output)
 	}

@@ -16,38 +16,39 @@ pub const TANGRAM_CONTENT_TYPE: &str = "application/vnd.tangram.clean";
 	tangram_serialize::Serialize,
 )]
 pub struct Output {
-	/// The number of cached remote responses cleared.
-	#[tangram_serialize(id = 0)]
-	pub cached_responses: u64,
-
-	/// The total size of regular files deleted from checkouts.
-	#[tangram_serialize(id = 1)]
-	pub checkout_bytes: u64,
-
-	/// The number of regular files deleted from checkouts.
-	#[tangram_serialize(id = 2)]
-	pub checkout_files: u64,
-
 	#[tangram_serialize(id = 3)]
-	pub checkouts: u64,
+	pub checkouts: Summary,
 
-	/// The number of object payload bytes deleted from the cache.
-	#[tangram_serialize(id = 4)]
-	pub object_bytes: u64,
-
+	/// The objects deleted from the cache and the size of their payloads.
 	#[tangram_serialize(id = 5)]
-	pub objects: u64,
+	pub objects: Summary,
 
 	#[tangram_serialize(id = 6)]
 	pub processes: u64,
 
+	/// The number of cached responses cleared.
+	#[tangram_serialize(id = 0)]
+	pub responses: u64,
+
 	#[tangram_serialize(id = 7)]
 	pub sandboxes: u64,
+}
 
-	/// The time after which the clean kept every item because a process created then is unfinished, if this limited the clean.
-	#[deser(default, skip_serializing_if = Option::is_none)]
-	#[tangram_serialize(id = 8)]
-	pub unfinished_cutoff: Option<i64>,
+#[derive(
+	Clone,
+	Debug,
+	Default,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct Summary {
+	#[tangram_serialize(id = 0)]
+	pub bytes: u64,
+
+	#[tangram_serialize(id = 1)]
+	pub count: u64,
 }
 
 impl tg::Session {

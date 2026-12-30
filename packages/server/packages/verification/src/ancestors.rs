@@ -164,13 +164,13 @@ impl Lookup<'_> {
 				.collect::<Vec<_>>();
 			self.resolve_conditions(&mut unresolved).await;
 			let now = server.clock.unix_timestamp();
-			for Candidate {
+			for &Candidate {
 				index,
 				indexed,
 				permission,
 				position,
 				target,
-			} in group.proofs
+			} in &group.proofs
 			{
 				let resource = &group.nodes[index].0;
 				let entries = &entries[index];
@@ -221,6 +221,70 @@ impl Lookup<'_> {
 						delegations.push(delegation);
 					}
 				}
+			}
+
+			// Verify the remaining indexed paths with the same search policy as the target.
+			if self.searches.is_some() {
+				self.verify_uncached_ancestors(items, subject, &principal, &group)
+					.await?;
+			}
+		}
+
+		Ok(())
+	}
+
+	async fn verify_uncached_ancestors(
+		&self,
+		items: &mut [Item],
+		subject: Option<&Subject>,
+		principal: &tg::Principal,
+		group: &Candidates,
+	) -> tg::Result<()> {
+		// Collect only the permissions that can still prove a target.
+		let mut checks = BTreeMap::new();
+		for proof in &group.proofs {
+			if proof.indexed && !items[proof.position].permissions().contains(proof.target) {
+				checks
+					.entry(proof.index)
+					.or_insert_with(|| group.nodes[proof.index].1.empty_like())
+					.insert(proof.permission.into());
+			}
+		}
+		if checks.is_empty() {
+			return Ok(());
+		}
+
+		// Start each check without hints so that verification cannot follow the same path recursively.
+		let subject = subject.cloned().unwrap_or_else(|| principal.to_subject());
+		let args = checks
+			.iter()
+			.map(|(&index, &permissions)| {
+				let mut arg = tangram_server_core::verify::Arg::new(group.nodes[index].0.clone())
+					.required(permissions)
+					.current_sync(self.current_sync)
+					.resolve_principals(self.resolve_principals)
+					.resolve_syncs(self.resolve_syncs)
+					.ignore_sync_errors(true);
+				arg.searches = self.search_overrides.cloned();
+				(subject.clone(), arg)
+			})
+			.collect();
+		let outputs = self
+			.session
+			.server
+			.components
+			.verify
+			.verify_batch(self.session, args)
+			.await?;
+		let outputs = checks.into_keys().zip(outputs).collect::<BTreeMap<_, _>>();
+
+		// Apply only the permission proved by each indexed path.
+		for proof in &group.proofs {
+			if proof.indexed
+				&& let Some(output) = outputs.get(&proof.index)
+				&& output.permissions.contains(proof.permission)
+			{
+				items[proof.position].insert_permissions(&[proof.target], output.expires_at);
 			}
 		}
 

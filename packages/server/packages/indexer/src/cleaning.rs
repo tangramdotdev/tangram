@@ -21,12 +21,6 @@ struct Capacity {
 	total: u64,
 }
 
-#[derive(Default)]
-struct CheckoutOutput {
-	bytes: u64,
-	files: u64,
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum CleanMode {
 	Capacity,
@@ -270,15 +264,14 @@ impl Component {
 				},
 			}
 		};
-		let ((), checkouts, (), object_bytes) = future::join4(
+		let ((), checkout_bytes, (), object_bytes) = future::join4(
 			delete_archive_future,
 			delete_artifact_checkouts_future,
 			delete_named_checkouts_future,
 			delete_store_future,
 		)
 		.await;
-		output.checkout_bytes = checkouts.bytes;
-		output.checkout_files = checkouts.files;
+		output.checkout_bytes = checkout_bytes;
 		output.object_bytes = object_bytes;
 
 		// Invalidate watched graphs that reference the cleaned objects.
@@ -298,9 +291,9 @@ impl Component {
 		&self,
 		server: &Server,
 		artifacts: Vec<tangram_index::clean::Checkout>,
-	) -> CheckoutOutput {
+	) -> u64 {
 		if artifacts.is_empty() || !server.checkouts_enabled() {
-			return CheckoutOutput::default();
+			return 0;
 		}
 
 		// Hit the checkpoint for each checkout between the index's decision and the removal of its files.
@@ -317,7 +310,7 @@ impl Component {
 		let result = tokio::task::spawn_blocking({
 			let server = server.clone();
 			move || {
-				let mut output = CheckoutOutput::default();
+				let mut bytes = 0;
 				let temp = Temp::new(&server);
 				std::fs::create_dir(temp.path())?;
 				let checkout_path = server.checkout_path();
@@ -338,7 +331,7 @@ impl Component {
 					let name = id.to_string();
 					for suffix in ["", ".tg.js", ".tg.ts"] {
 						let path = checkout_path.join(format!("{name}{suffix}"));
-						match unlink_checkout_path(&path, temp.path(), &mut output) {
+						match unlink_checkout_path(&path, temp.path(), &mut bytes) {
 							Ok(Some(directory)) => directories.push(directory),
 							Ok(None) => (),
 							Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
@@ -352,23 +345,23 @@ impl Component {
 
 					// Remove the directory contents after releasing the mutex.
 					for path in directories {
-						remove_checkout_path(&path, &mut output);
+						remove_checkout_path(&path, &mut bytes);
 					}
 				}
 
-				Ok::<_, std::io::Error>(output)
+				Ok::<_, std::io::Error>(bytes)
 			}
 		})
 		.await;
-		let output = match result {
-			Ok(Ok(output)) => output,
+		let bytes = match result {
+			Ok(Ok(bytes)) => bytes,
 			Ok(Err(error)) => {
 				tracing::error!(?error, "failed to create the checkout cleanup directory");
-				CheckoutOutput::default()
+				0
 			},
 			Err(error) => {
 				tracing::error!(?error, "the artifact checkout clean task panicked");
-				CheckoutOutput::default()
+				0
 			},
 		};
 
@@ -378,7 +371,7 @@ impl Component {
 				.await;
 		}
 
-		output
+		bytes
 	}
 
 	async fn delete_named_checkouts(&self, server: &Server, named: Vec<tg::Id>) {
@@ -452,14 +445,13 @@ impl CleanMode {
 fn unlink_checkout_path(
 	path: &Path,
 	temp: &Path,
-	output: &mut CheckoutOutput,
+	bytes: &mut u64,
 ) -> std::io::Result<Option<PathBuf>> {
 	let metadata = std::fs::symlink_metadata(path)?;
 	if !metadata.is_dir() {
 		std::fs::remove_file(path)?;
 		if metadata.is_file() {
-			output.bytes += metadata.len();
-			output.files += 1;
+			*bytes += metadata.len();
 		}
 		return Ok(None);
 	}
@@ -473,11 +465,10 @@ fn unlink_checkout_path(
 	Ok(Some(directory))
 }
 
-fn remove_checkout_path(path: &Path, output: &mut CheckoutOutput) {
+fn remove_checkout_path(path: &Path, bytes: &mut u64) {
 	let result = tangram_util::fs::remove_sync_with_callback(path, |metadata| {
 		if metadata.is_file() {
-			output.bytes += metadata.len();
-			output.files += 1;
+			*bytes += metadata.len();
 		}
 	});
 	if let Err(error) = result {

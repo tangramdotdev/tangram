@@ -70,3 +70,23 @@ class WaitTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Exception):
             await client.wait_process(ID, {})
         self.assertEqual(sends, 1)
+
+    async def test_wait_passes_the_process_id_to_the_first_output_read(self):
+        client = Client()
+        reads = []
+
+        async def send_idempotent(request, **options):
+            return response(
+                'event: outcome\ndata: {"exit":0,"output":'
+                '{"kind":"object","value":"dir_result"}}\n\nevent: end\ndata: \n\n'
+            )
+
+        async def get_object(id, **options):
+            reads.append(options.get("ancestors", []))
+            return {"data": {"kind": "directory", "value": {"entries": {}}}}
+
+        client.send_idempotent = send_idempotent
+        client.get_object = get_object
+        outcome = await client.wait_process(ID, {})
+        await outcome["output"].load(client)
+        self.assertEqual(reads, [[ID]])

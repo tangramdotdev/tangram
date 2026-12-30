@@ -19,14 +19,14 @@ struct TryGetSandboxRemotesArg<'a> {
 	cached: bool,
 	id: &'a tg::sandbox::Id,
 	remotes: &'a [tangram_server_core::location::Remote],
-	time_to_live: tg::remote::cache::TimeToLive,
+	time_to_live: tg::response::TimeToLive,
 }
 
 struct TryGetSandboxRemoteArg<'a> {
 	cached: bool,
 	id: &'a tg::sandbox::Id,
 	remote: &'a tangram_server_core::location::Remote,
-	time_to_live: tg::remote::cache::TimeToLive,
+	time_to_live: tg::response::TimeToLive,
 }
 
 impl Component {
@@ -454,10 +454,10 @@ impl Component {
 					regions: remote.regions.clone(),
 				}),
 			])),
-			time_to_live: tg::remote::cache::TimeToLive::default(),
+			time_to_live: tg::response::TimeToLive::default(),
 		};
-		let request = tangram_server_remote_core::cache::Request::SandboxGet(
-			tangram_server_remote_core::cache::SandboxGetRequest {
+		let request = tangram_server_response_core::Request::SandboxGet(
+			tangram_server_response_core::SandboxGetRequest {
 				arg: arg.clone(),
 				id: id.clone(),
 			},
@@ -473,13 +473,18 @@ impl Component {
 			)?;
 
 		// Get a cached response.
-		if let Some(tangram_server_remote_core::cache::Response::SandboxGet(response)) = session
+		if let Some(tangram_server_response_core::Response::SandboxGet(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				time_to_live,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 			&& let Some(mut output) = response.output
 		{
 			Self::set_remote_sandbox_location(&mut output, remote);
@@ -498,18 +503,23 @@ impl Component {
 			.as_ref()
 			.is_some_and(|output| output.data.status.is_destroyed())
 		{
-			let response = tangram_server_remote_core::cache::Response::SandboxGet(
-				tangram_server_remote_core::cache::SandboxGetResponse {
+			let response = tangram_server_response_core::Response::SandboxGet(
+				tangram_server_response_core::SandboxGetResponse {
 					output: output.clone(),
 				},
 			);
 			session
 				.server
 				.components
-				.remote
-				.put_cached_remote_response(session, &remote.name, &request, &response)
+				.response
+				.put_response(
+					session,
+					tg::Location::with_remote(&remote.name),
+					&request,
+					&response,
+				)
 				.await
-				.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
+				.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		}
 		if let Some(output) = &mut output {
 			Self::set_remote_sandbox_location(output, remote);

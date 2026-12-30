@@ -1,13 +1,15 @@
 use {
-	crate::Component,
-	futures::FutureExt as _,
+	futures::{FutureExt as _, future::BoxFuture},
 	indoc::formatdoc,
 	std::{ops::ControlFlow, time::Duration},
 	tangram_client::prelude::*,
 	tangram_database::{self as db, prelude::*},
 	tangram_server_core::Session,
-	tangram_server_remote_core::cache::{Request, Response},
+	tangram_server_response_core::{Request, Response},
 };
+
+#[derive(Clone, Default)]
+pub struct Component {}
 
 struct Entry {
 	response: Response,
@@ -21,38 +23,41 @@ struct Row {
 }
 
 struct PutArg<'a> {
+	location: &'a str,
 	principal: &'a str,
-	remote: &'a str,
 	request: &'a str,
 	response: &'a str,
 	timestamp: i64,
 }
 
 impl Component {
-	pub(crate) async fn try_get_cached_remote_response(
+	#[must_use]
+	pub fn new() -> Self {
+		Self::default()
+	}
+
+	async fn try_get_response(
 		&self,
 		session: &Session,
-		remote: &str,
+		location: tg::Location,
 		request: &Request,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<Response>> {
 		let time_to_live = match time_to_live {
-			tg::remote::cache::TimeToLive::Default => {
-				Some(session.server.config.remotes.cache.time_to_live)
-			},
-			tg::remote::cache::TimeToLive::Duration(duration) => Some(duration),
-			tg::remote::cache::TimeToLive::Infinite => None,
+			tg::response::TimeToLive::Default => Some(session.server.config.responses.time_to_live),
+			tg::response::TimeToLive::Duration(duration) => Some(duration),
+			tg::response::TimeToLive::Infinite => None,
 		};
 		if time_to_live == Some(Duration::ZERO) {
 			return Ok(None);
 		}
-		let Some(entry) = Self::try_get_remote_cache(session, remote, request).await? else {
+		let Some(entry) = Self::try_get_response_entry(session, location, request).await? else {
 			return Ok(None);
 		};
 		let now = session.server.clock.unix_timestamp();
 		let age = u64::try_from((now - entry.timestamp).max(0))
 			.map(Duration::from_secs)
-			.map_err(|error| tg::error!(!error, "invalid remote cache age"))?;
+			.map_err(|error| tg::error!(!error, "invalid response age"))?;
 		if time_to_live.is_some_and(|time_to_live| age >= time_to_live) {
 			return Ok(None);
 		}
@@ -64,38 +69,38 @@ impl Component {
 		Ok(Some(response))
 	}
 
-	pub(crate) async fn put_cached_remote_response(
+	async fn put_response(
 		&self,
 		session: &Session,
-		remote: &str,
+		location: tg::Location,
 		request: &Request,
 		response: &Response,
 	) -> tg::Result<()> {
 		let timestamp = session.server.clock.unix_timestamp();
-		Self::put_remote_cache(session, remote, request, response, timestamp).await
+		Self::put_response_entry(session, location, request, response, timestamp).await
 	}
 
-	async fn try_get_remote_cache(
+	async fn try_get_response_entry(
 		session: &Session,
-		remote: &str,
+		location: tg::Location,
 		request: &Request,
 	) -> tg::Result<Option<Entry>> {
 		let request = deser_json::to_string(request)
-			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache request"))?;
+			.map_err(|error| tg::error!(!error, "failed to serialize the request"))?;
 		let principal = session.context.principal.to_string();
-		let remote = remote.to_owned();
+		let location = location.without_region().to_string();
 		let row = session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
+				let location = location.clone();
 				let principal = principal.clone();
-				let remote = remote.clone();
 				let request = request.clone();
 				async move {
-					Self::try_get_remote_cache_with_transaction(
+					Self::try_get_response_entry_with_transaction(
 						transaction,
+						&location,
 						&principal,
-						&remote,
 						&request,
 					)
 					.await
@@ -117,58 +122,58 @@ impl Component {
 		Ok(Some(entry))
 	}
 
-	async fn try_get_remote_cache_with_transaction(
+	async fn try_get_response_entry_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
+		location: &str,
 		principal: &str,
-		remote: &str,
 		request: &str,
 	) -> tg::Result<ControlFlow<Option<Row>, tangram_server_core::database::Error>> {
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
 				select response, timestamp
-				from remote_cache
-				where principal = {p}1 and remote = {p}2 and request = {p}3;
+				from responses
+				where location = {p}1 and principal = {p}2 and request = {p}3;
 			"
 		);
 		let result = transaction
-			.query_optional_into::<Row>(statement.into(), db::params![principal, remote, request])
+			.query_optional_into::<Row>(statement.into(), db::params![location, principal, request])
 			.await;
 		let row = tangram_server_core::database::retry!(result, "failed to execute the statement");
 
 		Ok(ControlFlow::Break(row))
 	}
 
-	async fn put_remote_cache(
+	async fn put_response_entry(
 		session: &Session,
-		remote: &str,
+		location: tg::Location,
 		request: &Request,
 		response: &Response,
 		timestamp: i64,
 	) -> tg::Result<()> {
 		let request = deser_json::to_string(request)
-			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache request"))?;
+			.map_err(|error| tg::error!(!error, "failed to serialize the request"))?;
 		let response = deser_json::to_string(response)
-			.map_err(|error| tg::error!(!error, "failed to serialize the remote cache response"))?;
+			.map_err(|error| tg::error!(!error, "failed to serialize the response"))?;
 		let principal = session.context.principal.to_string();
-		let remote = remote.to_owned();
+		let location = location.without_region().to_string();
 		session
 			.server
 			.database
 			.run(|transaction| {
+				let location = location.clone();
 				let principal = principal.clone();
-				let remote = remote.clone();
 				let request = request.clone();
 				let response = response.clone();
 				async move {
 					let arg = PutArg {
+						location: &location,
 						principal: &principal,
-						remote: &remote,
 						request: &request,
 						response: &response,
 						timestamp,
 					};
-					Self::put_remote_cache_with_transaction(transaction, arg).await
+					Self::put_response_entry_with_transaction(transaction, arg).await
 				}
 				.boxed()
 			})
@@ -177,13 +182,13 @@ impl Component {
 		Ok(())
 	}
 
-	async fn put_remote_cache_with_transaction(
+	async fn put_response_entry_with_transaction(
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		arg: PutArg<'_>,
 	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
 		let PutArg {
+			location,
 			principal,
-			remote,
 			request,
 			response,
 			timestamp,
@@ -191,16 +196,16 @@ impl Component {
 		let p = transaction.p();
 		let statement = formatdoc!(
 			"
-				insert into remote_cache (principal, remote, request, response, timestamp)
+				insert into responses (location, principal, request, response, timestamp)
 				values ({p}1, {p}2, {p}3, {p}4, {p}5)
-				on conflict (principal, remote, request) do update
+				on conflict (location, principal, request) do update
 				set response = excluded.response, timestamp = excluded.timestamp;
 			"
 		);
 		let result = transaction
 			.execute(
 				statement.into(),
-				db::params![principal, remote, request, response, timestamp],
+				db::params![location, principal, request, response, timestamp],
 			)
 			.await;
 		tangram_server_core::database::retry!(result, "failed to execute the statement");
@@ -208,45 +213,74 @@ impl Component {
 		Ok(ControlFlow::Break(()))
 	}
 
-	pub(crate) async fn invalidate_remote_cache(&self, session: &Session, remote: &str) {
-		if let Err(error) = self.delete_remote_cache(session, remote).await {
-			tracing::warn!(error = %error.trace(), %remote, "failed to invalidate the remote cache");
+	async fn invalidate_responses(&self, session: &Session, location: tg::Location) {
+		if let Err(error) = self.delete_responses(session, Some(location.clone())).await {
+			tracing::warn!(error = %error.trace(), %location, "failed to invalidate the responses");
 		}
 	}
 
-	pub(crate) async fn delete_remote_cache(
+	async fn delete_responses(
 		&self,
 		session: &Session,
-		remote: &str,
-	) -> tg::Result<()> {
-		let remote = remote.to_owned();
-		session
+		location: Option<tg::Location>,
+	) -> tg::Result<u64> {
+		let count = session
 			.server
 			.database
 			.run(|transaction| {
-				let remote = remote.clone();
+				let location = location.clone();
 				async move {
-					Self::delete_remote_cache_for_remote_with_transaction(transaction, &remote)
-						.await
+					tangram_server_response_core::delete_responses_with_transaction(
+						transaction,
+						location,
+					)
+					.await
 				}
 				.boxed()
 			})
 			.await?;
+		Ok(count)
+	}
+}
 
-		Ok(())
+impl tangram_server_core::Component for Component {}
+
+impl tangram_server_core::response::Component for Component {
+	fn try_get_response<'a>(
+		&'a self,
+		session: &'a Session,
+		location: tg::Location,
+		request: &'a Request,
+		time_to_live: tg::response::TimeToLive,
+	) -> BoxFuture<'a, tg::Result<Option<Response>>> {
+		self.try_get_response(session, location, request, time_to_live)
+			.boxed()
 	}
 
-	async fn delete_remote_cache_for_remote_with_transaction(
-		transaction: &tangram_server_core::database::Transaction<'_>,
-		remote: &str,
-	) -> tg::Result<ControlFlow<(), tangram_server_core::database::Error>> {
-		let p = transaction.p();
-		let statement = format!("delete from remote_cache where remote = {p}1;");
-		let result = transaction
-			.execute(statement.into(), db::params![remote])
-			.await;
-		tangram_server_core::database::retry!(result, "failed to execute the statement");
+	fn put_response<'a>(
+		&'a self,
+		session: &'a Session,
+		location: tg::Location,
+		request: &'a Request,
+		response: &'a Response,
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.put_response(session, location, request, response)
+			.boxed()
+	}
 
-		Ok(ControlFlow::Break(()))
+	fn invalidate_responses<'a>(
+		&'a self,
+		session: &'a Session,
+		location: tg::Location,
+	) -> BoxFuture<'a, ()> {
+		self.invalidate_responses(session, location).boxed()
+	}
+
+	fn delete_responses<'a>(
+		&'a self,
+		session: &'a Session,
+		location: Option<tg::Location>,
+	) -> BoxFuture<'a, tg::Result<u64>> {
+		self.delete_responses(session, location).boxed()
 	}
 }

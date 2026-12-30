@@ -397,3 +397,163 @@ async fn permanent_process_permissions_follow_the_queue_order() {
 		}
 	}
 }
+
+#[tokio::test]
+async fn permanent_subtree_permissions_replace_materialized_permissions() {
+	run(async |index| {
+		// Give the process a temporary node permission on an empty directory.
+		let object = directory(&[]);
+		let resource = tg::Id::from(object.id.clone());
+		let subject = tg::authorization::Subject::Process(tg::process::Id::new());
+		let node = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Node,
+		);
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let mut arg = tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: node.into(),
+			resource: resource.clone(),
+			source: tangram_index::permission::Source::Direct {
+				expires_at: Some(10),
+			},
+			subject: subject.clone(),
+			time_to_touch: None,
+			version: None,
+		};
+		put(index, vec![object]).await;
+		index
+			.put_permissions(std::slice::from_ref(&arg))
+			.await
+			.unwrap();
+		drain(index).await;
+
+		// The empty directory inherits the expiration of the node permission.
+		let entries = async || {
+			crate::run(&index.database, async |txn| {
+				Index::get_resource_permission_entries_for_subject_with_transaction(
+					txn,
+					&index.subspace,
+					&resource,
+					&subject,
+				)
+				.await
+			})
+			.await
+			.unwrap()
+		};
+		let before = entries().await;
+		let entry = before
+			.iter()
+			.find(|entry| entry.permission == subtree)
+			.unwrap();
+		assert_eq!(
+			entry.materialized,
+			Some(tangram_index::permission::Expiration::At(10))
+		);
+
+		// Capture both permissions and remove the obsolete materialized permission.
+		arg.permissions.insert(subtree.into());
+		arg.source = tangram_index::permission::Source::Direct { expires_at: None };
+		index.put_permissions(&[arg]).await.unwrap();
+		drain(index).await;
+		let after = entries().await;
+		for permission in [node, subtree] {
+			let entry = after
+				.iter()
+				.find(|entry| entry.permission == permission)
+				.unwrap();
+			assert_eq!(
+				entry.direct,
+				Some(tangram_index::permission::Expiration::Never)
+			);
+			assert_eq!(entry.materialized, None);
+		}
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn shared_object_permissions_preserve_delegation_order() {
+	run(async |index| {
+		let object = directory(&[]);
+		let resource = tg::Id::from(object.id.clone());
+		put(index, vec![object]).await;
+		let subtree = tg::authorization::Permission::Object(
+			tg::authorization::permission::object::Permission::Subtree,
+		);
+		let source = tg::authorization::Subject::Process(tg::process::Id::new());
+		let permission = tangram_index::permission::put::Arg {
+			created_at: 0,
+			permissions: subtree.into(),
+			resource: resource.clone(),
+			source: tangram_index::permission::Source::Direct { expires_at: None },
+			subject: source.clone(),
+			time_to_touch: None,
+			version: None,
+		};
+		index.put_permissions(&[permission]).await.unwrap();
+		drain(index).await;
+		let subjects = (0..32)
+			.map(|_| tg::authorization::Subject::Process(tg::process::Id::new()))
+			.collect::<Vec<_>>();
+		let delegate = async |source: tg::authorization::Subject,
+		                      subjects: &[tg::authorization::Subject]| {
+			let writes = subjects
+				.iter()
+				.map(|subject| {
+					tangram_index::Write::PutDelegation(Box::new(
+						tangram_index::delegation::put::Arg {
+							expires_at: 4_000_000_000,
+							resource: resource.clone(),
+							source: source.clone(),
+							subject: subject.clone(),
+							version: None,
+						},
+					))
+				})
+				.collect();
+			index
+				.write(tangram_index::write::Arg { writes })
+				.await
+				.unwrap()
+				.unwrap();
+		};
+		// Independent destinations can all read the same source.
+		delegate(source, &subjects).await;
+		let update = async || {
+			index
+				.update(crate::tests::update_arg(Kind::Permission, 1024, 0, 2))
+				.await
+				.unwrap()
+		};
+		update().await;
+		let check = async |subjects: &[tg::authorization::Subject]| {
+			let args = subjects
+				.iter()
+				.map(|subject| tangram_index::permission::get::Arg {
+					resource: resource.clone(),
+					subject: subject.clone(),
+				})
+				.collect::<Vec<_>>();
+			assert!(
+				index
+					.get_permissions(&args)
+					.await
+					.unwrap()
+					.iter()
+					.all(|output| output.permissions.contains(&subtree))
+			);
+		};
+		check(&subjects).await;
+		drain(index).await;
+		// The second delegation must see the first one's write in this very batch.
+		let chain = [(); 2].map(|()| tg::authorization::Subject::Process(tg::process::Id::new()));
+		delegate(subjects[0].clone(), &chain[..1]).await;
+		delegate(chain[0].clone(), &chain[1..]).await;
+		update().await;
+		check(&chain).await;
+	})
+	.await;
+}

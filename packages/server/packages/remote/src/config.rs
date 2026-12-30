@@ -46,10 +46,14 @@ impl Component {
 			name: String,
 
 			token: Option<String>,
+
+			url: String,
 		}
+
+		// Read the previous remotes.
 		let statement = indoc!(
 			r"
-				select id, name, token
+				select id, name, token, url
 				from remotes
 				where principal is null;
 			",
@@ -57,11 +61,13 @@ impl Component {
 		let result = transaction
 			.query_all_into::<Row>(statement.into(), db::params![])
 			.await;
-		let previous =
+		let mut previous =
 			tangram_server_core::database::retry!(result, "failed to execute the statement")
 				.into_iter()
-				.map(|row| (row.name, (row.id, row.token)))
+				.map(|row| (row.name.clone(), row))
 				.collect::<BTreeMap<_, _>>();
+
+		// Replace the configured remotes, preserving their IDs and any omitted tokens.
 		let statement = indoc!(
 			r"
 				delete from remotes
@@ -79,21 +85,36 @@ impl Component {
 				",
 			);
 			let existing = previous.get(name);
-			let id = existing.map_or_else(tg::remote::Id::new, |(id, _)| id.clone());
+			let id = existing.map_or_else(tg::remote::Id::new, |row| row.id.clone());
 			let token = remote
 				.token
-				.clone()
-				.or_else(|| existing.and_then(|(_, token)| token.clone()));
-			let params = db::params![
-				id.to_string(),
-				name.clone(),
-				token,
-				remote.trusted,
-				remote.url.to_string()
-			];
+				.as_ref()
+				.or_else(|| existing.and_then(|row| row.token.as_ref()));
+			let url = remote.url.to_string();
+			let unchanged =
+				existing.is_some_and(|row| row.url == url && row.token.as_ref() == token);
+			let params = db::params![id.to_string(), name.clone(), token, remote.trusted, url];
 			let result = transaction.execute(statement.into(), params).await;
 			tangram_server_core::database::retry!(result, "failed to insert the remote");
+			if unchanged {
+				previous.remove(name);
+			}
 		}
+
+		// Invalidate the responses for changed and removed remotes.
+		for name in previous.into_keys() {
+			let location = tg::Location::with_remote(name);
+			match tangram_server_response_core::delete_responses_with_transaction(
+				transaction,
+				Some(location),
+			)
+			.await?
+			{
+				ControlFlow::Break(_) => {},
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			}
+		}
+
 		Ok(ControlFlow::Break(()))
 	}
 }

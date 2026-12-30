@@ -16,17 +16,7 @@ pub struct Args {
 	print: tangram_cli_core::print::Options,
 }
 
-tangram_cli_core::fields!(
-	cached_responses,
-	checkout_bytes,
-	checkout_files,
-	checkouts,
-	object_bytes,
-	objects,
-	processes,
-	sandboxes,
-	unfinished_cutoff
-);
+tangram_cli_core::fields!(checkouts, objects, processes, responses, sandboxes);
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	args.fields.apply(&mut args.print)?;
@@ -55,17 +45,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.await
 		.map_err(|error| tg::error!(!error, "failed to clean"))?;
 	let output = cli.render_progress_stream(stream).await?;
-	let unfinished_cutoff = output.unfinished_cutoff;
 	cli.print_record(&output, args.print).await?;
-
-	// Print the time after which the clean kept every item because processes are running.
-	if let Some(cutoff) = unfinished_cutoff {
-		let cutoff = jiff::Timestamp::from_second(cutoff)
-			.map_or_else(|_| cutoff.to_string(), |cutoff| cutoff.to_string());
-		let message =
-			format!("kept the items touched after {cutoff} because processes are running");
-		cli.print_info_message(&message);
-	}
 
 	Ok(())
 }

@@ -438,13 +438,11 @@ impl Queue {
 				return;
 			}
 		}
-		if let tg::Location::Remote(remote) = &location
-			&& push.principal.is_none()
-		{
+		if location.is_remote() && push.principal.is_none() {
 			server
 				.components
-				.remote
-				.invalidate_remote_cache(&session, &remote.name)
+				.response
+				.invalidate_responses(&session, location)
 				.await;
 		}
 		let delete_arg = tangram_index::runner::push::delete::Arg {
@@ -734,11 +732,11 @@ impl Queue {
 				tracing::error!(error = %error.trace(), "failed to push the process command");
 			},
 		}
-		if let tg::Location::Remote(remote) = &location {
+		if location.is_remote() {
 			server
 				.components
-				.remote
-				.invalidate_remote_cache(&session, &remote.name)
+				.response
+				.invalidate_responses(&session, location)
 				.await;
 		}
 		let delete_arg = tangram_index::runner::push::delete::Arg {
@@ -839,11 +837,11 @@ impl Queue {
 				tracing::error!(error = %error.trace(), "failed to push the process command");
 			},
 		}
-		if let tg::Location::Remote(remote) = &location {
+		if location.is_remote() {
 			server
 				.components
-				.remote
-				.invalidate_remote_cache(&session, &remote.name)
+				.response
+				.invalidate_responses(&session, location)
 				.await;
 		}
 		let delete_arg = tangram_index::runner::push::delete::Arg {

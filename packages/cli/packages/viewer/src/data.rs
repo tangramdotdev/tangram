@@ -157,7 +157,7 @@ impl Contents {
 				let arg = tg::tag::get::Arg {
 					cached: false,
 					location: tag.location.clone().map(Into::into),
-					time_to_live: tg::remote::cache::TimeToLive::default(),
+					time_to_live: tg::response::TimeToLive::default(),
 				};
 				let output = client
 					.try_get_tag(&tg::tag::Selector::Id(tag.id), arg)

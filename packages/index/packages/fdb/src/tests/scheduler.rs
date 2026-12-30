@@ -82,6 +82,7 @@ fn options() -> Option<crate::Options> {
 	let options = crate::Options {
 		cleaning_partition_total: 1,
 		cluster,
+		fragment_size: 16,
 		instance: Some(format!(
 			"index_scheduler_test_{:032x}/",
 			rand::random::<u128>()
@@ -89,7 +90,6 @@ fn options() -> Option<crate::Options> {
 		max_process_depth: None,
 		object_permission_time_to_touch: std::time::Duration::ZERO,
 		permissions_partition_total: 1,
-		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
 		read_batch_size: 4,
 		read_concurrency: 64,

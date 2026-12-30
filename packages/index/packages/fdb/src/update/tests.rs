@@ -467,8 +467,8 @@ async fn run_with_partition_totals(
 		verification: crate::VerificationConfig { concurrency: 1 },
 		cleaning_partition_total: partition_totals.cleaning,
 		cluster,
+		fragment_size: 16,
 		permissions_partition_total: partition_totals.permissions,
-		process_data_fragment_size: 16,
 		process_permission_time_to_touch: std::time::Duration::ZERO,
 		instance: Some(format!(
 			"index_update_test_{:032x}/",

@@ -2,7 +2,7 @@ import unittest
 
 from tangram.client import Client
 from tangram.http import Body, Response
-from tangram.process import State
+from tangram.process import Outcome, State
 
 
 class ProcessGetTests(unittest.IsolatedAsyncioTestCase):
@@ -38,3 +38,28 @@ class ProcessGetTests(unittest.IsolatedAsyncioTestCase):
         }
         child = State.child_from_data(data)
         self.assertEqual(State.child_to_data(child), data)
+
+    def test_process_object_ancestors(self):
+        process = "pcs_00081061050r3gg28a1c60t3gf20"
+        data = {
+            "error": "err_failure",
+            "exit": 1,
+            "output": [{"kind": "object", "value": "dir_result"}],
+        }
+        state = State.from_data(
+            {
+                **data,
+                "command": "cmd_source",
+                "created_at": 0,
+                "host": "test",
+                "id": process,
+                "log": "blb_log",
+                "status": "finished",
+            }
+        )
+        self.assertEqual(state["log"]._ancestors(), [process])
+        outcome = Outcome.from_data(data, process)
+        for value in (state, outcome):
+            self.assertEqual(value["error"]._ancestors(), [process])
+            self.assertEqual(value["output"][0]._ancestors(), [process])
+        self.assertEqual(Outcome.to_data(outcome), data)

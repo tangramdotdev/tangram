@@ -282,7 +282,9 @@ async def spawn_sandboxed(arg, mode="spawn", *, client: Client | None = None):
         name=state.get("name"),
         cached=output.get("cached", False),
         lease=output.get("lease"),
-        outcome=Outcome.from_data(outcome) if outcome is not None else None,
+        outcome=Outcome.from_data(outcome, output["process"])
+        if outcome is not None
+        else None,
     )
     process.spawn_output = output
     process.stdin = stdio.Writer(process, "stdin", unavailable=not provide["stdin"])

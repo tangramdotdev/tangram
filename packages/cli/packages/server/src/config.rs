@@ -15,7 +15,7 @@ use {
 			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
 			PermissionSearch, PermissionSearchPhases, PermissionSearchSettings, PermissionSearches,
 			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection,
-			PreviousAuthenticationSecret, Progress, Read, Region, Remote, RemoteCache, Retry,
+			PreviousAuthenticationSecret, Progress, Read, Region, Remote, Responses, Retry,
 			RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox, SandboxNetwork,
 			SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
 			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
@@ -151,9 +151,6 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 		target.regions.secret = regions.secret;
 	}
 	if let Some(remotes) = source.remotes {
-		if let Some(cache) = remotes.cache {
-			target.remotes.cache = resolve_remote_cache(cache);
-		}
 		if let Some(client) = &remotes.client {
 			target.remotes.client = resolve_server_client(client);
 		}
@@ -165,6 +162,9 @@ pub fn resolve_server_config(source: &Config) -> tg::Result<server::Config> {
 					.collect::<tg::Result<_>>()?,
 			);
 		}
+	}
+	if let Some(responses) = source.responses {
+		target.responses = resolve_responses(responses);
 	}
 	if let Some(roles) = source.roles {
 		target.roles = roles.into_iter().map(resolve_role).collect();
@@ -913,8 +913,8 @@ fn resolve_fdb_index(source: FdbIndex) -> server::FdbIndex {
 	if let Some(value) = source.permissions_partition_total {
 		target.permissions_partition_total = value;
 	}
-	if let Some(value) = source.process_data_fragment_size {
-		target.process_data_fragment_size = value;
+	if let Some(value) = source.fragment_size {
+		target.fragment_size = value;
 	}
 	if let Some(value) = source.instance {
 		target.instance = Some(value);
@@ -1452,8 +1452,8 @@ fn resolve_client_retries(
 	}
 }
 
-fn resolve_remote_cache(source: RemoteCache) -> server::RemoteCache {
-	let mut target = server::RemoteCache::default();
+fn resolve_responses(source: Responses) -> server::Responses {
+	let mut target = server::Responses::default();
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = value;
 	}
@@ -2070,7 +2070,8 @@ mod tests {
 			"error": { "internal_locations": true },
 			"multi_server": true,
 			"node": { "index_batch_size": 17 },
-			"remotes": { "entries": {}, "cache": { "ttl": 42 } },
+			"remotes": { "entries": {} },
+			"responses": { "ttl": 42 },
 			"runner": { "progress": { "log_delay": 3 }, "stdio": { "drained_ttl": 4 } },
 			"scheduler": { "defaults": { "memory": 12345 } },
 			"server": { "manager": "cli" },
@@ -2086,7 +2087,7 @@ mod tests {
 		assert!(target.multi_server);
 		assert_eq!(target.node.index_batch_size, 17);
 		assert!(target.remotes.entries.unwrap().is_empty());
-		assert_eq!(target.remotes.cache.time_to_live, Duration::from_secs(42));
+		assert_eq!(target.responses.time_to_live, Duration::from_secs(42));
 		assert_eq!(target.runner.progress.log_delay, Duration::from_secs(3));
 		assert_eq!(
 			target.runner.stdio.drained_time_to_live,

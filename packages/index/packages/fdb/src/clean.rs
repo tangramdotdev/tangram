@@ -859,7 +859,10 @@ impl Index {
 		reference_count: u64,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		match node {
-			Node::AccountObject { .. } | Node::AccountProcess { .. } => unreachable!(),
+			// Account entries are handled separately, and sandbox reference counts are always zero.
+			Node::AccountObject { .. } | Node::AccountProcess { .. } | Node::Sandbox(_) => {
+				unreachable!()
+			},
 			Node::Checkout(id) => {
 				let key = crate::Key::Checkout(crate::checkout::Key::Checkout(id.clone()));
 				let key = Self::pack(subspace, &key);
@@ -890,17 +893,6 @@ impl Index {
 					let mut process = tangram_index::process::Process::deserialize(&bytes)?;
 					process.reference_count = reference_count;
 					let bytes = process.serialize()?;
-					txn.set(&key, &bytes);
-				}
-			},
-			Node::Sandbox(id) => {
-				let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
-				let key = Self::pack(subspace, &key);
-				let result = txn.get(&key, false).await;
-				if let Some(bytes) = crate::retry!(result) {
-					let mut sandbox = tangram_index::sandbox::Sandbox::deserialize(&bytes)?;
-					sandbox.reference_count = reference_count;
-					let bytes = sandbox.serialize()?;
 					txn.set(&key, &bytes);
 				}
 			},
@@ -1188,7 +1180,8 @@ impl Index {
 			}
 		}
 		txn.clear(&key);
-		Self::delete_process_data(txn, subspace, id);
+		let key = crate::Key::Process(crate::process::Key::ProcessData(id.clone()));
+		Self::delete_value(txn, subspace, &key);
 		Self::clear_update_propagated_versions(txn, subspace, id_bytes.as_ref());
 
 		// Delete the children.

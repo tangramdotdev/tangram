@@ -46,7 +46,7 @@ impl Component {
 		let remote = remote.clone();
 		let trusted = arg.trusted;
 		let url = arg.url.to_string();
-		let name = session
+		session
 			.server
 			.database
 			.run(|transaction| {
@@ -68,7 +68,6 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put the remote"))?
 			.ok_or_else(|| tg::error!(missing, %remote, "failed to find the remote"))?;
-		self.delete_remote_cache(session, &name).await?;
 
 		Ok(())
 	}
@@ -96,12 +95,7 @@ impl Component {
 		principal: &tg::Principal,
 		trusted: bool,
 		url: &str,
-	) -> tg::Result<ControlFlow<Option<String>, tangram_server_core::database::Error>> {
-		#[derive(db::row::Deserialize)]
-		struct Row {
-			name: String,
-		}
-
+	) -> tg::Result<ControlFlow<Option<()>, tangram_server_core::database::Error>> {
 		// Fail if the authorized principal no longer exists, because its specifier can now name a different node.
 		if !matches!(principal, tg::Principal::Root) {
 			let id = Self::remote_principal_id(principal)?;
@@ -120,48 +114,61 @@ impl Component {
 			}
 		}
 
-		// Update the remote.
+		// Update the remote if it exists.
+		let previous = match Self::try_get_remote_row_with_transaction(
+			transaction,
+			remote,
+			principal,
+		)
+		.await?
+		{
+			ControlFlow::Break(row) => row,
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+		};
 		let p = transaction.p();
-		let column = crate::selector_column(remote);
-		let statement = formatdoc!(
-			r"
-				update remotes
-				set trusted = {p}3, url = {p}4
-				where coalesce(principal, '') = {p}1 and {column} = {p}2
-				returning name;
-			",
-		);
-		let principal = Self::remote_principal_parameter(principal);
-		let params = db::params![
-			principal.as_deref().unwrap_or_default(),
-			remote.to_string(),
-			trusted,
-			url
-		];
-		let result = transaction
-			.query_optional_into::<Row>(statement.into(), params)
-			.await;
-		let row = tangram_server_core::database::retry!(result, "failed to execute the statement");
-		if let Some(row) = row {
-			return Ok(ControlFlow::Break(Some(row.name)));
+		let name = if let Some(row) = previous {
+			let statement =
+				format!("update remotes set trusted = {p}2, url = {p}3 where id = {p}1;");
+			let params = db::params![row.id.to_string(), trusted, url];
+			let result = transaction.execute(statement.into(), params).await;
+			tangram_server_core::database::retry!(result, "failed to update the remote");
+			if row.url.to_string() == url {
+				return Ok(ControlFlow::Break(Some(())));
+			}
+			row.name
+		} else {
+			// Create the remote when it is selected by a name that does not exist.
+			let tg::remote::Selector::Name(name) = remote else {
+				return Ok(ControlFlow::Break(None));
+			};
+			let id = tg::remote::Id::new();
+			let statement = formatdoc!(
+				r"
+					insert into remotes (id, name, principal, trusted, url)
+					values ({p}1, {p}2, {p}3, {p}4, {p}5);
+				",
+			);
+			let principal = Self::remote_principal_parameter(principal);
+			let params = db::params![id.to_string(), name, principal, trusted, url];
+			let result = transaction.execute(statement.into(), params).await;
+			tangram_server_core::database::retry!(result, "failed to execute the statement");
+
+			name.clone()
+		};
+
+		// Invalidate the responses for the new or changed remote.
+		let location = tg::Location::with_remote(name);
+		match tangram_server_response_core::delete_responses_with_transaction(
+			transaction,
+			Some(location),
+		)
+		.await?
+		{
+			ControlFlow::Break(_) => {},
+			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		// Create the remote when it is selected by a name that does not exist.
-		let tg::remote::Selector::Name(name) = remote else {
-			return Ok(ControlFlow::Break(None));
-		};
-		let id = tg::remote::Id::new();
-		let statement = formatdoc!(
-			r"
-				insert into remotes (id, name, principal, trusted, url)
-				values ({p}1, {p}2, {p}3, {p}4, {p}5);
-			",
-		);
-		let params = db::params![id.to_string(), name, principal, trusted, url];
-		let result = transaction.execute(statement.into(), params).await;
-		tangram_server_core::database::retry!(result, "failed to execute the statement");
-
-		Ok(ControlFlow::Break(Some(name.clone())))
+		Ok(ControlFlow::Break(Some(())))
 	}
 
 	pub(crate) async fn put_remote_request(

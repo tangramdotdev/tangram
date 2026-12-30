@@ -20,7 +20,7 @@ impl Component {
 		selector: &tg::Selector<tg::Id>,
 		location: Option<&tg::location::Arg>,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let selector = tg::node::Arg::with_node(selector.clone());
 		let output = self
@@ -35,7 +35,7 @@ impl Component {
 		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		location: Option<&tg::location::Arg>,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let locations = session
 			.locations(location)
@@ -296,7 +296,7 @@ impl Component {
 		selector: &tg::node::Arg<tg::Selector<tg::Id>>,
 		remote: Remote,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 	) -> tg::Result<Option<tg::resolve::Output>> {
 		let client = session
 			.server
@@ -328,21 +328,26 @@ impl Component {
 			options: cache_options,
 			..tg::resolve::Arg::default()
 		};
-		let request = tangram_server_remote_core::cache::Request::Resolve(
-			tangram_server_remote_core::cache::ResolveRequest {
+		let request = tangram_server_response_core::Request::Resolve(
+			tangram_server_response_core::ResolveRequest {
 				arg: cache_arg,
 				reference: cache_reference,
 			},
 		);
 
 		// Get a cached response, except one that did not find the node for a caller that supplies ancestors, which can prove a permission that the cached request did not.
-		if let Some(tangram_server_remote_core::cache::Response::Resolve(response)) = session
+		if let Some(tangram_server_response_core::Response::Resolve(response)) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				time_to_live,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 			&& (cached || response.output.is_some() || selector.ancestors.is_empty())
 		{
 			let mut output = response.output;
@@ -407,18 +412,23 @@ impl Component {
 		if let Some(output) = &mut cached_output {
 			output.referent.options.ancestors.clear();
 		}
-		let response = tangram_server_remote_core::cache::Response::Resolve(
-			tangram_server_remote_core::cache::ResolveResponse {
+		let response = tangram_server_response_core::Response::Resolve(
+			tangram_server_response_core::ResolveResponse {
 				output: cached_output,
 			},
 		);
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				&response,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
+			.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		if let Some(output) = &mut output {
 			let region = match output.referent.options.location.as_ref() {
 				Some(tg::Location::Local(local)) => local.region.clone(),

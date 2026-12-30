@@ -40,6 +40,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		arg: &tangram_index::scheduler::sandbox::put::Arg,
+		fragment_size: usize,
 	) -> tg::Result<ControlFlow<(), fdb::FdbError>> {
 		// Resolve the put against the sandbox's record by boot.
 		let existing = crate::propagate!(
@@ -53,11 +54,11 @@ impl Index {
 
 		// Write the change, and the request in the scheduler's queue.
 		Self::apply_sandbox_scheduler_change(txn, subspace, &arg.sandbox, &change)?;
-		let key = Key::Runner(crate::runner::Key::SchedulerSandbox {
+		let key = Key::Runner(crate::runner::Key::SchedulerSandboxData {
 			sandbox: arg.sandbox.clone(),
 			scheduler: arg.scheduler.clone(),
 		});
-		txn.set(&Self::pack(subspace, &key), &arg.request);
+		Self::put_value(txn, subspace, &key, &arg.request, fragment_size);
 
 		Ok(ControlFlow::Break(()))
 	}
@@ -92,11 +93,11 @@ impl Index {
 			Self::try_get_sandbox_scheduler_record_with_transaction(txn, subspace, sandbox).await
 		);
 		if let Some(scheduler) = existing.and_then(|existing| existing.scheduler) {
-			let key = Key::Runner(crate::runner::Key::SchedulerSandbox {
+			let key = Key::Runner(crate::runner::Key::SchedulerSandboxData {
 				sandbox: sandbox.clone(),
 				scheduler,
 			});
-			txn.clear(&Self::pack(subspace, &key));
+			Self::delete_value(txn, subspace, &key);
 		}
 		let key = Key::Runner(crate::runner::Key::SandboxScheduler {
 			sandbox: sandbox.clone(),
@@ -131,11 +132,11 @@ impl Index {
 		change: &tangram_index::scheduler::sandbox::Change,
 	) -> tg::Result<()> {
 		if let Some(scheduler) = &change.removed {
-			let key = Key::Runner(crate::runner::Key::SchedulerSandbox {
+			let key = Key::Runner(crate::runner::Key::SchedulerSandboxData {
 				sandbox: sandbox.clone(),
 				scheduler: scheduler.clone(),
 			});
-			txn.clear(&Self::pack(subspace, &key));
+			Self::delete_value(txn, subspace, &key);
 		}
 		let key = Key::Runner(crate::runner::Key::SandboxScheduler {
 			sandbox: sandbox.clone(),

@@ -24,7 +24,7 @@ impl Component {
 		session: &Session,
 		remote: Remote,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 		query: Query,
 	) -> tg::Result<Page> {
 		self.list_remote_inner(session, remote, cached, time_to_live, query)
@@ -36,7 +36,7 @@ impl Component {
 		session: &Session,
 		remote: Remote,
 		cached: bool,
-		time_to_live: tg::remote::cache::TimeToLive,
+		time_to_live: tg::response::TimeToLive,
 		query: Query,
 	) -> tg::Result<Page> {
 		let client = session
@@ -53,14 +53,14 @@ impl Component {
 		let request = match &query {
 			Query::List(arg) => {
 				let arg = arg.clone();
-				tangram_server_remote_core::cache::Request::List(
-					tangram_server_remote_core::cache::ListRequest { arg },
+				tangram_server_response_core::Request::List(
+					tangram_server_response_core::ListRequest { arg },
 				)
 			},
 			Query::Match(arg) => {
 				let arg = arg.clone();
-				tangram_server_remote_core::cache::Request::Match(
-					tangram_server_remote_core::cache::MatchRequest { arg },
+				tangram_server_response_core::Request::Match(
+					tangram_server_response_core::MatchRequest { arg },
 				)
 			},
 		};
@@ -72,14 +72,19 @@ impl Component {
 		if let Some(response) = session
 			.server
 			.components
-			.remote
-			.try_get_cached_remote_response(session, &remote.name, &request, time_to_live)
+			.response
+			.try_get_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				time_to_live,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to get the remote cache"))?
+			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 		{
 			let output = match response {
-				tangram_server_remote_core::cache::Response::List(response) => response.output,
-				tangram_server_remote_core::cache::Response::Match(response) => response.output,
+				tangram_server_response_core::Response::List(response) => response.output,
+				tangram_server_response_core::Response::Match(response) => response.output,
 				_ => unreachable!(),
 			};
 			let next = next_key(output.cursor.as_deref())?;
@@ -110,25 +115,30 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "the remote list task panicked"))??;
 		let response = match &request {
-			tangram_server_remote_core::cache::Request::List(_) => {
+			tangram_server_response_core::Request::List(_) => {
 				let output = output.clone();
-				let response = tangram_server_remote_core::cache::ListResponse { output };
-				tangram_server_remote_core::cache::Response::List(response)
+				let response = tangram_server_response_core::ListResponse { output };
+				tangram_server_response_core::Response::List(response)
 			},
-			tangram_server_remote_core::cache::Request::Match(_) => {
+			tangram_server_response_core::Request::Match(_) => {
 				let output = output.clone();
-				let response = tangram_server_remote_core::cache::MatchResponse { output };
-				tangram_server_remote_core::cache::Response::Match(response)
+				let response = tangram_server_response_core::MatchResponse { output };
+				tangram_server_response_core::Response::Match(response)
 			},
 			_ => unreachable!(),
 		};
 		session
 			.server
 			.components
-			.remote
-			.put_cached_remote_response(session, &remote.name, &request, &response)
+			.response
+			.put_response(
+				session,
+				tg::Location::with_remote(&remote.name),
+				&request,
+				&response,
+			)
 			.await
-			.map_err(|error| tg::error!(!error, "failed to put the remote cache"))?;
+			.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		let next = next_key(output.cursor.as_deref())?;
 		let items = output
 			.items
@@ -189,7 +199,7 @@ fn query_with_remote(mut query: Query, remote: &Remote) -> Query {
 	};
 	*cached = false;
 	*query_location = location;
-	*time_to_live = tg::remote::cache::TimeToLive::default();
+	*time_to_live = tg::response::TimeToLive::default();
 
 	query
 }
