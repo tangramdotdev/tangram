@@ -6,7 +6,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub alternate_screen: tangram_cli_view::AlternateScreen,
 
-	/// Show ancestors one level at a time. For non-root users, this can omit a parent if proving read access requires a higher ancestor. Try `tg ancestors <id>` without a depth limit.
+	/// Show the node's parents in ancestor mode.
 	#[usage(long)]
 	pub ancestors: bool,
 
