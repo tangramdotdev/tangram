@@ -31,6 +31,9 @@ type PendingUpdate = (
 	fdbt::Versionstamp,
 );
 
+type Delegations = BTreeMap<tg::authorization::Subject, Vec<tangram_index::delegation::put::Arg>>;
+
+const PERMISSION_SUBJECT_CONCURRENCY: usize = 16;
 const PERMISSION_CHILD_LIMIT: usize = 16;
 const PERMISSION_ENTRIES_READ_CHUNK_SIZE: usize = 64;
 const STORAGE_RELATIONS_PER_BATCH_ENTRY: usize = 8;
@@ -524,18 +527,36 @@ impl Index {
 		// Apply independent nodes together and finish each round before any dependent node starts.
 		let mut pending = Vec::new();
 		for groups in rounds {
-			let futures = groups.into_iter().map(|entries| {
-				Self::update_group_with_transaction(
-					txn,
-					subspace,
-					entries,
-					ordered,
-					partition_total,
-					partition_totals,
-					object_permission_time_to_touch,
-					process_permission_time_to_touch,
-					storage_relation_batch_size,
-				)
+			let futures = groups.into_iter().map(|entries| async move {
+				let (groups, delegations) = if inheritance && entries.len() > 1 {
+					crate::propagate!(Self::permission_subject_groups(txn, subspace, entries).await)
+				} else {
+					(vec![entries], None)
+				};
+				let updates = groups.into_iter().map(|group| {
+					Self::update_group_with_transaction(
+						txn,
+						subspace,
+						group,
+						delegations.as_ref(),
+						ordered,
+						partition_total,
+						partition_totals,
+						object_permission_time_to_touch,
+						process_permission_time_to_touch,
+						storage_relation_batch_size,
+					)
+				});
+				let mut pending = Vec::new();
+				let mut updates = futures::stream::iter(updates.collect::<Vec<_>>())
+					.buffered(PERMISSION_SUBJECT_CONCURRENCY);
+				while let Some(result) = updates.try_next().await? {
+					match result {
+						ControlFlow::Break(entries) => pending.extend(entries),
+						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+					}
+				}
+				Ok::<_, tg::Error>(ControlFlow::Break(pending))
 			});
 			for result in future::try_join_all(futures).await? {
 				match result {
@@ -651,11 +672,95 @@ impl Index {
 		Ok(ControlFlow::Break(rounds))
 	}
 
+	async fn object_delegations(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::object::Id,
+		subject: &tg::authorization::Subject,
+	) -> tg::Result<ControlFlow<Vec<tangram_index::delegation::put::Arg>, fdb::FdbError>> {
+		let prefix = Self::pack(
+			subspace,
+			&(
+				crate::Kind::Delegation.to_i32().unwrap(),
+				id.to_bytes().as_ref(),
+				subject.to_string(),
+			),
+		);
+		Self::get_delegations_with_prefix(txn, subspace, &prefix, usize::MAX).await
+	}
+
+	/// A delegation reads its source's permissions, and updating the source can enqueue
+	/// the destination. Keep queue order in either direction, including across versions.
+	async fn permission_subject_groups(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		entries: Vec<QueuedUpdate>,
+	) -> tg::Result<ControlFlow<(UpdateRound, Option<Delegations>), fdb::FdbError>> {
+		let tg::Either::Left(id) = &entries[0].2 else {
+			return Ok(ControlFlow::Break((vec![entries], None)));
+		};
+		let mut subjects = BTreeSet::new();
+		for (_, _, resource, kind) in &entries {
+			let Kind::Permission(subject) = kind else {
+				return Ok(ControlFlow::Break((vec![entries], None)));
+			};
+			if resource != &entries[0].2 {
+				return Ok(ControlFlow::Break((vec![entries], None)));
+			}
+			subjects.insert(subject.clone());
+		}
+		// Cleaning a missing object clears the propagated versions of every subject.
+		if subjects.len() < 2
+			|| crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, id).await)
+				.is_none()
+		{
+			return Ok(ControlFlow::Break((vec![entries], None)));
+		}
+		// Reuse the delegations, but read the source permissions only when applying the update.
+		let reads = subjects.iter().map(|subject: &tg::authorization::Subject| {
+			Self::object_delegations(txn, subspace, id, subject)
+		});
+		let results = futures::stream::iter(reads.collect::<Vec<_>>())
+			.buffered(PERMISSION_SUBJECT_CONCURRENCY)
+			.try_collect::<Vec<_>>()
+			.await?;
+		let mut delegations = Delegations::new();
+		for (subject, result) in subjects.into_iter().zip(results) {
+			let values = match result {
+				ControlFlow::Break(values) => values,
+				ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
+			};
+			delegations.insert(subject, values);
+		}
+		if delegations
+			.values()
+			.flatten()
+			.any(|d| delegations.contains_key(&d.source))
+		{
+			return Ok(ControlFlow::Break((vec![entries], Some(delegations))));
+		}
+		let mut groups = BTreeMap::new();
+		for entry in entries {
+			let Kind::Permission(subject) = &entry.3 else {
+				unreachable!()
+			};
+			groups
+				.entry(subject.clone())
+				.or_insert_with(Vec::new)
+				.push(entry);
+		}
+		Ok(ControlFlow::Break((
+			groups.into_values().collect(),
+			Some(delegations),
+		)))
+	}
+
 	#[allow(clippy::too_many_arguments)]
 	async fn update_group_with_transaction(
 		txn: &fdb::Transaction,
 		subspace: &Subspace,
 		entries: Vec<QueuedUpdate>,
+		delegations: Option<&Delegations>,
 		ordered: bool,
 		partition_total: u64,
 		partition_totals: crate::PartitionTotals,
@@ -768,6 +873,7 @@ impl Index {
 								subspace,
 								id,
 								subject,
+								delegations.map(|map| map[subject].as_slice()),
 								object_permission_time_to_touch,
 								cleaning_partition_total,
 							)
@@ -2108,23 +2214,21 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::object::Id,
 		subject: &tg::authorization::Subject,
+		prefetched: Option<&[tangram_index::delegation::put::Arg]>,
 		time_to_touch: std::time::Duration,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		// Read the object, the subject's permission entries, and the delegations to the subject with their source permission entries.
 		let resource = tg::Id::from(id.clone());
-		let prefix = Self::pack(
-			subspace,
-			&(
-				crate::Kind::Delegation.to_i32().unwrap(),
-				id.to_bytes().as_ref(),
-				subject.to_string(),
-			),
-		);
 		let delegations_future = async {
-			let delegations = crate::propagate!(
-				Self::get_delegations_with_prefix(txn, subspace, &prefix, usize::MAX).await
-			);
+			let fetched;
+			let delegations = if let Some(delegations) = prefetched {
+				delegations
+			} else {
+				fetched =
+					crate::propagate!(Self::object_delegations(txn, subspace, id, subject).await);
+				&fetched
+			};
 			let results = future::try_join_all(delegations.iter().map(|delegation| {
 				Self::get_resource_permission_entries_for_subject_with_transaction(
 					txn,
@@ -2135,24 +2239,32 @@ impl Index {
 			}))
 			.await?;
 			let mut output = Vec::with_capacity(delegations.len());
-			for (delegation, result) in delegations.into_iter().zip(results) {
+			for (delegation, result) in delegations.iter().zip(results) {
 				let source_entries = match result {
 					ControlFlow::Break(value) => value,
 					ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 				};
-				output.push((delegation, source_entries));
+				output.push((delegation.clone(), source_entries));
 			}
 			Ok(ControlFlow::Break(output))
 		};
-		let (object, entries, delegations) = futures::try_join!(
-			Self::try_get_object_with_transaction(txn, subspace, id),
+		let (indexed, entries, delegations) = futures::try_join!(
+			async {
+				if prefetched.is_some() {
+					return Ok(ControlFlow::Break(true));
+				}
+				let object = crate::propagate!(
+					Self::try_get_object_with_transaction(txn, subspace, id).await
+				);
+				Ok(ControlFlow::Break(object.is_some()))
+			},
 			Self::get_resource_permission_entries_for_subject_with_transaction(
-				txn, subspace, &resource, subject,
+				txn, subspace, &resource, subject
 			),
 			delegations_future,
 		)?;
-		let indexed = match object {
-			ControlFlow::Break(value) => value.is_some(),
+		let indexed = match indexed {
+			ControlFlow::Break(value) => value,
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		};
 		let entries = match entries {
