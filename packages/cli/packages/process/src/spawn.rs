@@ -35,9 +35,8 @@ pub struct Options {
 	#[usage(arg_group)]
 	pub arguments: Vec<Argument>,
 
-	/// If this flag is set, then build the specified target and run its output.
-	#[usage(long = "build", short = 'b')]
-	pub build: bool,
+	#[usage(flatten)]
+	pub build: Build,
 
 	/// Wait for the process to start.
 	#[usage(long = "wait")]
@@ -113,6 +112,89 @@ pub struct Options {
 
 	#[usage(flatten)]
 	pub tty: Tty,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct Build {
+	#[usage(arg_group)]
+	arguments: Vec<BuildArgument>,
+
+	/// Require a cached build if true or a new build if false.
+	#[usage(
+		default_missing = "true",
+		long = "build-cached",
+		require_equals = true,
+		value_name = "BOOL"
+	)]
+	cached: Option<bool>,
+
+	/// Set the expected checksum of the build output.
+	#[usage(long = "build-checksum", value_name = "CHECKSUM")]
+	checksum: Option<tg::Checksum>,
+
+	/// Set the working directory for the build.
+	#[usage(long = "build-cwd", value_name = "PATH")]
+	cwd: Option<PathBuf>,
+
+	/// Build the specified target and run its output.
+	#[usage(long = "build", short = 'b')]
+	pub enabled: bool,
+
+	/// Set build environment variables as strings.
+	#[usage(long = "build-env-string", value_name = "ENV")]
+	env_strings: Vec<String>,
+
+	/// Set build environment variables as values.
+	#[usage(long = "build-env-value", value_name = "ENV")]
+	env_values: Vec<String>,
+
+	/// Set the executable for the build.
+	#[usage(long = "build-executable", value_name = "EXECUTABLE")]
+	executable: Option<tg::command::data::Executable>,
+
+	/// Set the host for the build.
+	#[usage(long = "build-host", value_name = "HOST")]
+	host: Option<String>,
+
+	/// Build on the local server.
+	#[usage(conflicts = "--build-location", long = "build-local")]
+	local: bool,
+
+	/// Override the location for the build.
+	#[usage(long = "build-location", value_name = "LOCATION")]
+	location: Option<tg::location::Arg>,
+
+	/// Grant temporary public read access to the build process.
+	#[usage(long = "build-public")]
+	public: bool,
+
+	/// Build on the default remote with --build-remote or a named remote with --build-remote=<name>.
+	#[usage(
+		conflicts = "--build-location",
+		default_missing = "default",
+		delimiter = ',',
+		long = "build-remotes",
+		require_equals = true,
+		value_name = "REMOTES",
+		visible_alias = "build-remote"
+	)]
+	remotes: Option<Vec<String>>,
+
+	/// Retry a failed build.
+	#[usage(long = "build-retry")]
+	retry: bool,
+}
+
+#[derive(Clone, Debug, usage::ArgGroup)]
+#[usage(multiple)]
+enum BuildArgument {
+	/// Set a build argument as a string.
+	#[usage(allow_hyphen_values, long = "build-arg-string", value_name = "STRING")]
+	String(String),
+
+	/// Set a build argument as a value.
+	#[usage(allow_hyphen_values, long = "build-arg-value", value_name = "VALUE")]
+	Value(tg::Value),
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -381,29 +463,21 @@ pub(crate) async fn spawn(
 
 pub(crate) async fn spawn_inner(
 	cli: &mut Cli,
-	options: Options,
+	mut options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
 ) -> tg::Result<InnerOutput> {
 	let client = cli.client().await?;
-	let location = options.location.get();
+	let destination = options.location.to_location()?;
 	let debug = options.debug.get();
-	if location
-		.as_ref()
-		.is_some_and(|location| location.to_location().is_none())
-	{
-		return Err(tg::error!("expected exactly one location"));
-	}
 
 	// Handle the build flag.
-	let reference = if options.build {
+	let build = std::mem::take(&mut options.build);
+	let reference = if let Some(spawn) = build.into_options(&options)? {
+		let source = spawn.location.to_location()?;
 		let build_args = crate::build::Args {
 			options: crate::build::Options {
-				spawn: crate::spawn::Options {
-					location: options.location.clone(),
-					retry: options.retry,
-					..Default::default()
-				},
+				spawn,
 				..Default::default()
 			},
 			reference,
@@ -416,12 +490,32 @@ pub(crate) async fn spawn_inner(
 			.try_unwrap_object()
 			.ok()
 			.ok_or_else(|| tg::error!("expected the build to output an object"))?;
-		Some(tg::Reference::with_object(object.id()))
+		let id = object.id();
+
+		// Pull the output before running it elsewhere, since checkout only searches the default remote.
+		if let Some(source) = source
+			&& source.is_remote()
+			&& destination.as_ref() != Some(&source)
+		{
+			let arg = tg::pull::Arg {
+				nodes: vec![tg::node::Arg::with_node(id.clone().into())],
+				source: Some(source),
+				..Default::default()
+			};
+			let stream = client
+				.pull(arg)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to pull the build output"))?;
+			cli.render_progress_stream(stream).await?;
+		}
+
+		Some(tg::Reference::with_object(id))
 	} else {
 		reference
 	};
 
 	// Determine whether to sandbox.
+	let location = destination.map(tg::location::Arg::from);
 	let sandbox = options.sandboxed();
 
 	let mut executable = options.executable;
@@ -806,6 +900,61 @@ impl Options {
 			Some(tg::Either::Left(true) | tg::Either::Right(_)) => true,
 			Some(tg::Either::Left(false)) => false,
 		}
+	}
+}
+
+impl Build {
+	fn into_options(self, run: &Options) -> tg::Result<Option<Options>> {
+		let location =
+			tangram_cli_core::location::Args::new(self.local, self.location, self.remotes);
+		if !self.enabled {
+			if !self.arguments.is_empty()
+				|| self.cached.is_some()
+				|| self.checksum.is_some()
+				|| self.cwd.is_some()
+				|| !self.env_strings.is_empty()
+				|| !self.env_values.is_empty()
+				|| self.executable.is_some()
+				|| self.host.is_some()
+				|| location.get().is_some()
+				|| self.public
+				|| self.retry
+			{
+				return Err(tg::error!("the --build-* flags require --build"));
+			}
+			return Ok(None);
+		}
+
+		let location = if location.get().is_some() {
+			location
+		} else {
+			run.location.clone()
+		};
+		let arguments = self
+			.arguments
+			.into_iter()
+			.map(|argument| match argument {
+				BuildArgument::String(string) => Argument::String(string),
+				BuildArgument::Value(value) => Argument::Value(value),
+			})
+			.collect();
+		let options = Options {
+			arguments,
+			cached: self.cached,
+			checkin: run.checkin.clone(),
+			checksum: self.checksum,
+			cwd: self.cwd,
+			env_strings: self.env_strings,
+			env_values: self.env_values,
+			executable: self.executable,
+			host: self.host,
+			location,
+			public: self.public,
+			retry: self.retry,
+			..Default::default()
+		};
+
+		Ok(Some(options))
 	}
 }
 

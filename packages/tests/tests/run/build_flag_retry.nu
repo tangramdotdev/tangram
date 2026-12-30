@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# `tg run --build --retry` builds a target whose build failed again, instead of reusing the failed build.
+# `tg run --build --build-retry` builds a target whose build failed again, instead of reusing the failed build.
 
 let local = server spawn
 
@@ -24,7 +24,12 @@ let second = tg run --build $path | complete
 failure $second "the build should fail"
 assert equal (do $process $second) (do $process $first) "the run without retry should reuse the failed build"
 
-# A run with retry builds the target again.
-let retried = tg run --build --retry $path | complete
+# Retrying only the run must reuse the failed build.
+let run = tg run --build --retry $path | complete
+failure $run
+assert equal (do $process $run) (do $process $first)
+
+# Retrying the build starts a new process.
+let retried = tg run --build --build-retry $path | complete
 failure $retried "the build should fail"
 assert not equal (do $process $retried) (do $process $first) "the run with retry should build the target again"

@@ -25,6 +25,19 @@ pub struct Args {
 
 impl Args {
 	#[must_use]
+	pub fn new(
+		local: bool,
+		location: Option<tg::location::Arg>,
+		remotes: Option<Vec<String>>,
+	) -> Self {
+		Self {
+			local,
+			location,
+			remotes,
+		}
+	}
+
+	#[must_use]
 	pub fn apply_to_reference(&self, reference: &tg::Reference) -> tg::Reference {
 		let mut reference = reference.clone();
 		let mut options = reference.options().clone();
