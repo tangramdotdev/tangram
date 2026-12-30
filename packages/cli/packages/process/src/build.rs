@@ -19,6 +19,7 @@ pub struct Args {
 
 pub enum Output {
 	Detached(tg::process::spawn::Output),
+	Reported,
 	Value(tg::Value),
 }
 
@@ -37,6 +38,7 @@ pub async fn print_build_output(
 		Output::Detached(output) => {
 			Cli::print_id(&output.process, &output, &options.print.string_options()?).await?;
 		},
+		Output::Reported => (),
 		Output::Value(value) => {
 			if !value.is_null() || options.print.format().is_some() {
 				cli.print_value(&value, options.print.clone(), None).await?;
@@ -101,7 +103,7 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
 impl Output {
 	pub fn into_value(self) -> tg::Result<tg::Value> {
 		match self {
-			Self::Detached(_) => Err(tg::error!("expected a build value")),
+			Self::Detached(_) | Self::Reported => Err(tg::error!("expected a build value")),
 			Self::Value(value) => Ok(value),
 		}
 	}

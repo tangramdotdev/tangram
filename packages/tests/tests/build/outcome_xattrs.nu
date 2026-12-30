@@ -72,10 +72,32 @@ snapshot ($output.stdout | str trim) '"contents"'
 
 # The real exit status takes priority over a successful serialized outcome.
 let output = tg run --no-sandbox --executable sh -- -c 'cp -a "$1" "$TANGRAM_OUTPUT"; exit 7' _ $input | complete
-failure $output
-assert ($output.stderr | str contains 'code 7') 'the actual exit code must take priority'
+assert equal $output.exit_code 7
+assert equal $output.stderr ""
+assert equal $output.stdout "\"contents\"\n"
 
 let input = artifact (file --xattrs { "user.tangram.outcome": '' } '{"exit":7,"output":"contents"}')
 let output = tg run --no-sandbox --executable sh -- -c 'cp -a "$1" "$TANGRAM_OUTPUT"' _ $input | complete
 success $output
 snapshot ($output.stdout | str trim) '"contents"'
+
+# An error and a value can coexist, and only a zero exit needs to be changed to failure.
+let input = artifact (file --xattrs { "user.tangram.outcome": '' } '{"exit":0,"output":"partial","error":{"message":"custom failure"}}')
+for code in [0 7] {
+	let output = tg run -x sh -- -c 'cp -a "$1" "$TANGRAM_OUTPUT"; exit "$2"' _ $input $code | complete
+	assert equal $output.exit_code (if $code == 0 { 1 } else { $code })
+	assert equal $output.stdout "\"partial\"\n"
+	assert ($output.stderr | str contains "custom failure")
+}
+
+# A failed checkout must preserve the artifact, process error and exit status.
+let file = artifact (file "partial")
+let id = tg checkin $file | referent node
+let outcome = { exit: 7, output: { kind: object, value: $id }, error: { message: "primary failure" } }
+let input = artifact (file --xattrs { "user.tangram.outcome": '' } ($outcome | to json))
+let target = $file | path join blocked
+let output = tg run $'--checkout=($target)' -x sh -- -c 'cp -a "$1" "$TANGRAM_OUTPUT"; exit 7' _ $input | complete
+assert equal $output.exit_code 7
+assert equal ($output.stdout | str trim) $id
+assert ($output.stderr | str contains "primary failure") $output.stderr
+assert ($output.stderr | str contains "failed to check out") $output.stderr

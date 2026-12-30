@@ -380,7 +380,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		},
 	}
 
-	let (process, output) = spawn(
+	let Some((process, output)) = spawn(
 		cli,
 		args.options,
 		args.reference,
@@ -388,7 +388,10 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		tg::process::attach::Mode::Spawn,
 	)
 	.boxed()
-	.await?;
+	.await?
+	else {
+		return Ok(());
+	};
 
 	process.detach().await?;
 
@@ -411,14 +414,17 @@ pub(crate) async fn spawn(
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
 	mode: tg::process::attach::Mode,
-) -> tg::Result<(tg::Process, tg::process::spawn::Output)> {
-	let InnerOutput {
+) -> tg::Result<Option<(tg::Process, tg::process::spawn::Output)>> {
+	let Some(InnerOutput {
 		arg,
 		client,
 		location,
 		sandboxed,
 		tag,
-	} = spawn_inner(cli, options, reference, trailing).await?;
+	}) = spawn_inner(cli, options, reference, trailing).await?
+	else {
+		return Ok(None);
+	};
 
 	let options = tg::process::spawn::Options { mode };
 	let mut response = None;
@@ -458,7 +464,7 @@ pub(crate) async fn spawn(
 	}
 
 	let output = response.ok_or_else(|| tg::error!("missing the spawn output"))?;
-	Ok((process, output))
+	Ok(Some((process, output)))
 }
 
 pub(crate) async fn spawn_inner(
@@ -466,7 +472,7 @@ pub(crate) async fn spawn_inner(
 	mut options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
-) -> tg::Result<InnerOutput> {
+) -> tg::Result<Option<InnerOutput>> {
 	let client = cli.client().await?;
 	let destination = options.location.to_location()?;
 	let debug = options.debug.get();
@@ -483,9 +489,11 @@ pub(crate) async fn spawn_inner(
 			reference,
 			trailing: vec![],
 		};
-		let output = Box::pin(crate::build::build(cli, build_args))
-			.await?
-			.into_value()?;
+		let output = Box::pin(crate::build::build(cli, build_args)).await?;
+		if matches!(output, crate::build::Output::Reported) {
+			return Ok(None);
+		}
+		let output = output.into_value()?;
 		let object = output
 			.try_unwrap_object()
 			.ok()
@@ -874,13 +882,13 @@ pub(crate) async fn spawn_inner(
 		..Default::default()
 	};
 
-	Ok(InnerOutput {
+	Ok(Some(InnerOutput {
 		arg,
 		client,
 		location,
 		sandboxed,
 		tag: options.tag,
-	})
+	}))
 }
 
 impl Options {
