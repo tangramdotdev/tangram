@@ -80,11 +80,28 @@ impl Indexer {
 				}
 				continue;
 			}
+			// A batch error must not prevent unrelated entries from completing.
 			let mut failed = false;
-			for entry in entries {
+			let (roots, mut remaining): (Vec<_>, Vec<_>) = entries
+				.iter()
+				.partition(|entry| self.can_batch_capture(&entry.arg));
+			if !roots.is_empty() {
+				let result = tokio::select! {
+					() = stopper.wait() => return Ok(()),
+					result = self.capture_process_roots(&roots) => result,
+				};
+				match result {
+					Ok(pending) => remaining.extend(pending),
+					Err(error) => {
+						tracing::warn!(error = %error.trace(), "retrying the capture batch individually");
+						remaining.extend(roots);
+					},
+				}
+			}
+			for entry in remaining {
 				let flow = tokio::select! {
 					() = stopper.wait() => return Ok(()),
-					flow = self.capture_attempt(&entry) => flow,
+					flow = self.capture_attempt(entry) => flow,
 				};
 				if let ControlFlow::Continue(error) = flow {
 					tracing::error!(error = %error.trace(), "failed to capture permissions");
@@ -98,6 +115,100 @@ impl Indexer {
 				}
 			}
 		}
+	}
+
+	fn can_batch_capture(&self, arg: &enqueue::Arg) -> bool {
+		self.server.config.indexer.capture.max_nodes > 0
+			&& arg.resource.kind() == tg::id::Kind::Process
+			&& arg.roots.len() == 1
+	}
+
+	/// Complete single-root process captures with subtree access. Recheck incomplete
+	/// proofs individually after the batch commits, since one capture can help another.
+	async fn capture_process_roots<'a>(&self, entries: &[&'a Entry]) -> tg::Result<Vec<&'a Entry>> {
+		let mut args = Vec::with_capacity(entries.len());
+		for entry in entries {
+			let arg = &entry.arg;
+			let root = &arg.roots[0];
+			self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
+				.await;
+			let verification = capture_verification(root, None)?.unwrap();
+			args.push((arg.principal.to_subject(), verification));
+		}
+		let outputs = self
+			.server
+			.verify_batch(self.server.context.origin, args)
+			.await?;
+		let mut pending = Vec::new();
+		let mut complete = Vec::new();
+		let mut permissions = Vec::new();
+		for (&entry, output) in entries.iter().zip(outputs) {
+			let arg = &entry.arg;
+			let resource = &arg.roots[0].node;
+			if !covers_subtree(resource, output.permissions) {
+				pending.push(entry);
+				continue;
+			}
+			self.capture_checkpoint_with_resource("capture.advance", arg, resource)
+				.await;
+			self.capture_checkpoint_with_resource("capture.write", arg, resource)
+				.await;
+			permissions.push(self.capture_permission(arg, resource, output.permissions)?);
+			complete.push(entry);
+		}
+		if !complete.is_empty() {
+			// Independent index writes can be split across transactions. Only acknowledge
+			// queue entries once all their permissions have been written.
+			self.server.index.put_permissions(&permissions).await?;
+			for entry in &complete {
+				let arg = &entry.arg;
+				let resource = &arg.roots[0].node;
+				self.capture_checkpoint_with_resource("capture.written", arg, resource)
+					.await;
+				self.capture_checkpoint_with_resource("capture.advanced", arg, resource)
+					.await;
+			}
+			let writes = complete.into_iter().map(Entry::delete).collect();
+			self.server
+				.index
+				.write(tangram_index::write::Arg { writes })
+				.await??;
+		}
+		tracing::debug!(
+			roots = entries.len(),
+			subtree = permissions.len(),
+			"verified process capture roots"
+		);
+		Ok(pending)
+	}
+
+	fn capture_permission(
+		&self,
+		arg: &enqueue::Arg,
+		resource: &tg::Id,
+		permissions: tg::authorization::permission::Set,
+	) -> tg::Result<tangram_index::permission::put::Arg> {
+		let subject = match arg.resource.kind() {
+			tg::id::Kind::Process => {
+				let process = tg::process::Id::try_from(arg.resource.clone())?;
+				tg::authorization::Subject::Process(process)
+			},
+			tg::id::Kind::Tag => {
+				let tag = tg::tag::Id::try_from(arg.resource.clone())?;
+				tg::authorization::Subject::Tag(tag)
+			},
+			_ => return Err(tg::error!("invalid capture resource")),
+		};
+		let permission = tangram_index::permission::put::Arg {
+			created_at: self.server.clock.unix_timestamp(),
+			permissions,
+			resource: resource.clone(),
+			source: tangram_index::permission::Source::Direct { expires_at: None },
+			subject,
+			time_to_touch: None,
+			version: arg.version.clone(),
+		};
+		Ok(permission)
 	}
 
 	/// Capture an entry's permissions once and complete it, and return `Continue` if reading or writing the index failed, so that the entry is captured again.
@@ -139,9 +250,11 @@ impl Indexer {
 				return Ok(ControlFlow::Break(()));
 			}
 		}
-		for root in &arg.roots {
-			self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
-				.await;
+		if !self.can_batch_capture(arg) {
+			for root in &arg.roots {
+				self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
+					.await;
+			}
 		}
 		// Capture the principal's grants without acting as the principal.
 		let subject = arg.principal.to_subject();
@@ -201,6 +314,7 @@ impl Indexer {
 			if covers_subtree(&root.node, output.permissions) || output.permissions.is_empty() {
 				continue;
 			}
+			tracing::debug!("reading children for permission capture");
 			let children = match self.try_get_capture_children(root).boxed().await {
 				Ok(Some(children)) => children,
 				Ok(None) => continue,
@@ -230,26 +344,7 @@ impl Indexer {
 		if !permissions.is_empty() {
 			self.capture_checkpoint_with_resource("capture.write", arg, resource)
 				.await;
-			let subject = match arg.resource.kind() {
-				tg::id::Kind::Process => {
-					let process = tg::process::Id::try_from(arg.resource.clone())?;
-					tg::authorization::Subject::Process(process)
-				},
-				tg::id::Kind::Tag => {
-					let tag = tg::tag::Id::try_from(arg.resource.clone())?;
-					tg::authorization::Subject::Tag(tag)
-				},
-				_ => return Err(tg::error!("invalid capture resource")),
-			};
-			let permission = tangram_index::permission::put::Arg {
-				created_at: self.server.clock.unix_timestamp(),
-				permissions,
-				resource: resource.clone(),
-				source: tangram_index::permission::Source::Direct { expires_at: None },
-				subject,
-				time_to_touch: None,
-				version: arg.version.clone(),
-			};
+			let permission = self.capture_permission(arg, resource, permissions)?;
 			if let Err(error) = self.server.index.put_permissions(&[permission]).await {
 				return Ok(ControlFlow::Continue(error));
 			}
