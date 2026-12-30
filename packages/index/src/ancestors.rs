@@ -8,6 +8,9 @@ use {
 	tangram_client::{id::Kind, prelude::*},
 };
 
+#[cfg(test)]
+mod tests;
+
 /// Bound the work in a single read transaction even when no path matches.
 pub const STEPS_PER_READ: usize = 32;
 
@@ -20,15 +23,25 @@ pub struct Keys<'a> {
 	pub target_tag: i32,
 }
 
-/// A depth-first walk of simple paths. Only the current branch is needed to resume.
+/// A depth-first walk of simple paths with a shared visit limit across index transactions.
 #[derive(Clone, Default)]
 pub struct Paths {
 	after: Option<tg::Id>,
-	branch: Vec<tg::Id>,
+	branch: Vec<Frame>,
+	dead_ends: HashSet<tg::Id, tg::id::BuildHasher>,
 	max_depth: Option<usize>,
 	path: Option<Vec<tg::Id>>,
+	remaining: usize,
 	seen: HashSet<tg::Id, tg::id::BuildHasher>,
 	until: Option<Kind>,
+}
+
+#[derive(Clone)]
+struct Frame {
+	/// The walk started at the first parent and has found no matches, cycles, or depth cutoffs.
+	empty: bool,
+
+	id: tg::Id,
 }
 
 /// Check a caller-supplied cursor in one batch before following its outermost ancestor.
@@ -124,20 +137,37 @@ impl Keys<'_> {
 }
 
 impl Paths {
-	pub fn new(id: &tg::Id, after: &[tg::Id], until: Option<Kind>) -> tg::Result<Self> {
+	pub fn new(
+		id: &tg::Id,
+		after: &[tg::Id],
+		until: Option<Kind>,
+		max_visits: usize,
+	) -> tg::Result<Self> {
+		if max_visits == 0 {
+			return Err(tg::error!(
+				argument,
+				"expected a positive ancestor visit limit"
+			));
+		}
+
+		// A cursor can resume partway through each of its ancestors, so none can be marked as a dead end.
 		let branch = std::iter::once(id)
 			.chain(after.iter().rev())
-			.cloned()
+			.map(|id| Frame {
+				empty: false,
+				id: id.clone(),
+			})
 			.collect::<Vec<_>>();
 		let seen = branch
 			.iter()
-			.cloned()
+			.map(|frame| frame.id.clone())
 			.collect::<HashSet<_, tg::id::BuildHasher>>();
 		if seen.len() != branch.len() || after.iter().skip(1).any(|id| Some(id.kind()) == until) {
 			return Err(tg::error!(argument, "invalid ancestor path"));
 		}
 		let mut traversal = Self {
 			branch,
+			remaining: max_visits,
 			seen,
 			until,
 			..Self::default()
@@ -145,6 +175,7 @@ impl Paths {
 		if after.first().is_some_and(|id| Some(id.kind()) == until) {
 			traversal.backtrack();
 		}
+
 		Ok(traversal)
 	}
 
@@ -156,7 +187,7 @@ impl Paths {
 
 	/// Run bounded reads until the next path is ready, releasing the transaction between calls.
 	pub async fn try_next(&mut self, index: &impl crate::Index) -> tg::Result<Option<Vec<tg::Id>>> {
-		while !self.branch.is_empty() {
+		while self.remaining > 0 && !self.branch.is_empty() {
 			*self = index.advance_ancestor_paths(std::mem::take(self)).await?;
 			if let Some(path) = self.path.take() {
 				return Ok(Some(path));
@@ -165,12 +196,26 @@ impl Paths {
 		Ok(None)
 	}
 
+	/// Return the path at the visit limit, even if it did not match the requested kind.
+	#[must_use]
+	pub fn into_cursor(self) -> Option<Vec<tg::Id>> {
+		if self.remaining > 0 {
+			return None;
+		}
+
+		// A terminal or previously exhausted parent has already been popped from the branch.
+		let branch = self.branch.into_iter().skip(1).rev().map(|frame| frame.id);
+		let path = self.after.into_iter().chain(branch).collect();
+
+		Some(path)
+	}
+
 	/// Seek directly to the next parent in each applicable index.
 	pub fn requests(&self, keys: &Keys<'_>) -> tg::Result<Option<Vec<Request>>> {
-		if self.path.is_some() {
+		if self.remaining == 0 || self.path.is_some() {
 			return Ok(None);
 		}
-		let Some(id) = self.branch.last() else {
+		let Some(Frame { id, .. }) = self.branch.last() else {
 			return Ok(None);
 		};
 		if self
@@ -309,15 +354,38 @@ impl Paths {
 			self.backtrack();
 			return Ok(());
 		};
-		if !self.seen.insert(parent.clone()) {
+
+		// A cycle only rules out this path. Another path to the same node may succeed.
+		if self.seen.contains(&parent) {
+			self.branch.last_mut().unwrap().empty = false;
 			self.after = Some(parent);
 			return Ok(());
 		}
+
+		// Charge each parent visit, including skipped branches and paths that will be filtered out later.
+		self.remaining -= 1;
+		if self.dead_ends.contains(&parent) {
+			self.after = Some(parent);
+			return Ok(());
+		}
+
+		// Stop on a descent so the path alone is sufficient to resume the next page.
 		let stop = Some(parent.kind()) == self.until;
+		let matched = stop || self.until.is_none();
+		let empty = !matched && self.max_depth.is_none_or(|limit| self.branch.len() < limit);
 		self.after = None;
-		self.branch.push(parent);
-		if stop || self.until.is_none() {
-			self.path = Some(self.branch.iter().skip(1).rev().cloned().collect());
+		self.seen.insert(parent.clone());
+		let frame = Frame { empty, id: parent };
+		self.branch.push(frame);
+		if matched {
+			let path = self
+				.branch
+				.iter()
+				.skip(1)
+				.rev()
+				.map(|frame| frame.id.clone())
+				.collect();
+			self.path = Some(path);
 		}
 		if stop {
 			self.backtrack();
@@ -327,9 +395,15 @@ impl Paths {
 	}
 
 	fn backtrack(&mut self) {
-		self.after = self.branch.pop();
-		if let Some(id) = &self.after {
-			self.seen.remove(id);
+		let frame = self.branch.pop().unwrap();
+		self.seen.remove(&frame.id);
+
+		// Reuse only complete negative results. A matching branch must still yield every distinct path.
+		if frame.empty {
+			self.dead_ends.insert(frame.id.clone());
+		} else if let Some(parent) = self.branch.last_mut() {
+			parent.empty = false;
 		}
+		self.after = Some(frame.id);
 	}
 }

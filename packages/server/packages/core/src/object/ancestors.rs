@@ -8,6 +8,7 @@ use {
 pub struct Paths<'a> {
 	candidates: tangram_index::ancestors::Paths,
 	principal: tg::Principal,
+	remaining: usize,
 	remote: &'a str,
 	session: &'a Session,
 	skip: Vec<tg::Id>,
@@ -20,6 +21,10 @@ impl<'a> Paths<'a> {
 		remote: &'a str,
 		skip: Vec<tg::Id>,
 	) -> tg::Result<Option<Self>> {
+		let config = &session.server.config.verification.permissions;
+		if config.max_ancestor_retries == 0 || config.max_ancestor_hints == 0 {
+			return Ok(None);
+		}
 		let Some(principal) = session
 			.server
 			.components
@@ -29,21 +34,17 @@ impl<'a> Paths<'a> {
 		else {
 			return Ok(None);
 		};
-		let limit = session
-			.server
-			.config
-			.verification
-			.permissions
-			.max_ancestor_hints;
 		let candidates = tangram_index::ancestors::Paths::new(
 			&id.clone().into(),
 			&[],
 			Some(tg::id::Kind::Process),
+			config.max_ancestor_visits,
 		)?
-		.max_depth(limit);
+		.max_depth(config.max_ancestor_hints);
 		let paths = Self {
 			candidates,
 			principal,
+			remaining: config.max_ancestor_retries,
 			remote,
 			session,
 			skip,
@@ -53,6 +54,9 @@ impl<'a> Paths<'a> {
 	}
 
 	pub async fn try_next(&mut self) -> tg::Result<Option<Vec<tg::Id>>> {
+		if self.remaining == 0 {
+			return Ok(None);
+		}
 		let server = &self.session.server;
 		while let Some(path) = self.candidates.try_next(&server.index).await? {
 			if path == self.skip {
@@ -87,6 +91,7 @@ impl<'a> Paths<'a> {
 				}
 			}
 
+			self.remaining -= 1;
 			return Ok(Some(path));
 		}
 

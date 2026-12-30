@@ -17,7 +17,13 @@ impl Component {
 			usize::try_from(limit).map_err(|error| tg::error!(!error, "invalid page limit"))?;
 
 		// Resume only from a path that the caller can read.
-		let mut iter = tangram_index::ancestors::Paths::new(id, &arg.after, arg.until)?;
+		let max_visits = session
+			.server
+			.config
+			.verification
+			.permissions
+			.max_ancestor_visits;
+		let mut iter = tangram_index::ancestors::Paths::new(id, &arg.after, arg.until, max_visits)?;
 		if !arg.after.is_empty()
 			&& (!tangram_index::ancestors::contains_path(&session.server.index, id, &arg.after)
 				.await?
@@ -34,9 +40,24 @@ impl Component {
 			}
 			if output.paths.len() == limit {
 				output.next = output.paths.last().cloned();
-				break;
+				return Ok(output);
 			}
 			output.paths.push(path);
+		}
+
+		// A filtered walk can fill its visit budget before finding a match. Never expose a private path as a cursor.
+		if let Some(cursor) = iter.into_cursor() {
+			if output.paths.last() == Some(&cursor)
+				|| Self::can_read_path(session, id, &cursor).await?
+			{
+				output.next = Some(cursor);
+			} else if let Some(path) = output.paths.last() {
+				output.next = Some(path.clone());
+			} else {
+				return Err(tg::error!(
+					"reached the ancestor search limit without a readable cursor"
+				));
+			}
 		}
 
 		Ok(output)

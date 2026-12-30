@@ -23,6 +23,19 @@ tg --url $remote.url --token $root grant $alice.user.id process_node $processes.
 tg --url $remote.url --token $root grant $alice.user.id process_node_output_objects $processes.1 | ignore
 tg --url $remote.url --token $root index
 
+# With only one retry, the server stops after the first producer denies access.
+let limited = server spawn --name limited --config {
+	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } }
+	verification: { permissions: { max_ancestor_retries: 1 } }
+}
+for process in $processes {
+	success (tg get $process | complete)
+}
+tg index
+advance_time $remote 2hr
+failure (tg get -r $file | complete)
+failure (tg pull $file | complete)
+
 let local = server spawn --name local --config {
 	remotes: { entries: { default: { token: $alice.token, url: $remote.url } } }
 }

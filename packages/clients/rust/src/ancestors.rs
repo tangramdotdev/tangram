@@ -23,6 +23,7 @@ pub struct Arg {
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Output {
+	/// Resume after this path. A page may be empty if the visit limit was reached before a match.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub next: Option<Vec<tg::Id>>,
 
