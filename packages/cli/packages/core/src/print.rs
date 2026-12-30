@@ -9,9 +9,9 @@
 use {
 	crate::Cli,
 	anstream::{eprintln, println},
-	crossterm::style::Stylize,
+	crossterm::style::{Color, Stylize as _},
 	futures::{Stream, TryStreamExt as _},
-	std::{io::IsTerminal as _, pin::pin},
+	std::{fmt::Write as _, io::IsTerminal as _, pin::pin},
 	tangram_client::prelude::*,
 	tokio::io::AsyncWriteExt as _,
 	usage_rs as usage,
@@ -43,7 +43,7 @@ pub struct Options {
 	#[usage(skip)]
 	pub pagination: Pagination,
 
-	/// Print the complete response as JSON, with one line per stream item.
+	/// Print the complete response as JSON, with one line per stream item when piped.
 	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
 	pub raw: bool,
 
@@ -68,7 +68,7 @@ pub struct NodeOptions {
 	#[usage(long, conflicts = "--table")]
 	pub json: bool,
 
-	/// Print the complete response as JSON, with one line per stream item.
+	/// Print the complete response as JSON, with one line per stream item when piped.
 	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
 	pub raw: bool,
 
@@ -95,7 +95,7 @@ pub struct ReferentOptions {
 	#[usage(long)]
 	pub json: bool,
 
-	/// Print the complete response as JSON, with one line per stream item.
+	/// Print the complete response as JSON, with one line per stream item when piped.
 	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
 	pub raw: bool,
 
@@ -118,7 +118,7 @@ pub struct StringOptions {
 	#[usage(long)]
 	pub json: bool,
 
-	/// Print the complete response as JSON, with one line per stream item.
+	/// Print the complete response as JSON, with one line per stream item when piped.
 	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
 	pub raw: bool,
 
@@ -149,7 +149,7 @@ pub struct ValueOptions {
 	#[usage(long, conflicts = ["--blobs", "--depth"])]
 	pub json: bool,
 
-	/// Print the complete response as JSON, with one line per stream item.
+	/// Print the complete response as JSON, with one line per stream item when piped.
 	#[usage(long, conflicts = ["--blobs", "--depth", "--compact", "--json", "--pretty", "--print"])]
 	pub raw: bool,
 
@@ -253,7 +253,7 @@ impl Options {
 	}
 
 	async fn write_json<T: deser::Serialize + ?Sized>(&self, value: &T) -> tg::Result<()> {
-		write_json(value, !self.raw && self.style.pretty()).await?;
+		write_json(value, self.style.pretty()).await?;
 		Ok(())
 	}
 
@@ -373,12 +373,12 @@ impl Cli {
 		value: &T,
 		options: JsonOptions,
 	) -> tg::Result<()> {
-		write_json(value, !options.raw && options.style.pretty()).await?;
+		write_json(value, options.style.pretty()).await?;
 		Ok(())
 	}
 
 	pub async fn print_raw<T: deser::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
-		write_json(value, false).await?;
+		write_json(value, Style::default().pretty()).await?;
 		Ok(())
 	}
 
@@ -801,7 +801,57 @@ fn json<T: deser::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<Str
 	} else {
 		deser_json::to_string(value)
 	};
-	result.map_err(|error| tg::error!(!error, "failed to serialize the value"))
+	let text = result.map_err(|error| tg::error!(!error, "failed to serialize the value"))?;
+	let output = if color() { color_json(&text) } else { text };
+	Ok(output)
+}
+
+// Color the serialized tokens without changing the escaping, whitespace, or number formatting.
+fn color_json(mut text: &str) -> String {
+	let mut output = String::with_capacity(text.len());
+	while let Some(first) = text.as_bytes().first().copied() {
+		let (length, color) = match first {
+			b'"' => {
+				let mut bytes = text[1..].bytes();
+				while let Some(byte) = bytes.next() {
+					match byte {
+						b'"' => break,
+						b'\\' => {
+							bytes.next();
+						},
+						_ => (),
+					}
+				}
+				let length = text.len() - bytes.len();
+				let color = if text[length..].starts_with(':') {
+					Color::Blue
+				} else {
+					Color::DarkGreen
+				};
+				(length, color)
+			},
+			b'-' | b'0'..=b'9' | b'f' | b'n' | b't' => {
+				let length = text
+					.find([',', ']', '}', ' ', '\n', '\r', '\t'])
+					.unwrap_or(text.len());
+				let color = if first == b'n' {
+					Color::DarkGrey
+				} else {
+					Color::Yellow
+				};
+				(length, color)
+			},
+			_ => {
+				output.push(char::from(first));
+				text = &text[1..];
+				continue;
+			},
+		};
+		let (token, rest) = text.split_at(length);
+		write!(output, "{}", token.with(color)).unwrap();
+		text = rest;
+	}
+	output
 }
 
 fn write_error(error: std::io::Error) -> tg::Error {
