@@ -23,6 +23,48 @@ async fn drain_permission_updates(index: &Index) -> usize {
 }
 
 #[tokio::test]
+async fn permanent_subtree_permissions_replace_materialized_permissions() {
+	use tangram_index::permission::{Expiration, Source};
+
+	let (_dir, index) = super::new_index();
+	let log = object_id(0);
+	let process = tg::process::Id::new();
+	let subject = tg::authorization::Subject::Process(process.clone());
+	let node = tg::authorization::Permission::Object(
+		tg::authorization::permission::object::Permission::Node,
+	);
+	let subtree = object_subtree();
+	put_log_object(&index, &log).await;
+
+	// A leaf inherits its temporary node permission as a subtree permission.
+	let mut arg = subtree_permission_arg(&log, &subject);
+	arg.permissions = node.into();
+	arg.source = Source::Direct {
+		expires_at: Some(10),
+	};
+	index
+		.put_permissions(std::slice::from_ref(&arg))
+		.await
+		.unwrap();
+	drain_permission_updates(&index).await;
+	assert_eq!(
+		process_direct_value(&index, &log, &process, subtree).materialized,
+		Some(Expiration::At(10))
+	);
+
+	// Capturing the subtree must still remove the obsolete materialized permission.
+	arg.permissions.insert(subtree.into());
+	arg.source = Source::Direct { expires_at: None };
+	index.put_permissions(&[arg]).await.unwrap();
+	drain_permission_updates(&index).await;
+	for permission in [node, subtree] {
+		let value = process_direct_value(&index, &log, &process, permission);
+		assert_eq!(value.direct, Some(Expiration::Never));
+		assert_eq!(value.materialized, None);
+	}
+}
+
+#[tokio::test]
 async fn direct_permissions_become_non_expiring_when_a_process_relationship_is_added() {
 	let (_dir, index) = super::new_index();
 	let command = object_id(0);
