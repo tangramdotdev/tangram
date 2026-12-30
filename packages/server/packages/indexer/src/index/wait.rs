@@ -118,10 +118,12 @@ impl Component {
 	/// Wait for derived updates after the caller has already waited for writes.
 	pub(crate) async fn wait_for_updates(
 		&self,
-		transaction_id: Option<u64>,
+		snapshot: tangram_index::update::Snapshot,
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
-		let state = RequestState::Updates { transaction_id };
+		let state = RequestState::Updates {
+			transaction_id: Some(snapshot.transaction_id),
+		};
 		self.wait_for_index_state(state, updates, false).await?;
 		Ok(())
 	}

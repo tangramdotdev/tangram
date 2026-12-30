@@ -27,6 +27,63 @@ struct Batch {
 	writes: Vec<tangram_index::Write>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Lookup<'a> {
+	Initial(&'a tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>),
+	AfterWrites(tangram_index::update::Snapshot),
+}
+
+#[derive(Default)]
+struct Retry {
+	positions: Vec<usize>,
+	permission: bool,
+	storage: bool,
+}
+
+impl Retry {
+	fn ids<T: Clone>(&self, ids: &[T]) -> Vec<T> {
+		self.positions
+			.iter()
+			.map(|&position| ids[position].clone())
+			.collect()
+	}
+
+	fn replace<T>(&self, outputs: &mut [T], values: Vec<T>) {
+		for (&position, value) in self.positions.iter().zip(values) {
+			outputs[position] = value;
+		}
+	}
+
+	fn add(&mut self, position: usize, permission: bool, storage: bool) {
+		if permission || storage {
+			self.positions.push(position);
+			self.permission |= permission;
+			self.storage |= storage;
+		}
+	}
+
+	async fn wait(
+		&self,
+		session: &Session,
+		snapshot: tangram_index::update::Snapshot,
+	) -> tg::Result<()> {
+		let mut updates = BTreeSet::new();
+		if self.permission {
+			updates.insert(tg::index::Update::Permission);
+		}
+		// A FoundationDB object put can enqueue a permission update.
+		if self.storage
+			|| (self.permission
+				&& matches!(
+					session.server.config.index,
+					tangram_server_core::config::Index::Fdb(_)
+				)) {
+			updates.insert(tg::index::Update::StorageAndMetadata);
+		}
+		session.wait_for_index_updates(snapshot, updates).await
+	}
+}
+
 pub struct ObjectNode {
 	pub id: tg::object::Id,
 	pub missing: bool,
@@ -79,7 +136,7 @@ impl Component {
 						&state,
 						&checkout_sender,
 						nodes,
-						Some(&retry_sender),
+						Lookup::Initial(&retry_sender),
 					)
 					.await
 			}
@@ -106,7 +163,12 @@ impl Component {
 			let state = process_state.clone();
 			async move {
 				component
-					.sync_get_index_process_batch(&session, &state, nodes, Some(&retry_sender))
+					.sync_get_index_process_batch(
+						&session,
+						&state,
+						nodes,
+						Lookup::Initial(&retry_sender),
+					)
 					.await
 			}
 		});
@@ -138,7 +200,13 @@ impl Component {
 					tangram_server_core::checkpoint!(session.server, "sync.get.index.process.retry", id = %node.id)
 						.await;
 				}
-				Self::sync_service_await_indexing(session).await?;
+				let lookup = Lookup::AfterWrites(
+					session
+						.wait_for_index_writes_with_snapshot(
+							tangram_server_core::indexer::Writes::Indexers,
+						)
+						.await?,
+				);
 
 				// Retry the nodes.
 				let objects_future = async {
@@ -150,7 +218,7 @@ impl Component {
 						&state,
 						&checkout_sender,
 						objects,
-						None,
+						lookup,
 					)
 					.await
 				};
@@ -158,7 +226,7 @@ impl Component {
 					if processes.is_empty() {
 						return Ok(());
 					}
-					self.sync_get_index_process_batch(session, &state, processes, None)
+					self.sync_get_index_process_batch(session, &state, processes, lookup)
 						.await
 				};
 				futures::try_join!(objects_future, processes_future)?;
@@ -179,7 +247,7 @@ impl Component {
 		state: &State,
 		checkout_sender: &tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
 		nodes: Vec<ObjectNode>,
-		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
+		lookup: Lookup<'_>,
 	) -> tg::Result<()> {
 		for node in &nodes {
 			tangram_server_core::checkpoint!(session.server, "sync.get.index.object.filter", id = %node.id).await;
@@ -219,18 +287,41 @@ impl Component {
 		let ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
 
 		// Authorize and touch the objects, then get their storage and metadata.
-		let (outputs, permissions) = self
+		let (mut outputs, mut permissions) = self
 			.sync_get_touch_authorized_objects(session, &state.graph, &state.id, &ids)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to touch and get object metadata"))?;
 
+		if let Lookup::AfterWrites(snapshot) = lookup {
+			let mut retry = Retry::default();
+			for (position, output) in outputs.iter().enumerate() {
+				let subtree = tg::authorization::Permission::Object(
+					tg::authorization::permission::object::Permission::Subtree,
+				);
+				let permission = permissions[position].is_none_or(|set| !set.contains(subtree));
+				let storage = permissions[position].is_none()
+					|| output.as_ref().is_some_and(|object| {
+						!object.storage.contains(tg::object::storage::Set::SUBTREE)
+					});
+				retry.add(position, permission, storage);
+			}
+			if !retry.positions.is_empty() {
+				retry.wait(session, snapshot).await?;
+				let retry_ids = retry.ids(&ids);
+				let (values, proofs) = self
+					.sync_get_touch_authorized_objects(session, &state.graph, &state.id, &retry_ids)
+					.await?;
+				retry.replace(&mut outputs, values);
+				retry.replace(&mut permissions, proofs);
+			}
+		}
 		for ((node, output), permissions) in
 			std::iter::zip(std::iter::zip(nodes, outputs), permissions)
 		{
 			// Send a missing object to the retry queue.
 			if node.missing
 				&& output.is_none()
-				&& let Some(retry_sender) = retry_sender
+				&& let Lookup::Initial(retry_sender) = lookup
 			{
 				retry_sender
 					.send(tg::Either::Left(node))
@@ -471,7 +562,7 @@ impl Component {
 		session: &Session,
 		state: &State,
 		nodes: Vec<ProcessNode>,
-		retry_sender: Option<&tokio::sync::mpsc::Sender<tg::Either<ObjectNode, ProcessNode>>>,
+		lookup: Lookup<'_>,
 	) -> tg::Result<()> {
 		for node in &nodes {
 			tangram_server_core::checkpoint!(session.server, "sync.get.index.process.filter", id = %node.id).await;
@@ -520,18 +611,54 @@ impl Component {
 			ids: &ids,
 			sync: &state.id,
 		};
-		let (outputs, permissions) = self
+		let (mut outputs, mut permissions) = self
 			.sync_get_touch_authorized_processes_with_data(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to touch and get process metadata"))?;
 
+		if let Lookup::AfterWrites(snapshot) = lookup {
+			let mut retry = Retry::default();
+			for (position, output) in outputs.iter().enumerate() {
+				let goal = state
+					.graph
+					.lock()
+					.unwrap()
+					.local_process_goal(&ids[position].clone().into());
+				let permission = permissions[position].is_none();
+				// Without permission the touch skipped this process, so its storage is unknown.
+				let storage = permission
+					|| output.as_ref().is_some_and(|output| {
+						!output
+							.process
+							.storage
+							.contains(Graph::process_goal_storage(&goal))
+					});
+				retry.add(position, permission, storage);
+			}
+			if !retry.positions.is_empty() {
+				retry.wait(session, snapshot).await?;
+				let retry_ids = retry.ids(&ids);
+				let (values, proofs) = self
+					.sync_get_touch_authorized_processes_with_data(
+						session,
+						super::SyncGetTouchAuthorizedProcessesArg {
+							graph: &state.graph,
+							ids: &retry_ids,
+							sync: &state.id,
+						},
+					)
+					.await?;
+				retry.replace(&mut outputs, values);
+				retry.replace(&mut permissions, proofs);
+			}
+		}
 		for ((node, output), permissions) in
 			std::iter::zip(std::iter::zip(nodes, outputs), permissions)
 		{
 			// Send a missing process to the retry queue.
 			if node.missing
 				&& output.is_none()
-				&& let Some(retry_sender) = retry_sender
+				&& let Lookup::Initial(retry_sender) = lookup
 			{
 				retry_sender
 					.send(tg::Either::Right(node))
