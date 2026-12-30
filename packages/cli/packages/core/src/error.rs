@@ -1,6 +1,8 @@
 use {
-	crate::Cli,
-	anstream::eprintln,
+	crate::{
+		Cli,
+		terminal::{eprint, eprintln},
+	},
 	crossterm::style::Stylize as _,
 	std::{fmt::Write as _, path::Path},
 	tangram_client::prelude::*,

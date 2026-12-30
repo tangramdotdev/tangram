@@ -13,6 +13,7 @@ pub mod print;
 pub mod progress;
 pub mod server;
 pub mod telemetry;
+pub mod terminal;
 pub mod theme;
 pub mod tracing;
 

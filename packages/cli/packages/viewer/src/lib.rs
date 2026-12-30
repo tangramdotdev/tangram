@@ -5,6 +5,7 @@ use {
 		log::Log,
 		panes::{Pane, Panes},
 		search::Search,
+		terminal::Guard,
 		tree::{Find, Inline, Tree},
 	},
 	anstream::println,
@@ -23,7 +24,7 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
-	tangram_util::tty::Frame as TerminalFrame,
+	tangram_util::tty,
 };
 
 mod data;
@@ -32,6 +33,7 @@ mod item;
 mod log;
 mod panes;
 mod search;
+mod terminal;
 mod tree;
 mod util;
 
@@ -95,19 +97,9 @@ pub enum Outcome {
 	Terminate,
 }
 
-struct CursorGuard(Option<std::fs::File>);
-
 struct Signals {
 	interrupt: tokio::signal::unix::Signal,
 	terminate: tokio::signal::unix::Signal,
-}
-
-struct TerminalSession {
-	alternate_screen: bool,
-	mouse_capture: bool,
-	raw_mode: bool,
-	terminal: tui::Terminal<tui::backend::CrosstermBackend<TerminalFrame>>,
-	tty: std::fs::File,
 }
 
 impl Viewer {
@@ -157,16 +149,24 @@ impl Viewer {
 		config_path: Option<&Path>,
 	) -> tg::Result<Outcome> {
 		// Create the terminal.
-		let Some(tty) = tangram_util::tty::open_controlling_tty() else {
+		let Some(tty) = tty::open_controlling_tty() else {
 			return self.run_inline(stopper, true).await;
 		};
 		let tty_fd = tty.as_raw_fd();
-		if !tangram_util::tty::is_foreground_controlling_tty(tty_fd) {
+		if !tty::is_foreground_controlling_tty(tty_fd) {
 			return self.run_inline(stopper, true).await;
 		}
 
 		// Set up the terminal session and select the root.
-		let mut terminal = TerminalSession::new(tty, alternate_screen)?;
+		let mut guard = Guard::new(tty, stopper.clone())
+			.map_err(|error| tg::error!(!error, "failed to acquire the terminal"))?;
+		let backend = tui::backend::CrosstermBackend::new(tty::Frame::new(true));
+		let mut terminal = tui::Terminal::new(backend)
+			.map_err(|error| tg::error!(!error, "failed to create the terminal backend"))?;
+		let frame = terminal.backend_mut().writer_mut();
+		guard
+			.enter_fullscreen(frame, alternate_screen)
+			.map_err(|error| tg::error!(!error, "failed to set up the terminal"))?;
 		self.tree.ensure_root_selected();
 
 		// Create the event stream.
@@ -177,6 +177,9 @@ impl Viewer {
 		let mut dirty = true;
 		let result = loop {
 			// Stop when requested.
+			if !guard.active() {
+				break Err(tg::error!("the viewer stopped after a panic"));
+			}
 			if stopper.stopped() {
 				break Ok(Outcome::Finished);
 			}
@@ -186,7 +189,7 @@ impl Viewer {
 
 			// Render a frame.
 			if dirty || !self.tree.is_finished() {
-				if let Err(error) = terminal.draw(self) {
+				if let Err(error) = self.draw(&mut terminal, &mut guard) {
 					break Err(tg::error!(!error, "failed to render the frame"));
 				}
 				dirty = false;
@@ -217,6 +220,7 @@ impl Viewer {
 						},
 					}
 				},
+				() = stopper.wait() => (),
 				() = sleep => (),
 			}
 		};
@@ -226,6 +230,7 @@ impl Viewer {
 		self.log = None;
 		self.tree.set_visibility(false, false);
 		drop(terminal);
+		drop(guard);
 		let settings = self.panes.settings();
 		if settings != layout
 			&& let Some(path) = config_path
@@ -237,22 +242,38 @@ impl Viewer {
 		result
 	}
 
+	fn draw(
+		&mut self,
+		terminal: &mut tui::Terminal<tui::backend::CrosstermBackend<tty::Frame>>,
+		guard: &mut Guard,
+	) -> std::io::Result<()> {
+		terminal.draw(|frame| self.render(frame.area(), frame.buffer_mut()))?;
+		terminal.backend_mut().writer_mut().write_to(guard)?;
+		Ok(())
+	}
+
 	pub async fn run_inline(&mut self, stopper: Stopper, print_final: bool) -> tg::Result<Outcome> {
 		self.tree.set_visibility(true, false);
 
 		// Restore the cursor if the viewer exits before the last frame.
 		let tty = if self.tree.has_process() && std::io::stderr().is_terminal() {
-			tangram_util::tty::open_controlling_tty()
-				.filter(|tty| tangram_util::tty::is_foreground_controlling_tty(tty.as_raw_fd()))
+			tty::open_controlling_tty()
+				.filter(|tty| tty::is_foreground_controlling_tty(tty.as_raw_fd()))
 		} else {
 			None
 		};
-		let mut cursor_guard = CursorGuard(tty);
+		let mut guard = tty
+			.map(|tty| Guard::new(tty, stopper.clone()))
+			.transpose()
+			.map_err(|error| tg::error!(!error, "failed to set up the terminal"))?;
 
 		// Run the render loop.
 		let mut frame = Inline::default();
 		let mut printing = false;
 		let outcome = loop {
+			if guard.as_ref().is_some_and(|guard| !guard.active()) {
+				return Err(tg::error!("the viewer stopped after a panic"));
+			}
 			self.update();
 			if stopper.stopped() {
 				break Outcome::Finished;
@@ -272,8 +293,8 @@ impl Viewer {
 
 			// Keep log views only for rows that fit in the current terminal.
 			if !printing {
-				if let Some(tty) = cursor_guard.0.as_mut()
-					&& let Some(size) = tangram_util::tty::get_tty_size(tty.as_raw_fd())
+				if let Some(tty) = guard.as_mut()
+					&& let Some(size) = tty.size()
 				{
 					let columns = usize::from(size.cols);
 					frame.update(&self.tree, columns, usize::from(size.rows));
@@ -298,8 +319,8 @@ impl Viewer {
 
 		// Replace the live display with the final tree when stdout shares the terminal.
 		let mut tree = print_final.then(|| frame.render(usize::MAX));
-		if let Some(tty) = cursor_guard.0.as_mut() {
-			let mut frame = TerminalFrame::new(true);
+		if let Some(tty) = guard.as_mut() {
+			let mut frame = tty::Frame::new(true);
 			ct::queue!(
 				frame,
 				ct::cursor::MoveToColumn(0),
@@ -307,7 +328,7 @@ impl Viewer {
 				ct::cursor::Show
 			)
 			.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-			if tangram_util::tty::is_foreground_controlling_tty(libc::STDOUT_FILENO)
+			if tty::is_foreground_controlling_tty(libc::STDOUT_FILENO)
 				&& let Some(tree) = tree.take()
 			{
 				let choice = anstream::stdout().current_choice();
@@ -317,7 +338,7 @@ impl Viewer {
 			frame
 				.write_to(tty)
 				.map_err(|error| tg::error!(!error, "failed to write to the terminal"))?;
-			cursor_guard.0 = None;
+			drop(guard);
 		}
 
 		// Preserve the final tree on redirected stdout.
@@ -796,94 +817,6 @@ impl Signals {
 	}
 }
 
-impl TerminalSession {
-	fn new(tty: std::fs::File, alternate_screen: bool) -> tg::Result<Self> {
-		// Create the terminal.
-		let backend = tui::backend::CrosstermBackend::new(TerminalFrame::new(true));
-		let terminal = tui::Terminal::new(backend)
-			.map_err(|error| tg::error!(!error, "failed to create the terminal backend"))?;
-		let mut session = Self {
-			alternate_screen: false,
-			mouse_capture: false,
-			raw_mode: false,
-			terminal,
-			tty,
-		};
-
-		// Enable raw mode.
-		if !ct::terminal::is_raw_mode_enabled()
-			.map_err(|error| tg::error!(!error, "failed to inspect raw mode"))?
-		{
-			ct::terminal::enable_raw_mode()
-				.map_err(|error| tg::error!(!error, "failed to enable raw mode"))?;
-			session.raw_mode = true;
-		}
-
-		// Enable mouse capture.
-		session.mouse_capture = true;
-		ct::queue!(
-			session.terminal.backend_mut(),
-			ct::event::EnableMouseCapture
-		)
-		.map_err(|error| tg::error!(!error, "failed to enable mouse capture"))?;
-
-		// Enter the alternate screen.
-		if alternate_screen {
-			session.alternate_screen = true;
-			ct::queue!(
-				session.terminal.backend_mut(),
-				ct::terminal::EnterAlternateScreen
-			)
-			.map_err(|error| tg::error!(!error, "failed to enter the alternate screen"))?;
-		}
-
-		Ok(session)
-	}
-
-	fn draw(&mut self, viewer: &mut Viewer) -> std::io::Result<()> {
-		self.terminal
-			.draw(|frame| viewer.render(frame.area(), frame.buffer_mut()))?;
-		self.present()?;
-		Ok(())
-	}
-
-	fn present(&mut self) -> std::io::Result<()> {
-		self.terminal
-			.backend_mut()
-			.writer_mut()
-			.write_to(&mut self.tty)?;
-		Ok(())
-	}
-}
-
-impl Drop for CursorGuard {
-	fn drop(&mut self) {
-		if let Some(tty) = self.0.as_mut() {
-			ct::execute!(tty, ct::cursor::Show).ok();
-		}
-	}
-}
-
-impl Drop for TerminalSession {
-	fn drop(&mut self) {
-		if self.mouse_capture {
-			ct::queue!(self.terminal.backend_mut(), ct::event::DisableMouseCapture).ok();
-		}
-		if self.alternate_screen {
-			ct::queue!(
-				self.terminal.backend_mut(),
-				ct::terminal::LeaveAlternateScreen
-			)
-			.ok();
-		}
-		ct::queue!(self.terminal.backend_mut(), ct::cursor::Show).ok();
-		self.present().ok();
-		if self.raw_mode {
-			ct::terminal::disable_raw_mode().ok();
-		}
-	}
-}
-
 fn yank(contents: &str) {
 	if contents.is_empty() {
 		return;
@@ -900,7 +833,7 @@ fn yank(contents: &str) {
 }
 
 fn render_inline_frame(writer: &mut impl std::io::Write, tree: &str) -> tg::Result<()> {
-	let mut frame = TerminalFrame::new(true);
+	let mut frame = tty::Frame::new(true);
 
 	// Clear the previous frame and let the terminal scroll as the tree grows.
 	ct::queue!(
