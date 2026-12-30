@@ -1,7 +1,10 @@
 use {
 	crate::{Indexer, queue::Queue},
-	futures::StreamExt as _,
-	std::time::Instant,
+	futures::{Stream, StreamExt as _},
+	std::{
+		collections::VecDeque,
+		time::{Duration, Instant},
+	},
 	tangram_client::prelude::*,
 	tangram_futures::task::Stopper,
 };
@@ -75,19 +78,21 @@ impl Indexer {
 		let config = &self.server.config.indexer.request;
 		let batches = tokio_stream::wrappers::ReceiverStream::new(receiver)
 			.ready_chunks(config.wait_batch_size)
-			.for_each_concurrent(config.wait_concurrency, |requests| {
-				self.wait_batch(queue, requests)
-			});
+			.map(|requests| self.wait_batch(requests))
+			.buffer_unordered(config.wait_concurrency);
+		let limit = config
+			.wait_batch_size
+			.saturating_mul(config.wait_concurrency);
 		tokio::select! {
 			() = stopper.wait() => Ok(()),
-			() = batches => Err(tg::error!("the indexer wait request channel closed")),
+			result = Self::wait_queue(queue, batches, limit, config.poll_interval) => result,
 		}
 	}
 
-	async fn wait_batch(&self, queue: &Queue, mut requests: Vec<Request>) {
+	async fn wait_batch(&self, mut requests: Vec<Request>) -> Vec<Request> {
 		requests.retain(|request| !request.sender.is_closed());
 		let Some(first) = requests.first() else {
-			return;
+			return requests;
 		};
 		let request = first.id.clone();
 		for item in &mut requests {
@@ -99,49 +104,52 @@ impl Indexer {
 			.object
 			.wait_remote_object_put_tasks()
 			.await;
-
-		Self::wait_queue(
-			queue,
-			requests,
-			self.server.config.indexer.request.poll_interval,
-		)
-		.await;
+		requests
 	}
 
 	async fn wait_queue(
 		queue: &Queue,
-		mut requests: Vec<Request>,
-		poll_interval: std::time::Duration,
-	) {
-		// The remote puts may themselves enqueue writes, so take the write snapshot afterwards.
-		let (read, target) = {
-			let state = queue.state.lock().unwrap();
-			(state.read_sequence(), state.target_sequence())
-		};
-		for item in &mut requests {
-			item.finish_phase("object_puts_ms");
-			item.span.record("queue_read", read);
-			item.span.record("queue_target", target);
-		}
+		batches: impl Stream<Item = Vec<Request>>,
+		limit: usize,
+		poll_interval: Duration,
+	) -> tg::Result<()> {
+		tokio::pin!(batches);
+		let mut pending = VecDeque::<(u64, Request)>::new();
+		let mut interval = tokio::time::interval(poll_interval);
+		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
 			let changed = queue.changed.notified();
 			tokio::pin!(changed);
 			changed.as_mut().enable();
-			if queue.state.lock().unwrap().read_sequence() >= target {
-				break;
+			let batch = tokio::select! {
+				batch = batches.next(), if pending.len() < limit => {
+					batch.ok_or_else(|| tg::error!("the indexer wait request channel closed"))?
+				},
+				() = &mut changed, if !pending.is_empty() => Vec::new(),
+				_ = interval.tick(), if !pending.is_empty() => {
+					pending.retain(|(_, request)| !request.sender.is_closed());
+					Vec::new()
+				},
+			};
+
+			// Remote puts may enqueue writes. Sample the target after the batch
+			// finishes those puts, freeing its slot while the queue catches up.
+			let (read, target) = {
+				let state = queue.state.lock().unwrap();
+				(state.read_sequence(), state.target_sequence())
+			};
+			for mut request in batch {
+				request.finish_phase("object_puts_ms");
+				request.span.record("queue_read", read);
+				request.span.record("queue_target", target);
+				pending.push_back((target, request));
 			}
-			requests.retain(|item| !item.sender.is_closed());
-			if requests.is_empty() {
-				return;
+
+			// Targets are sampled here in arrival order and never decrease.
+			while let Some((_, mut request)) = pending.pop_front_if(|(target, _)| *target <= read) {
+				request.finish_phase("queue_ms");
+				request.sender.send(Ok(())).ok();
 			}
-			tokio::select! {
-				() = &mut changed => {},
-				() = tokio::time::sleep(poll_interval) => {},
-			}
-		}
-		for mut request in requests {
-			request.finish_phase("queue_ms");
-			request.sender.send(Ok(())).ok();
 		}
 	}
 }
