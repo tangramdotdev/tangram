@@ -760,3 +760,98 @@ async fn child_revocation_still_updates_the_parents_own_subtree_permission() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn parent_command_updates_preserve_the_wait_version() {
+	for process_first in [false, true] {
+		run(async |index| {
+			// Put the child in the other partition so we can process the two updates in either order.
+			let command = directory(&[]);
+			let partition = Index::partition_for_id(command.id.to_bytes().as_ref(), 2);
+			let child = (0..100)
+				.map(|_| tg::process::Id::new())
+				.find(|id| Index::partition_for_id(id.to_bytes().as_ref(), 2) != partition)
+				.unwrap();
+			let parent = tg::process::Id::new();
+			let subject = tg::authorization::Subject::Process(parent.clone());
+			let mut parent = process(parent, tg::command::Id::new(b"parent").into());
+			parent.children = Some(vec![tg::process::data::Child {
+				cached: false,
+				location: None,
+				process: tg::Named::with_node(child.clone()),
+			}]);
+			let writes = vec![
+				tangram_index::Write::PutObject(Box::new(command.clone())),
+				tangram_index::Write::PutProcess(Box::new(process(
+					child.clone(),
+					command.id.clone(),
+				))),
+				tangram_index::Write::PutProcess(Box::new(parent)),
+			];
+			let arg = tangram_index::write::Arg { writes };
+			index.write(arg).await.unwrap().unwrap();
+			drain(index).await;
+			let enqueue = async || {
+				crate::run(&index.database, async |txn| {
+					Index::enqueue_update_with_kind(
+						txn,
+						&index.subspace,
+						&tg::Either::Left(command.id.clone()),
+						&super::Kind::Permission(subject.clone()),
+						super::super::Source::Put,
+						2,
+					);
+					Ok(std::ops::ControlFlow::Break(()))
+				})
+				.await
+				.unwrap();
+			};
+
+			// The child Put must inherit the command's earlier version even if it already propagated.
+			enqueue().await;
+			let cutoff = index.get_transaction_id().await.unwrap();
+			let permission = tangram_index::permission::put::Arg {
+				created_at: 0,
+				permissions: tg::authorization::Permission::Process(
+					tg::authorization::permission::process::Permission::Parent,
+				)
+				.into(),
+				resource: child.into(),
+				source: tangram_index::permission::Source::Direct {
+					expires_at: Some(4_000_000_000),
+				},
+				subject: subject.clone(),
+				time_to_touch: None,
+				version: None,
+			};
+			let writes = vec![tangram_index::Write::PutPermission(Box::new(permission))];
+			let arg = tangram_index::write::Arg { writes };
+			index.write(arg).await.unwrap().unwrap();
+			let update = async |partition| {
+				let arg = crate::tests::update_arg(Kind::Permission, 1, partition, partition + 1);
+				assert_eq!(index.update(arg).await.unwrap().count, 1);
+			};
+			if process_first {
+				update(1 - partition).await;
+			}
+			update(partition).await;
+			let oldest = async || {
+				index
+					.try_get_oldest_update_transaction_id(
+						Kind::Permission,
+						jiff::Timestamp::UNIX_EPOCH,
+					)
+					.await
+					.unwrap()
+			};
+			assert!(oldest().await.is_some_and(|version| version <= cutoff));
+			drain(index).await;
+
+			// Once caught up, another command update should finish without enqueueing the process.
+			enqueue().await;
+			update(partition).await;
+			assert_eq!(oldest().await, None);
+		})
+		.await;
+	}
+}

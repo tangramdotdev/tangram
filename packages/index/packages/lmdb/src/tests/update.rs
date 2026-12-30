@@ -1420,3 +1420,125 @@ fn enqueue_permission_update(
 	.unwrap();
 	transaction.commit().unwrap();
 }
+
+#[tokio::test]
+async fn parent_log_updates_preserve_the_wait_version() {
+	let (_dir, index) = super::new_index();
+	let log = object_id(0);
+	put_log_object(&index, &log).await;
+	let parent = tg::process::Id::new();
+	let child = tg::process::Id::new();
+	let subject = tg::authorization::Subject::Process(parent.clone());
+	let mut parent_put = process_with_log(&parent, &log, None);
+	parent_put.children = Some(vec![tg::process::data::Child {
+		cached: false,
+		location: None,
+		process: tg::Named::with_node(child.clone()),
+	}]);
+	let writes = vec![
+		tangram_index::Write::PutProcess(Box::new(process_with_log(&child, &log, None))),
+		tangram_index::Write::PutProcess(Box::new(parent_put)),
+	];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	drain_permission_updates(&index).await;
+	let enqueue = |version| {
+		let mut txn = index.env.write_txn().unwrap();
+		let cutoff = txn.id() as u64;
+		Index::enqueue_update_with_kind(
+			&index.db,
+			&index.subspace,
+			&mut txn,
+			tg::Either::Left(log.clone()),
+			super::super::update::Kind::Permission(subject.clone()),
+			super::super::update::Source::Put,
+			version,
+		)
+		.unwrap();
+		txn.commit().unwrap();
+		cutoff
+	};
+	let kind = tangram_index::update::Kind::Permission;
+	let update = async || {
+		assert_eq!(
+			index
+				.update(super::update_arg(kind, 1))
+				.await
+				.unwrap()
+				.count,
+			1
+		);
+		index
+			.try_get_oldest_update_transaction_id(kind, jiff::Timestamp::UNIX_EPOCH)
+			.await
+			.unwrap()
+	};
+
+	// A pending child Put must inherit the log's earlier version.
+	let cutoff = enqueue(None);
+	let mut permission = process_node_permission(&child, subject.clone());
+	permission.permissions = tg::authorization::Permission::Process(
+		tg::authorization::permission::process::Permission::Parent,
+	)
+	.into();
+	let writes = vec![tangram_index::Write::PutPermission(Box::new(permission))];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	assert_eq!(update().await, Some(cutoff));
+	drain_permission_updates(&index).await;
+
+	// Replay a delayed update from before the child propagated.
+	enqueue(Some(cutoff - 1));
+	assert_eq!(update().await, Some(cutoff - 1));
+	drain_permission_updates(&index).await;
+
+	// Once caught up, another log update should finish without enqueueing the process.
+	enqueue(None);
+	assert_eq!(update().await, None);
+}
+
+#[tokio::test]
+async fn a_late_parent_link_clears_materialized_log_permissions() {
+	let (_dir, index) = super::new_index();
+	let log = object_id(0);
+	put_log_object(&index, &log).await;
+	let parent = tg::process::Id::new();
+	let child = tg::process::Id::new();
+	let subject = tg::authorization::Subject::Process(parent.clone());
+
+	// The expiring Parent permission cannot cover a permanent log permission until the link arrives.
+	let mut permission = process_node_permission(&child, subject.clone());
+	permission.permissions = tg::authorization::Permission::Process(
+		tg::authorization::permission::process::Permission::Parent,
+	)
+	.into();
+	let mut child_put = process_with_log(&child, &log, None);
+	child_put.permissions.push(permission);
+	let mut access = subtree_permission_arg(&log, &subject);
+	access.source = tangram_index::permission::Source::Direct { expires_at: None };
+	let writes = vec![tangram_index::Write::PutProcess(Box::new(child_put))];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	drain_permission_updates(&index).await;
+	let writes = vec![tangram_index::Write::PutPermission(Box::new(access))];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	drain_permission_updates(&index).await;
+	let materialized =
+		|| has_materialized_node_log_objects(&process_permission_entries(&index, &child, &parent));
+	assert!(materialized());
+
+	// Once linked, a log update must still reach the child to remove the derived permission.
+	let mut parent_put = process_with_log(&parent, &log, None);
+	parent_put.children = Some(vec![tg::process::data::Child {
+		cached: false,
+		location: None,
+		process: tg::Named::with_node(child.clone()),
+	}]);
+	let writes = vec![tangram_index::Write::PutProcess(Box::new(parent_put))];
+	let arg = tangram_index::write::Arg { writes };
+	index.write(arg).await.unwrap().unwrap();
+	assert!(materialized());
+	drain_permission_updates(&index).await;
+	assert!(!materialized());
+}

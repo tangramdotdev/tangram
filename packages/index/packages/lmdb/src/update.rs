@@ -2405,6 +2405,18 @@ impl Index {
 						.map(tg::process::Id::try_from)
 						.collect::<tg::Result<Vec<_>>>()?;
 						for process in processes {
+							if let tg::authorization::Subject::Process(parent) = subject
+								&& Self::can_skip_parent_permission_update(
+									db,
+									subspace,
+									transaction,
+									&process,
+									parent,
+									version,
+								)? {
+								continue;
+							}
+
 							Self::enqueue_update_with_kind(
 								db,
 								subspace,
@@ -2759,6 +2771,70 @@ impl Index {
 			.map_err(|error| tg::error!(!error, "failed to get the relation"))?;
 		let output = value.is_some();
 		Ok(output)
+	}
+
+	// A parent already has its child's object permissions. A late parent link may
+	// leave materialized entries to clear, so only skip a lone direct Parent.
+	fn can_skip_parent_permission_update(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		child: &tg::process::Id,
+		parent: &tg::process::Id,
+		version: u64,
+	) -> tg::Result<bool> {
+		let subject = tg::authorization::Subject::Process(parent.clone());
+		let entries = Self::get_resource_permission_entries_for_subject_with_transaction(
+			db,
+			subspace,
+			transaction,
+			&child.clone().into(),
+			&subject,
+		)?;
+		let [entry] = entries.as_slice() else {
+			return Ok(false);
+		};
+		if entry.permission
+			!= tg::authorization::Permission::Process(
+				tg::authorization::permission::process::Permission::Parent,
+			)
+			|| entry.direct.is_none()
+			|| entry.grant
+			|| entry.materialized.is_some()
+			|| !Self::is_related_with_transaction(
+				db,
+				subspace,
+				transaction,
+				Relation::ProcessParents(child),
+				&parent.clone().into(),
+			)? {
+			return Ok(false);
+		}
+		// Preserve the wait version for pending work and for replay after a newer propagation.
+		let id = tg::Either::Right(child.clone());
+		let kind = Kind::Permission(subject);
+		let key = Self::pack(
+			subspace,
+			&crate::Key::Update(Key::Update {
+				id: id.clone(),
+				kind: kind.clone(),
+			}),
+		);
+		if db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, "failed to get the update"))?
+			.is_some()
+		{
+			return Ok(false);
+		}
+		let key = Self::pack(
+			subspace,
+			&crate::Key::Update(Key::PropagatedVersion { id, kind }),
+		);
+		let previous = db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, "failed to get the propagated update version"))?;
+		Ok(previous.is_none_or(|previous| previous <= version.to_be_bytes().as_slice()))
 	}
 
 	fn has_permissions_for_subject(
