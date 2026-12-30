@@ -323,7 +323,7 @@ impl Default for IndexerRequest {
 			retry: message_retry_default(),
 			timeout: Duration::from_secs(1),
 			wait_batch_size: 1024,
-			wait_concurrency: 8,
+			wait_concurrency: 128,
 		}
 	}
 }
