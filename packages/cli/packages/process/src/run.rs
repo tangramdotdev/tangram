@@ -54,7 +54,7 @@ pub struct Options {
 	#[usage(flatten)]
 	pub spawn: crate::spawn::Options,
 
-	/// The view to display if the process's stdio is not attached.
+	/// Display a sandboxed process in the viewer, logging stdout and stderr by default.
 	#[usage(long = "view", value_enum, value_name = "VIEW")]
 	pub view: Option<View>,
 }
@@ -122,6 +122,15 @@ pub(crate) async fn run_inner(
 			Mode::Run => View::None,
 		};
 		options.view.get_or_insert(default_view);
+	}
+
+	// Keep the terminal available for the viewer.
+	if matches!(options.view, Some(View::Fullscreen | View::Inline)) {
+		if !options.spawn.sandboxed() {
+			return Err(tg::error!("the viewer requires a sandbox, use --sandbox"));
+		}
+		options.spawn.stdout.get_or_insert(tg::process::Stdio::Log);
+		options.spawn.stderr.get_or_insert(tg::process::Stdio::Log);
 	}
 
 	// Validate the output format before spawning the process.
