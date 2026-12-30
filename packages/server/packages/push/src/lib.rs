@@ -18,7 +18,7 @@ use {
 	tokio_stream::wrappers::ReceiverStream,
 };
 
-type HeaderSender = Arc<Mutex<Option<tokio::sync::oneshot::Sender<tg::Result<tg::push::Header>>>>>;
+type StartedSender = Arc<Mutex<Option<tokio::sync::oneshot::Sender<tg::Result<()>>>>>;
 
 /// The component.
 #[derive(Clone, Default)]
@@ -39,7 +39,6 @@ struct PushOrPullTaskArg {
 	arg: tg::push::Arg,
 	destination: tg::Location,
 	get: Vec<tg::node::Arg<tg::Selector<tg::Id>>>,
-	header_sender: HeaderSender,
 	nonce: tg::Nonce,
 	process: bool,
 	progress: tg::progress::Handle<tg::push::Output>,
@@ -47,6 +46,7 @@ struct PushOrPullTaskArg {
 	retry: Option<tangram_futures::retry::Options>,
 	source: tg::Location,
 	source_session: Option<tg::Session>,
+	started_sender: StartedSender,
 }
 
 impl Component {
@@ -59,10 +59,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::push::Arg,
-	) -> tg::Result<(
-		tg::push::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>> {
 		let source = arg.source.clone().unwrap_or_else(|| {
 			tg::Location::Remote(tg::location::Remote {
 				name: "default".to_owned(),
@@ -75,10 +72,10 @@ impl Component {
 				region: None,
 			})
 		});
-		let (header, stream) = self
+		let stream = self
 			.push_or_pull(session, &arg, source, destination)
 			.await?;
-		Ok((header, stream))
+		Ok(stream)
 	}
 
 	/// Push a process's objects, reusing the destination nonce, with the given retries or the default ones.
@@ -88,10 +85,7 @@ impl Component {
 		arg: tg::push::Arg,
 		nonce: tg::Nonce,
 		retry: Option<tangram_futures::retry::Options>,
-	) -> tg::Result<(
-		tg::push::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>> {
 		let source = arg
 			.source
 			.clone()
@@ -107,8 +101,8 @@ impl Component {
 			retry,
 			source,
 		};
-		let (header, stream) = self.push_or_pull_for_process(session, process_arg).await?;
-		Ok((header, stream))
+		let stream = self.push_or_pull_for_process(session, process_arg).await?;
+		Ok(stream)
 	}
 
 	pub async fn push_or_pull(
@@ -117,10 +111,7 @@ impl Component {
 		arg: &tg::push::Arg,
 		source: tg::Location,
 		destination: tg::Location,
-	) -> tg::Result<(
-		tg::push::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>> {
 		let get = arg
 			.nodes
 			.iter()
@@ -162,7 +153,7 @@ impl Component {
 			retry: None,
 			source,
 		};
-		let (_, stream) = self.push_or_pull_inner(session, inner_arg).await?;
+		let stream = self.push_or_pull_inner(session, inner_arg).await?;
 		let output = (stream, received_specifiers);
 
 		Ok(output)
@@ -172,10 +163,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: PushOrPullForProcessArg<'_>,
-	) -> tg::Result<(
-		tg::push::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>> {
 		let PushOrPullForProcessArg {
 			destination,
 			nonce,
@@ -206,10 +194,7 @@ impl Component {
 		&self,
 		session: &Session,
 		inner_arg: PushOrPullInnerArg<'_>,
-	) -> tg::Result<(
-		tg::push::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-	)> {
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>> {
 		let PushOrPullInnerArg {
 			arg,
 			destination,
@@ -304,9 +289,9 @@ impl Component {
 			}
 		});
 
-		// Create the header channel.
-		let (header_sender, header_receiver) = tokio::sync::oneshot::channel();
-		let header_sender = Arc::new(Mutex::new(Some(header_sender)));
+		// Create a channel to report when the destination stream opens.
+		let (started_sender, started_receiver) = tokio::sync::oneshot::channel();
+		let started_sender = Arc::new(Mutex::new(Some(started_sender)));
 
 		// Spawn the task.
 		let task = Task::spawn({
@@ -319,7 +304,6 @@ impl Component {
 					arg,
 					destination,
 					get,
-					header_sender: header_sender.clone(),
 					nonce,
 					process,
 					progress: progress.clone(),
@@ -327,6 +311,7 @@ impl Component {
 					retry,
 					source,
 					source_session,
+					started_sender: started_sender.clone(),
 				};
 				let result = AssertUnwindSafe(component.push_or_pull_task(&session, task_arg))
 					.catch_unwind()
@@ -337,7 +322,7 @@ impl Component {
 						progress.output(output);
 					},
 					Ok(Err(error)) => {
-						if let Some(sender) = header_sender.lock().unwrap().take() {
+						if let Some(sender) = started_sender.lock().unwrap().take() {
 							sender.send(Err(error.clone())).ok();
 						}
 						progress.error(error);
@@ -348,7 +333,7 @@ impl Component {
 							.map(String::as_str)
 							.or(payload.downcast_ref::<&str>().copied());
 						let error = tg::error!(?message, "the task panicked");
-						if let Some(sender) = header_sender.lock().unwrap().take() {
+						if let Some(sender) = started_sender.lock().unwrap().take() {
 							sender.send(Err(error.clone())).ok();
 						}
 						progress.error(error);
@@ -363,11 +348,14 @@ impl Component {
 			.attach(indicator_total_task)
 			.attach(task);
 
-		let header = header_receiver
-			.await
-			.map_err(|error| tg::error!(!error, "failed to receive the push or pull header"))??;
+		started_receiver.await.map_err(|error| {
+			tg::error!(
+				!error,
+				"the transfer task ended before opening the destination stream"
+			)
+		})??;
 
-		Ok((header, stream.boxed()))
+		Ok(stream.boxed())
 	}
 
 	async fn push_or_pull_set_indicator_totals(
@@ -520,7 +508,6 @@ impl Component {
 			arg,
 			destination,
 			get,
-			header_sender,
 			nonce,
 			process,
 			progress,
@@ -528,6 +515,7 @@ impl Component {
 			retry,
 			source,
 			source_session,
+			started_sender,
 		} = task_arg;
 		let trust = source_session.as_ref().is_some_and(tg::Session::trusted);
 		let session = session.clone();
@@ -546,7 +534,7 @@ impl Component {
 			let arg = arg.clone();
 			let destination = destination.clone();
 			let get = get.clone();
-			let header_sender = header_sender.clone();
+			let started_sender = started_sender.clone();
 			let progress = progress.clone();
 			let received_specifiers = received_specifiers.clone();
 			let session = session.clone();
@@ -745,11 +733,9 @@ impl Component {
 							},
 						};
 
-						// Send the header before transferring the nodes.
-						let nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
-						let header = tg::push::Header { nodes };
-						if let Some(sender) = header_sender.lock().unwrap().take() {
-							sender.send(Ok(header)).ok();
+						// Report that the destination stream is open.
+						if let Some(sender) = started_sender.lock().unwrap().take() {
+							sender.send(Ok(())).ok();
 						}
 
 						let mut get_output = None;
@@ -785,8 +771,7 @@ impl Component {
 						ControlFlow::Break(output) => output,
 						ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 					};
-					let mut output = output.lock().unwrap().clone();
-					output.nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
+					let output = output.lock().unwrap().clone();
 					if !get_empty && get_output.is_none() {
 						return Err(tg::error!("the destination did not send the get output"));
 					}
@@ -906,18 +891,13 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
 
-		// Get the header and stream.
-		let (header, stream) = self
+		// Get the stream.
+		let stream = self
 			.push(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the push"))?;
 
-		session.stream_response_with_header(
-			accept.as_ref(),
-			tg::push::TANGRAM_CONTENT_TYPE,
-			Some(&header),
-			stream,
-		)
+		session.stream_response(accept.as_ref(), tg::push::TANGRAM_CONTENT_TYPE, stream)
 	}
 
 	pub(crate) async fn request(
@@ -951,10 +931,7 @@ impl tangram_server_core::push::Component for Component {
 		arg: tg::push::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	> {
 		self.push(session, arg).boxed()
 	}
@@ -967,10 +944,7 @@ impl tangram_server_core::push::Component for Component {
 		retry: Option<tangram_futures::retry::Options>,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	> {
 		self.push_for_process(session, arg, nonce, retry).boxed()
 	}
@@ -983,10 +957,7 @@ impl tangram_server_core::push::Component for Component {
 		destination: tg::Location,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	> {
 		self.push_or_pull(session, arg, source, destination).boxed()
 	}
@@ -997,10 +968,7 @@ impl tangram_server_core::push::Component for Component {
 		arg: PushOrPullForProcessArg<'a>,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	> {
 		self.push_or_pull_for_process(session, arg).boxed()
 	}

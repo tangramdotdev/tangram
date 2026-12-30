@@ -16,9 +16,9 @@ for location in [--local --remote] {
 	}
 
 	for operation in [build run] {
-		let output = tg --quiet=false $operation $location --sandbox --stdin=null --stdout=log --stderr=log $path | complete
+		let output = tg --verbose $operation $location --sandbox --stdin=null --stdout=log --stderr=log $path | complete
 		success $output
-		let id = $output.stderr | parse --regex 'info (?:✦ )?(?<id>pcs_\S+)' | get 0.id
+		let id = $output.stderr | parse --regex 'info spawned (?:✦ )?(?<id>pcs_\S+)' | get 0.id
 		assert equal $id ($id | referent node)
 		tg wait $id | ignore
 	}

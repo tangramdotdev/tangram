@@ -26,12 +26,15 @@ let id = tg build $path
 # Push the object.
 let output = tg --no-quiet push $id --eager | complete
 success $output
-assert equal ($output.stdout | referent node) $id
+assert equal $output.stdout ""
+assert equal $output.stderr ""
 
-# A quiet push still returns the file.
+# A quiet push is silent too.
 let quiet = tg --quiet push $id --eager | complete
 success $quiet
-assert equal ($quiet.stdout | referent node) $id
+assert equal $quiet.stdout ""
+assert equal $quiet.stderr ""
+
 # Confirm the object is on the remote and the same.
 let local_object = tg get $id --blobs --depth=inf --pretty
 let remote_object = tg --url $remote.url get $id --blobs --depth=inf --pretty

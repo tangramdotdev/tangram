@@ -21,21 +21,15 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::pull::Arg,
-	) -> tg::Result<(
-		tg::pull::Header,
-		BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>,
-	)> {
-		if let Some(nodes) = self
+	) -> tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>> {
+		if self
 			.try_pull_nodes_local(session, &arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to pull the nodes locally"))?
 		{
-			let output = tg::pull::Output {
-				nodes,
-				..Default::default()
-			};
+			let output = tg::pull::Output::default();
 			let stream = stream::once(future::ok(tg::progress::Event::Output(output)));
-			return Ok((tg::pull::Header::default(), stream.boxed()));
+			return Ok(stream.boxed());
 		}
 
 		let source = arg.source.clone().unwrap_or_else(|| {
@@ -49,7 +43,7 @@ impl Component {
 			.clone()
 			.unwrap_or_else(|| tg::Location::Local(tg::location::Local::default()));
 		let arg: tg::push::Arg = arg.clone().into();
-		let (header, stream) = if matches!(
+		let stream = if matches!(
 			session.context.principal,
 			tg::Principal::Process(_) | tg::Principal::Sandbox(_)
 		) {
@@ -74,20 +68,20 @@ impl Component {
 				.push_or_pull(session, &arg, source, destination)
 				.await?
 		};
-		Ok((header, stream))
+		Ok(stream)
 	}
 
 	async fn try_pull_nodes_local(
 		&self,
 		session: &Session,
 		arg: &tg::pull::Arg,
-	) -> tg::Result<Option<Vec<tg::Id>>> {
+	) -> tg::Result<bool> {
 		if !arg
 			.nodes
 			.iter()
 			.all(|node| node.node.kind() == tg::id::Kind::Process || node.node.kind().is_object())
 		{
-			return Ok(None);
+			return Ok(false);
 		}
 
 		// Check the local storage.
@@ -152,7 +146,7 @@ impl Component {
 		});
 		let stored = objects_stored && processes_stored;
 		if !stored {
-			return Ok(None);
+			return Ok(false);
 		}
 
 		// Authorize the requested permissions.
@@ -165,7 +159,7 @@ impl Component {
 			.iter()
 			.all(|output| output.outcome == tangram_server_core::authorization::Outcome::Satisfied)
 		{
-			return Ok(None);
+			return Ok(false);
 		}
 
 		// Touch the objects and processes with the verified permissions.
@@ -190,12 +184,9 @@ impl Component {
 			.touch_authorized_processes(session, &process_ids, &process_permissions);
 		let (objects, processes) =
 			futures::try_join!(touch_objects_future, touch_processes_future)?;
-		if !objects.iter().all(Option::is_some) || !processes.iter().all(Option::is_some) {
-			return Ok(None);
-		}
+		let pulled = objects.iter().all(Option::is_some) && processes.iter().all(Option::is_some);
 
-		let nodes = arg.nodes.iter().map(|node| node.node.clone()).collect();
-		Ok(Some(nodes))
+		Ok(pulled)
 	}
 
 	fn pull_node_permissions(
@@ -274,18 +265,13 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to deserialize the request body"))?;
 
-		// Get the header and stream.
-		let (header, stream) = self
+		// Get the stream.
+		let stream = self
 			.pull(session, arg)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to start the pull"))?;
 
-		session.stream_response_with_header(
-			accept.as_ref(),
-			tg::pull::TANGRAM_CONTENT_TYPE,
-			Some(&header),
-			stream,
-		)
+		session.stream_response(accept.as_ref(), tg::pull::TANGRAM_CONTENT_TYPE, stream)
 	}
 
 	pub(crate) async fn request(
@@ -312,10 +298,7 @@ impl tangram_server_core::pull::Component for Component {
 		arg: tg::pull::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::pull::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>>,
 	> {
 		self.pull(session, arg).boxed()
 	}

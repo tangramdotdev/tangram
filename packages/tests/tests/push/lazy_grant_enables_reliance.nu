@@ -25,7 +25,7 @@ tg --url $remote.url index
 tg --url $alice_local.url get --bytes $directory | tg --url $bob_local.url put --bytes --kind dir | referent node
 
 # Without a grant Bob can neither transfer nor rely on Alice's private file.
-let denied = tg --url $bob_local.url --no-quiet push --lazy $directory | complete
+let denied = tg --url $bob_local.url --verbose push --lazy $directory | complete
 failure $denied "Bob should not rely on Alice's private file without a grant."
 
 # Alice grants Bob the file subtree.
@@ -35,7 +35,7 @@ tg --url $remote.url --token $alice.token grant $bob.user.id object_subtree $fil
 let directory = tg --url $bob_local.url put ('tg.directory({ "world.txt": ' + $file + ' })') | referent node
 
 # Now Bob skips the granted file and blob and transfers only the new directory.
-let output = tg --url $bob_local.url --no-quiet push --lazy $directory | complete
+let output = tg --url $bob_local.url --verbose push --lazy $directory | complete
 success $output "Bob should rely on the granted file subtree."
 snapshot ($output.stderr | lines | where {|l| $l =~ '(transferred|skipped)'} | sort | str join "\n") '
 	info skipped 2 objects (50 B)

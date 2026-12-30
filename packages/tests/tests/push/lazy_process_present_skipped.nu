@@ -36,6 +36,6 @@ copy-process $source.url $later.url $parent
 tg --url $later.url index
 
 # The remote already stores both processes, so the push reports them as skipped.
-let output = tg --url $later.url --no-quiet push --lazy $parent --process-children --no-process-output-objects --no-process-error-objects | complete
+let output = tg --url $later.url --verbose push --lazy $parent --process-children --no-process-output-objects --no-process-error-objects | complete
 success $output "The later lazy push should succeed."
 assert ($output.stderr | str contains 'skipped 2 processes') "The push should report both processes as skipped."

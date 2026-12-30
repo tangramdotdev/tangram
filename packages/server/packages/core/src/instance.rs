@@ -112,10 +112,9 @@ impl tg::Instance for Server {
 	async fn pull(
 		&self,
 		arg: tg::pull::Arg,
-	) -> tg::Result<(
-		tg::pull::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::pull::Output>>> + Send + 'static,
-	)> {
+	> {
 		let session = self.session(&self.context);
 		self.components.pull.pull(&session, arg).await
 	}
@@ -123,10 +122,9 @@ impl tg::Instance for Server {
 	async fn push(
 		&self,
 		arg: tg::push::Arg,
-	) -> tg::Result<(
-		tg::push::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static,
-	)> {
+	> {
 		let session = self.session(&self.context);
 		self.components.push.push(&session, arg).await
 	}

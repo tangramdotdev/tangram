@@ -45,7 +45,7 @@ let main_path = $shared_path | path join main
 
 # Publish the main package - this should publish C, then B, then A.
 cd $main_path
-let output = tg --no-quiet publish . | complete
+let output = tg --verbose publish . | complete
 success $output
 
 # Extract the published artifact IDs from the stderr output.

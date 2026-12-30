@@ -7,7 +7,7 @@ impl Component {
 	pub(super) async fn spawn_process_push_command(
 		&self,
 		session: &Session,
-		command: &mut tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
+		command: &tg::Either<tg::process::spawn::CommandArg, tg::node::Arg<tg::command::Id>>,
 		location: &tg::Location,
 	) -> tg::Result<()> {
 		let objects = tg::process::spawn::command_objects(command)?;
@@ -45,14 +45,13 @@ impl Component {
 			nonce: tg::Nonce::new(),
 			retry: None,
 		};
-		let output = self.push_process_objects(session, arg).await?;
+		let push = self.push_process_objects(session, arg).await?;
 
 		// Keep transferring after the spawn response and its progress stream have been dropped.
 		let session = session.clone();
 		let location = location.clone();
 		let mut task = Task::spawn(move |_| async move {
-			let result = output
-				.task
+			let result = push
 				.wait()
 				.await
 				.map_err(|error| tg::error!(!error, "the command push task panicked"))

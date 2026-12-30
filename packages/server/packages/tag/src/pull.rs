@@ -45,7 +45,7 @@ impl Component {
 						source: Some(location),
 						..Default::default()
 					};
-					let (_, stream) = session.pull(arg).await?;
+					let stream = session.pull(arg).await?;
 					let mut stream = pin!(stream);
 					while stream.try_next().await?.is_some() {}
 					Ok::<_, tg::Error>(())

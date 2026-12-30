@@ -59,9 +59,6 @@ pub struct Args {
 	pub directory: Option<PathBuf>,
 
 	#[usage(flatten)]
-	pub quiet: Quiet,
-
-	#[usage(flatten)]
 	pub remotes: RemoteOptions,
 
 	#[usage(flatten)]
@@ -78,6 +75,9 @@ pub struct Args {
 	/// Select a client URL instead of a directory, or override the listener for `serve`.
 	#[usage(long, short)]
 	pub url: Option<Uri>,
+
+	#[usage(flatten)]
+	pub verbosity: Verbosity,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -107,29 +107,6 @@ pub struct RemoteOptions {
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
-pub struct Quiet {
-	/// Suppress informational messages, progress, and the default viewer.
-	#[usage(
-		default_missing = "true",
-		long = "quiet",
-		overrides = "--no-quiet",
-		require_equals = true,
-		short = 'q',
-		value_name = "BOOL"
-	)]
-	quiet: Option<bool>,
-
-	#[usage(
-		default_missing = "true",
-		long = "no-quiet",
-		overrides = "--quiet",
-		require_equals = true,
-		value_name = "BOOL"
-	)]
-	no_quiet: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, usage::Args)]
 pub struct Start {
 	/// Whether to start a local server if none is running.
 	#[usage(
@@ -151,6 +128,53 @@ pub struct Start {
 	no_start: Option<bool>,
 }
 
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct Verbosity {
+	/// Suppress informational messages, progress, and the default viewer.
+	#[usage(
+		default_missing = "true",
+		global,
+		long = "quiet",
+		overrides = "--no-quiet",
+		require_equals = true,
+		short = 'q',
+		value_name = "BOOL"
+	)]
+	quiet: Option<bool>,
+
+	#[usage(
+		default_missing = "true",
+		global,
+		long = "no-quiet",
+		overrides = "--quiet",
+		require_equals = true,
+		value_name = "BOOL"
+	)]
+	no_quiet: Option<bool>,
+
+	/// Show resolved references, process IDs, transfer summaries, and published tags.
+	#[usage(
+		default_missing = "true",
+		global,
+		long = "verbose",
+		overrides = "--no-verbose",
+		require_equals = true,
+		short = 'v',
+		value_name = "BOOL"
+	)]
+	verbose: Option<bool>,
+
+	#[usage(
+		default_missing = "true",
+		global,
+		long = "no-verbose",
+		overrides = "--verbose",
+		require_equals = true,
+		value_name = "BOOL"
+	)]
+	no_verbose: Option<bool>,
+}
+
 #[must_use]
 pub fn version(commit: Option<&str>) -> String {
 	let mut version = env!("CARGO_PKG_VERSION").to_owned();
@@ -164,6 +188,7 @@ pub fn version(commit: Option<&str>) -> String {
 impl Args {
 	/// Fill the args that were not given from the environment.
 	pub fn apply_env(&mut self) -> tg::Result<()> {
+		self.verbosity.apply_env()?;
 		self.config = self
 			.config
 			.take()
@@ -224,20 +249,6 @@ impl RemoteOptions {
 	}
 }
 
-impl Quiet {
-	#[must_use]
-	pub fn get(&self) -> bool {
-		self.quiet
-			.or(self.no_quiet.map(|value| !value))
-			.or_else(|| {
-				std::env::var("TANGRAM_QUIET")
-					.ok()
-					.and_then(|value| value.parse().ok())
-			})
-			.unwrap_or(false)
-	}
-}
-
 impl Start {
 	/// Get whether to start a local server from the flags or the `TANGRAM_START` environment variable, returning `None` if neither sets it.
 	#[must_use]
@@ -249,6 +260,36 @@ impl Start {
 					.ok()
 					.and_then(|value| value.parse().ok())
 			})
+	}
+}
+
+impl Verbosity {
+	fn apply_env(&mut self) -> tg::Result<()> {
+		let quiet = self.quiet.or(self.no_quiet.map(|value| !value));
+		let verbose = self.verbose.or(self.no_verbose.map(|value| !value));
+		if verbose == Some(true) && quiet == Some(true) {
+			return Err(tg::error!("cannot use --quiet with --verbose"));
+		}
+		let env = |name: &str| {
+			std::env::var(name)
+				.ok()
+				.and_then(|value| value.parse::<bool>().ok())
+				.unwrap_or(false)
+		};
+		let quiet = quiet.unwrap_or_else(|| verbose != Some(true) && env("TANGRAM_QUIET"));
+		self.quiet = Some(quiet);
+		self.verbose = Some(!quiet && verbose.unwrap_or_else(|| env("TANGRAM_VERBOSE")));
+		Ok(())
+	}
+
+	#[must_use]
+	pub fn quiet(&self) -> bool {
+		self.quiet.unwrap_or(false)
+	}
+
+	#[must_use]
+	pub fn verbose(&self) -> bool {
+		self.verbose.unwrap_or(false)
 	}
 }
 

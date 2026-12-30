@@ -595,7 +595,7 @@ impl Component {
 				source: Some(source),
 				..Default::default()
 			};
-			let (_, stream) = session
+			let stream = session
 				.pull(arg)
 				.await
 				.map_err(|error| tg::error!(!error, "failed to pull the artifacts"))?;

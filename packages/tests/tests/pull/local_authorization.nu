@@ -16,8 +16,9 @@ tg --token $alice.token grant $bob.user.id object_subtree $id
 tg index --database
 let output = tg --no-quiet --token $bob.token pull $object | complete
 success $output
-assert equal ($output.stdout | referent node) $id
-success (tg --token $bob.token get ($output.stdout | str trim) | complete)
+assert equal $output.stdout ""
+assert equal $output.stderr ""
+success (tg --token $bob.token get $id | complete)
 
 # Also exercise a shallow local process pull.
 let path = artifact { tangram.ts: 'export default () => "done";' }
@@ -28,4 +29,5 @@ success (tg --token $alice.token pull --no-process-error-objects --no-process-ou
 let referent = $'($process)?location=local'
 let output = tg --no-quiet --token $alice.token pull --local --no-process-error-objects --no-process-output-objects $referent | complete
 success $output
-assert equal ($output.stdout | referent node) $process
+assert equal $output.stdout ""
+assert equal $output.stderr ""

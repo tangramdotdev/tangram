@@ -67,10 +67,10 @@ struct Persisted {
 }
 
 struct ScheduledCommand {
-	header: oneshot::Sender<tg::Result<Vec<tg::Id>>>,
 	location: tg::Location,
 	objects: Vec<tg::node::Arg<tg::object::Id>>,
 	session: Session,
+	started: oneshot::Sender<tg::Result<()>>,
 }
 
 impl Queue {
@@ -238,19 +238,19 @@ impl Queue {
 		Ok(done_receiver)
 	}
 
-	/// Enqueue a scheduled command push at highest priority, returning the destination nodes once the push opens and persists to the index.
+	/// Enqueue the scheduled command push at the highest priority and wait for it to be persisted.
 	pub async fn push_scheduled_command(
 		&self,
 		session: &Session,
 		location: tg::Location,
 		objects: Vec<tg::node::Arg<tg::object::Id>>,
-	) -> tg::Result<Vec<tg::Id>> {
+	) -> tg::Result<()> {
 		if Self::destination_runner(session, &location).is_some() {
 			self.enqueue_process_push(session, Priority::ScheduledCommand, location, objects)
 				.await?;
-			return Ok(Vec::new());
+			return Ok(());
 		}
-		let (header_sender, header_receiver) = oneshot::channel();
+		let (started_sender, started_receiver) = oneshot::channel();
 		let mut session = session.clone();
 		session.context.stopper = None;
 		{
@@ -261,10 +261,10 @@ impl Queue {
 			let sequence = state.next_sequence;
 			state.next_sequence = state.next_sequence.saturating_add(1);
 			let command = ScheduledCommand {
-				header: header_sender,
 				location,
 				objects,
 				session,
+				started: started_sender,
 			};
 			let pending = Pending {
 				kind: Kind::ScheduledCommand(command),
@@ -274,11 +274,11 @@ impl Queue {
 			state.enqueue(pending);
 		}
 		self.dispatch();
-		let nodes = header_receiver
+		started_receiver
 			.await
 			.map_err(|_| tg::error!("the scheduled command push was cancelled"))??;
 
-		Ok(nodes)
+		Ok(())
 	}
 
 	/// Enqueue an attach command push at highest priority, returning a receiver that resolves when the push completes.
@@ -616,15 +616,13 @@ impl Queue {
 				nonce: push.nonce,
 				retry: Some(crate::reconnect::options()),
 			};
-			let output = session
+			let task = session
 				.server
 				.components
 				.process
 				.push_process_objects(session, arg)
 				.await?;
-			output
-				.task
-				.wait()
+			task.wait()
 				.await
 				.map_err(|error| tg::error!(!error, "the runner push task panicked"))??;
 		}
@@ -641,12 +639,12 @@ impl Queue {
 		command: ScheduledCommand,
 	) {
 		let ScheduledCommand {
-			header,
 			location,
 			objects,
 			session,
+			started,
 		} = command;
-		if header.is_closed() {
+		if started.is_closed() {
 			return;
 		}
 		let nodes = objects
@@ -662,15 +660,15 @@ impl Queue {
 			nonce,
 			retry: None,
 		};
-		let output = match server
+		let task = match server
 			.components
 			.process
 			.push_process_objects(&session, arg)
 			.await
 		{
-			Ok(output) => output,
+			Ok(task) => task,
 			Err(error) => {
-				header.send(Err(error)).ok();
+				started.send(Err(error)).ok();
 				return;
 			},
 		};
@@ -690,14 +688,14 @@ impl Queue {
 			sequence,
 		};
 		if let Err(error) = server.index.put_runner_push(put_arg).await {
-			output.task.abort();
-			header.send(Err(error)).ok();
+			task.abort();
+			started.send(Err(error)).ok();
 			return;
 		}
 
-		// Deliver the destination nodes to the caller before completing the transfer.
-		if header.send(Ok(output.nodes)).is_err() {
-			output.task.abort();
+		// Let the caller spawn the process while the transfer continues.
+		if started.send(Ok(())).is_err() {
+			task.abort();
 			let delete_arg = tangram_index::runner::push::delete::Arg {
 				priority,
 				runner: runner.clone(),
@@ -707,8 +705,7 @@ impl Queue {
 			return;
 		}
 
-		let result = output
-			.task
+		let result = task
 			.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the command push task panicked"))
@@ -777,13 +774,13 @@ impl Queue {
 			nonce,
 			retry: None,
 		};
-		let output = match server
+		let task = match server
 			.components
 			.process
 			.push_process_objects(&session, arg)
 			.await
 		{
-			Ok(output) => output,
+			Ok(task) => task,
 			Err(error) => {
 				tracing::error!(error = %error.trace(), "failed to push the process command");
 				done.send(Err(error)).ok();
@@ -806,14 +803,13 @@ impl Queue {
 			sequence,
 		};
 		if let Err(error) = server.index.put_runner_push(put_arg).await {
-			output.task.abort();
+			task.abort();
 			tracing::error!(error = %error.trace(), "failed to persist the attach command push");
 			done.send(Err(error)).ok();
 			return;
 		}
 
-		let result = output
-			.task
+		let result = task
 			.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the command push task panicked"))

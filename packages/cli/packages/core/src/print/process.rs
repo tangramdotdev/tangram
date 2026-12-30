@@ -6,7 +6,7 @@ pub const CACHE_HIT: &str = "✦ ";
 
 #[must_use]
 pub fn spawn(output: &tg::process::spawn::Output) -> String {
-	let mut message = String::new();
+	let mut message = String::from("spawned ");
 	if output.cached {
 		write!(message, "{}", CACHE_HIT.yellow()).unwrap();
 	}

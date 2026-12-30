@@ -13,10 +13,7 @@ pub trait Component: crate::Component {
 		arg: tg::pull::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::pull::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::pull::Output>>>>,
 	>;
 
 	fn request<'a>(

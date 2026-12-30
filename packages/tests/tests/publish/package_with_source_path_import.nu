@@ -43,7 +43,7 @@ tg checkin . | referent node
 
 # Publish the main package without having created tags beforehand.
 # This should discover the source dep, create its tag, publish it, then publish main.
-let output = tg --no-quiet publish . | complete
+let output = tg --verbose publish . | complete
 success $output
 
 # Extract the published artifact IDs from the stderr output.

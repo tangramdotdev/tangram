@@ -407,9 +407,8 @@ impl Component {
 			nonce,
 			retry: None,
 		};
-		let output = self.push_process_objects(session, arg).await?;
-		let result = output
-			.task
+		let push = self.push_process_objects(session, arg).await?;
+		let result = push
 			.wait()
 			.await
 			.map_err(|error| tg::error!(!error, "the command push task panicked"))

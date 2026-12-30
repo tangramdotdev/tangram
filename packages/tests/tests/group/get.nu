@@ -22,7 +22,7 @@ assert ($by_specifier.id == $group.id) "getting a group by specifier should retu
 assert (($by_specifier | get --optional location) == null) "getting a group by specifier should not print a location to stdout"
 assert equal $output.stderr ""
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --token $alice.token get $group.id | complete }
+let output = tg --verbose --token $alice.token get $group.id | complete
 success $output
 let generic = $output.stdout | from json
 assert ($generic.id == $group.id) "generic get should return the group"

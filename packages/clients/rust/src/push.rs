@@ -1,6 +1,6 @@
 use {
 	crate::prelude::*,
-	futures::Stream,
+	futures::{Stream, StreamExt as _},
 	std::ops::AddAssign,
 	tangram_http::request::builder::Ext as _,
 	tangram_util::deser::{is_default, is_false},
@@ -75,25 +75,7 @@ pub struct Arg {
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-pub struct Header {
-	#[tangram_serialize(id = 0)]
-	pub nodes: Vec<tg::Id>,
-}
-
-#[derive(
-	Clone,
-	Debug,
-	Default,
-	deser::Deserialize,
-	deser::Serialize,
-	tangram_serialize::Deserialize,
-	tangram_serialize::Serialize,
-)]
 pub struct Output {
-	#[deser(default, skip_serializing_if = Vec::is_empty)]
-	#[tangram_serialize(id = 0)]
-	pub nodes: Vec<tg::Id>,
-
 	#[tangram_serialize(id = 1)]
 	pub skipped: Amounts,
 
@@ -143,10 +125,9 @@ impl tg::Session {
 	pub async fn push(
 		&self,
 		arg: tg::push::Arg,
-	) -> tg::Result<(
-		tg::push::Header,
+	) -> tg::Result<
 		impl Stream<Item = tg::Result<tg::progress::Event<tg::push::Output>>> + Send + 'static + use<>,
-	)> {
+	> {
 		let method = http::Method::POST;
 		let uri = "/push";
 		let request = http::request::Builder::default()
@@ -167,8 +148,10 @@ impl tg::Session {
 		if !response.status().is_success() {
 			return Err(crate::http::response_error(response).await);
 		}
-		self.response_stream_with_header(response, TANGRAM_CONTENT_TYPE)
-			.await
+		let stream = self
+			.response_stream(response, TANGRAM_CONTENT_TYPE)?
+			.map(tangram_futures::retry::once);
+		Ok(stream)
 	}
 }
 

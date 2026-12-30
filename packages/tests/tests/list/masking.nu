@@ -12,7 +12,7 @@ let remote_group = tg --url $remote.url group create foo | from json
 tg --url $remote.url tag put foo/a $id
 let remote_tag = tg --url $remote.url tag get foo/a | from json
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
+let output = tg --verbose --url $local.url get foo | complete
 success $output
 let group = $output.stdout | from json
 assert equal $group.id $remote_group.id
@@ -24,14 +24,14 @@ assert equal ($children | get specifier) [foo/a]
 assert equal ($children | get location) [remote]
 
 let local_group = tg --url $local.url group create --local foo | from json
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
+let output = tg --verbose --url $local.url get foo | complete
 success $output
 let group = $output.stdout | from json
 assert equal $group.id $local_group.id
 assert (($group | get --optional location) == null) "get should not print a location to stdout"
 assert ($output.stderr | str contains "location=local") "the referent should include its local location"
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo/a | complete }
+let output = tg --verbose --url $local.url get foo/a | complete
 success $output
 let tag = $output.stdout | from json
 assert equal $tag.id $remote_tag.id

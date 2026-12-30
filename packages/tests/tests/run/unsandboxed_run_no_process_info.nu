@@ -12,7 +12,7 @@ let path = artifact {
 	',
 }
 
-let output = tg run --no-sandbox $path | complete
+let output = tg run -v --no-sandbox $path | complete
 success $output
 assert equal $output.stdout "hello\n"
 assert ($output.stderr == "")

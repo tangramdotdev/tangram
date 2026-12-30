@@ -12,7 +12,7 @@ let config = {
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } }
 }
 let local = server spawn --config $config
-let socket = $local.directory | path join 'socket'
+let socket = $local.url | str replace 'http+unix://' '' | url decode | path expand
 let alice = tg --url $local.url login --raw --name alice | from json
 let object = tg --url $local.url --token $alice.token put 'tg.file("export default 42;")' | referent node
 

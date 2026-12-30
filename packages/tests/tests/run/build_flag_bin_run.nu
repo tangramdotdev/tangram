@@ -25,6 +25,12 @@ let output = tgx $path "two words" | complete
 success $output
 assert equal $output.stdout "1:two words\n"
 
+for args in [[$path -v] [$path -- -v] [-v $path -v]] {
+	let output = tgx ...$args | complete
+	success $output
+	assert equal $output.stdout "1:-v\n"
+}
+
 let output = tg run -b $path "two words" | complete
 success $output
 assert equal $output.stdout "1:two words\n"

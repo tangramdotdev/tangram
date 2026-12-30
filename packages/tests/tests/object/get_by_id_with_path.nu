@@ -17,13 +17,13 @@ let path = artifact {
 let id = tg checkin $path | referent node
 
 # Get the nested file using the path option.
-let output = tg --no-quiet get --pretty $"($id)?get=foo/bar/file.txt" | complete
+let output = tg --verbose get --pretty $"($id)?get=foo/bar/file.txt" | complete
 
 snapshot $output.stdout '
 	tg.file(blb_01b7mbpwtwk7vv4n50rn5cab07zcxvpq8d7pggwc2g54d0cjd8nnm0)
 
 '
 snapshot $output.stderr '
-	info fil_0161g41yea30wb48ta1dt778xfgfxrm09e1p1dznezech34e27tp60?id=dir_01dsqh18mkjvps1bsynv883g6h70xtem9p12yexpbn0dcxz5xygnsg&path=foo/bar/file.txt
+	info resolved fil_0161g41yea30wb48ta1dt778xfgfxrm09e1p1dznezech34e27tp60?id=dir_01dsqh18mkjvps1bsynv883g6h70xtem9p12yexpbn0dcxz5xygnsg&path=foo/bar/file.txt
 
 '

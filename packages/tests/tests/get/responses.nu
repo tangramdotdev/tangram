@@ -9,7 +9,7 @@ let local = server spawn --name local --config {
 
 let remote_group = tg --url $remote.url group create foo | from json
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
+let output = tg --verbose --url $local.url get foo | complete
 success $output
 let group = $output.stdout | from json
 assert equal $group.id $remote_group.id
@@ -21,7 +21,7 @@ let pid = server_pid $remote.directory
 kill --signal 2 $pid
 wait_for_exit $pid "the remote should stop"
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get --cached foo | complete }
+let output = tg --verbose --url $local.url get --cached foo | complete
 success $output
 let cached = $output.stdout | from json
 assert equal $cached.id $remote_group.id

@@ -16,7 +16,7 @@ let local = server spawn --name local --config {
 let alpha_group = tg --url $remote_alpha.url group create foo | from json
 tg --url $remote_zeta.url group create foo | ignore
 
-let output = with-env { TANGRAM_QUIET: "false" } { tg --url $local.url get foo | complete }
+let output = tg --verbose --url $local.url get foo | complete
 success $output
 let group = $output.stdout | from json
 assert equal $group.id $alpha_group.id

@@ -14,7 +14,9 @@ failure $before "the object should be absent locally before the pull"
 
 let output = tg --no-quiet pull $id | complete
 success $output
-assert equal ($output.stdout | referent node) $id
+assert equal $output.stdout ""
+assert equal $output.stderr ""
+
 # The object is present locally after the pull.
 let after = tg object get --local $id | complete
 success $after "the object should be present locally after the pull"
@@ -22,4 +24,5 @@ success $after "the object should be present locally after the pull"
 # A second pull can use the local copy.
 let local_output = tg --no-quiet pull $id | complete
 success $local_output
-assert equal ($local_output.stdout | referent node) $id
+assert equal $local_output.stdout ""
+assert equal $local_output.stderr ""

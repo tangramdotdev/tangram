@@ -335,7 +335,7 @@ fn main_inner(mut args: Args) -> tg::Result<std::process::ExitCode> {
 	if server {
 		Cli::set_file_descriptor_limit()
 			.inspect_err(|_| {
-				if !cli.args.quiet.get() {
+				if !cli.args.verbosity.quiet() {
 					Cli::print_warning_message("failed to set the file descriptor limit");
 				}
 			})

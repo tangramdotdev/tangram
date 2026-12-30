@@ -44,10 +44,28 @@ fn builtins_and_aliases_take_precedence() {
 }
 
 #[test]
+fn verbosity_flags_are_global() {
+	for words in [
+		&["-v", "build", "."][..],
+		&["build", "--verbose", "."],
+		&["process", "get", "-v", "foo"],
+		&["-v", "."],
+	] {
+		let args = parse(words).unwrap();
+		assert!(args.global.verbosity.verbose());
+	}
+	for words in [&["-q", "build", "."][..], &["build", "--quiet", "."]] {
+		let args = parse(words).unwrap();
+		assert!(args.global.verbosity.quiet());
+	}
+}
+
+#[test]
 fn run_forwards_flags_after_the_reference() {
 	for prefix in [&["run"][..], &["r"], &[]] {
 		for values in [
 			&["--help"][..],
+			&["-q", "-v", "--verbose", "--quiet"],
 			&["-A", "true"],
 			&["--not-a-real-option"],
 			&["first", "--", "-A"],

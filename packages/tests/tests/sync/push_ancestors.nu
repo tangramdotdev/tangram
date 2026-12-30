@@ -24,7 +24,7 @@ let headers = $headers | update Accept 'text/event-stream'
 for ancestors in [[$dir] [$dir $file]] {
 	let arg = { source: 'local', nodes: [{ node: $blob, ancestors: $ancestors }] }
 	let response = http post --raw --max-time 20sec --content-type application/json --unix-socket $socket --headers $headers 'http://localhost/push' $arg
-	let failed = $response | stream header | get stream | str contains 'event: error'
+	let failed = $response | into string | str contains 'event: error'
 	assert equal $failed (($ancestors | length) == 1)
 }
 assert equal (tg --url $remote.url read $blob) hinted

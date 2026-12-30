@@ -32,10 +32,7 @@ pub trait Component: crate::Component {
 		arg: tg::push::Arg,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	>;
 
 	fn push_for_process<'a>(
@@ -46,10 +43,7 @@ pub trait Component: crate::Component {
 		retry: Option<tangram_futures::retry::Options>,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	>;
 
 	fn request<'a>(
@@ -66,10 +60,7 @@ pub trait Component: crate::Component {
 		destination: tg::Location,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	>;
 
 	fn push_or_pull_for_process<'a>(
@@ -78,10 +69,7 @@ pub trait Component: crate::Component {
 		arg: PushOrPullForProcessArg<'a>,
 	) -> BoxFuture<
 		'a,
-		tg::Result<(
-			tg::push::Header,
-			BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>,
-		)>,
+		tg::Result<BoxStream<'static, tg::Result<tg::progress::Event<tg::push::Output>>>>,
 	>;
 
 	fn push_or_pull_with_selectors<'a>(

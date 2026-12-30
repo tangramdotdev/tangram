@@ -15,11 +15,6 @@ pub struct PushProcessObjectsArg {
 	pub retry: Option<tangram_futures::retry::Options>,
 }
 
-pub struct PushProcessObjectsOutput {
-	pub nodes: Vec<tg::Id>,
-	pub task: Task<tg::Result<()>>,
-}
-
 pub struct TryGetProcessRegionsArg<'a> {
 	pub availability: bool,
 	pub id: &'a tg::process::Id,
@@ -328,7 +323,7 @@ pub trait Component: crate::Component {
 		&'a self,
 		session: &'a Session,
 		arg: PushProcessObjectsArg,
-	) -> BoxFuture<'a, tg::Result<PushProcessObjectsOutput>>;
+	) -> BoxFuture<'a, tg::Result<Task<tg::Result<()>>>>;
 
 	fn put_process_local<'a>(
 		&'a self,

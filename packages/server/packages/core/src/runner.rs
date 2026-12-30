@@ -108,7 +108,7 @@ pub trait Component: crate::Component {
 		session: &'a Session,
 		location: tg::Location,
 		objects: Vec<tg::node::Arg<tg::object::Id>>,
-	) -> BoxFuture<'a, tg::Result<Vec<tg::Id>>>;
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn resolve_sandbox_backend(&self, server: &Server) -> tg::Result<tangram_sandbox::Backend>;
 

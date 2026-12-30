@@ -18,7 +18,7 @@ let input = (
 	++ $put_node
 	++ 0x[05 0b 01 0b 03 00 05 0b 00 0b 03 00 03 0b 02 00]
 )
-let socket = $remote_destination.directory | path join socket
+let socket = $remote_destination.url | str replace 'http+unix://' '' | url decode | path expand
 let args = [
 	'--silent'
 	'--show-error'
