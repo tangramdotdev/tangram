@@ -1,65 +1,51 @@
 use {
-	super::{Request, RequestState, State},
+	super::{Indexer, Queue, Request},
+	crate::queue::Kind,
+	futures::StreamExt as _,
+	std::time::{Duration, Instant},
 	tangram_client::prelude::*,
 };
 
-fn insert(
-	state: &mut State,
-	id: &str,
-	request_state: RequestState,
-) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
+fn request() -> (Request, tokio::sync::oneshot::Receiver<tg::Result<()>>) {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
 	let request = Request {
-		id: id.into(),
-		phase_started: std::time::Instant::now(),
+		id: "wait".into(),
+		phase_started: Instant::now(),
 		span: tracing::Span::none(),
 		sender,
-		state: request_state,
 	};
-	state.waits.insert(id.into(), request);
-	receiver
+	(request, receiver)
 }
 
 #[tokio::test]
-async fn later_requests_keep_their_own_queue_targets() {
-	let mut state = State::new();
-	let first = insert(&mut state, "first", RequestState::Queues);
-	state.poll_queues(0, 10);
-	let mut second = insert(&mut state, "second", RequestState::Queues);
-	state.poll_queues(10, 20);
-	first.await.unwrap().unwrap();
-	assert!(matches!(
-		second.try_recv(),
-		Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-	));
-	assert!(matches!(
-		state.waits["second"].state,
-		RequestState::QueuesPending { index_sequence: 20 }
-	));
-	state.poll_queues(20, 30);
-	second.await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn waits_include_the_index_queue() {
-	let mut state = State::new();
-	let mut receiver = insert(&mut state, "client", RequestState::Queues);
-	state.poll_queues(9, 10);
-	assert!(matches!(
-		receiver.try_recv(),
-		Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-	));
-	state.poll_queues(10, 100);
-	receiver.await.unwrap().unwrap();
-}
-
-#[test]
-fn later_requests_do_not_join_an_existing_task_wait() {
-	let mut state = State::new();
-	let _first = insert(&mut state, "first", RequestState::TasksPending);
-	let ids = vec!["first".into()];
-	let _second = insert(&mut state, "second", RequestState::Tasks);
-	state.handle_task_wait(ids);
-	assert!(matches!(state.waits["first"].state, RequestState::Queues));
-	assert!(matches!(state.waits["second"].state, RequestState::Tasks));
+async fn one_slot_accepts_later_batches_before_the_first_sequence_completes() {
+	let (queue, _) = Queue::with_capacity(Kind::Index, 8, false);
+	let (sender, receiver) = tokio::sync::mpsc::channel(1);
+	let batches = tokio_stream::wrappers::ReceiverStream::new(receiver)
+		.ready_chunks(4)
+		.map(std::future::ready)
+		.buffer_unordered(1);
+	let wait = Indexer::wait_queue(&queue, batches, 4, Duration::from_hours(1));
+	tokio::pin!(wait);
+	let first = queue.state.lock().unwrap().try_allocate_sequence().unwrap();
+	let (a, mut one) = request();
+	sender.try_send(a).unwrap();
+	assert!(futures::poll!(&mut wait).is_pending());
+	let second = queue.state.lock().unwrap().try_allocate_sequence().unwrap();
+	let (b, mut two) = request();
+	sender.try_send(b).unwrap();
+	assert!(futures::poll!(&mut wait).is_pending());
+	assert_eq!(sender.capacity(), 1);
+	assert!(one.try_recv().is_err());
+	let third = queue.state.lock().unwrap().try_allocate_sequence().unwrap();
+	queue.state.lock().unwrap().complete(first);
+	queue.changed.notify_waiters();
+	assert!(futures::poll!(&mut wait).is_pending());
+	one.try_recv().unwrap().unwrap();
+	assert!(two.try_recv().is_err());
+	queue.state.lock().unwrap().complete(second);
+	queue.changed.notify_waiters();
+	assert!(futures::poll!(&mut wait).is_pending());
+	two.try_recv().unwrap().unwrap();
+	queue.state.lock().unwrap().complete(third);
 }

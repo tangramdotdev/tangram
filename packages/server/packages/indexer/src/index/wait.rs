@@ -1,9 +1,9 @@
 use {
 	crate::Component,
-	futures::{FutureExt as _, StreamExt as _, future, stream::FuturesUnordered},
+	futures::{FutureExt as _, StreamExt as _, future},
 	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
-	tangram_futures::task::{Stopper, Task},
+	tangram_futures::task::Stopper,
 	tangram_index::{prelude::*, update::Snapshot},
 	tangram_server_core::{Server, indexer::Writes},
 };
@@ -14,9 +14,6 @@ mod tests;
 pub(crate) type Receiver = tokio::sync::mpsc::Receiver<WaitArg>;
 
 pub(crate) type Sender = tokio::sync::mpsc::Sender<WaitArg>;
-
-type IndexerWaits =
-	FuturesUnordered<futures::future::BoxFuture<'static, (Vec<String>, tg::Result<()>)>>;
 
 struct Timing {
 	span: tracing::Span,
@@ -41,41 +38,16 @@ pub(crate) struct WaitArg {
 	timing: Timing,
 	want_snapshot: bool,
 	sender: tokio::sync::oneshot::Sender<tg::Result<Option<Snapshot>>>,
-	state: RequestState,
+	target: Target,
 	updates: BTreeSet<tg::index::Update>,
 }
 
-struct State {
-	database_index_queue_batch_id: Option<tangram_server_core::database::index::queue::BatchId>,
-	indexer_waits: IndexerWaits,
-	waits: BTreeMap<String, Request>,
-}
-
-pub(crate) struct Request {
-	id: String,
-	timing: Timing,
-	want_snapshot: bool,
-	sender: tokio::sync::oneshot::Sender<tg::Result<Option<Snapshot>>>,
-	state: RequestState,
-	updates: BTreeSet<tg::index::Update>,
-}
+type UpdateSender = tokio::sync::mpsc::Sender<(Snapshot, WaitArg)>;
 
 #[derive(Clone, Copy, Debug)]
-enum RequestState {
-	Inputs {
-		database_index_queue: Progress<()>,
-		indexers: Progress<()>,
-	},
-	Updates {
-		transaction_id: Option<u64>,
-	},
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Progress<T> {
-	Complete,
-	Pending(T),
-	Ready,
+enum Target {
+	Writes(Writes),
+	Updates(Snapshot),
 }
 
 impl Component {
@@ -103,14 +75,14 @@ impl Component {
 		writes: Writes,
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
-		self.wait_for_index_state(RequestState::new(writes), updates, false)
+		self.wait_for_index_state(Target::Writes(writes), updates, false)
 			.await?;
 		Ok(())
 	}
 
 	pub(crate) async fn wait_for_snapshot(&self, writes: Writes) -> tg::Result<Snapshot> {
 		let snapshot = self
-			.wait_for_index_state(RequestState::new(writes), BTreeSet::new(), true)
+			.wait_for_index_state(Target::Writes(writes), BTreeSet::new(), true)
 			.await?;
 		snapshot.ok_or_else(|| tg::error!("missing update snapshot"))
 	}
@@ -118,20 +90,21 @@ impl Component {
 	/// Wait for derived updates after the caller has already waited for writes.
 	pub(crate) async fn wait_for_updates(
 		&self,
-		snapshot: tangram_index::update::Snapshot,
+		snapshot: Snapshot,
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
-		let state = RequestState::Updates {
-			transaction_id: Some(snapshot.transaction_id),
-		};
-		self.wait_for_index_state(state, updates, false).await?;
+		if updates.is_empty() {
+			return Ok(());
+		}
+		let target = Target::Updates(snapshot);
+		self.wait_for_index_state(target, updates, false).await?;
 		Ok(())
 	}
 
 	#[tracing::instrument(name = "index.wait", level = "info", skip(self), fields(admission_ms = tracing::field::Empty, indexers_ms = tracing::field::Empty, database_ms = tracing::field::Empty, snapshot_ms = tracing::field::Empty, updates_ms = tracing::field::Empty), err)]
 	async fn wait_for_index_state(
 		&self,
-		state: RequestState,
+		target: Target,
 		updates: BTreeSet<tg::index::Update>,
 		want_snapshot: bool,
 	) -> tg::Result<Option<Snapshot>> {
@@ -140,7 +113,7 @@ impl Component {
 			timing: Timing::new(),
 			want_snapshot,
 			sender,
-			state,
+			target,
 			updates,
 		};
 		self.index_wait_sender
@@ -155,57 +128,243 @@ impl Component {
 	pub(crate) async fn index_wait_task(
 		&self,
 		server: &Server,
-		mut receiver: Receiver,
+		receiver: Receiver,
 		stopper: Stopper,
 	) {
-		let mut state = State::new();
-		let mut interval = tokio::time::interval(server.config.indexer.request.poll_interval);
-		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+		let config = &server.config.indexer.request;
+		let (sender, updates) = tokio::sync::mpsc::channel(config.wait_batch_size);
+		let batches = tokio_stream::wrappers::ReceiverStream::new(receiver)
+			.ready_chunks(config.wait_batch_size)
+			.for_each_concurrent(config.wait_concurrency, |requests| {
+				self.wait_batch(server, requests, &sender)
+			});
+		tokio::select! {
+			() = stopper.wait() => {},
+			() = batches => {},
+			() = self.update_waits(server, updates) => {},
+		}
+	}
+
+	async fn wait_batch(&self, server: &Server, requests: Vec<WaitArg>, sender: &UpdateSender) {
+		let mut indexers = Vec::new();
+		let mut database = Vec::new();
+		let mut both = Vec::new();
+		let mut updates = Vec::new();
+		for mut request in requests {
+			if request.sender.is_closed() {
+				continue;
+			}
+			request.timing.record("admission_ms");
+			request.timing.start = std::time::Instant::now();
+			match request.target {
+				Target::Writes(Writes::Indexers) => indexers.push(request),
+				Target::Writes(Writes::Database) => database.push(request),
+				Target::Writes(Writes::Both) => both.push(request),
+				Target::Updates(snapshot) => updates.push((snapshot, request)),
+			}
+		}
+
+		// Only callers admitted together may share write snapshots. Complete each
+		// group independently so a slow database cannot hold up indexer writes.
+		let indexer_writes = self.wait_for_indexers(server).shared();
+		let database_writes = self.wait_for_database(server).shared();
+		tokio::join!(
+			Self::wait_group(
+				indexers,
+				indexer_writes.clone(),
+				future::ok(()),
+				server.index.get_transaction_id(),
+				sender
+			),
+			Self::wait_group(
+				database,
+				future::ok(()),
+				database_writes.clone(),
+				server.index.get_transaction_id(),
+				sender
+			),
+			Self::wait_group(
+				both,
+				indexer_writes,
+				database_writes,
+				server.index.get_transaction_id(),
+				sender
+			),
+			async {
+				for update in updates {
+					if sender.send(update).await.is_err() {
+						return;
+					}
+				}
+			},
+		);
+	}
+
+	async fn wait_group(
+		mut requests: Vec<WaitArg>,
+		indexers: impl Future<Output = tg::Result<()>>,
+		database: impl Future<Output = tg::Result<()>>,
+		snapshot: impl Future<Output = tg::Result<u64>>,
+		sender: &UpdateSender,
+	) {
+		if requests.is_empty() {
+			return;
+		}
+		let start = std::time::Instant::now();
+		let inputs = future::try_join(
+			indexers.map(|result| result.map(|()| start.elapsed())),
+			database.map(|result| result.map(|()| start.elapsed())),
+		);
+		let result = tokio::select! {
+			result = inputs => result,
+			_ = future::join_all(requests.iter_mut().map(|request| request.sender.closed())) => return,
+		};
+		let (indexer_time, database_time) = match result {
+			Ok(times) => times,
+			Err(error) => {
+				for request in requests {
+					request.sender.send(Err(error.clone())).ok();
+				}
+				return;
+			},
+		};
+		requests.retain(|request| !request.sender.is_closed());
+		for request in requests.extract_if(.., |request| {
+			if !matches!(request.target, Target::Writes(Writes::Database)) {
+				request
+					.timing
+					.span
+					.record("indexers_ms", indexer_time.as_secs_f64() * 1000.);
+			}
+			if !matches!(request.target, Target::Writes(Writes::Indexers)) {
+				request
+					.timing
+					.span
+					.record("database_ms", database_time.as_secs_f64() * 1000.);
+			}
+			!request.want_snapshot && request.updates.is_empty()
+		}) {
+			request.sender.send(Ok(None)).ok();
+		}
+		if requests.is_empty() {
+			return;
+		}
+		let start = std::time::Instant::now();
+		let snapshot = match snapshot.await {
+			Ok(transaction_id) => Snapshot { transaction_id },
+			Err(error) => {
+				for request in requests {
+					request.sender.send(Err(error.clone())).ok();
+				}
+				return;
+			},
+		};
+		let elapsed = start.elapsed().as_secs_f64() * 1000.;
+		for mut request in requests {
+			request.timing.span.record("snapshot_ms", elapsed);
+			request.timing.start = std::time::Instant::now();
+			if request.want_snapshot {
+				request.sender.send(Ok(Some(snapshot))).ok();
+			} else if sender.send((snapshot, request)).await.is_err() {
+				return;
+			}
+		}
+	}
+
+	async fn wait_for_database(&self, server: &Server) -> tg::Result<()> {
+		let mut target = None;
 		loop {
-			// Register before reading progress so changes during the reads wake the next pass.
 			let changed = self.index_changed.notified();
 			tokio::pin!(changed);
 			changed.as_mut().enable();
+			let batch = target;
+			tangram_server_core::checkpoint!(server, "index.wait.database_index_queue", ?batch)
+				.await;
+			let arg = tangram_server_core::database::index::queue::TryGetBatchArg {
+				batch,
+				region: server.config.region.clone().unwrap_or_default(),
+			};
+			let Some(pending) = server
+				.database
+				.try_get_index_queue_batch_at_or_before(arg)
+				.await?
+			else {
+				return Ok(());
+			};
+			// Progress reads can return older batches. Only the first read sets the cutoff.
+			target.get_or_insert(pending);
+			self.ensure_indexers(server).await?;
+			tokio::select! {
+				() = &mut changed => {},
+				() = tokio::time::sleep(server.config.indexer.request.poll_interval) => {},
+			}
+		}
+	}
 
-			// Advance every request as far as the current index state allows.
-			if !state.waits.is_empty() {
-				state.remove_closed();
-				state.start_indexer_wait({
-					let component = self.clone();
-					let server = server.clone();
-					async move { component.wait_for_indexers(&server).await }
-				});
-				let result = tokio::select! {
-					() = stopper.wait() => return,
-					result = state.poll(server, &self.indexers) => result,
-				};
-				if let Err(error) = result {
-					state.fail(&error);
+	async fn ensure_indexers(&self, server: &Server) -> tg::Result<()> {
+		if self.indexers.is_empty() && Self::get_indexers(server).await?.is_empty() {
+			return Err(tg::error!("no indexers are available"));
+		}
+		Ok(())
+	}
+
+	// All write batches feed one set of update waits. A round reads each
+	// requested queue once, and compares it to each caller's own snapshot.
+	async fn update_waits(
+		&self,
+		server: &Server,
+		mut receiver: tokio::sync::mpsc::Receiver<(Snapshot, WaitArg)>,
+	) {
+		let config = &server.config.indexer.request;
+		let mut waits = Vec::<(Snapshot, WaitArg)>::new();
+		let limit = config
+			.wait_batch_size
+			.saturating_mul(config.wait_concurrency);
+		let mut interval = tokio::time::interval(config.poll_interval);
+		interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+		loop {
+			waits.retain(|(_, request)| !request.sender.is_closed());
+			let available = limit.saturating_sub(waits.len());
+			if waits.is_empty() {
+				if receiver.recv_many(&mut waits, available).await == 0 {
+					return;
+				}
+			} else {
+				for _ in 0..available {
+					let Ok(request) = receiver.try_recv() else {
+						break;
+					};
+					waits.push(request);
 				}
 			}
-
-			// Wake on new requests, indexer completion, index changes, or the fallback tick.
-			tokio::select! {
-				() = stopper.wait() => return,
-				request = receiver.recv(), if state.waits.len() < server.config.indexer.request.wait_concurrency => {
-					let Some(WaitArg { mut timing, want_snapshot, sender, state: request_state, updates }) = request else { return; };
-					timing.record("admission_ms");
-					timing.start = std::time::Instant::now();
-					let request = Request {
-						want_snapshot,
-						timing,
-						id: tangram_server_core::control::id(),
-						sender,
-						state: request_state,
-						updates,
-					};
-					state.waits.insert(request.id.clone(), request);
-				},
-				Some((ids, result)) = state.indexer_waits.next(), if !state.indexer_waits.is_empty() => {
-					state.handle_indexer_wait(ids, &result);
-				},
-				() = &mut changed, if !state.waits.is_empty() => {},
-				_ = interval.tick(), if !state.waits.is_empty() => {},
+			let changed = self.index_changed.notified();
+			tokio::pin!(changed);
+			changed.as_mut().enable();
+			let result = Self::poll_updates(&mut waits, |kind| async move {
+				tangram_server_core::checkpoint!(server, "index.wait.updates", ?kind).await;
+				server
+					.index
+					.try_get_oldest_update_transaction_id(kind, server.clock.now())
+					.await
+			})
+			.await;
+			let result = if result.is_ok() && !waits.is_empty() {
+				self.ensure_indexers(server).await
+			} else {
+				result
+			};
+			if let Err(error) = result {
+				for (_, request) in waits.drain(..) {
+					request.sender.send(Err(error.clone())).ok();
+				}
+			}
+			if !waits.is_empty() {
+				let available = limit.saturating_sub(waits.len());
+				tokio::select! {
+					() = &mut changed => {},
+					_ = interval.tick() => {},
+					_ = receiver.recv_many(&mut waits, available), if available > 0 => {},
+				}
 			}
 		}
 	}
@@ -245,282 +404,9 @@ impl Component {
 
 		Ok(())
 	}
-}
-
-impl State {
-	fn new() -> Self {
-		Self {
-			database_index_queue_batch_id: None,
-			indexer_waits: IndexerWaits::new(),
-			waits: BTreeMap::new(),
-		}
-	}
-
-	fn fail(&mut self, error: &tg::Error) {
-		self.database_index_queue_batch_id = None;
-		self.indexer_waits.clear();
-		for (_, request) in std::mem::take(&mut self.waits) {
-			let error = error.clone();
-			request
-				.sender
-				.send(Err(tg::error!(!error, "failed to await indexing")))
-				.ok();
-		}
-	}
-
-	fn remove_closed(&mut self) {
-		self.waits.retain(|_, request| !request.sender.is_closed());
-		if !self.waits.values().any(|request| {
-			matches!(
-				request.state,
-				RequestState::Inputs {
-					indexers: Progress::Pending(()),
-					..
-				}
-			)
-		}) {
-			self.indexer_waits.clear();
-		}
-		if !self.waits.values().any(|request| {
-			matches!(
-				request.state,
-				RequestState::Inputs {
-					database_index_queue: Progress::Pending(()),
-					..
-				}
-			)
-		}) {
-			self.database_index_queue_batch_id = None;
-		}
-	}
-
-	fn start_indexer_wait(&mut self, wait: impl Future<Output = tg::Result<()>> + Send + 'static) {
-		if !self.indexer_waits.is_empty() {
-			return;
-		}
-		let ids = self
-			.waits
-			.iter_mut()
-			.filter_map(|(id, request)| {
-				let RequestState::Inputs {
-					indexers: indexers @ Progress::Ready,
-					..
-				} = &mut request.state
-				else {
-					return None;
-				};
-				*indexers = Progress::Pending(());
-				Some(id.clone())
-			})
-			.collect::<Vec<_>>();
-		if ids.is_empty() {
-			return;
-		}
-		// Keep the shared indexer requests running while the coordinator reads the databases.
-		let task = Task::spawn(|_| wait);
-		self.indexer_waits.push(
-			async move {
-				let result = task
-					.wait()
-					.await
-					.map_err(|error| tg::error!(!error, "the indexer wait task failed"))
-					.and_then(std::convert::identity);
-				(ids, result)
-			}
-			.boxed(),
-		);
-	}
-
-	fn handle_indexer_wait(&mut self, ids: Vec<String>, result: &tg::Result<()>) {
-		for id in ids {
-			if let Err(error) = result {
-				if let Some(request) = self.waits.remove(&id) {
-					request.sender.send(Err(error.clone())).ok();
-				}
-			} else if let Some(request) = self.waits.get_mut(&id)
-				&& let RequestState::Inputs { indexers, .. } = &mut request.state
-			{
-				request.timing.record("indexers_ms");
-				*indexers = Progress::Complete;
-			}
-		}
-	}
-
-	async fn poll(
-		&mut self,
-		server: &Server,
-		indexers: &tangram_server_core::service::Cache<crate::request::Kind>,
-	) -> tg::Result<()> {
-		let region = server.config.region.clone().unwrap_or_default();
-		self.poll_inputs(|batch| async move {
-			tangram_server_core::checkpoint!(server, "index.wait.database_index_queue", ?batch)
-				.await;
-			let arg = tangram_server_core::database::index::queue::TryGetBatchArg { batch, region };
-			server
-				.database
-				.try_get_index_queue_batch_at_or_before(arg)
-				.await
-		})
-		.await?;
-
-		// Share each global progress read across all active wait requests.
-		self.set_update_target_transactions(server.index.get_transaction_id())
-			.await?;
-		self.poll_updates(|kind| async move {
-			tangram_server_core::checkpoint!(server, "index.wait.updates", ?kind).await;
-			server
-				.index
-				.try_get_oldest_update_transaction_id(kind, server.clock.now())
-				.await
-		})
-		.await?;
-
-		// Pending shared work needs a surviving indexer after the private waits finish.
-		if self.waits.values().any(|request| {
-			matches!(
-				request.state,
-				RequestState::Inputs {
-					indexers: Progress::Complete,
-					..
-				} | RequestState::Updates { .. }
-			)
-		}) && indexers.is_empty()
-			&& Component::get_indexers(server).await?.is_empty()
-		{
-			return Err(tg::error!("no indexers are available"));
-		}
-
-		Ok(())
-	}
-
-	async fn poll_inputs<F>(
-		&mut self,
-		read_database_index_queue: impl FnOnce(
-			Option<tangram_server_core::database::index::queue::BatchId>,
-		) -> F,
-	) -> tg::Result<()>
-	where
-		F: Future<
-			Output = tg::Result<Option<tangram_server_core::database::index::queue::BatchId>>,
-		>,
-	{
-		// Share the queue target with the active batch, and give later requests a fresh snapshot.
-		let database_index_queue = async {
-			let poll = self.waits.values().any(|request| {
-				matches!(
-					request.state,
-					RequestState::Inputs {
-						database_index_queue: Progress::Ready | Progress::Pending(()),
-						..
-					}
-				)
-			});
-			if !poll {
-				return Ok::<_, tg::Error>(None);
-			}
-			let batch = read_database_index_queue(self.database_index_queue_batch_id)
-				.await
-				.map_err(|error| tg::error!(!error, "failed to read the database index queue"))?;
-			Ok(Some(batch))
-		};
-
-		let database_index_queue = database_index_queue.await?;
-
-		// Advance each input independently without admitting later requests to an older snapshot.
-		if let Some(batch) = database_index_queue {
-			let pending = self.database_index_queue_batch_id.is_some();
-			for request in self.waits.values_mut() {
-				let RequestState::Inputs {
-					database_index_queue,
-					..
-				} = &mut request.state
-				else {
-					continue;
-				};
-				if matches!(
-					(*database_index_queue, pending),
-					(Progress::Ready, false) | (Progress::Pending(()), true)
-				) {
-					*database_index_queue = if batch.is_some() {
-						Progress::Pending(())
-					} else {
-						request.timing.record("database_ms");
-						Progress::Complete
-					};
-				}
-			}
-			// A progress read may return an older batch, but the active cutoff must stay fixed.
-			if !pending || batch.is_none() {
-				self.database_index_queue_batch_id = batch;
-			}
-		}
-
-		Ok(())
-	}
-
-	async fn set_update_target_transactions(
-		&mut self,
-		read: impl Future<Output = tg::Result<u64>>,
-	) -> tg::Result<()> {
-		// Complete waits for writes alone as soon as both inputs have finished.
-		for (_, request) in self.waits.extract_if(.., |_, request| {
-			if matches!(
-				request.state,
-				RequestState::Inputs {
-					database_index_queue: Progress::Complete,
-					indexers: Progress::Complete,
-				}
-			) {
-				if request.updates.is_empty() && !request.want_snapshot {
-					return true;
-				}
-				request.state = RequestState::Updates {
-					transaction_id: None,
-				};
-			}
-			false
-		}) {
-			request.sender.send(Ok(None)).ok();
-		}
-
-		// Share one cutoff among the requests that just started waiting for updates.
-		let set_transaction = self.waits.values().any(|request| {
-			matches!(
-				request.state,
-				RequestState::Updates {
-					transaction_id: None
-				}
-			)
-		});
-		if !set_transaction {
-			return Ok(());
-		}
-		let start = std::time::Instant::now();
-		let transaction_id = read.await?;
-		let snapshot = Snapshot { transaction_id };
-		for (_, request) in self.waits.extract_if(.., |_, request| {
-			if let RequestState::Updates {
-				transaction_id: transaction @ None,
-			} = &mut request.state
-			{
-				request
-					.timing
-					.span
-					.record("snapshot_ms", start.elapsed().as_secs_f64() * 1000.);
-				request.timing.start = std::time::Instant::now();
-				*transaction = Some(transaction_id);
-				return request.want_snapshot;
-			}
-			false
-		}) {
-			request.sender.send(Ok(Some(snapshot))).ok();
-		}
-
-		Ok(())
-	}
 
 	async fn poll_updates<F>(
-		&mut self,
+		waits: &mut Vec<(Snapshot, WaitArg)>,
 		read: impl Fn(tangram_index::update::Kind) -> F,
 	) -> tg::Result<()>
 	where
@@ -528,17 +414,10 @@ impl State {
 	{
 		// Read each update queue once for all requests that have a cutoff.
 		let mut updates = BTreeSet::<tg::index::Update>::new();
-		for request in self.waits.values() {
-			if matches!(
-				request.state,
-				RequestState::Updates {
-					transaction_id: Some(_)
-				}
-			) {
-				updates.extend(&request.updates);
-				if updates.len() == tg::index::Update::ALL.len() {
-					break;
-				}
+		for (_, request) in waits.iter() {
+			updates.extend(&request.updates);
+			if updates.len() == tg::index::Update::ALL.len() {
+				break;
 			}
 		}
 		if updates.is_empty() {
@@ -568,13 +447,8 @@ impl State {
 		}
 
 		// Complete each request when its own queues have passed its cutoff.
-		for (_, request) in self.waits.extract_if(.., |_, request| {
-			let RequestState::Updates {
-				transaction_id: Some(transaction_id),
-			} = request.state
-			else {
-				return false;
-			};
+		for (_, request) in waits.extract_if(.., |(snapshot, request)| {
+			let transaction_id = snapshot.transaction_id;
 			request
 				.updates
 				.iter()
@@ -585,23 +459,5 @@ impl State {
 		}
 
 		Ok(())
-	}
-}
-
-impl RequestState {
-	fn new(writes: Writes) -> Self {
-		let database_index_queue = if writes != Writes::Indexers {
-			Progress::Ready
-		} else {
-			Progress::Complete
-		};
-		Self::Inputs {
-			database_index_queue,
-			indexers: if writes == Writes::Database {
-				Progress::Complete
-			} else {
-				Progress::Ready
-			},
-		}
 	}
 }

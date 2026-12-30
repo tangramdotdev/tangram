@@ -95,7 +95,7 @@ impl Component {
 	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
 		// Create the index wait channel.
 		let (index_wait_sender, index_wait_receiver) =
-			tokio::sync::mpsc::channel(arg.config.indexer.request.wait_concurrency);
+			tokio::sync::mpsc::channel(arg.config.indexer.request.wait_batch_size);
 		let index_wait_receiver = Mutex::new(Some(index_wait_receiver));
 
 		// Create the indexer cache.
@@ -501,7 +501,7 @@ impl Component {
 		});
 
 		let (wait_sender, wait_receiver) =
-			tokio::sync::mpsc::channel(config.request.wait_concurrency);
+			tokio::sync::mpsc::channel(config.request.wait_batch_size);
 
 		// Spawn the wait task.
 		let wait_task = SharedTask::spawn({

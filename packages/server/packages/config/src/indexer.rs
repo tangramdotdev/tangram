@@ -147,6 +147,10 @@ pub struct IndexerRequest {
 
 	pub timeout: Duration,
 
+	/// Maximum number of ready requests to collect without waiting for more.
+	pub wait_batch_size: usize,
+
+	/// Maximum number of batches waiting for writes concurrently.
 	pub wait_concurrency: usize,
 }
 
@@ -318,7 +322,8 @@ impl Default for IndexerRequest {
 			response_time_to_live: Duration::from_mins(1),
 			retry: message_retry_default(),
 			timeout: Duration::from_secs(1),
-			wait_concurrency: 1024,
+			wait_batch_size: 1024,
+			wait_concurrency: 128,
 		}
 	}
 }

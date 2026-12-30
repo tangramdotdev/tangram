@@ -192,6 +192,7 @@ merge! {
 		response_time_to_live,
 		retry: section,
 		timeout,
+		wait_batch_size,
 		wait_concurrency,
 	}
 	super::IndexerUpdates {

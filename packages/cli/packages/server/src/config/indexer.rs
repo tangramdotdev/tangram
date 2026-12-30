@@ -233,6 +233,9 @@ fn resolve_indexer_request(source: IndexerRequest) -> server::IndexerRequest {
 	if let Some(value) = source.channel_capacity {
 		target.channel_capacity = value;
 	}
+	if let Some(value) = source.wait_batch_size {
+		target.wait_batch_size = value;
+	}
 	if let Some(value) = source.wait_concurrency {
 		target.wait_concurrency = value;
 	}
