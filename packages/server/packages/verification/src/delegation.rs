@@ -16,7 +16,6 @@ use {
 		},
 		prelude::*,
 	},
-	tangram_index::prelude::*,
 	tangram_server_core::{Session, clock::Clock, verify::Condition},
 };
 
@@ -270,8 +269,6 @@ impl<'a> SyncVerification<'a> {
 	) -> tg::Result<()> {
 		let clock = &session.server.clock;
 		let index = &session.server.config.index;
-		let cutoff = tokio::sync::OnceCell::new();
-		let pending = !self.requests.is_empty();
 		let waited = self
 			.wait_for_index(
 				clock,
@@ -286,24 +283,7 @@ impl<'a> SyncVerification<'a> {
 						.any(|d| d.needs_storage_update(item, clock.unix_timestamp()));
 					Component::required_updates(std::slice::from_ref(item), index, root_storage)
 				},
-				|updates| async {
-					// Keep the original transaction cutoff when a sync reply removes a queue from the wait.
-					let transaction_id = if pending && (updates.len() > 1 || cutoff.initialized()) {
-						Some(
-							*cutoff
-								.get_or_try_init(|| session.server.index.get_transaction_id())
-								.await?,
-						)
-					} else {
-						None
-					};
-					session
-						.server
-						.components
-						.indexer
-						.wait_for_updates(transaction_id, updates)
-						.await
-				},
+				|snapshot, updates| session.wait_for_index_updates(snapshot, updates),
 			)
 			.await?;
 		if waited {
@@ -320,14 +300,16 @@ impl<'a> SyncVerification<'a> {
 		&mut self,
 		clock: &Clock,
 		items: &mut [Item],
-		writes: impl AsyncFnOnce(&mut [Item]) -> tg::Result<()>,
+		writes: impl AsyncFnOnce(&mut [Item]) -> tg::Result<tangram_index::update::Snapshot>,
 		required: impl Fn(usize, &Item) -> BTreeSet<tg::index::Update>,
-		wait: impl Fn(BTreeSet<tg::index::Update>) -> F,
+		wait: impl Fn(tangram_index::update::Snapshot, BTreeSet<tg::index::Update>) -> F,
 	) -> tg::Result<bool> {
 		// Combine sync replies with the writes before deciding which updates can still prove the items.
 		let result = self.race(clock, writes(items)).await;
 		self.merge(items);
-		result?;
+		let Some(snapshot) = result? else {
+			return Ok(false);
+		};
 		if items.iter().all(Item::proven) {
 			return Ok(false);
 		}
@@ -340,7 +322,8 @@ impl<'a> SyncVerification<'a> {
 			}
 		}
 		while !needs.is_empty() {
-			let waiting = wait(needs.keys().copied().collect());
+			// A sync reply may narrow the set of queues, but never move the cutoff.
+			let waiting = wait(snapshot, needs.keys().copied().collect());
 			tokio::pin!(waiting);
 			loop {
 				tokio::select! {
@@ -387,21 +370,21 @@ impl<'a> SyncVerification<'a> {
 		}
 	}
 
-	async fn race(
+	async fn race<T>(
 		&mut self,
 		clock: &Clock,
-		index: impl Future<Output = tg::Result<()>>,
-	) -> tg::Result<()> {
+		index: impl Future<Output = tg::Result<T>>,
+	) -> tg::Result<Option<T>> {
 		tokio::pin!(index);
 		tokio::select! {
 			biased;
 			() = self.resolve(clock) => {
 				if self.items.iter().all(Item::proven) {
-					return Ok(());
+					return Ok(None);
 				}
-				index.await
+				index.await.map(Some)
 			},
-			result = &mut index => result,
+			result = &mut index => result.map(Some),
 		}
 	}
 
@@ -1024,9 +1007,10 @@ mod tests {
 		let wait = verification.wait_for_index(
 			&clock,
 			&mut items,
-			async |_| Ok(()),
+			async |_| Ok(tangram_index::update::Snapshot { transaction_id: 42 }),
 			|_, item| Component::required_updates(std::slice::from_ref(item), &index, false),
-			|queues| {
+			|snapshot, queues| {
+				assert_eq!(snapshot.transaction_id, 42);
 				let storage = queues.contains(&Update::StorageAndMetadata);
 				waits.borrow_mut().push(queues);
 				async move {
@@ -1097,10 +1081,10 @@ mod tests {
 				&mut items,
 				async |items| {
 					items[0].insert_permissions(&[subtree], None);
-					Ok(())
+					Ok(tangram_index::update::Snapshot { transaction_id: 42 })
 				},
 				|_, _| panic!("the combined proofs already satisfy both items"),
-				|_| async { panic!("unexpected update wait") },
+				|_, _| async { panic!("unexpected update wait") },
 			)
 			.await
 			.unwrap();

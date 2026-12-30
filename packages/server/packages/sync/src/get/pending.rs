@@ -150,9 +150,13 @@ impl Component {
 		checkout_sender: &tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
 		id: tg::Id,
 	) -> tg::Result<()> {
-		// Flush the queued metadata before looking for a local fallback.
+		// Look for a local fallback as soon as the writes are visible.
 		tangram_server_core::checkpoint!(session.server, "sync.get.pending.index", id = %id).await;
-		Self::sync_service_await_indexing(session).await?;
+		let lookup = super::index::Lookup::AfterWrites(
+			session
+				.wait_for_index_writes_with_snapshot(tangram_server_core::indexer::Writes::Indexers)
+				.await?,
+		);
 
 		match id.kind() {
 			tg::id::Kind::Process => {
@@ -160,7 +164,7 @@ impl Component {
 					id: id.try_into()?,
 					missing: true,
 				};
-				self.sync_get_index_process_batch(session, state, vec![node], None)
+				self.sync_get_index_process_batch(session, state, vec![node], lookup)
 					.await?;
 			},
 			kind if kind.is_object() => {
@@ -168,8 +172,14 @@ impl Component {
 					id: id.try_into()?,
 					missing: true,
 				};
-				self.sync_get_index_object_batch(session, state, checkout_sender, vec![node], None)
-					.await?;
+				self.sync_get_index_object_batch(
+					session,
+					state,
+					checkout_sender,
+					vec![node],
+					lookup,
+				)
+				.await?;
 			},
 			_ => return Err(tg::error!(%id, "invalid pending node kind")),
 		}

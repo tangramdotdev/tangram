@@ -351,20 +351,50 @@ impl Component {
 			return Ok(());
 		}
 
-		Self::await_writes(session, items, subject, delegations).await?;
-		let now = session.server.clock.unix_timestamp();
-		let root_storage = delegations
-			.iter()
-			.any(|d| d.needs_storage_update(&items[d.position], now));
-		let updates = Self::required_updates(items, &session.server.config.index, root_storage);
-		if !updates.is_empty() {
-			session
-				.server
-				.components
-				.indexer
-				.wait_for_updates(None, updates)
-				.await?;
+		// A missing object's bytes can only arrive through writes. Named permissions
+		// come from database writes. Neither case needs an update snapshot.
+		use tg::authorization::permission::Set;
+		let storage_only = items.iter().all(|item| {
+			item.required.is_empty()
+				&& match item.storage {
+					tg::storage::Set::Object(storage) => {
+						tg::object::storage::Set::NODE.contains(storage)
+					},
+					tg::storage::Set::Process(storage) => {
+						tg::process::storage::Set::NODE.contains(storage)
+					},
+				}
+		});
+		let named_only = items.iter().all(|item| {
+			item.storage.is_empty()
+				&& matches!(
+					item.required,
+					Set::Group(_)
+						| Set::Organization(_)
+						| Set::Tag(_)
+						| Set::Secret(_)
+						| Set::User(_)
+				)
+		});
+		if delegations.is_empty() && (storage_only || named_only) {
+			tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
+			if storage_only {
+				session.wait_for_index_writes().await?;
+			} else {
+				session.wait_for_database_index_writes().await?;
+			}
 			Self::read_index(session, items, subject, delegations).await?;
+		} else {
+			let snapshot = Self::await_writes(session, items, subject, delegations).await?;
+			let now = session.server.clock.unix_timestamp();
+			let root_storage = delegations
+				.iter()
+				.any(|d| d.needs_storage_update(&items[d.position], now));
+			let updates = Self::required_updates(items, &session.server.config.index, root_storage);
+			if !updates.is_empty() {
+				session.wait_for_index_updates(snapshot, updates).await?;
+				Self::read_index(session, items, subject, delegations).await?;
+			}
 		}
 		self.verify_final(lookup, items, subject, delegations)
 			.await?;
@@ -509,15 +539,15 @@ impl Component {
 		items: &mut [Item],
 		subject: Option<&tg::authorization::Subject>,
 		delegations: &[&delegation::Delegation],
-	) -> tg::Result<()> {
+	) -> tg::Result<tangram_index::update::Snapshot> {
 		// Retry direct grants and node storage as soon as the writes arrive.
 		tangram_server_core::checkpoint!(session.server, "verification.index.wait").await;
-		session
-			.wait_for_index(tangram_server_core::indexer::Writes::Both, BTreeSet::new())
+		let snapshot = session
+			.wait_for_index_writes_with_snapshot(tangram_server_core::indexer::Writes::Both)
 			.await?;
 		Self::read_index(session, items, subject, delegations).await?;
 
-		Ok(())
+		Ok(snapshot)
 	}
 
 	async fn read_index(

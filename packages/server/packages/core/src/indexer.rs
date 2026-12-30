@@ -35,7 +35,7 @@ pub trait Component: crate::Component {
 
 	fn wait_for_updates(
 		&self,
-		transaction_id: Option<u64>,
+		snapshot: tangram_index::update::Snapshot,
 		updates: BTreeSet<tg::index::Update>,
 	) -> BoxFuture<'_, tg::Result<()>>;
 
@@ -172,7 +172,7 @@ impl Session {
 			self.server
 				.components
 				.indexer
-				.wait_for_updates(Some(snapshot.transaction_id), updates),
+				.wait_for_updates(snapshot, updates),
 		)
 		.await
 	}
