@@ -7,7 +7,6 @@ use {
 /// Walk readable paths, optionally restricted to producers on one remote.
 pub struct Paths<'a> {
 	candidates: tangram_index::ancestors::Paths,
-	id: tg::Id,
 	remote: Option<Remote<'a>>,
 	session: &'a Session,
 }
@@ -36,7 +35,6 @@ impl<'a> Paths<'a> {
 		let candidates = tangram_index::ancestors::Paths::new(id, after, until, max_visits)?;
 		let paths = Self {
 			candidates,
-			id: id.clone(),
 			remote: None,
 			session,
 		};
@@ -155,7 +153,7 @@ impl<'a> Paths<'a> {
 			return Ok(true);
 		}
 
-		// Verify every node and the target in one batch.
+		// Verify the ancestors in one batch. The source authorizes the target when it is read.
 		let subject = principal.to_subject();
 		let current_sync = self
 			.remote
@@ -167,8 +165,8 @@ impl<'a> Paths<'a> {
 			.verification
 			.permissions
 			.max_ancestor_hints;
-		let mut args = Vec::with_capacity(path.len() + 1);
-		for (i, node) in path.iter().chain([&self.id]).enumerate() {
+		let mut args = Vec::with_capacity(path.len());
+		for (i, node) in path.iter().enumerate() {
 			let arg = if node.kind().is_object() {
 				verify::Arg::object_read(node.clone())
 			} else if node.kind() == tg::id::Kind::Runner {
