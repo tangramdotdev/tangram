@@ -12,6 +12,11 @@ use {
 	tg::process::data::CommandExt as _,
 };
 
+enum Capture {
+	All,
+	Outcome,
+}
+
 impl Component {
 	pub(crate) async fn put_process(
 		&self,
@@ -60,7 +65,7 @@ impl Component {
 		}
 		let principal = session.context.principal.clone();
 		let output = self
-			.put_process_local_inner(session, arg, principal, options)
+			.put_process_local_inner(session, arg, principal, options, Capture::All)
 			.await?;
 
 		Ok(output)
@@ -85,38 +90,20 @@ impl Component {
 			location: None,
 			public: false,
 		};
-		self.put_process_local_inner(session, entry, principal, options)
+		self.put_process_local_inner(session, entry, principal, options, Capture::Outcome)
 			.await
 			.map_err(|error| tg::error!(!error, %id, "failed to store the finished process"))?;
 
 		Ok(())
 	}
 
-	fn finished_process_objects(data: &tg::process::Data) -> Vec<tg::node::Arg<tg::object::Id>> {
-		let mut objects = BTreeSet::from_iter(data.command.objects());
-		if let Some(error) = &data.error {
-			match error {
-				tg::Either::Left(data) => data.children(&mut objects),
-				tg::Either::Right(id) => {
-					objects.insert(id.clone().into());
-				},
-			}
-		}
-		if let Some(log) = &data.log {
-			objects.insert(log.clone().into());
-		}
-		if let Some(output) = &data.output {
-			output.children(&mut objects);
-		}
-		objects.into_iter().map(tg::node::Arg::with_node).collect()
-	}
-
-	pub(crate) async fn put_process_local_inner(
+	async fn put_process_local_inner(
 		&self,
 		session: &Session,
 		mut arg: tg::process::put::Arg,
 		principal: tg::Principal,
 		options: Options,
+		capture: Capture,
 	) -> tg::Result<tg::process::put::Output> {
 		let Options {
 			defer_index,
@@ -169,22 +156,27 @@ impl Component {
 			arg.data.log.clone().map(Into::into),
 		));
 		let destination = id.clone().into();
-		let objects = Self::finished_process_objects(&process_data)
-			.into_iter()
-			.map(|object| object.map(Into::into));
-		let captures = session
-			.server
-			.components
-			.authorization
-			.create_captures(
-				session,
-				destination,
-				None,
-				objects.into_iter().collect(),
-				principal.clone(),
-				now,
-			)
-			.await?;
+		let command = arg.data.command.objects();
+		// Queueing or starting a process already scheduled command capture.
+		// Still capture returned inputs because the process may have gained permissions.
+		let mut objects = Self::outcome_objects(&process_data);
+		if matches!(capture, Capture::All) {
+			objects.extend(command.iter().cloned());
+		}
+		let captures = if objects.is_empty() {
+			tangram_index::capture::Captures::default()
+		} else {
+			let objects = objects
+				.into_iter()
+				.map(|id| tg::node::Arg::with_node(id.into()))
+				.collect();
+			session
+				.server
+				.components
+				.authorization
+				.create_captures(session, destination, None, objects, principal.clone(), now)
+				.await?
+		};
 		let data = store_data.then(|| arg.data.clone());
 		let mut put_process_arg = tangram_index::process::put::Arg {
 			account: None,
@@ -192,7 +184,7 @@ impl Component {
 			cached: false,
 			captures,
 			children: arg.children.clone(),
-			command: Some(arg.data.command.objects()),
+			command: Some(command),
 			command_id: arg.data.command.command_id()?.into(),
 			data,
 			error: Some(error_objects.into()),

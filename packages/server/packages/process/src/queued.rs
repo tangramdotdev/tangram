@@ -144,12 +144,6 @@ impl Component {
 		let mut context = server.context.clone();
 		context.principal = tg::Principal::Process(id.clone());
 		let session = server.session(&context);
-		let entry = tg::process::put::Arg {
-			children: Some(Vec::new()),
-			data,
-			location: None,
-			public: false,
-		};
 		let options = tangram_server_process_core::put::Options {
 			defer_index: false,
 			location: None,
@@ -157,7 +151,7 @@ impl Component {
 			sequence,
 			store_data: true,
 		};
-		self.put_process_local(&session, entry, options)
+		self.put_finished_process_local(&session, id, data, Vec::new(), options)
 			.boxed()
 			.await
 			.map_err(|source| tg::error!(!source, process = %id, "failed to store the process"))?;

@@ -332,13 +332,14 @@ pub trait Component: crate::Component {
 		options: tangram_server_process_core::put::Options,
 	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>>;
 
-	fn put_process_local_inner<'a>(
+	fn put_finished_process_local<'a>(
 		&'a self,
 		session: &'a Session,
-		arg: tg::process::put::Arg,
-		principal: tg::Principal,
+		id: &'a tg::process::Id,
+		data: tg::process::Data,
+		children: Vec<tg::process::data::Child>,
 		options: tangram_server_process_core::put::Options,
-	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>>;
+	) -> BoxFuture<'a, tg::Result<()>>;
 
 	fn publish_process_holder_ack<'a>(
 		&'a self,
