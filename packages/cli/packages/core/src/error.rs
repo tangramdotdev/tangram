@@ -279,7 +279,9 @@ impl Cli {
 					module: module.clone(),
 					range: location.range,
 				};
-				self.print_location(&location, message).await;
+				if let Some(string) = self.format_location(&location, message).await {
+					eprintln!("{string}");
+				}
 			},
 		}
 	}
@@ -292,19 +294,32 @@ impl Cli {
 			) {
 			return;
 		}
+		let message = self.format_diagnostic(diagnostic).await;
+		eprintln!("{message}");
+	}
+
+	pub(crate) async fn format_diagnostic(&mut self, diagnostic: tg::Diagnostic) -> String {
 		let severity = match diagnostic.severity {
 			tg::diagnostic::Severity::Error => "error".red().bold(),
 			tg::diagnostic::Severity::Warning => "warning".yellow().bold(),
 			tg::diagnostic::Severity::Info => "info".blue().bold(),
 			tg::diagnostic::Severity::Hint => "hint".cyan().bold(),
 		};
-		eprintln!("{severity} {}", diagnostic.message);
-		if let Some(location) = &diagnostic.location {
-			Box::pin(self.print_location(location, &diagnostic.message)).await;
+		let mut message = format!("{severity} {}", diagnostic.message);
+		if let Some(location) = &diagnostic.location
+			&& let Some(code) = Box::pin(self.format_location(location, &diagnostic.message)).await
+		{
+			write!(message, "\n{code}").unwrap();
 		}
+
+		message
 	}
 
-	async fn print_location(&mut self, location: &tg::module::Location, message: &str) {
+	async fn format_location(
+		&mut self,
+		location: &tg::module::Location,
+		message: &str,
+	) -> Option<String> {
 		let tg::module::Location { module, range } = location;
 		match &module.referent.node {
 			tg::module::Source::Edge(edge) => {
@@ -324,82 +339,57 @@ impl Cli {
 				} else {
 					write!(title, "<unknown>").unwrap();
 				}
-				if true {
-					self.print_code_with_edge(&title, range, message, edge)
-						.await;
-				} else {
-					eprintln!(
-						"   {title}:{}:{}",
-						location.range.start.line + 1,
-						location.range.start.character + 1,
-					);
-				}
+				self.format_code_with_edge(&title, range, message, edge)
+					.await
 			},
 
 			tg::module::Source::Path(path) => {
-				if true {
-					Self::print_code_with_path(&path.display().to_string(), range, message, path)
-						.await;
-				} else {
-					eprintln!(
-						"   {}:{}:{}",
-						path.display(),
-						location.range.start.line + 1,
-						location.range.start.character + 1,
-					);
-				}
+				Self::format_code_with_path(&path.display().to_string(), range, message, path).await
 			},
 		}
 	}
 
-	async fn print_code_with_edge(
+	async fn format_code_with_edge(
 		&mut self,
 		title: &str,
 		range: &tg::Range,
 		message: &str,
 		edge: &tg::graph::Edge<tg::Object>,
-	) {
-		let Ok(client) = self.client().await else {
-			return;
-		};
+	) -> Option<String> {
+		let client = self.client().await.ok()?;
 		let file = match edge {
-			tg::graph::Edge::Index(_) => return,
-			tg::graph::Edge::Pointer(pointer) => {
-				let Ok(artifact) = pointer.get_with_instance(&client).await else {
-					return;
-				};
-				let Ok(file) = artifact.try_unwrap_file() else {
-					return;
-				};
-				file
-			},
-			tg::graph::Edge::Object(object) => {
-				let Ok(file) = object.clone().try_unwrap_file() else {
-					return;
-				};
-				file
-			},
+			tg::graph::Edge::Index(_) => return None,
+			tg::graph::Edge::Object(object) => object.clone().try_unwrap_file().ok()?,
+			tg::graph::Edge::Pointer(pointer) => pointer
+				.get_with_instance(&client)
+				.await
+				.ok()?
+				.try_unwrap_file()
+				.ok()?,
 		};
-		let Ok(text) = file.text_with_instance(&client).await else {
-			return;
-		};
-		Self::print_code(title, range, message, text);
+		let text = file.text_with_instance(&client).await.ok()?;
+		Some(Self::format_code(title, range, message, text))
 	}
 
-	async fn print_code_with_path(title: &str, range: &tg::Range, message: &str, path: &Path) {
+	async fn format_code_with_path(
+		title: &str,
+		range: &tg::Range,
+		message: &str,
+		path: &Path,
+	) -> Option<String> {
 		let Ok(file) = tokio::fs::File::open(path).await else {
-			return;
+			return None;
 		};
 		let mut reader = tokio::io::BufReader::new(file);
 		let mut buffer = Vec::new();
 		reader.read_to_end(&mut buffer).await.ok();
 		let Ok(text) = String::from_utf8(buffer) else {
-			return;
+			return None;
 		};
-		Self::print_code(title, range, message, text);
+		Some(Self::format_code(title, range, message, text))
 	}
 
-	fn print_code(title: &str, range: &tg::Range, message: &str, text: String) {
+	fn format_code(title: &str, range: &tg::Range, message: &str, text: String) -> String {
 		let range = range
 			.try_to_byte_range_in_string(&text, tg::position::Encoding::Utf8)
 			.unwrap_or(0..text.len());
@@ -409,8 +399,8 @@ impl Cli {
 		let report = miette::Report::new(diagnostic).with_source_code(code);
 		let mut string = String::new();
 		write!(string, "{report:?}").unwrap();
-		let string = &string[string.find('\n').unwrap() + 1..].trim_end();
-		eprintln!("{string}");
+		let (_, code) = string.split_once('\n').unwrap();
+		code.trim_end().to_owned()
 	}
 }
 

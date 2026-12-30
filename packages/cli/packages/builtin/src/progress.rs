@@ -3,7 +3,7 @@ use {
 	std::{
 		io::Write as _,
 		sync::{
-			Arc,
+			Arc, Mutex,
 			atomic::{AtomicU64, Ordering},
 		},
 		time::Duration,
@@ -14,6 +14,7 @@ use {
 };
 
 pub struct Progress {
+	active: Arc<Mutex<bool>>,
 	is_tty: bool,
 	position: Arc<AtomicU64>,
 	task: Task<()>,
@@ -41,19 +42,26 @@ impl Progress {
 	) -> tg::Result<Self> {
 		let is_tty = tangram_util::tty::is_foreground_controlling_tty(libc::STDERR_FILENO);
 		write_indicator(&position, title, total, is_tty, false)?;
+		let active = Arc::new(Mutex::new(true));
 		let task = Task::spawn({
+			let active = active.clone();
 			let position = position.clone();
 			let title = title.to_owned();
 			move |_| async move {
 				loop {
 					tokio::time::sleep(interval).await;
-					if write_indicator(&position, &title, total, is_tty, true).is_err() {
+
+					// Serialize the redraw with the final message.
+					let active = active.lock().unwrap();
+					if !*active || write_indicator(&position, &title, total, is_tty, true).is_err()
+					{
 						break;
 					}
 				}
 			}
 		});
 		let progress = Self {
+			active,
 			is_tty,
 			position,
 			task,
@@ -68,37 +76,26 @@ impl Progress {
 	}
 
 	pub fn finish(mut self, message: &str) -> tg::Result<()> {
-		self.task.abort();
-		self.clear()?;
-		write_message(message)
+		self.stop(Some(message))?;
+		Ok(())
 	}
 
-	fn clear(&mut self) -> tg::Result<()> {
-		if !self.is_tty {
+	fn stop(&mut self, message: Option<&str>) -> tg::Result<()> {
+		self.task.abort();
+		let mut active = self.active.lock().unwrap();
+		if !*active {
 			return Ok(());
 		}
-		self.is_tty = false;
-		clear_indicator()
+		*active = false;
+		write_frame(self.is_tty, true, message)?;
+		Ok(())
 	}
 }
 
 impl Drop for Progress {
 	fn drop(&mut self) {
-		self.task.abort();
-		self.clear().ok();
+		self.stop(None).ok();
 	}
-}
-
-fn clear_indicator() -> tg::Result<()> {
-	let mut stderr = std::io::stderr().lock();
-	ct::queue!(
-		stderr,
-		ct::cursor::MoveToPreviousLine(1),
-		ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
-	)
-	.map_err(|error| tg::error!(!error, "failed to clear a progress indicator"))?;
-
-	Ok(())
 }
 
 fn write_indicator(
@@ -127,16 +124,25 @@ fn write_indicator(
 	} else {
 		&line
 	};
-	let mut stderr = std::io::stderr().lock();
+	write_frame(is_tty, redraw, Some(line))?;
+	Ok(())
+}
+
+fn write_frame(is_tty: bool, redraw: bool, line: Option<&str>) -> tg::Result<()> {
+	let mut frame = tangram_util::tty::Frame::new(is_tty);
 	if is_tty && redraw {
 		ct::queue!(
-			stderr,
+			frame,
 			ct::cursor::MoveToPreviousLine(1),
 			ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
 		)
 		.map_err(|error| tg::error!(!error, "failed to clear a progress indicator"))?;
 	}
-	writeln!(stderr, "{line}")
+	if let Some(line) = line {
+		writeln!(frame, "{line}").unwrap();
+	}
+	frame
+		.write_to(&mut std::io::stderr())
 		.map_err(|error| tg::error!(!error, "failed to write a progress indicator"))?;
 
 	Ok(())

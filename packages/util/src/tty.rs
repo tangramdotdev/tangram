@@ -1,3 +1,12 @@
+const BEGIN_UPDATE: &[u8] = b"\x1b[?2026h";
+const END_UPDATE: &[u8] = b"\x1b[?2026l";
+
+/// Buffer a complete terminal update, including any intermediate flushes.
+pub struct Frame {
+	buffer: Vec<u8>,
+	synchronized: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Size {
 	pub cols: u16,
@@ -159,4 +168,100 @@ fn parse_cursor_position_response(bytes: &[u8]) -> Option<(u16, u16)> {
 		return Some((column, row));
 	}
 	None
+}
+
+impl Frame {
+	#[must_use]
+	pub fn new(synchronized: bool) -> Self {
+		Self {
+			buffer: Vec::new(),
+			synchronized,
+		}
+	}
+
+	pub fn buffer(&mut self) -> &mut Vec<u8> {
+		if self.synchronized && self.buffer.is_empty() {
+			self.buffer.extend_from_slice(BEGIN_UPDATE);
+		}
+		&mut self.buffer
+	}
+
+	pub fn write_to(&mut self, writer: &mut impl std::io::Write) -> std::io::Result<()> {
+		self.finish();
+		let result = writer.write_all(&self.buffer);
+		self.buffer.clear();
+		result?;
+		Ok(())
+	}
+
+	pub fn take(&mut self) -> Vec<u8> {
+		self.finish();
+		std::mem::take(&mut self.buffer)
+	}
+
+	fn finish(&mut self) {
+		if self.synchronized && !self.buffer.is_empty() {
+			self.buffer.extend_from_slice(END_UPDATE);
+		}
+	}
+}
+
+impl std::io::Write for Frame {
+	fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+		if !bytes.is_empty() {
+			self.buffer().extend_from_slice(bytes);
+		}
+		Ok(bytes.len())
+	}
+
+	fn flush(&mut self) -> std::io::Result<()> {
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::Frame, std::io::Write as _};
+
+	#[derive(Default)]
+	struct Writer(Vec<Vec<u8>>);
+
+	impl std::io::Write for Writer {
+		fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+			self.0.push(bytes.to_vec());
+			Ok(bytes.len())
+		}
+
+		fn flush(&mut self) -> std::io::Result<()> {
+			Ok(())
+		}
+	}
+
+	#[test]
+	fn synchronized_frames() {
+		let mut writer = Writer::default();
+		let mut frame = Frame::new(true);
+		frame.write_all(b"\x1b[J").unwrap();
+		frame.flush().unwrap();
+		frame.write_all(b"tree").unwrap();
+		frame.write_to(&mut writer).unwrap();
+		frame.write_to(&mut writer).unwrap();
+		frame.write_all(b"next").unwrap();
+		frame.write_to(&mut writer).unwrap();
+		assert_eq!(
+			writer.0,
+			[
+				b"\x1b[?2026h\x1b[Jtree\x1b[?2026l".as_slice(),
+				b"\x1b[?2026hnext\x1b[?2026l"
+			]
+		);
+	}
+
+	#[test]
+	fn redirected_frames() {
+		let mut frame = Frame::new(false);
+		writeln!(frame, "message").unwrap();
+		assert_eq!(frame.take(), b"message\n");
+		assert_eq!(frame.take(), b"");
+	}
 }

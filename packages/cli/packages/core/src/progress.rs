@@ -12,10 +12,10 @@ use {
 };
 
 struct State<T> {
+	frame: tangram_util::tty::Frame,
 	indicators: IndexMap<String, tg::progress::Indicator>,
 	lines: Option<u16>,
 	output: Option<T>,
-	tty: std::io::Stderr,
 }
 
 #[must_use]
@@ -85,10 +85,10 @@ impl Cli {
 		}
 
 		let mut state = State {
+			frame: tangram_util::tty::Frame::new(true),
 			indicators: IndexMap::new(),
 			lines: None,
 			output: None,
-			tty: std::io::stderr(),
 		};
 
 		let interval = self.progress_config().interval;
@@ -115,9 +115,8 @@ impl Cli {
 					state.clear();
 					break;
 				},
-				future::Either::Right(_) => (),
+				future::Either::Right(_) => state.queue_clear(),
 			}
-			state.clear();
 			state.print();
 		}
 
@@ -150,9 +149,9 @@ impl Cli {
 	{
 		match event {
 			tg::progress::Event::Diagnostic(diagnostic) => {
-				state.clear();
 				let diagnostic = diagnostic.try_into().unwrap();
-				self.print_diagnostic(diagnostic).await;
+				let message = self.format_diagnostic(diagnostic).await;
+				state.queue_message(&message);
 				true
 			},
 
@@ -169,16 +168,19 @@ impl Cli {
 			},
 
 			tg::progress::Event::Resolved(edge) => {
-				state.clear();
-				self.print_verbose_referent(&edge);
+				if !self.args.verbosity.verbose() {
+					return false;
+				}
+				let message = Self::format_resolved_referent(&edge);
+				state.queue_message(&message);
 				true
 			},
 			tg::progress::Event::Log(log) => {
-				state.clear();
+				state.queue_clear();
 				if let Some(level) = log.level {
-					write!(state.tty, "{} ", Self::progress_level_prefix(&level)).unwrap();
+					write!(state.frame, "{} ", Self::progress_level_prefix(&level)).unwrap();
 				}
-				writeln!(state.tty, "{}", log.message).unwrap();
+				writeln!(state.frame, "{}", log.message).unwrap();
 				true
 			},
 
@@ -195,10 +197,22 @@ impl Cli {
 
 impl<T> State<T> {
 	fn clear(&mut self) {
+		self.queue_clear();
+		self.write_frame();
+	}
+
+	fn queue_message(&mut self, message: &str) {
+		self.queue_clear();
+		let choice = anstream::stderr().current_choice();
+		let mut writer = anstream::AutoStream::new(self.frame.buffer(), choice);
+		writeln!(writer, "{message}").unwrap();
+	}
+
+	fn queue_clear(&mut self) {
 		match self.lines.take() {
 			Some(n) if n > 0 => {
 				ct::queue!(
-					self.tty,
+					self.frame,
 					ct::cursor::MoveToPreviousLine(n),
 					ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
 				)
@@ -240,10 +254,15 @@ impl<T> State<T> {
 			.unwrap();
 			write!(line, " {indicator}").unwrap();
 			let line = clip(&line, size.0);
-			writeln!(self.tty, "{line}").unwrap();
+			writeln!(self.frame, "{line}").unwrap();
 		}
 
-		// Set the lines.
+		// Write the clear, any message, and the indicators together.
+		self.write_frame();
 		self.lines.replace(self.indicators.len().to_u16().unwrap());
+	}
+
+	fn write_frame(&mut self) {
+		self.frame.write_to(&mut std::io::stderr()).unwrap();
 	}
 }

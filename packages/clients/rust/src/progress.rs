@@ -4,7 +4,7 @@ use {
 	futures::{FutureExt as _, Stream, StreamExt as _, future},
 	indexmap::IndexMap,
 	num::ToPrimitive as _,
-	std::{fmt::Write as _, path::Path, pin::pin, time::Duration},
+	std::{fmt::Write as _, io::Write as _, path::Path, pin::pin, time::Duration},
 	tangram_futures::stream::TryExt as _,
 	tokio::io::AsyncReadExt as _,
 };
@@ -248,6 +248,7 @@ impl Default for Config {
 }
 
 struct State<I, T, W> {
+	frame: tangram_util::tty::Frame,
 	indicators: IndexMap<String, tg::progress::Indicator>,
 	instance: I,
 	is_tty: bool,
@@ -280,6 +281,7 @@ where
 	}
 
 	let mut state = State {
+		frame: tangram_util::tty::Frame::new(is_tty),
 		indicators: IndexMap::new(),
 		instance: instance.clone(),
 		is_tty,
@@ -297,11 +299,12 @@ where
 		let either = future::select(next, tick).await;
 		match either {
 			future::Either::Left((Some(Ok(event)), _)) => {
-				let is_indicators = event.is_indicators();
-				state.render_progress_stream_update(event).await;
-				if is_indicators {
+				if event.is_indicators() {
+					state.render_progress_stream_update(event).await;
 					continue;
 				}
+				state.queue_clear();
+				state.render_progress_stream_update(event).await;
 			},
 			future::Either::Left((Some(Err(error)), _)) => {
 				state.clear();
@@ -311,9 +314,8 @@ where
 				state.clear();
 				break;
 			},
-			future::Either::Right(_) => (),
+			future::Either::Right(_) => state.queue_clear(),
 		}
-		state.clear();
 		state.print();
 	}
 
@@ -344,41 +346,50 @@ where
 			},
 
 			tg::progress::Event::Resolved(edge) => {
-				writeln!(self.writer, "info {edge}").unwrap();
+				writeln!(self.frame, "info {edge}").unwrap();
 			},
 			tg::progress::Event::Log(log) => {
 				if let Some(level) = log.level {
 					match level {
 						tg::progress::Level::Success => {
-							write!(self.writer, "{} ", "success".green().bold()).unwrap();
+							write!(self.frame, "{} ", "success".green().bold()).unwrap();
 						},
 						tg::progress::Level::Info => {
-							write!(self.writer, "{} ", "info".blue().bold()).unwrap();
+							write!(self.frame, "{} ", "info".blue().bold()).unwrap();
 						},
 						tg::progress::Level::Warning => {
-							write!(self.writer, "{} ", "warning".yellow().bold()).unwrap();
+							write!(self.frame, "{} ", "warning".yellow().bold()).unwrap();
 						},
 						tg::progress::Level::Error => {
-							write!(self.writer, "{} ", "error".red().bold()).unwrap();
+							write!(self.frame, "{} ", "error".red().bold()).unwrap();
 						},
 					}
 				}
-				writeln!(self.writer, "{}", log.message).unwrap();
+				writeln!(self.frame, "{}", log.message).unwrap();
 			},
 
 			tg::progress::Event::Output(output) => {
+				if self.is_tty {
+					self.indicators.clear();
+				}
 				self.output.replace(output);
 			},
 		}
 	}
 
 	fn clear(&mut self) {
+		self.queue_clear();
+		self.write_frame();
+	}
+
+	fn queue_clear(&mut self) {
 		let n = self.lines.take();
 		if let Some(n) = n
+			&& n > 0
 			&& self.is_tty
 		{
 			ct::queue!(
-				self.writer,
+				self.frame,
 				ct::cursor::MoveToPreviousLine(n),
 				ct::terminal::Clear(ct::terminal::ClearType::FromCursorDown),
 			)
@@ -412,14 +423,19 @@ where
 			)
 			.unwrap();
 			write!(line, " {indicator}").unwrap();
-			writeln!(self.writer, "{line}").unwrap();
+			writeln!(self.frame, "{line}").unwrap();
 		}
 
-		// Flush the tty.
-		self.writer.flush().unwrap();
+		// Write the complete frame.
+		self.write_frame();
 
 		// Set the lines.
 		self.lines.replace(self.indicators.len().to_u16().unwrap());
+	}
+
+	fn write_frame(&mut self) {
+		self.frame.write_to(&mut self.writer).unwrap();
+		self.writer.flush().unwrap();
 	}
 
 	pub(crate) async fn print_diagnostic(&mut self, diagnostic: tg::Diagnostic) {
@@ -429,7 +445,7 @@ where
 			tg::diagnostic::Severity::Info => "info".blue().bold(),
 			tg::diagnostic::Severity::Hint => "hint".cyan().bold(),
 		};
-		writeln!(self.writer, "{severity} {}", diagnostic.message).unwrap();
+		writeln!(self.frame, "{severity} {}", diagnostic.message).unwrap();
 		if let Some(location) = &diagnostic.location {
 			Box::pin(self.print_location(location, &diagnostic.message)).await;
 		}
@@ -460,7 +476,7 @@ where
 						.await;
 				} else {
 					writeln!(
-						self.writer,
+						self.frame,
 						"   {title}:{}:{}",
 						location.range.start.line + 1,
 						location.range.start.character + 1,
@@ -475,7 +491,7 @@ where
 						.await;
 				} else {
 					writeln!(
-						self.writer,
+						self.frame,
 						"   {}:{}:{}",
 						path.display(),
 						location.range.start.line + 1,
@@ -548,6 +564,6 @@ where
 		let mut string = String::new();
 		write!(string, "{report:?}").unwrap();
 		let string = &string[string.find('\n').unwrap() + 1..].trim_end();
-		writeln!(self.writer, "{string}").unwrap();
+		writeln!(self.frame, "{string}").unwrap();
 	}
 }

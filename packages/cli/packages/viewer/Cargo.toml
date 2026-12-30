@@ -28,7 +28,7 @@ derive_more = { workspace = true }
 futures = { workspace = true }
 libc = { workspace = true }
 num = { workspace = true }
-ratatui = { workspace = true }
+ratatui = { workspace = true, features = ["unstable-backend-writer"] }
 regex = { workspace = true }
 tangram_cli_core = { workspace = true }
 tangram_client = { workspace = true }

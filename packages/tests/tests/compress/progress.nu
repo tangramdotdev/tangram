@@ -11,4 +11,5 @@ let result = tg builtin compress --format gz --input $input --output $output | c
 success $result
 assert ($result.stderr | str contains 'compressing') "the builtin should report progress"
 assert ($result.stderr | str contains 'finished compressing') "the builtin should report completion"
+assert ($result.stderr !~ '\x1b\[\?2026[hl]') "redirected progress should omit synchronized updates"
 assert ($output | path exists) "the builtin should write the output"

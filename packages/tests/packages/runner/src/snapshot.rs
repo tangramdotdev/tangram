@@ -1,7 +1,7 @@
 use {
 	crate::{Result, test::Test},
 	std::{
-		io::Write as _,
+		io::{IsTerminal as _, Write as _},
 		path::{Path, PathBuf},
 	},
 };
@@ -60,17 +60,21 @@ pub fn review(tests: &[Test]) -> Result<()> {
 		let pending = files(&test.path, "pending");
 		for pending in &pending {
 			let snapshot = pending.with_extension("snapshot");
-			clear();
+			let mut frame = review_frame();
 			if snapshot.exists() {
-				eprintln!("\x1b[33mchanged\x1b[0m {}", snapshot.display());
-				eprintln!("{}", diff(&snapshot, pending));
+				writeln!(frame, "\x1b[33mchanged\x1b[0m {}", snapshot.display())?;
+				writeln!(frame, "{}", diff(&snapshot, pending))?;
 			} else {
-				eprintln!("\x1b[32madded\x1b[0m {}", snapshot.display());
-				eprintln!();
-				eprintln!("\x1b[32m{}\x1b[0m", std::fs::read_to_string(pending)?);
+				writeln!(frame, "\x1b[32madded\x1b[0m {}", snapshot.display())?;
+				writeln!(frame)?;
+				writeln!(
+					frame,
+					"\x1b[32m{}\x1b[0m",
+					std::fs::read_to_string(pending)?
+				)?;
 			}
-			eprintln!();
-			if prompt()? {
+			writeln!(frame)?;
+			if prompt(frame)? {
 				std::fs::rename(pending, &snapshot)?;
 			} else {
 				std::fs::remove_file(pending)?;
@@ -83,20 +87,20 @@ pub fn review(tests: &[Test]) -> Result<()> {
 		let has_inline = inline.exists();
 		if let Ok(contents) = std::fs::read_to_string(&inline) {
 			let entries = deser_json::from_str::<Vec<Entry>>(&contents)?;
-			clear();
-			eprintln!("\x1b[33mchanged\x1b[0m {}", test.path.display());
+			let mut frame = review_frame();
+			writeln!(frame, "\x1b[33mchanged\x1b[0m {}", test.path.display())?;
 			for entry in &entries {
 				let directory = std::env::temp_dir();
 				let old = directory.join(format!("tangram_review_old_{}", std::process::id()));
 				let new = directory.join(format!("tangram_review_new_{}", std::process::id()));
 				std::fs::write(&old, &entry.old)?;
 				std::fs::write(&new, &entry.new)?;
-				eprintln!("{}", diff(&old, &new));
+				writeln!(frame, "{}", diff(&old, &new))?;
 				std::fs::remove_file(old).ok();
 				std::fs::remove_file(new).ok();
 			}
-			eprintln!();
-			if prompt()? {
+			writeln!(frame)?;
+			if prompt(frame)? {
 				apply(&test.path, &entries)?;
 			}
 			std::fs::remove_file(&inline)?;
@@ -125,8 +129,12 @@ fn apply(path: &Path, entries: &[Entry]) -> Result<()> {
 	Ok(())
 }
 
-fn clear() {
-	eprint!("\x1b[2J\x1b[3J\x1b[H");
+fn review_frame() -> Vec<u8> {
+	if std::io::stderr().is_terminal() {
+		b"\x1b[?2026h\x1b[2J\x1b[3J\x1b[H".to_vec()
+	} else {
+		Vec::new()
+	}
 }
 
 fn diff(old: &Path, new: &Path) -> String {
@@ -203,9 +211,15 @@ fn literal(value: &str, indent: &str) -> String {
 }
 
 /// Prompt to accept or reject a change. Return true to accept it.
-fn prompt() -> Result<bool> {
-	eprint!("\x1b[32m[a]ccept\x1b[0m or \x1b[31m[r]eject\x1b[0m: ");
-	std::io::stderr().flush()?;
+fn prompt(mut frame: Vec<u8>) -> Result<bool> {
+	write!(
+		frame,
+		"\x1b[32m[a]ccept\x1b[0m or \x1b[31m[r]eject\x1b[0m: "
+	)?;
+	if std::io::stderr().is_terminal() {
+		frame.extend_from_slice(b"\x1b[?2026l");
+	}
+	std::io::stderr().write_all(&frame)?;
 	crossterm::terminal::enable_raw_mode()?;
 	let accept = loop {
 		let event = crossterm::event::read();
