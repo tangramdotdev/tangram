@@ -27,6 +27,17 @@ where
 	L: tg::Instance,
 	R: tg::Instance,
 {
+	async fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
+		match self {
+			tg::Either::Left(s) => s.ancestors(id, arg).await,
+			tg::Either::Right(s) => s.ancestors(id, arg).await,
+		}
+	}
+
 	fn arg(&self) -> tg::Arg {
 		match self {
 			tg::Either::Left(instance) => instance.arg(),

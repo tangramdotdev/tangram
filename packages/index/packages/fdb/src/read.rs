@@ -253,6 +253,34 @@ impl Index {
 		request: &tangram_index::read::Request,
 	) -> tg::Result<ControlFlow<tangram_index::read::Response, fdb::FdbError>> {
 		let response = match request {
+			tangram_index::read::Request::AncestorPaths(paths) => {
+				let keys = tangram_index::ancestors::Keys {
+					child_object: crate::Kind::ChildObject as i32,
+					child_process: crate::Kind::ChildProcess as i32,
+					object_process: crate::Kind::ObjectProcess as i32,
+					subspace,
+					target_tag: crate::Kind::TargetTag as i32,
+				};
+				let mut paths = paths.clone();
+				for _ in 0..tangram_index::ancestors::STEPS_PER_READ {
+					let Some(requests) = paths.requests(&keys)? else {
+						break;
+					};
+					let reads = requests.iter().map(|request| {
+						Self::execute_verification_fact_with_transaction(
+							transaction,
+							subspace,
+							request,
+						)
+					});
+					let mut facts = Vec::new();
+					for result in futures::future::join_all(reads).await {
+						facts.push(crate::propagate!(result));
+					}
+					paths.advance(facts)?;
+				}
+				tangram_index::read::Response::AncestorPaths(paths)
+			},
 			tangram_index::read::Request::VerificationFacts(requests) => {
 				let mut reads = futures::stream::FuturesOrdered::new();
 				let mut output = Vec::with_capacity(requests.len());

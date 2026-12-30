@@ -54,6 +54,8 @@ struct Args {
 
 #[derive(Debug, usage::Subcommands)]
 enum Command {
+	Ancestors(tangram_cli_get::ancestors::Args),
+
 	Archive(tangram_cli_archive::Args),
 
 	Availability(tangram_cli_availability::Args),
@@ -481,6 +483,12 @@ fn finish_internal_command(cli: &Cli, result: tg::Result<()>) -> std::process::E
 // Run the command.
 async fn run(cli: &mut Cli, command: Command) -> tg::Result<()> {
 	match command {
+		Command::Ancestors(args) => {
+			tangram_cli_get::ancestors::run(cli, args)
+				.boxed_local()
+				.await
+		},
+
 		Command::Archive(args) => tangram_cli_archive::run(cli, args).boxed_local().await,
 
 		Command::Availability(args) => tangram_cli_availability::run(cli, args).boxed_local().await,

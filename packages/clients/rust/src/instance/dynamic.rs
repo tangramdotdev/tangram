@@ -53,6 +53,14 @@ impl Instance {
 }
 
 impl tg::Instance for Instance {
+	async fn ancestors(
+		&self,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
+		self.0.ancestors(id, arg).await
+	}
+
 	fn arg(&self) -> tg::Arg {
 		self.0.arg()
 	}

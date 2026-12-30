@@ -9,6 +9,7 @@ use {
 	tangram_server_core::Session,
 };
 
+mod ancestors;
 mod follow;
 mod retrieve;
 mod selector;
@@ -380,6 +381,9 @@ impl Component {
 		let path = request.uri().path().to_owned();
 		let path_components = path.split('/').skip(1).collect::<Vec<_>>();
 		match (method, path_components.as_slice()) {
+			(http::Method::GET, ["ancestors", id]) => {
+				self.ancestors_request(session, request, id).await
+			},
 			(http::Method::GET, ["resolve", path @ ..]) => {
 				self.try_resolve_request(session, request, path).await
 			},
@@ -394,6 +398,15 @@ impl Component {
 impl tangram_server_core::Component for Component {}
 
 impl tangram_server_core::get::Component for Component {
+	fn ancestors<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::ancestors::Output>> {
+		self.ancestors(session, id, arg).boxed()
+	}
+
 	fn match_tags_for_resolve<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,

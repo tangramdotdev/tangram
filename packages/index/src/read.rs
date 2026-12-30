@@ -5,6 +5,7 @@ pub type ResponseSender = tokio::sync::oneshot::Sender<tg::Result<Response>>;
 pub type Sender = tokio::sync::mpsc::Sender<(Request, ResponseSender)>;
 
 pub enum Request {
+	AncestorPaths(Box<crate::ancestors::Paths>),
 	CaptureBatch {
 		batch_size: usize,
 		partition_end: u64,
@@ -148,6 +149,7 @@ pub enum Request {
 }
 
 pub enum Response {
+	AncestorPaths(Box<crate::ancestors::Paths>),
 	CaptureBatch(Vec<crate::capture::Entry>),
 	ContainsIds(Vec<bool>),
 	GetIndexers(Vec<crate::indexer::Indexer>),

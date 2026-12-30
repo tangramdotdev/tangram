@@ -121,6 +121,33 @@ impl Index {
 		request: tangram_index::read::Request,
 	) -> tg::Result<tangram_index::read::Response> {
 		let response = match request {
+			tangram_index::read::Request::AncestorPaths(mut paths) => {
+				let keys = tangram_index::ancestors::Keys {
+					child_object: crate::Kind::ChildObject as i32,
+					child_process: crate::Kind::ChildProcess as i32,
+					object_process: crate::Kind::ObjectProcess as i32,
+					subspace,
+					target_tag: crate::Kind::TargetTag as i32,
+				};
+				for _ in 0..tangram_index::ancestors::STEPS_PER_READ {
+					let Some(requests) = paths.requests(&keys)? else {
+						break;
+					};
+					let facts = requests
+						.iter()
+						.map(|request| {
+							Self::execute_verification_fact_with_transaction(
+								db,
+								subspace,
+								transaction,
+								request,
+							)
+						})
+						.collect::<tg::Result<Vec<_>>>()?;
+					paths.advance(facts)?;
+				}
+				tangram_index::read::Response::AncestorPaths(paths)
+			},
 			tangram_index::read::Request::VerificationFacts(requests) => {
 				let output = requests
 					.iter()

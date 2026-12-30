@@ -7,6 +7,13 @@ use {
 
 /// The get component.
 pub trait Component: crate::Component {
+	fn ancestors<'a>(
+		&'a self,
+		session: &'a Session,
+		id: &'a tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> BoxFuture<'a, tg::Result<tg::ancestors::Output>>;
+
 	fn try_get<'a>(
 		&'a self,
 		session: &'a Session,
