@@ -4445,13 +4445,49 @@ impl Index {
 			..fdb::RangeOption::from(&related_subspace)
 		};
 		let mut related_stream = txn.get_ranges_keyvalues(range, false);
+		// A process never derives its own object aspects from its objects. Exclude
+		// that key from the read conflict range as well as the propagation targets.
+		// A child's permissions can still affect its parent's subtree permissions.
+		let skip = match (relation, subject) {
+			(Relation::ObjectProcesses(_), tg::authorization::Subject::Process(id)) => Some(id),
+			_ => None,
+		};
 		let subject_entries = |kind: KeyKind| {
-			let prefix = Self::pack(subspace, &(kind.to_i32().unwrap(), subject.to_string()));
+			let kind = kind.to_i32().unwrap();
+			let subject = subject.to_string();
+			let key = |id: &tg::Id| Self::pack(subspace, &(kind, &subject, id.to_bytes().as_ref()));
+			let range = match relation {
+				Relation::ObjectParents(_) => {
+					let prefix = Self::pack(subspace, &(kind, &subject));
+					fdb::RangeOption::from(&Subspace::from_bytes(prefix))
+				},
+				Relation::ObjectProcesses(_) | Relation::ProcessParents(_) => {
+					// ID bytes sort by kind, then algorithm and body.
+					let first = tg::Id::new(tg::id::Kind::Process, tg::id::Body::UuidV7([0; 16]));
+					let last = tg::Id::new(tg::id::Kind::Process, tg::id::Body::Blake3([255; 32]));
+					fdb::RangeOption {
+						begin: fdb::KeySelector::first_greater_or_equal(key(&first)),
+						end: fdb::KeySelector::first_greater_than(key(&last)),
+						..Default::default()
+					}
+				},
+			};
 			let range = fdb::RangeOption {
 				mode: fdb::options::StreamingMode::Iterator,
-				..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
+				..range
 			};
-			txn.get_ranges_keyvalues(range, false)
+			if let Some(id) = skip {
+				let excluded = key(id);
+				let mut before = range.clone();
+				before.end = fdb::KeySelector::first_greater_or_equal(excluded.clone());
+				let mut after = range;
+				after.begin = fdb::KeySelector::first_greater_than(excluded);
+				txn.get_ranges_keyvalues(before, false)
+					.chain(txn.get_ranges_keyvalues(after, false))
+					.boxed()
+			} else {
+				txn.get_ranges_keyvalues(range, false).boxed()
+			}
 		};
 		let mut subject_stream = subject_entries(KeyKind::SubjectPermission)
 			.chain(subject_entries(KeyKind::PermissionUpdateRemoved));
@@ -4479,6 +4515,9 @@ impl Index {
 				) => tg::Id::from(process),
 				_ => return Err(tg::error!("unexpected key type")),
 			};
+			if skip.is_some_and(|id| **id == resource) {
+				continue;
+			}
 			related.push(resource);
 			let result = subject_stream.try_next().await;
 			let Some(entry) = crate::retry!(result) else {
