@@ -647,11 +647,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::status::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			timeout,
 		};
 		let Some(stream) = client.try_get_sandbox_status(id, arg).await.map_err(

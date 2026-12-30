@@ -235,7 +235,9 @@ impl Search<'_> {
 			for node in nodes {
 				let item = tg::list::Item {
 					id: node.id.clone(),
-					location: Some(tg::Location::Local(tg::location::Local::default())),
+					location: Some(tg::Location::Local(tg::location::Local {
+						region: self.session.server.config.region.clone(),
+					})),
 					parent: node.parent,
 					specifier: node.specifier,
 					target: None,

@@ -229,11 +229,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::touch::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(()) = client.try_touch_process(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, %id, "failed to touch the process"),

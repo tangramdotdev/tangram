@@ -38,6 +38,22 @@ impl Component {
 			return Ok(None);
 		};
 		match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(ref region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				let client = session.get_region_session(region).await.map_err(
+					|error| tg::error!(!error, %region, "failed to get the region client"),
+				)?;
+				let selector = tg::secret::Selector::Id(id);
+				let arg = tg::secret::get::Arg {
+					location: Some(location.clone().into()),
+					..arg
+				};
+				client
+					.try_get_secret(&selector, arg)
+					.await
+					.map_err(|error| tg::error!(!error, %region, "failed to get the secret"))
+			},
 			tg::Location::Local(_) => {
 				self.try_get_secret_local(&session, &id, arg.checksum.as_ref())
 					.await

@@ -50,11 +50,40 @@ impl Component {
 			return Ok(None);
 		};
 
+		self.try_get_tag_at_location(session, &id, arg, location)
+			.await
+	}
+
+	pub(crate) async fn try_get_tag_at_location(
+		&self,
+		session: &Session,
+		id: &tg::tag::Id,
+		arg: tg::tag::get::Arg,
+		location: tg::Location,
+	) -> tg::Result<Option<tg::tag::get::Output>> {
 		match location {
-			tg::Location::Local(_) => self.try_get_tag_local(session, &id).await,
-			tg::Location::Remote(remote) => {
-				self.try_get_tag_remote(session, &id, arg, remote).await
+			tg::Location::Local(tg::location::Local {
+				region: Some(ref region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				let client = session.get_region_session(region).await.map_err(
+					|error| tg::error!(!error, %region, "failed to get the region client"),
+				)?;
+				let selector = tg::tag::Selector::Id(id.clone());
+				let arg = tg::tag::get::Arg {
+					location: Some(location.clone().into()),
+					..arg
+				};
+				let mut output = client
+					.try_get_tag(&selector, arg)
+					.await
+					.map_err(|error| tg::error!(!error, %region, "failed to get the tag"))?;
+				if let Some(output) = &mut output {
+					output.location = Some(location);
+				}
+				Ok(output)
 			},
+			tg::Location::Local(_) => self.try_get_tag_local(session, id).await,
+			tg::Location::Remote(remote) => self.try_get_tag_remote(session, id, arg, remote).await,
 		}
 	}
 
@@ -125,7 +154,9 @@ impl Component {
 
 		Ok(Some(tg::tag::get::Output {
 			data,
-			location: Some(tg::Location::Local(tg::location::Local::default())),
+			location: Some(tg::Location::Local(tg::location::Local {
+				region: session.server.config.region.clone(),
+			})),
 		}))
 	}
 

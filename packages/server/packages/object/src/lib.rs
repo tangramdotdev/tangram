@@ -35,9 +35,15 @@ struct TaskKey {
 	ancestors: Vec<tg::Id>,
 	availability: bool,
 	id: tg::object::Id,
-	location: tg::Location,
+	location: TaskLocation,
 	metadata: bool,
 	principal: tg::Principal,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum TaskLocation {
+	Region(String),
+	Remote(tangram_server_core::location::Remote),
 }
 
 impl Component {

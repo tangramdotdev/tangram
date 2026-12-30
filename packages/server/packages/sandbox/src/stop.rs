@@ -404,11 +404,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::stop::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			wait: arg.wait,
 		};
 		let Some(stopped) = client.try_stop_sandbox(id, arg).await.map_err(

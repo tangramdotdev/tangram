@@ -665,11 +665,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::start::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			wait: arg.wait,
 		};
 		let Some(started) = client.try_start_sandbox(id, arg).await.map_err(

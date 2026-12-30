@@ -1006,11 +1006,7 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 		let trusted = client.trusted();
-		let location = tg::location::Arg(vec![tg::location::arg::Component::Local(
-			tg::location::arg::LocalComponent {
-				regions: remote.regions.clone(),
-			},
-		)]);
+		let location = remote.local_arg();
 		let arg = tg::process::get::Arg {
 			availability,
 			location: Some(location),
@@ -1028,16 +1024,7 @@ impl Component {
 			output.permissions = tg::authorization::permission::process::Set::empty();
 		}
 
-		let region = match output.location.take() {
-			Some(tg::Location::Local(local)) => local.region,
-			Some(tg::Location::Remote(remote)) => remote.region,
-			None => None,
-		};
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region,
-		});
-		output.location = Some(location);
+		output.location = Some(remote.location(output.location.as_ref()));
 		Self::cache_remote_process_permissions(session, &output).await;
 		let process = RemoteProcess { output, trusted };
 		Ok(Some(process))

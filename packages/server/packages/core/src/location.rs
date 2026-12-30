@@ -29,7 +29,7 @@ pub struct Local {
 	pub regions: Vec<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Remote {
 	pub name: String,
 	pub regions: Option<Vec<String>>,
@@ -141,6 +141,35 @@ pub fn combine_attempts<T>(
 		(Ok(ControlFlow::Break(None)), Ok(ControlFlow::Break(None))) => {
 			Ok(ControlFlow::Break(None))
 		},
+	}
+}
+
+impl Remote {
+	/// Forward the selected regions as local regions of the remote.
+	#[must_use]
+	pub fn local_arg(&self) -> tg::location::Arg {
+		let local = tg::location::arg::LocalComponent {
+			regions: self.regions.clone(),
+		};
+		tg::location::Arg(vec![tg::location::arg::Component::Local(local)])
+	}
+
+	/// Translate the responding region into the caller's remote location.
+	#[must_use]
+	pub fn location(&self, source: Option<&tg::Location>) -> tg::Location {
+		let region = match source {
+			Some(tg::Location::Local(local)) => local.region.clone(),
+			Some(tg::Location::Remote(remote)) => remote.region.clone(),
+			None => None,
+		}
+		.or_else(|| match self.regions.as_deref() {
+			Some([region]) => Some(region.clone()),
+			_ => None,
+		});
+		tg::Location::Remote(tg::location::Remote {
+			name: self.name.clone(),
+			region,
+		})
 	}
 }
 

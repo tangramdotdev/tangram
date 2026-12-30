@@ -1,9 +1,9 @@
 use ../../util/test.nu *
 
 # Replacing a remote invalidates its responses for every region selection.
-let instance = instance --primary-region west --regions [{ name: west }, { name: east }]
+let instance = instance --cloud --primary-region west --regions [{ name: west }, { name: east }]
 let west = server spawn --instance $instance --region west --name west --url (instance region url $instance west)
-let east = server spawn --instance $instance --region east --directory (mktemp -d) --name east --url (instance region url $instance east)
+let east = server spawn --instance $instance --region east --name east --url (instance region url $instance east)
 let local = server spawn --name local --config {
 	remotes: { entries: { default: { url: $west.url }, other: { url: $west.url } } }
 }

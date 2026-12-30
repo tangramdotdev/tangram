@@ -332,11 +332,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::tty::size::put::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			size,
 		};
 		let Some(()) = client

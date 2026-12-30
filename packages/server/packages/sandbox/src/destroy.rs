@@ -606,11 +606,7 @@ impl Component {
 			)?;
 
 		let arg = tg::sandbox::destroy::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			..arg.clone()
 		};
 		let Some(destroyed) = client.try_destroy_sandbox(id, arg).await.map_err(

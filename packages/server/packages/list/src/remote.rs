@@ -19,6 +19,33 @@ pub(crate) struct Key {
 }
 
 impl Component {
+	pub(super) async fn list_region(
+		&self,
+		session: &Session,
+		region: &str,
+		query: Query,
+	) -> tg::Result<Page> {
+		let client = session
+			.get_region_session(region)
+			.await
+			.map_err(|error| tg::error!(!error, %region, "failed to get the region client"))?;
+		let location = tg::Location::Local(tg::location::Local {
+			region: Some(region.to_owned()),
+		});
+		let query = query_with_location(query, location.clone().into());
+		let output = match query {
+			Query::List(arg) => client.list(arg).await,
+			Query::Match(arg) => client.match_(arg).await,
+		}
+		.map_err(|error| tg::error!(!error, %region, "failed to list the items"))?;
+		let next = next_key(output.cursor.as_deref())?;
+		let mut items = output.items;
+		for item in &mut items {
+			item.location = Some(location.clone());
+		}
+		Ok(Page { items, next })
+	}
+
 	pub(super) async fn list_remote(
 		&self,
 		session: &Session,
@@ -49,7 +76,8 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		let query = query_with_remote(query, &remote);
+		let location = remote.local_arg();
+		let query = query_with_location(query, location);
 		let request = match &query {
 			Query::List(arg) => {
 				let arg = arg.clone();
@@ -91,7 +119,7 @@ impl Component {
 			let mut items = output.items;
 
 			for item in &mut items {
-				Self::set_remote_item_location(item, &remote.name);
+				item.location = Some(remote.location(item.location()));
 			}
 			let page = Page { items, next };
 
@@ -144,25 +172,13 @@ impl Component {
 			.items
 			.into_iter()
 			.map(|mut item| {
-				Self::set_remote_item_location(&mut item, &remote.name);
+				item.location = Some(remote.location(item.location()));
 				item
 			})
 			.collect();
 		let page = Page { items, next };
 
 		Ok(page)
-	}
-
-	fn set_remote_item_location(item: &mut tg::list::Item, remote: &str) {
-		let region = match item.location() {
-			Some(tg::Location::Local(local)) => local.region.clone(),
-			_ => None,
-		};
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.to_owned(),
-			region,
-		});
-		item.location = Some(location);
 	}
 
 	async fn list_remote_task(key: Key, client: tg::Session) -> tg::Result<tg::list::Output> {
@@ -187,18 +203,13 @@ impl Component {
 }
 
 #[must_use]
-fn query_with_remote(mut query: Query, remote: &Remote) -> Query {
-	let location = Some(tg::location::Arg(vec![
-		tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-			regions: remote.regions.clone(),
-		}),
-	]));
+fn query_with_location(mut query: Query, location: tg::location::Arg) -> Query {
 	let (cached, query_location, time_to_live) = match &mut query {
 		Query::List(arg) => (&mut arg.cached, &mut arg.location, &mut arg.time_to_live),
 		Query::Match(arg) => (&mut arg.cached, &mut arg.location, &mut arg.time_to_live),
 	};
 	*cached = false;
-	*query_location = location;
+	*query_location = Some(location);
 	*time_to_live = tg::response::TimeToLive::default();
 
 	query

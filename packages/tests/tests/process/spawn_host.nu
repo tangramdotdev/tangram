@@ -44,9 +44,15 @@ assert equal $data.command.host $host
 assert ($output.command | str starts-with 'cmd_')
 
 # Cross-region forwarding also leaves the host unspecified until the destination.
-let instance = instance --primary-region east --regions [{ name: east } { name: west }]
+let instance = instance --cloud --primary-region east --regions [{ name: east } { name: west }] --config {
+	cache: { kind: lmdb, map_size: 10_485_760 },
+	checkout: { enabled: true },
+	index: { kind: lmdb, map_size: 10_485_760 },
+	multi_server: false,
+	roles: [api indexer scheduler runner],
+}
 let east = server spawn --instance $instance --region east --url (instance region url $instance east) --name east
-let west = server spawn --instance $instance --region west --directory (mktemp -d) --name west --config {
+let west = server spawn --instance $instance --region west --name west --config {
 	process: { spawn: { host: 'region-forwarder-default-must-not-be-used' } },
 }
 let output = timeout 30s tg --url $west.url build --location 'local(east)' --cached=false $path | from json

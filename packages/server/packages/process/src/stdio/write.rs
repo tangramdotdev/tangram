@@ -569,11 +569,7 @@ impl Component {
 
 		let arg = tg::process::stdio::write::stream::Arg {
 			id: arg.id.clone(),
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			streams: arg.streams.clone(),
 		};
 		let output = client

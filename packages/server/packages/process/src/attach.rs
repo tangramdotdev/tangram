@@ -633,7 +633,7 @@ impl Component {
 					)),
 				) = &mut message
 				{
-					output.location = Some(location.clone());
+					Self::update_spawn_process_output_location(output, &location);
 					process = output.process.as_ref().right().cloned();
 				}
 				let outcome = match &message {
@@ -698,15 +698,8 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 		let trusted = client.trusted();
-		let mut location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
-		let arg_location = tg::location::Arg(vec![tg::location::arg::Component::Local(
-			tg::location::arg::LocalComponent {
-				regions: remote.regions.clone(),
-			},
-		)]);
+		let location = remote.location(None);
+		let arg_location = remote.local_arg();
 		let (arg, stream, sender) = Self::attach_process_input(arg, arg_location);
 		let (header, output) = match client
 			.try_get_process_attach_stream(arg, stream)
@@ -741,17 +734,7 @@ impl Component {
 					)),
 				) = &mut message
 				{
-					if let tg::Location::Remote(remote) = &mut location {
-						remote.region = output
-							.location
-							.as_ref()
-							.and_then(|location| match location {
-								tg::Location::Local(local) => local.region.clone(),
-								tg::Location::Remote(remote) => remote.region.clone(),
-							})
-							.or_else(|| remote.region.clone());
-					}
-					output.location = Some(location.clone());
+					Self::update_spawn_process_output_location(output, &location);
 					process = output.process.as_ref().right().cloned();
 				}
 				let outcome = match &message {

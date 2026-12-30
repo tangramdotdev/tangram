@@ -449,11 +449,7 @@ impl Component {
 
 		let arg = tg::sandbox::get::Arg {
 			cached: false,
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			time_to_live: tg::response::TimeToLive::default(),
 		};
 		let request = tangram_server_response_core::Request::SandboxGet(
@@ -487,7 +483,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to get the response"))?
 			&& let Some(mut output) = response.output
 		{
-			Self::set_remote_sandbox_location(&mut output, remote);
+			output.location = Some(remote.location(output.location.as_ref()));
 
 			return Ok(Some(output));
 		}
@@ -522,25 +518,10 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "failed to put the response"))?;
 		}
 		if let Some(output) = &mut output {
-			Self::set_remote_sandbox_location(output, remote);
+			output.location = Some(remote.location(output.location.as_ref()));
 		}
 
 		Ok(output)
-	}
-
-	fn set_remote_sandbox_location(
-		output: &mut tg::sandbox::get::Output,
-		remote: &tangram_server_core::location::Remote,
-	) {
-		let region = match output.location.as_ref() {
-			Some(tg::Location::Local(local)) => local.region.clone(),
-			_ => None,
-		};
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region,
-		});
-		output.location = Some(location.clone());
 	}
 
 	pub(crate) async fn try_get_sandbox_request(

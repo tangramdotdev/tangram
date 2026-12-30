@@ -107,11 +107,20 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 
-		// Run local discovery alongside the remote requests.
+		let query = query_with_page(arg.query.clone(), arg.after.clone(), arg.limit)?;
+
+		// Read the shared named nodes once, in a selected region.
 		let mut versions = BTreeMap::new();
 		let local = async {
-			if locations.local.is_none() {
+			let Some(local) = &locations.local else {
 				return Ok(None);
+			};
+			if !local.current {
+				let Some(region) = local.regions.first() else {
+					return Ok(None);
+				};
+				let page = self.list_region(session, region, query.clone()).await?;
+				return Ok(Some(page));
 			}
 			let page = self
 				.list_local_page(session, &arg, &mut versions)
@@ -123,7 +132,6 @@ impl Component {
 		// List a page of each remote's items, in the order of the remotes' names.
 		let mut remotes = locations.remotes;
 		remotes.sort_by(|a, b| a.name.cmp(&b.name));
-		let query = query_with_page(arg.query.clone(), arg.after.clone(), arg.limit)?;
 		let remote_pages = remotes
 			.into_iter()
 			.map(|remote| {
@@ -154,7 +162,10 @@ impl Component {
 		let mut entries = Vec::new();
 		let mut targets = Vec::new();
 		for item in &mut page.items {
-			if !matches!(item.location, Some(tg::Location::Local(_))) {
+			if !matches!(
+				item.location,
+				Some(tg::Location::Local(ref local)) if local.region == session.server.config.region
+			) {
 				continue;
 			}
 			let Some(value) = item.target.take() else {

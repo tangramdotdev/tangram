@@ -132,7 +132,9 @@ impl Component {
 			else {
 				return Ok(None);
 			};
-			let location = tg::Location::Local(tg::location::Local::default());
+			let location = tg::Location::Local(tg::location::Local {
+				region: session.server.config.region.clone(),
+			});
 			let stream = Self::update_process_children_stream_locations(session, stream, location);
 			Ok(Some(stream))
 		};
@@ -945,17 +947,10 @@ impl Component {
 				|error| tg::error!(!error, remote = %remote.name, "failed to get the remote client"),
 			)?;
 
-		let location = tg::Location::Remote(tg::location::Remote {
-			name: remote.name.clone(),
-			region: None,
-		});
+		let location = remote.location(None);
 
 		let arg = tg::process::children::get::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 			..arg
 		};
 		let Some(stream) = client

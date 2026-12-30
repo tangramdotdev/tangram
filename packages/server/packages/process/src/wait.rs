@@ -165,21 +165,14 @@ impl Component {
 		// This session owns cancellation; downstream waits only observe the process.
 		let mut observe_arg = arg.clone();
 		observe_arg.lease = None;
-		let attach = |future, location: tg::Location| {
-			Self::attach_wait_process_guard(
-				session,
-				id,
-				&arg,
-				Some(location.into()),
-				cancel,
-				future,
-			)
+		let attach = |future, location: tg::location::Arg| {
+			Self::attach_wait_process_guard(session, id, &arg, Some(location), cancel, future)
 		};
 
 		let arg = &observe_arg;
 		let process = tg::Either::Right(id.clone());
 		let runner = match self.try_wait_process_runner(session, id, arg).await {
-			Ok(Some((future, location))) => return Ok(Some(attach(future, location))),
+			Ok(Some((future, location))) => return Ok(Some(attach(future, location.into()))),
 			Ok(None) => Ok(None),
 			Err(error) => Err(error),
 		};
@@ -190,7 +183,9 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to resolve the locations"))?;
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		let local = tg::Location::Local(tg::location::Local::default());
+		let local = tg::location::Arg::from(tg::Location::Local(tg::location::Local {
+			region: session.server.config.region.clone(),
+		}));
 
 		// Wait for the local process without a search, keeping the permissions that are proven even if its data is missing.
 		let permissions = Arc::new(Mutex::new(
@@ -253,7 +248,7 @@ impl Component {
 				let location = tg::Location::Local(tg::location::Local {
 					region: Some(region),
 				});
-				(cache(future), location)
+				(cache(future), location.into())
 			});
 			Ok(output)
 		};
@@ -266,10 +261,12 @@ impl Component {
 				)?;
 			let output = output.map(|(future, remote, trusted)| {
 				let future = if trusted { cache(future) } else { future };
-				let location = tg::Location::Remote(tg::location::Remote {
-					name: remote.name.clone(),
-					region: None,
-				});
+				let location = tg::location::Arg(vec![tg::location::arg::Component::Remote(
+					tg::location::arg::RemoteComponent {
+						name: remote.name,
+						regions: remote.regions,
+					},
+				)]);
 				(future, location)
 			});
 			Ok(output)
@@ -632,11 +629,7 @@ impl Component {
 
 		let arg = tg::process::wait::Arg {
 			lease,
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		let Some(future) = client.try_wait_process_future(process, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to wait for the process"),

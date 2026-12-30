@@ -340,11 +340,7 @@ impl Component {
 			)?;
 
 		let arg = tg::process::availability::Arg {
-			location: Some(tg::location::Arg(vec![
-				tg::location::arg::Component::Local(tg::location::arg::LocalComponent {
-					regions: remote.regions.clone(),
-				}),
-			])),
+			location: Some(remote.local_arg()),
 		};
 		client.try_get_process_availability(id, arg).await.map_err(
 			|error| tg::error!(!error, remote = %remote.name, "failed to get the process's availability"),
