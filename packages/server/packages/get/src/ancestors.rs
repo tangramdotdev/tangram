@@ -12,11 +12,37 @@ impl Component {
 		id: &tg::Id,
 		arg: tg::ancestors::Arg,
 	) -> tg::Result<tg::ancestors::Output> {
+		let location = session.local_location(arg.location.as_ref())?;
+		let output = match location {
+			tg::Location::Local(tg::location::Local {
+				region: Some(region),
+			}) if Some(region.as_str()) != session.server.config.region.as_deref() => {
+				self.ancestors_region(session, id, arg, region).await?
+			},
+			tg::Location::Local(_) => self.ancestors_local(session, id, arg).await?,
+			tg::Location::Remote(tg::location::Remote {
+				name: remote,
+				region,
+			}) => {
+				self.ancestors_remote(session, id, arg, remote, region)
+					.await?
+			},
+		};
+
+		Ok(output)
+	}
+
+	async fn ancestors_local(
+		&self,
+		session: &Session,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+	) -> tg::Result<tg::ancestors::Output> {
 		let limit = session.parse_page_limit(arg.limit)?;
 		let limit =
 			usize::try_from(limit).map_err(|error| tg::error!(!error, "invalid page limit"))?;
 
-		let mut iter = Paths::new(session, id, &arg.after, arg.until).await?;
+		let mut iter = Paths::new(session, id, &arg.after, arg.until, arg.until_remote).await?;
 
 		// Look ahead one visible path to determine whether another page exists.
 		let mut output = tg::ancestors::Output::default();
@@ -32,6 +58,57 @@ impl Component {
 			.into_cursor(output.paths.last().map(Vec::as_slice))
 			.await?;
 
+		Ok(output)
+	}
+
+	async fn ancestors_region(
+		&self,
+		session: &Session,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+		region: String,
+	) -> tg::Result<tg::ancestors::Output> {
+		let client = session.get_region_session(&region).await.map_err(
+			|error| tg::error!(!error, region = %region, "failed to get the region client"),
+		)?;
+		let location = tg::Location::Local(tg::location::Local {
+			region: Some(region.clone()),
+		});
+		let arg = tg::ancestors::Arg {
+			location: Some(location.into()),
+			..arg
+		};
+		let output = client.ancestors(id, arg).await.map_err(
+			|error| tg::error!(!error, %id, region = %region, "failed to list the ancestors"),
+		)?;
+		Ok(output)
+	}
+
+	async fn ancestors_remote(
+		&self,
+		session: &Session,
+		id: &tg::Id,
+		arg: tg::ancestors::Arg,
+		remote: String,
+		region: Option<String>,
+	) -> tg::Result<tg::ancestors::Output> {
+		let client = session
+			.server
+			.components
+			.remote
+			.get_remote_session(session, &remote)
+			.await
+			.map_err(
+				|error| tg::error!(!error, remote = %remote, "failed to get the remote client"),
+			)?;
+		let location = tg::Location::Local(tg::location::Local { region });
+		let arg = tg::ancestors::Arg {
+			location: Some(location.into()),
+			..arg
+		};
+		let output = client.ancestors(id, arg).await.map_err(
+			|error| tg::error!(!error, %id, remote = %remote, "failed to list the ancestors"),
+		)?;
 		Ok(output)
 	}
 

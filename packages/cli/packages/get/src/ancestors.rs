@@ -7,7 +7,7 @@ use {
 	usage_rs as usage,
 };
 
-/// List ancestor paths in the local index, from each ancestor down to the parent of the given node.
+/// List ancestor paths in one index, defaulting to the local server.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	/// Resume after a path of comma-separated IDs, root first.
@@ -28,11 +28,18 @@ pub struct Args {
 	pub limit: Option<u64>,
 
 	#[usage(flatten)]
+	pub location: tangram_cli_core::location::Args,
+
+	#[usage(flatten)]
 	pub print: tangram_cli_core::print::Options,
 
 	/// Return paths to the first ancestor of this kind on each branch.
 	#[usage(long)]
 	pub until: Option<tg::id::Kind>,
+
+	/// With --until process, only include processes indexed at this remote.
+	#[usage(long)]
+	pub until_remote: Option<String>,
 }
 
 tangram_cli_core::columns!(path; scalar: true);
@@ -46,7 +53,9 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let mut arg = tg::ancestors::Arg {
 		after: args.after,
 		limit: args.limit,
+		location: args.location.get(),
 		until: args.until,
+		until_remote: args.until_remote,
 	};
 	let mut output = client.ancestors(&args.id, arg.clone()).await?;
 	if args.all {

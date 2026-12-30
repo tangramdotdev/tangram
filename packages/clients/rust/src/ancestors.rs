@@ -4,7 +4,7 @@ use {
 	tangram_util::deser::ValueOrString,
 };
 
-/// List paths in the local index, ordered depth first. Paths are root first and exclude the target.
+/// List paths in the selected index, ordered depth first. Paths are root first and exclude the target.
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 pub struct Arg {
 	/// Resume immediately after this path.
@@ -15,10 +15,17 @@ pub struct Arg {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub limit: Option<u64>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub location: Option<tg::location::Arg>,
+
 	/// End each branch at its first ancestor of this kind.
 	#[deser(as = Option<deser::adapters::DisplayFromStr>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub until: Option<tg::id::Kind>,
+
+	/// Only include paths whose first process is indexed at this remote.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub until_remote: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]

@@ -1,19 +1,17 @@
 use {
 	crate::{Session, verify},
 	tangram_client::prelude::*,
-	tangram_index::prelude::*,
 };
 
 /// Walk readable paths, optionally restricted to producers on one remote.
 pub struct Paths<'a> {
 	candidates: tangram_index::ancestors::Paths,
-	remote: Option<Remote<'a>>,
+	remote: Option<Remote>,
 	session: &'a Session,
 }
 
-struct Remote<'a> {
+struct Remote {
 	current_sync: Option<tg::sync::Key>,
-	name: &'a str,
 	principal: tg::Principal,
 	remaining: usize,
 	skip: Vec<tg::Id>,
@@ -25,6 +23,7 @@ impl<'a> Paths<'a> {
 		id: &tg::Id,
 		after: &[tg::Id],
 		until: Option<tg::id::Kind>,
+		until_remote: Option<String>,
 	) -> tg::Result<Self> {
 		let max_visits = session
 			.server
@@ -32,7 +31,8 @@ impl<'a> Paths<'a> {
 			.verification
 			.permissions
 			.max_ancestor_visits;
-		let candidates = tangram_index::ancestors::Paths::new(id, after, until, max_visits)?;
+		let candidates =
+			tangram_index::ancestors::Paths::new(id, after, until, until_remote, max_visits)?;
 		let paths = Self {
 			candidates,
 			remote: None,
@@ -53,7 +53,7 @@ impl<'a> Paths<'a> {
 	pub async fn try_for_remote(
 		session: &'a Session,
 		id: &tg::object::Id,
-		remote: &'a str,
+		remote: &str,
 		skip: Vec<tg::Id>,
 		current_sync: Option<&tg::sync::Key>,
 	) -> tg::Result<Option<Self>> {
@@ -71,11 +71,17 @@ impl<'a> Paths<'a> {
 			return Ok(None);
 		};
 		let id = id.clone().into();
-		let mut paths = Self::new(session, &id, &[], Some(tg::id::Kind::Process)).await?;
+		let mut paths = Self::new(
+			session,
+			&id,
+			&[],
+			Some(tg::id::Kind::Process),
+			Some(remote.to_owned()),
+		)
+		.await?;
 		paths.candidates = paths.candidates.max_depth(config.max_ancestor_hints);
 		paths.remote = Some(Remote {
 			current_sync: current_sync.cloned(),
-			name: remote,
 			principal,
 			remaining: config.max_ancestor_retries,
 			skip,
@@ -94,23 +100,13 @@ impl<'a> Paths<'a> {
 		}
 		let server = &self.session.server;
 		while let Some(path) = self.candidates.try_next(&server.index).await? {
-			// Eliminate ineligible producers before verifying the path.
-			if let Some(remote) = &self.remote {
-				if path == remote.skip {
-					continue;
-				}
-				let process = tg::process::Id::try_from(path[0].clone())?;
-				let Some(record) = server.index.try_get_process(&process).await? else {
-					continue;
-				};
-				let Some(tg::Location::Remote(origin)) = record.location else {
-					continue;
-				};
-				if origin.name != remote.name {
-					continue;
-				}
+			if self
+				.remote
+				.as_ref()
+				.is_some_and(|remote| path == remote.skip)
+			{
+				continue;
 			}
-
 			if !self.can_read(&path).await? {
 				continue;
 			}

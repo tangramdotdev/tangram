@@ -13,7 +13,7 @@ fn a_depth_cutoff_does_not_rule_out_a_shorter_path() {
 	directories.sort();
 	let [first, shared] = directories;
 	let process = tg::Id::from(tg::process::Id::new());
-	let mut paths = Paths::new(&file, &[], Some(Kind::Process), 4)
+	let mut paths = Paths::new(&file, &[], Some(Kind::Process), None, 4)
 		.unwrap()
 		.max_depth(2);
 

@@ -31,9 +31,11 @@ pub struct Paths {
 	dead_ends: HashSet<tg::Id, tg::id::BuildHasher>,
 	max_depth: Option<usize>,
 	path: Option<Vec<tg::Id>>,
+	pending: Option<tg::process::Id>,
 	remaining: usize,
 	seen: HashSet<tg::Id, tg::id::BuildHasher>,
 	until: Option<Kind>,
+	until_remote: Option<String>,
 }
 
 #[derive(Clone)]
@@ -141,8 +143,15 @@ impl Paths {
 		id: &tg::Id,
 		after: &[tg::Id],
 		until: Option<Kind>,
+		until_remote: Option<String>,
 		max_visits: usize,
 	) -> tg::Result<Self> {
+		if until_remote.is_some() && until != Some(Kind::Process) {
+			return Err(tg::error!(
+				argument,
+				"expected until to be process when filtering by remote"
+			));
+		}
 		if max_visits == 0 {
 			return Err(tg::error!(
 				argument,
@@ -170,6 +179,7 @@ impl Paths {
 			remaining: max_visits,
 			seen,
 			until,
+			until_remote,
 			..Self::default()
 		};
 		if after.first().is_some_and(|id| Some(id.kind()) == until) {
@@ -214,6 +224,11 @@ impl Paths {
 	pub fn requests(&self, keys: &Keys<'_>) -> tg::Result<Option<Vec<Request>>> {
 		if self.remaining == 0 || self.path.is_some() {
 			return Ok(None);
+		}
+		if let Some(process) = &self.pending {
+			return Ok(Some(vec![Request::Process {
+				process: process.clone(),
+			}]));
 		}
 		let Some(Frame { id, .. }) = self.branch.last() else {
 			return Ok(None);
@@ -309,6 +324,24 @@ impl Paths {
 
 	/// Visit the next parent or backtrack, copying a path only when it matches.
 	pub fn advance(&mut self, facts: Vec<Output>) -> tg::Result<()> {
+		// Check the terminal process in the same read batch before copying a path.
+		if let Some(process) = self.pending.take() {
+			let [Output::Process(record)] = facts.as_slice() else {
+				return Err(tg::error!("expected a process fact"));
+			};
+			let location = record.as_ref().and_then(|record| record.location.as_ref());
+			let parent = tg::Id::from(process);
+			if matches!(location, Some(tg::Location::Remote(origin)) if Some(&origin.name) == self.until_remote.as_ref())
+			{
+				self.visit(parent);
+			} else {
+				self.remaining -= 1;
+				self.dead_ends.insert(parent.clone());
+				self.after = Some(parent);
+			}
+			return Ok(());
+		}
+
 		let mut parents = Vec::new();
 		for fact in facts {
 			match fact {
@@ -362,14 +395,22 @@ impl Paths {
 			return Ok(());
 		}
 
-		// Charge each parent visit, including skipped branches and paths that will be filtered out later.
-		self.remaining -= 1;
+		// Defer the visit until the process location is known, even on the last visit of the page.
 		if self.dead_ends.contains(&parent) {
+			self.remaining -= 1;
 			self.after = Some(parent);
-			return Ok(());
+		} else if self.until_remote.is_some() && parent.kind() == Kind::Process {
+			self.pending = Some(parent.try_into()?);
+		} else {
+			self.visit(parent);
 		}
 
+		Ok(())
+	}
+
+	fn visit(&mut self, parent: tg::Id) {
 		// Stop on a descent so the path alone is sufficient to resume the next page.
+		self.remaining -= 1;
 		let stop = Some(parent.kind()) == self.until;
 		let matched = stop || self.until.is_none();
 		let empty = !matched && self.max_depth.is_none_or(|limit| self.branch.len() < limit);
@@ -390,8 +431,6 @@ impl Paths {
 		if stop {
 			self.backtrack();
 		}
-
-		Ok(())
 	}
 
 	fn backtrack(&mut self) {
