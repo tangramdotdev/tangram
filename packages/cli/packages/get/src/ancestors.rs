@@ -21,7 +21,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub columns: Columns,
 
-	/// The maximum number of levels to walk. Use 1 for immediate parents.
+	/// The maximum number of levels to walk. Use 1 for immediate parents. A depth limit can omit paths if proving read access requires an ancestor beyond the limit.
 	#[usage(long)]
 	pub depth: Option<u32>,
 

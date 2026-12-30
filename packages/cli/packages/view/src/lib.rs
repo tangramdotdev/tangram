@@ -12,7 +12,7 @@ pub struct Args {
 	#[usage(flatten)]
 	pub alternate_screen: AlternateScreen,
 
-	/// Show the node's parents in ancestor mode.
+	/// Show ancestors one level at a time. For non-root users, this can omit a parent if proving read access requires a higher ancestor. Try `tg ancestors <id>` without a depth limit.
 	#[usage(long)]
 	pub ancestors: bool,
 
