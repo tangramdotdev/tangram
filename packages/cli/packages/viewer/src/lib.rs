@@ -27,6 +27,7 @@ use {
 
 mod data;
 mod help;
+mod item;
 mod log;
 mod panes;
 mod search;
@@ -56,6 +57,7 @@ pub struct Viewer {
 #[derive(Clone, Debug, derive_more::TryUnwrap)]
 pub enum Item {
 	Group(tg::group::get::Output),
+	Id(tg::Id),
 	Organization(tg::organization::get::Output),
 	Process(tg::Process),
 	Sandbox(tg::Sandbox),
@@ -66,6 +68,7 @@ pub enum Item {
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+	pub ancestors: bool,
 	pub collapse_process_children: bool,
 	pub config: tangram_cli_core::config::Viewer,
 	pub depth: Option<u32>,
@@ -80,6 +83,7 @@ pub struct Options {
 	pub expand_values: bool,
 	pub graph: bool,
 	pub inline: bool,
+	pub location: Option<tg::Location>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -487,7 +491,17 @@ impl Viewer {
 				}
 			},
 			Pane::Tree => {
-				if self.tree.process_root() || self.tree.process_selected() {
+				hint(
+					"a",
+					if self.tree.ancestor_mode() {
+						"descendant mode"
+					} else {
+						"ancestor mode"
+					},
+				);
+				if !self.tree.ancestor_mode()
+					&& (self.tree.process_root() || self.tree.process_selected())
+				{
 					hint("t", "tree");
 				}
 				if self.tree.process_tree() {
@@ -634,7 +648,11 @@ impl Viewer {
 						self.message = " No unfinished process in the expanded tree".into();
 					}
 				},
-				Key::Char('t') => {
+				Key::Char('a') => {
+					self.panes.show_tree();
+					self.tree.toggle_direction();
+				},
+				Key::Char('t') if !self.tree.ancestor_mode() => {
 					self.panes.show_tree();
 					self.tree.toggle();
 				},

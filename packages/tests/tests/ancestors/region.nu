@@ -5,6 +5,7 @@ let instance = instance --primary-region east --regions [{ name: east } { name: 
 let east = server spawn --instance $instance --region east --url (instance region url $instance east) --name east
 let directory = tg put 'tg.directory({ "file": tg.file("east") })' | referent node
 let file = tg object children $directory | from json | first | referent node
+let root = tg put ('tg.directory({ "nested": ' + $directory + ' })') | referent node
 tg index
 let west = server spawn --instance $instance --region west --directory (mktemp -d) --name west
 assert equal (tg ancestors $file --local --json | from json) []
@@ -16,3 +17,8 @@ let client = server spawn --name client --config {
 }
 assert equal (tg ancestors $file -r --json | from json) []
 assert equal (tg ancestors $file --location 'remote(east)' --until directory --json | from json) [[$directory]]
+
+# Read parents from the selected index at every level.
+let tree = tg tree --ancestors --location 'remote(east)' $file | ansi strip
+assert ($tree | str contains $directory)
+assert ($tree | str contains $root)

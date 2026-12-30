@@ -4,7 +4,7 @@ use {
 		self as ct,
 		event::{KeyModifiers, MouseEventKind},
 	},
-	futures::{TryStreamExt as _, stream::FuturesUnordered},
+	futures::{StreamExt as _, TryStreamExt as _, stream::FuturesUnordered},
 	num::ToPrimitive as _,
 	ratatui::{self as tui, prelude::*},
 	std::{
@@ -58,6 +58,8 @@ pub(super) enum Selection {
 struct Root {
 	alternate: Option<(Rc<RefCell<Node>>, (usize, usize))>,
 	node: Rc<RefCell<Node>>,
+	opposite: Option<Rc<RefCell<Node>>>,
+	original: Rc<RefCell<Node>>,
 	scroll: (usize, usize),
 }
 
@@ -184,6 +186,9 @@ impl Node {
 	}
 
 	fn subscribe(&mut self, client: &tg::Client) {
+		if self.options.ancestors && self.options.inline {
+			return;
+		}
 		if self.subscription.is_some() || self.status == Some(tg::process::Status::Finished) {
 			return;
 		}
@@ -313,12 +318,22 @@ impl Node {
 		let counter = self.counter.clone();
 		let guard = counter.guard();
 		let selection = self.selection();
+		let after = if self.options.ancestors {
+			self.children
+				.last()
+				.and_then(|child| Tree::item_id(&child.borrow().item.as_ref()?.node))
+		} else {
+			None
+		};
 		// Resume the stream after the last child applied to the tree.
 		let position = self.children.len().to_u64().unwrap();
 		let options = self.options.clone();
 		let task = Task::spawn_local(move |_| async move {
 			let _guard = guard;
-			Tree::expand_task(&client, counter, selection, &options, position, sender).await;
+			Tree::expand_task(
+				&client, counter, selection, &options, position, after, sender,
+			)
+			.await;
 		});
 		self.expansion = Some(Request {
 			receiver,
@@ -354,7 +369,9 @@ impl Node {
 		if self.empty_group() {
 			return true;
 		}
-		let collapse = if self.options.graph {
+		let collapse = if self.options.ancestors {
+			false
+		} else if self.options.graph {
 			self.options.collapse_process_children
 		} else {
 			collapse_process_children
@@ -403,6 +420,7 @@ impl Node {
 		match self.item.as_ref().map(|item| &item.node) {
 			None => "⋮".dim(),
 			Some(Item::Group(_)) => "⊞".blue(),
+			Some(Item::Id(_)) => "·".dim(),
 			Some(Item::Organization(_)) => "▥".magenta(),
 			Some(Item::Process(_)) => "⚙\u{fe0e}".blue(),
 			Some(Item::Sandbox(_)) => "□".yellow(),
@@ -452,7 +470,7 @@ impl Node {
 			let span = indicator.span(now);
 			line.push_span(if selected { span.white() } else { span });
 			line.push_span(" ");
-		} else if self.is_process() {
+		} else if self.is_process() && !(self.options.ancestors && self.options.inline) {
 			line.push_span("  ");
 		}
 		if let Some(Item::Process(process)) = self.item.as_ref().map(|item| &item.node)
@@ -684,6 +702,7 @@ impl Tree {
 	fn expand_enabled(item: &Item, options: &Options) -> bool {
 		match item {
 			Item::Group(_) => options.expand_groups,
+			Item::Id(_) => options.ancestors,
 			Item::Organization(_) => options.expand_organizations,
 			Item::Process(_) => options.expand_processes,
 			Item::Sandbox(_) => options.expand_sandboxes,
@@ -694,7 +713,10 @@ impl Tree {
 		}
 	}
 
-	fn expandable(item: &Item) -> bool {
+	fn expandable(item: &Item, options: &Options) -> bool {
+		if options.ancestors {
+			return Self::item_id(item).is_some();
+		}
 		matches!(
 			item,
 			Item::Group(_)
@@ -716,6 +738,7 @@ impl Tree {
 	fn item_id(item: &Item) -> Option<tg::Id> {
 		match item {
 			Item::Group(group) => Some(group.data.id.clone().into()),
+			Item::Id(id) => Some(id.clone()),
 			Item::Organization(organization) => Some(organization.data.id.clone().into()),
 			Item::Process(process) => process.id().right().cloned().map(Into::into),
 			Item::Sandbox(sandbox) => Some(sandbox.id().clone().into()),
@@ -763,7 +786,7 @@ impl Tree {
 
 		let expanded = item
 			.as_ref()
-			.filter(|item| Self::expandable(&item.node))
+			.filter(|item| Self::expandable(&item.node, &options))
 			.map(|_| expand);
 
 		let guard = Some(counter.guard());
@@ -851,7 +874,8 @@ impl Tree {
 		for child in &children {
 			priority = priority.max(child.priority);
 		}
-		if node.options.collapse_process_children
+		if !node.options.ancestors
+			&& node.options.collapse_process_children
 			&& node.parent.is_some()
 			&& priority == 1
 			&& matches!(node.indicator, Some(Indicator::Succeeded))
@@ -933,6 +957,68 @@ impl Tree {
 		if node.expanded == Some(false) && node.options.depth.is_none_or(|max| node.depth < max) {
 			node.expand(&self.client);
 		}
+	}
+
+	async fn expand_ancestors(
+		client: &tg::Client,
+		counter: &UpdateCounter,
+		item: &Item,
+		options: &Options,
+		after: Option<tg::Id>,
+		sender: &NodeUpdateSender,
+	) -> tg::Result<()> {
+		let Some(id) = Self::item_id(item) else {
+			return Ok(());
+		};
+		let location = options
+			.location
+			.clone()
+			.unwrap_or_else(|| tg::Location::Local(tg::location::Local::default()));
+		let mut arg = tg::ancestors::Arg {
+			after: after.into_iter().collect(),
+			depth: Some(1),
+			location: Some(location.clone().into()),
+			..Default::default()
+		};
+		loop {
+			// Load one page of immediate parents in index order.
+			let page = client.ancestors(&id, arg.clone()).await?;
+			let location = &location;
+			let items = futures::stream::iter(page.paths)
+				.map(|mut path| async move {
+					let parent = path
+						.pop()
+						.ok_or_else(|| tg::error!("expected an ancestor"))?;
+					let options = tg::referent::Options {
+						location: Some(location.clone()),
+						..Default::default()
+					};
+					let referent = tg::Referent::new(tg::referent::Node::Id(parent), options);
+					Item::from_referent(client, referent, true).await
+				})
+				.buffered(16)
+				.try_collect::<Vec<_>>()
+				.await?;
+
+			// Apply the page before marking the expansion complete.
+			let guard = counter.guard();
+			let client = client.clone();
+			let update = move |node: Rc<RefCell<Node>>| {
+				for item in items {
+					let child = Self::create_node(&client, &node, None, Some(item));
+					node.borrow_mut().children.push(child);
+				}
+				node.borrow_mut().guard.replace(guard);
+			};
+			if sender.send(Box::new(update)).is_err() {
+				break;
+			}
+			let Some(next) = page.next else {
+				break;
+			};
+			arg.after = next;
+		}
+		Ok(())
 	}
 
 	async fn expand_array(
@@ -2170,12 +2256,17 @@ impl Tree {
 		selection: Selection,
 		options: &Options,
 		position: u64,
+		after: Option<tg::Id>,
 		update_sender: NodeUpdateSender,
 	) {
 		let result = match &selection {
 			Selection::Children(process) => {
 				Self::expand_children(client, &counter, process, position, &update_sender).await
 			},
+			Selection::Item(item) if options.ancestors => {
+				Self::expand_ancestors(client, &counter, item, options, after, &update_sender).await
+			},
+			Selection::Item(Item::Id(_)) => Ok(()),
 			Selection::Item(Item::Group(group)) => {
 				Self::expand_parent(
 					client,
@@ -2493,6 +2584,7 @@ impl Tree {
 	fn item_title(item: &tg::Named<Item>) -> String {
 		match &item.node {
 			Item::Group(group) => group.data.specifier.to_string(),
+			Item::Id(id) => id.to_string(),
 			Item::Organization(organization) => organization.data.specifier.to_string(),
 			Item::Process(process) => item
 				.name
@@ -2537,6 +2629,8 @@ impl Tree {
 		let roots = vec![Root {
 			alternate: None,
 			node: root.clone(),
+			opposite: None,
+			original: root.clone(),
 			scroll: (0, 0),
 		}];
 		Self {
@@ -2563,8 +2657,13 @@ impl Tree {
 		let label = Self::item_label(&item);
 		let title = Self::display_title(&item, &options);
 		let expand = options.depth.is_none_or(|max_depth| max_depth > 0)
-			&& (Self::should_expand(&item.node, &options, &expanded_nodes)
-				|| (!options.inline && matches!(item.node, Item::Process(_))));
+			&& if options.ancestors {
+				Self::item_id(&item.node)
+					.is_some_and(|id| expanded_nodes.borrow_mut().insert(NodeID(id)))
+			} else {
+				Self::should_expand(&item.node, &options, &expanded_nodes)
+					|| (!options.inline && matches!(item.node, Item::Process(_)))
+			};
 
 		Rc::new(RefCell::new(Node {
 			auto_expanded: expand,
@@ -2573,7 +2672,7 @@ impl Tree {
 			depth: 0,
 			details: None,
 			details_needed: false,
-			expanded: Self::expandable(&item.node).then_some(expand),
+			expanded: Self::expandable(&item.node, &options).then_some(expand),
 			expanded_nodes,
 			expansion: None,
 			expansion_finished: false,
@@ -2703,7 +2802,9 @@ impl Tree {
 
 	pub fn title(&self, width: usize) -> String {
 		let root = self.roots.last().unwrap();
-		let title = if root.node.borrow().options.graph {
+		let title = if self.ancestor_mode() {
+			"Tree (ancestor mode)"
+		} else if root.node.borrow().options.graph {
 			"Tree (graph)"
 		} else if self.collapse_process_children {
 			"Tree (successes hidden)"
@@ -2728,7 +2829,7 @@ impl Tree {
 	}
 
 	pub(super) fn process_tree(&self) -> bool {
-		!self.roots.last().unwrap().node.borrow().options.graph
+		!self.ancestor_mode() && !self.roots.last().unwrap().node.borrow().options.graph
 	}
 
 	pub(super) fn successes_hint(&self) -> &'static str {
@@ -2748,6 +2849,41 @@ impl Tree {
 			.position(|node| Rc::ptr_eq(node, &self.selected))
 		{
 			self.clamp_scroll(index);
+		}
+	}
+
+	pub(super) fn ancestor_mode(&self) -> bool {
+		self.roots.last().unwrap().node.borrow().options.ancestors
+	}
+
+	pub(super) fn toggle_direction(&mut self) {
+		// Only indexed items have parents.
+		let current = self.roots.last().unwrap().node.clone();
+		let Some(item) = current.borrow().item.clone() else {
+			return;
+		};
+		if Self::item_id(&item.node).is_none() {
+			return;
+		}
+
+		// Keep each direction's expansion state and cancel its pending work while hidden.
+		self.search = None;
+		self.pending.clear();
+		self.suspend(None, false);
+		let root = self.roots.last_mut().unwrap();
+		root.node = root.opposite.take().unwrap_or_else(|| {
+			let node = current.borrow();
+			let mut options = (*node.options).clone();
+			options.ancestors = !options.ancestors;
+			options.depth = options.depth.map(|max| max.saturating_sub(node.depth));
+			Self::root(item, options)
+		});
+		root.opposite = Some(current);
+		self.counter = root.node.borrow().counter.clone();
+		self.scroll = (0, 0);
+		self.ensure_root_selected();
+		if self.visible {
+			self.resume();
 		}
 	}
 
@@ -2877,10 +3013,8 @@ impl Tree {
 			let previous = self.roots.pop().unwrap();
 			self.scroll = previous.scroll;
 			self.counter = self.roots.last().unwrap().node.borrow().counter.clone();
-			if !self.selection_visible()
-				&& let Some(alternate) = previous.alternate
-			{
-				self.select(alternate.0);
+			if !self.selection_visible() {
+				self.select(previous.original);
 			}
 			if self.visible {
 				self.resume();
@@ -2917,6 +3051,8 @@ impl Tree {
 			self.roots.push(Root {
 				alternate: None,
 				node: self.selected.clone(),
+				opposite: None,
+				original: self.selected.clone(),
 				scroll: self.scroll,
 			});
 			self.scroll = (0, 0);
@@ -2998,7 +3134,7 @@ impl Tree {
 				None => "· ",
 			};
 			line.push_span(disclosure.dim());
-			if node.options.graph {
+			if node.options.ancestors || node.options.graph {
 				line.push_span(node.icon());
 				line.push_span(" ");
 			}
@@ -3198,6 +3334,7 @@ impl Tree {
 		};
 		let contents = match &item.node {
 			Item::Group(group) => group.data.specifier.to_string(),
+			Item::Id(id) => id.to_string(),
 			Item::Organization(organization) => organization.data.specifier.to_string(),
 			Item::Process(process) => item
 				.name
@@ -3981,6 +4118,48 @@ mod tests {
 		tree.toggle_successes();
 		assert!(tree.find(Find::Failure));
 		assert!(std::rc::Rc::ptr_eq(&tree.selected, &child));
+	}
+
+	#[tokio::test]
+	async fn ancestor_mode_keeps_the_current_root() {
+		use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+		let local = tokio::task::LocalSet::new();
+		let _guard = local.enter();
+		let client = tg::Client::new(tg::Arg::default()).unwrap();
+		let process = || {
+			let process = tg::Process::new(tg::process::Id::new(), tg::process::Options::default());
+			tg::Named::with_node(super::Item::Process(process))
+		};
+		let (_sender, receiver) = tokio::sync::oneshot::channel();
+		let mut viewer =
+			crate::Viewer::new(&client, process(), receiver, super::Options::default()).unwrap();
+		let toggle = Event::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+		viewer.tree.set_visibility(true, false);
+		let root = viewer.tree.selected.clone();
+		let child = Tree::create_node(&client, &root, None, Some(process()));
+		root.borrow_mut().children.push(child.clone());
+		viewer.tree.select(child.clone());
+
+		// Toggle from a child and keep the original root.
+		viewer.handle(&toggle);
+		assert!(viewer.tree.ancestor_mode());
+		assert_eq!(viewer.tree.selected.borrow().title, root.borrow().title);
+		assert_eq!(viewer.tree.nodes().len(), 1);
+		assert!(root.borrow().expansion.is_none());
+		assert!(viewer.tree.selected.borrow().expansion.is_some());
+		viewer.handle(&toggle);
+		assert!(!viewer.tree.ancestor_mode());
+		assert!(std::rc::Rc::ptr_eq(&viewer.tree.selected, &root));
+		assert_eq!(viewer.tree.nodes().len(), 2);
+
+		// Toggle after pushing the child and pop back into the original tree.
+		viewer.tree.select(child.clone());
+		viewer.tree.push();
+		viewer.handle(&toggle);
+		assert_eq!(viewer.tree.selected.borrow().title, child.borrow().title);
+		viewer.tree.pop();
+		assert!(!viewer.tree.ancestor_mode());
+		assert!(std::rc::Rc::ptr_eq(&viewer.tree.selected, &child));
 	}
 
 	#[tokio::test]

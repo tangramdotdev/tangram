@@ -21,6 +21,10 @@ pub struct Args {
 	#[usage(flatten)]
 	pub columns: Columns,
 
+	/// The maximum number of levels to walk. Use 1 for immediate parents. A depth limit can omit paths if proving read access requires an ancestor beyond the limit.
+	#[usage(long)]
+	pub depth: Option<u32>,
+
 	pub id: tg::Id,
 
 	/// The maximum number of paths per page.
@@ -52,6 +56,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let mut arg = tg::ancestors::Arg {
 		after: args.after,
+		depth: args.depth,
 		limit: args.limit,
 		location: args.location.get(),
 		until: args.until,

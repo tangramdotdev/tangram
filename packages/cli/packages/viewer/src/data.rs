@@ -124,6 +124,7 @@ impl Contents {
 				tangram_util::json::to_string_pretty(&group.data).unwrap(),
 				group.data.table()?,
 			),
+			Item::Id(id) => Contents::text(id.to_string()),
 			Item::Organization(org) => Contents::new(
 				tangram_util::json::to_string_pretty(&org.data).unwrap(),
 				org.data.table()?,

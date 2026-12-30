@@ -42,7 +42,15 @@ impl Component {
 		let limit =
 			usize::try_from(limit).map_err(|error| tg::error!(!error, "invalid page limit"))?;
 
-		let mut iter = Paths::new(session, id, &arg.after, arg.until, arg.until_remote).await?;
+		let mut iter = Paths::new(
+			session,
+			id,
+			&arg.after,
+			arg.depth,
+			arg.until,
+			arg.until_remote,
+		)
+		.await?;
 
 		// Look ahead one visible path to determine whether another page exists.
 		let mut output = tg::ancestors::Output::default();

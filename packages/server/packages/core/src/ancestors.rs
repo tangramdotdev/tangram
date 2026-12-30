@@ -22,6 +22,7 @@ impl<'a> Paths<'a> {
 		session: &'a Session,
 		id: &tg::Id,
 		after: &[tg::Id],
+		depth: Option<u32>,
 		until: Option<tg::id::Kind>,
 		until_remote: Option<String>,
 	) -> tg::Result<Self> {
@@ -31,8 +32,19 @@ impl<'a> Paths<'a> {
 			.verification
 			.permissions
 			.max_ancestor_visits;
-		let candidates =
+		let mut candidates =
 			tangram_index::ancestors::Paths::new(id, after, until, until_remote, max_visits)?;
+		if let Some(depth) = depth {
+			let depth = usize::try_from(depth).unwrap();
+			if after.len() > depth {
+				return Err(tg::error!(
+					argument,
+					"the ancestor path exceeds the depth limit"
+				));
+			}
+			candidates = candidates.max_depth(depth);
+		}
+
 		let paths = Self {
 			candidates,
 			remote: None,
@@ -75,6 +87,7 @@ impl<'a> Paths<'a> {
 			session,
 			&id,
 			&[],
+			None,
 			Some(tg::id::Kind::Process),
 			Some(remote.to_owned()),
 		)

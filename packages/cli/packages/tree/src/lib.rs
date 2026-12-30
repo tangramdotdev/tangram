@@ -6,9 +6,16 @@ pub struct Args {
 	#[usage(flatten)]
 	pub alternate_screen: tangram_cli_view::AlternateScreen,
 
+	/// Show ancestors one level at a time. For non-root users, this can omit a parent if proving read access requires a higher ancestor. Try `tg ancestors <id>` without a depth limit.
+	#[usage(long)]
+	pub ancestors: bool,
+
 	/// The maximum depth to render, in levels below the root. Zero renders only the root.
 	#[usage(long)]
 	pub depth: Option<u32>,
+
+	#[usage(flatten)]
+	pub location: tangram_cli_core::location::Args,
 
 	/// The reference to display a tree for.
 	pub reference: tg::Reference,
@@ -21,6 +28,7 @@ pub struct Args {
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let args = tangram_cli_view::Args {
 		alternate_screen: args.alternate_screen,
+		ancestors: args.ancestors,
 		collapse_process_children: false,
 		depth: args.depth,
 		expand_groups: true,
@@ -31,6 +39,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		expand_sandboxes: true,
 		expand_tags: true,
 		expand_users: true,
+		location: args.location,
 		mode: tangram_cli_view::Mode::Inline,
 		reference: args.reference,
 		tree: args.tree,

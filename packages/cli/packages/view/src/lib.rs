@@ -12,6 +12,10 @@ pub struct Args {
 	#[usage(flatten)]
 	pub alternate_screen: AlternateScreen,
 
+	/// Show ancestors one level at a time. For non-root users, this can omit a parent if proving read access requires a higher ancestor. Try `tg ancestors <id>` without a depth limit.
+	#[usage(long)]
+	pub ancestors: bool,
+
 	/// Collapse process children when processes finish.
 	#[usage(long)]
 	pub collapse_process_children: bool,
@@ -51,6 +55,9 @@ pub struct Args {
 	/// Expand users.
 	#[usage(long)]
 	pub expand_users: bool,
+
+	#[usage(flatten)]
+	pub location: tangram_cli_core::location::Args,
 
 	/// Choose the mode, either inline or fullscreen.
 	#[usage(default = "fullscreen", long, value_enum)]
@@ -105,9 +112,13 @@ pub struct AlternateScreen {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	// Get the node.
-	let output = tangram_cli_reference::resolve(cli, &args.reference).await?;
+	let reference = args.location.apply_to_reference(&args.reference);
+	let location = args.location.to_location()?;
+	let output = tangram_cli_reference::resolve(cli, &reference).await?;
+	let location = location.or_else(|| output.referent.options.location.clone());
 	let client = cli.client().await?;
-	let root = get_node(&client, output).await?;
+	let root =
+		tangram_cli_viewer::Item::from_referent(&client, output.referent, args.ancestors).await?;
 
 	// Create a channel to send the exit signal when stdin finishes reading.
 	let (exit_sender, exit_receiver) = tokio::sync::oneshot::channel();
@@ -138,6 +149,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		let outcome = local_set.block_on(&runtime, async move {
 			let inline = matches!(args.mode, Mode::Inline);
 			let options = tangram_cli_viewer::Options {
+				ancestors: args.ancestors,
 				collapse_process_children: args.collapse_process_children,
 				config,
 				depth: args.depth,
@@ -152,6 +164,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				expand_values: inline,
 				graph: matches!(args.tree, Tree::Graph),
 				inline,
+				location,
 			};
 			let mut viewer =
 				tangram_cli_viewer::Viewer::new(&client, root, exit_receiver, options)?;
@@ -198,116 +211,4 @@ impl AlternateScreen {
 		self.alternate_screen
 			.or(self.no_alternate_screen.map(|v| !v))
 	}
-}
-
-async fn get_node(
-	client: &tg::Client,
-	output: tg::resolve::Output,
-) -> tg::Result<tg::Named<tangram_cli_viewer::Item>> {
-	let tg::resolve::Output { referent } = output;
-	let tg::Referent { node, options } = referent;
-	let location = options.location.clone().map(Into::into);
-	let node = match node {
-		tg::referent::Node::Id(id) if id.kind().is_object() => {
-			let object = id.try_into()?;
-			let object = tg::Object::with_id_and_ancestors(object, &options.ancestors);
-			tangram_cli_viewer::Item::Value(object.into())
-		},
-		tg::referent::Node::Id(id) => match id.kind() {
-			tg::id::Kind::Group => {
-				let id = id.try_into()?;
-				let arg = tg::group::get::Arg {
-					location: location.clone(),
-					..tg::group::get::Arg::default()
-				};
-				let group = client
-					.try_get_group(&tg::group::Selector::Id(id), arg)
-					.await?
-					.ok_or_else(|| tg::error!("failed to find the group"))?;
-				tangram_cli_viewer::Item::Group(group)
-			},
-			tg::id::Kind::Organization => {
-				let id = id.try_into()?;
-				let arg = tg::organization::get::Arg {
-					location: location.clone(),
-					..tg::organization::get::Arg::default()
-				};
-				let organization = client
-					.try_get_organization(&tg::organization::Selector::Id(id), arg)
-					.await?
-					.ok_or_else(|| tg::error!("failed to find the organization"))?;
-				tangram_cli_viewer::Item::Organization(organization)
-			},
-			tg::id::Kind::Process => {
-				let id = id.try_into()?;
-				let referent = tg::Referent::new(id, options.clone());
-				let process = tg::Process::with_referent(referent);
-				process
-					.try_load_with_instance(client)
-					.await?
-					.ok_or_else(|| {
-						tg::error!("failed to find the process, or to prove permission to it")
-					})?;
-				tangram_cli_viewer::Item::Process(process)
-			},
-			tg::id::Kind::Sandbox => {
-				let id = id.try_into()?;
-				let referent = tg::Referent::new(id, options.clone());
-				let sandbox = tg::Sandbox::with_referent(referent);
-				sandbox
-					.try_load_with_instance(client)
-					.await?
-					.ok_or_else(|| {
-						tg::error!("failed to find the sandbox, or to prove permission to it")
-					})?;
-				tangram_cli_viewer::Item::Sandbox(sandbox)
-			},
-			tg::id::Kind::Tag => {
-				let id = id.try_into()?;
-				let arg = tg::tag::get::Arg {
-					location: location.clone(),
-					..tg::tag::get::Arg::default()
-				};
-				let tag = client
-					.try_get_tag(&tg::tag::Selector::Id(id), arg)
-					.await?
-					.ok_or_else(|| tg::error!("failed to find the tag"))?
-					.into();
-				tangram_cli_viewer::Item::Tag(tag)
-			},
-			tg::id::Kind::User => {
-				let id = id.try_into()?;
-				let arg = tg::user::get::Arg {
-					location,
-					..tg::user::get::Arg::default()
-				};
-				let user = client
-					.try_get_user(&tg::user::Selector::Id(id), arg)
-					.await?
-					.ok_or_else(|| tg::error!("failed to find the user"))?;
-				tangram_cli_viewer::Item::User(user)
-			},
-			tg::id::Kind::Blob
-			| tg::id::Kind::Command
-			| tg::id::Kind::Directory
-			| tg::id::Kind::Error
-			| tg::id::Kind::File
-			| tg::id::Kind::Graph
-			| tg::id::Kind::Symlink => unreachable!(),
-			tg::id::Kind::Runner | tg::id::Kind::Scheduler => {
-				return Err(tg::error!(%id, "cannot view the node"));
-			},
-			_ => {
-				return Err(tg::error!(%id, "cannot view the node"));
-			},
-		},
-		tg::referent::Node::Pointer(pointer) => {
-			let graph = pointer.graph.clone();
-			let graph = tg::Graph::with_id_and_ancestors(graph, &options.ancestors);
-			tangram_cli_viewer::Item::Value(tg::Object::from(graph).into())
-		},
-	};
-	let item = tg::Named::new(node, options.into());
-
-	Ok(item)
 }
