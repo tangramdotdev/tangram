@@ -49,7 +49,15 @@ pub async fn print_build_output(
 	Ok(())
 }
 
-pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
+pub async fn build(cli: &mut Cli, args: Args) -> tg::Result<Output> {
+	build_inner(cli, args, crate::run::Mode::Build).await
+}
+
+pub(crate) async fn build_inner(
+	cli: &mut Cli,
+	mut args: Args,
+	mode: crate::run::Mode,
+) -> tg::Result<Output> {
 	match args.options.spawn.sandbox.get() {
 		Some(tg::Either::Left(false)) => {
 			return Err(tg::error!("a build must be sandboxed"));
@@ -88,14 +96,8 @@ pub async fn build(cli: &mut Cli, mut args: Args) -> tg::Result<Output> {
 		return Err(tg::error!("a build must be cacheable"));
 	}
 
-	let output = crate::run::run_inner(
-		cli,
-		args.options,
-		args.reference,
-		args.trailing,
-		crate::run::View::Inline,
-	)
-	.await?;
+	let output =
+		crate::run::run_inner(cli, args.options, args.reference, args.trailing, mode).await?;
 
 	Ok(output)
 }

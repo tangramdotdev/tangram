@@ -644,6 +644,7 @@ impl<O: 'static> tg::Process<O> {
 			name,
 			outcome: Mutex::new(outcome),
 			owned,
+			signals: None,
 			state: RwLock::new(None),
 			stderr,
 			stdin,
@@ -811,13 +812,23 @@ impl<O: 'static> tg::Process<O> {
 			super::stdio::Reader::unavailable(tg::process::stdio::Stream::Stdout)
 		};
 
+		let (signals, receiver) = tokio::sync::mpsc::channel(1);
 		let task = tangram_futures::task::Shared::spawn({
 			let instance = instance.clone();
 			let output_path = prepared.output_path;
 			let stdin = stdin.clone();
 			let temp = prepared.temp;
 			move |_| async move {
-				Self::wait_unsandboxed(instance, child, stdin, output_path, temp, interrupt).await
+				Self::wait_unsandboxed(
+					instance,
+					child,
+					stdin,
+					output_path,
+					temp,
+					interrupt,
+					receiver,
+				)
+				.await
 			}
 		});
 
@@ -831,6 +842,7 @@ impl<O: 'static> tg::Process<O> {
 			name: arg.name,
 			outcome: Mutex::new(None),
 			owned: std::sync::atomic::AtomicBool::new(true),
+			signals: Some(signals),
 			state: RwLock::new(None),
 			stderr,
 			stdin,
@@ -850,11 +862,32 @@ impl<O: 'static> tg::Process<O> {
 		output_path: PathBuf,
 		_temp: tangram_util::fs::Temp,
 		interrupt: Option<tangram_util::interrupt::Guard>,
+		mut signals: tokio::sync::mpsc::Receiver<super::signal::Request>,
 	) -> tg::Result<tg::process::outcome::Data>
 	where
 		I: tg::Instance,
 	{
-		let status = child.wait().await;
+		// Serialize signal delivery with reaping so a reused PID can never receive a signal.
+		let pid = child
+			.id()
+			.and_then(|pid| i32::try_from(pid).ok())
+			.ok_or_else(|| tg::error!("failed to get the process id"))?;
+		let status = loop {
+			tokio::select! {
+				biased;
+				status = child.wait() => break status,
+				Some(request) = signals.recv() => {
+					// SAFETY: The child has not been reaped and the signal number is valid on this platform.
+					let result = if unsafe { libc::kill(pid, request.signal.number()) } == 0 {
+						Ok(())
+					} else {
+						Err(tg::error!(source = std::io::Error::last_os_error(), "failed to signal the process"))
+					};
+					request.reply.send(result).ok();
+				},
+			}
+		};
+		drop(signals);
 		drop(interrupt);
 
 		// Close stdin and let the output readers close their pipes after draining them.

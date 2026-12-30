@@ -75,6 +75,13 @@ pub enum View {
 	Fullscreen,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Mode {
+	Build,
+	BuildStage,
+	Run,
+}
+
 /// The signals that tg run handles.
 struct Signals {
 	alarm: Signal,
@@ -90,7 +97,7 @@ struct Signals {
 
 pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 	let options = args.options.clone();
-	let output = run_inner(cli, args.options, args.reference, args.trailing, View::None).await?;
+	let output = run_inner(cli, args.options, args.reference, args.trailing, Mode::Run).await?;
 	crate::build::print_build_output(cli, &options, output).await?;
 	Ok(())
 }
@@ -100,7 +107,7 @@ pub(crate) async fn run_inner(
 	mut options: Options,
 	reference: Option<tg::Reference>,
 	trailing: Vec<String>,
-	default_view: View,
+	mode: Mode,
 ) -> tg::Result<Output> {
 	// Resolve the viewer before spawning the process.
 	if cli.args.verbosity.quiet() {
@@ -110,6 +117,10 @@ pub(crate) async fn run_inner(
 			));
 		}
 	} else if !options.echo && !options.detach {
+		let default_view = match mode {
+			Mode::Build | Mode::BuildStage => View::Inline,
+			Mode::Run => View::None,
+		};
 		options.view.get_or_insert(default_view);
 	}
 
@@ -180,17 +191,14 @@ pub(crate) async fn run_inner(
 	};
 
 	// Determine the connection mode.
-	let mode = if options.detach {
+	let connection = if options.detach {
 		tg::process::attach::Mode::Spawn
 	} else {
 		tg::process::attach::Mode::Run
 	};
 
-	// Install the signal handlers before spawning a sandboxed process that this run awaits without a viewer, because the process does not receive the signals that are sent to tg run.
-	let mut signals = if !options.detach
-		&& options.spawn.sandboxed()
-		&& matches!(options.view, None | Some(View::None))
-	{
+	// Queue signals sent to the CLI before the child is ready to receive them.
+	let mut signals = if !options.detach && matches!(options.view, None | Some(View::None)) {
 		Some(Signals::new()?)
 	} else {
 		None
@@ -203,7 +211,7 @@ pub(crate) async fn run_inner(
 			std::mem::take(&mut options.spawn),
 			reference,
 			trailing,
-			mode,
+			connection,
 		));
 		match &mut signals {
 			Some(signals) => signals.during_spawn(spawn).await?,
@@ -352,7 +360,10 @@ pub(crate) async fn run_inner(
 				return Ok(Output::Reported);
 			},
 		};
-		terminate_on_signal(signals);
+		// Leave signal handling to the outer run after its build finishes.
+		if !matches!(mode, Mode::BuildStage) {
+			terminate_on_signal(signals);
+		}
 
 		result
 	} else {
@@ -591,6 +602,14 @@ async fn signal_process<O>(
 	process: &tg::Process<O>,
 	signal: tg::process::Signal,
 ) -> tg::Result<bool> {
+	// Handle the signal here if the child has exited and its output is still being collected.
+	if process.id().is_left() {
+		if !process.try_signal_unsandboxed(signal).await? {
+			terminate_with_signal(signal);
+		}
+		return Ok(false);
+	}
+
 	// Get the process.
 	let options = tg::process::get::Options::default();
 	let data = process
@@ -666,22 +685,7 @@ fn terminate_on_signal(mut signals: Signals) {
 
 /// Terminate with the default action of a signal, which does not shut down the runtime or flush the standard output, either of which can wait indefinitely for a blocked write.
 fn terminate_with_signal(signal: tg::process::Signal) -> ! {
-	// Get the number of the signal on this platform.
-	let signal = match signal {
-		tg::process::Signal::SIGABRT => libc::SIGABRT,
-		tg::process::Signal::SIGALRM => libc::SIGALRM,
-		tg::process::Signal::SIGFPE => libc::SIGFPE,
-		tg::process::Signal::SIGHUP => libc::SIGHUP,
-		tg::process::Signal::SIGILL => libc::SIGILL,
-		tg::process::Signal::SIGINT => libc::SIGINT,
-		tg::process::Signal::SIGKILL => libc::SIGKILL,
-		tg::process::Signal::SIGPIPE => libc::SIGPIPE,
-		tg::process::Signal::SIGQUIT => libc::SIGQUIT,
-		tg::process::Signal::SIGSEGV => libc::SIGSEGV,
-		tg::process::Signal::SIGTERM => libc::SIGTERM,
-		tg::process::Signal::SIGUSR1 => libc::SIGUSR1,
-		tg::process::Signal::SIGUSR2 => libc::SIGUSR2,
-	};
+	let signal = signal.number();
 
 	// SAFETY: signal, raise, and _exit have no memory safety preconditions.
 	unsafe {

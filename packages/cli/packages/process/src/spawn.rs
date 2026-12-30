@@ -489,7 +489,12 @@ pub(crate) async fn spawn_inner(
 			reference,
 			trailing: vec![],
 		};
-		let output = Box::pin(crate::build::build(cli, build_args)).await?;
+		let output = Box::pin(crate::build::build_inner(
+			cli,
+			build_args,
+			crate::run::Mode::BuildStage,
+		))
+		.await?;
 		if matches!(output, crate::build::Output::Reported) {
 			return Ok(None);
 		}
