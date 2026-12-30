@@ -880,6 +880,13 @@ impl tangram_server_core::indexer::Component for Component {
 		self.wait_for_writes(writes, updates).boxed()
 	}
 
+	fn wait_for_snapshot(
+		&self,
+		writes: tangram_server_core::indexer::Writes,
+	) -> BoxFuture<'_, tg::Result<tangram_index::update::Snapshot>> {
+		self.wait_for_snapshot(writes).boxed()
+	}
+
 	fn wait_for_updates(
 		&self,
 		transaction_id: Option<u64>,

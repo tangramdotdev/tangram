@@ -28,6 +28,11 @@ pub trait Component: crate::Component {
 		updates: BTreeSet<tg::index::Update>,
 	) -> BoxFuture<'_, tg::Result<()>>;
 
+	fn wait_for_snapshot(
+		&self,
+		writes: Writes,
+	) -> BoxFuture<'_, tg::Result<tangram_index::update::Snapshot>>;
+
 	fn wait_for_updates(
 		&self,
 		transaction_id: Option<u64>,
@@ -144,6 +149,38 @@ impl Session {
 			.components
 			.indexer
 			.wait_for_writes(writes, updates);
+		self.await_index_wait(wait).await
+	}
+
+	pub async fn wait_for_index_writes_with_snapshot(
+		&self,
+		writes: Writes,
+	) -> tg::Result<tangram_index::update::Snapshot> {
+		self.await_index_wait(self.server.components.indexer.wait_for_snapshot(writes))
+			.await
+	}
+
+	pub async fn wait_for_index_updates(
+		&self,
+		snapshot: tangram_index::update::Snapshot,
+		updates: BTreeSet<tg::index::Update>,
+	) -> tg::Result<()> {
+		if updates.is_empty() {
+			return Ok(());
+		}
+		self.await_index_wait(
+			self.server
+				.components
+				.indexer
+				.wait_for_updates(Some(snapshot.transaction_id), updates),
+		)
+		.await
+	}
+
+	async fn await_index_wait<T>(
+		&self,
+		wait: impl Future<Output = tg::Result<T>>,
+	) -> tg::Result<T> {
 		if let Some(stopper) = &self.context.stopper {
 			tokio::select! {
 				() = stopper.clone().wait() => Err(tg::error!("the index wait was canceled")),

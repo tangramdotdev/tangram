@@ -4,7 +4,7 @@ use {
 	std::collections::{BTreeMap, BTreeSet},
 	tangram_client::prelude::*,
 	tangram_futures::task::{Stopper, Task},
-	tangram_index::prelude::*,
+	tangram_index::{prelude::*, update::Snapshot},
 	tangram_server_core::{Server, indexer::Writes},
 };
 
@@ -39,7 +39,8 @@ impl Timing {
 
 pub(crate) struct WaitArg {
 	timing: Timing,
-	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	want_snapshot: bool,
+	sender: tokio::sync::oneshot::Sender<tg::Result<Option<Snapshot>>>,
 	state: RequestState,
 	updates: BTreeSet<tg::index::Update>,
 }
@@ -53,7 +54,8 @@ struct State {
 pub(crate) struct Request {
 	id: String,
 	timing: Timing,
-	sender: tokio::sync::oneshot::Sender<tg::Result<()>>,
+	want_snapshot: bool,
+	sender: tokio::sync::oneshot::Sender<tg::Result<Option<Snapshot>>>,
 	state: RequestState,
 	updates: BTreeSet<tg::index::Update>,
 }
@@ -101,9 +103,16 @@ impl Component {
 		writes: Writes,
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
-		self.wait_for_index_state(RequestState::new(writes), updates)
+		self.wait_for_index_state(RequestState::new(writes), updates, false)
 			.await?;
 		Ok(())
+	}
+
+	pub(crate) async fn wait_for_snapshot(&self, writes: Writes) -> tg::Result<Snapshot> {
+		let snapshot = self
+			.wait_for_index_state(RequestState::new(writes), BTreeSet::new(), true)
+			.await?;
+		snapshot.ok_or_else(|| tg::error!("missing update snapshot"))
 	}
 
 	/// Wait for derived updates after the caller has already waited for writes.
@@ -113,7 +122,7 @@ impl Component {
 		updates: BTreeSet<tg::index::Update>,
 	) -> tg::Result<()> {
 		let state = RequestState::Updates { transaction_id };
-		self.wait_for_index_state(state, updates).await?;
+		self.wait_for_index_state(state, updates, false).await?;
 		Ok(())
 	}
 
@@ -122,10 +131,12 @@ impl Component {
 		&self,
 		state: RequestState,
 		updates: BTreeSet<tg::index::Update>,
-	) -> tg::Result<()> {
+		want_snapshot: bool,
+	) -> tg::Result<Option<Snapshot>> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let arg = WaitArg {
 			timing: Timing::new(),
+			want_snapshot,
 			sender,
 			state,
 			updates,
@@ -136,8 +147,7 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "the index wait task stopped"))?;
 		receiver
 			.await
-			.map_err(|error| tg::error!(!error, "the index wait task stopped"))??;
-		Ok(())
+			.map_err(|error| tg::error!(!error, "the index wait task stopped"))?
 	}
 
 	pub(crate) async fn index_wait_task(
@@ -176,10 +186,11 @@ impl Component {
 			tokio::select! {
 				() = stopper.wait() => return,
 				request = receiver.recv(), if state.waits.len() < server.config.indexer.request.wait_concurrency => {
-					let Some(WaitArg { mut timing, sender, state: request_state, updates }) = request else { return; };
+					let Some(WaitArg { mut timing, want_snapshot, sender, state: request_state, updates }) = request else { return; };
 					timing.record("admission_ms");
 					timing.start = std::time::Instant::now();
 					let request = Request {
+						want_snapshot,
 						timing,
 						id: tangram_server_core::control::id(),
 						sender,
@@ -458,7 +469,7 @@ impl State {
 					indexers: Progress::Complete,
 				}
 			) {
-				if request.updates.is_empty() {
+				if request.updates.is_empty() && !request.want_snapshot {
 					return true;
 				}
 				request.state = RequestState::Updates {
@@ -467,7 +478,7 @@ impl State {
 			}
 			false
 		}) {
-			request.sender.send(Ok(())).ok();
+			request.sender.send(Ok(None)).ok();
 		}
 
 		// Share one cutoff among the requests that just started waiting for updates.
@@ -484,7 +495,8 @@ impl State {
 		}
 		let start = std::time::Instant::now();
 		let transaction_id = read.await?;
-		for request in self.waits.values_mut() {
+		let snapshot = Snapshot { transaction_id };
+		for (_, request) in self.waits.extract_if(.., |_, request| {
 			if let RequestState::Updates {
 				transaction_id: transaction @ None,
 			} = &mut request.state
@@ -495,7 +507,11 @@ impl State {
 					.record("snapshot_ms", start.elapsed().as_secs_f64() * 1000.);
 				request.timing.start = std::time::Instant::now();
 				*transaction = Some(transaction_id);
+				return request.want_snapshot;
 			}
+			false
+		}) {
+			request.sender.send(Ok(Some(snapshot))).ok();
 		}
 
 		Ok(())
@@ -563,7 +579,7 @@ impl State {
 				.all(|kind| oldests[kind].is_none_or(|oldest| oldest > transaction_id))
 		}) {
 			request.timing.record("updates_ms");
-			request.sender.send(Ok(())).ok();
+			request.sender.send(Ok(None)).ok();
 		}
 
 		Ok(())

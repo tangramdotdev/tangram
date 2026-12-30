@@ -12,10 +12,11 @@ fn insert(
 	state: &mut State,
 	id: &str,
 	request_state: RequestState,
-) -> tokio::sync::oneshot::Receiver<tg::Result<()>> {
+) -> tokio::sync::oneshot::Receiver<tg::Result<Option<super::Snapshot>>> {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
 	let request = Request {
 		timing: super::Timing::new(),
+		want_snapshot: false,
 		id: id.into(),
 		sender,
 		state: request_state,
@@ -501,4 +502,39 @@ async fn database_writes_skip_private_queues_and_update_snapshot() {
 		.await
 		.unwrap();
 	receiver.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn share_the_update_snapshot_after_writes() {
+	let mut state = State::new();
+	let first = insert(
+		&mut state,
+		"first",
+		RequestState::new(super::Writes::Database),
+	);
+	let second = insert(
+		&mut state,
+		"second",
+		RequestState::new(super::Writes::Database),
+	);
+	for request in state.waits.values_mut() {
+		request.updates.clear();
+		request.want_snapshot = true;
+	}
+	state
+		.set_update_target_transactions(async { panic!("writes still pending") })
+		.await
+		.unwrap();
+	state.poll_inputs(|_| async { Ok(None) }).await.unwrap();
+	state
+		.set_update_target_transactions(async { Ok(42) })
+		.await
+		.unwrap();
+	for receiver in [first, second] {
+		assert_eq!(
+			receiver.await.unwrap().unwrap(),
+			Some(super::Snapshot { transaction_id: 42 })
+		);
+	}
+	assert!(state.waits.is_empty());
 }

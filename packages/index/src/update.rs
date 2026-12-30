@@ -4,6 +4,12 @@ mod usage;
 
 pub use {tg::index::Update as Kind, usage::UsageKind};
 
+/// Updates through this transaction, including downstream work that inherits its version.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Snapshot {
+	pub transaction_id: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Arg {
 	/// The maximum number of entries to process.
