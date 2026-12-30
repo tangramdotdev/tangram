@@ -359,10 +359,20 @@ impl Arg {
 			|| existing.map_or_default(|existing| existing.owner.clone()),
 			|data| data.owner.clone(),
 		);
+
+		// Preserve the remote location when the process is reused locally.
+		let previous = existing.and_then(|process| process.location.as_ref());
 		let location = arg
 			.location
-			.clone()
-			.or_else(|| existing.and_then(|existing| existing.location.clone()));
+			.as_ref()
+			.filter(|location| {
+				!(arg.cached
+					&& location.is_local()
+					&& previous.is_some_and(tg::Location::is_remote))
+			})
+			.or(previous)
+			.cloned();
+
 		let sandbox = arg.data.as_ref().map_or_else(
 			|| {
 				arg.sandbox

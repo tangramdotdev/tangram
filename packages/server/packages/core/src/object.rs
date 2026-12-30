@@ -6,6 +6,8 @@ use {
 	tangram_http::body::Boxed as BoxBody,
 };
 
+pub mod ancestors;
+
 pub struct CheckoutFile {
 	pub artifact: tg::artifact::Id,
 	pub file: std::fs::File,

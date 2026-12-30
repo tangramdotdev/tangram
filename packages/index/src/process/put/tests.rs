@@ -17,6 +17,26 @@ struct State {
 }
 
 #[test]
+fn a_local_cache_hit_preserves_the_remote_location() {
+	let id = tg::process::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let mut remote = arg(&id, &sandbox, tg::process::Status::Finished);
+	remote.location = Some(tg::Location::with_remote("builds"));
+	let mut cached = remote.clone();
+	cached.cached = true;
+	cached.location = Some(tg::Location::Local(tg::location::Local::default()));
+
+	for writes in [[&remote, &cached], [&cached, &remote]] {
+		let mut state = State::default();
+		for (i, write) in writes.into_iter().enumerate() {
+			apply(&mut state, i, write, None);
+		}
+		assert!(state.rejected.is_empty());
+		assert_eq!(state.process.unwrap().location, remote.location);
+	}
+}
+
+#[test]
 fn a_sync_matches_the_first_finish_and_the_first_child_list() {
 	let id = tg::process::Id::new();
 	let sandbox = tg::sandbox::Id::new();
