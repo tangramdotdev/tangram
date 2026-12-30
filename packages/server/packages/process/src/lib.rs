@@ -435,14 +435,15 @@ impl tangram_server_core::process::Component for Component {
 		self.put_process_local(session, arg, options).boxed()
 	}
 
-	fn put_process_local_inner<'a>(
+	fn put_finished_process_local<'a>(
 		&'a self,
 		session: &'a tangram_server_core::Session,
-		arg: tg::process::put::Arg,
-		principal: tg::Principal,
+		id: &'a tg::process::Id,
+		data: tg::process::Data,
+		children: Vec<tg::process::data::Child>,
 		options: Options,
-	) -> BoxFuture<'a, tg::Result<tg::process::put::Output>> {
-		self.put_process_local_inner(session, arg, principal, options)
+	) -> BoxFuture<'a, tg::Result<()>> {
+		self.put_finished_process_local(session, id, data, children, options)
 			.boxed()
 	}
 

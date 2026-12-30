@@ -1120,8 +1120,13 @@ impl Component {
 				continue;
 			}
 			let process = tg::process::Id::try_from(id.clone())?;
+			// Several process relationships can refer to the same graph node.
+			let mut seen = BTreeSet::new();
 			let mut roots = Vec::new();
 			for (index, _) in node.objects().map_or_default(Vec::as_slice) {
+				if !seen.insert(*index) {
+					continue;
+				}
 				let (id, _) = graph.nodes().get_index(*index).unwrap();
 				let permissions = graph.object_local_permissions(&id.clone().try_into()?);
 
@@ -1140,7 +1145,7 @@ impl Component {
 						session,
 						destination,
 						None,
-						roots.into_iter().collect(),
+						roots,
 						source,
 						created_at,
 					)?

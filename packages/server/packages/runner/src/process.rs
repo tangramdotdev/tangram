@@ -1740,12 +1740,6 @@ impl Component {
 			sequence: 0,
 			store_data: location.is_remote(),
 		};
-		let arg = tg::process::put::Arg {
-			children: Some(children),
-			data,
-			location: None,
-			public: false,
-		};
 		tangram_server_core::checkpoint!(
 			session.server,
 			"index.write",
@@ -1758,7 +1752,7 @@ impl Component {
 			.server
 			.components
 			.process
-			.put_process_local_inner(session, arg, tg::Principal::Process(id.clone()), options)
+			.put_finished_process_local(session, &id, data, children, options)
 			.await;
 		if let Err(error) = &result {
 			tracing::error!(error = %error.trace(), process = %id, "failed to index the finished process");
