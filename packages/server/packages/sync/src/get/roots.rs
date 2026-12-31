@@ -1,6 +1,6 @@
 use {
 	crate::{Component, Key, Order, graph::Graph, service::Response},
-	futures::{StreamExt as _, stream::FuturesUnordered},
+	futures::{FutureExt as _, StreamExt as _, future::Abortable, stream::FuturesUnordered},
 	std::{
 		collections::{BTreeMap, BTreeSet, VecDeque},
 		sync::{Arc, Mutex},
@@ -26,6 +26,7 @@ use {
 
 type Completion = oneshot::Sender<tg::Result<()>>;
 
+type Permissions = Vec<tangram_cache::permission::Entry>;
 pub(crate) type Sender = mpsc::UnboundedSender<Event>;
 pub(super) struct Handle {
 	pub events: Sender,
@@ -82,16 +83,22 @@ pub(crate) enum Event {
 	Add(PutRootMessage),
 	Available(Key, bool),
 	Clean,
+	Delegation(Key, Permissions, Phase),
 	End,
 	Enqueued(tg::Result<Vec<PutRootMessage>>),
 	Indexed(tg::Result<Vec<Id>>),
 	Missing(Key, bool, bool),
 	MissingObject(Key, Vec<tg::Id>),
-	Root(PutRootMessage, tg::Result<()>),
+	Root(PutRootMessage, tg::Result<Permissions>),
 	Stored(Key, Set),
 	Submission(Option<Submission>),
 	Tick,
 	Verify(VerifyArg, Reply<Response>),
+}
+
+pub(crate) enum Phase {
+	BeforeVerification,
+	AfterVerification,
 }
 
 #[derive(Default)]
@@ -127,6 +134,14 @@ struct RequestState {
 }
 
 impl RequestState {
+	fn replace_verification<F: Future<Output = Event>>(&mut self, check: F) -> Abortable<F> {
+		let (check, handle) = futures::future::abortable(check);
+		if let Some(old) = self.verification.replace(handle) {
+			old.abort();
+		}
+		check
+	}
+
 	fn subtree(&self) -> bool {
 		self.child || self.roots.iter().any(|root| root.availability.subtree)
 	}
@@ -174,15 +189,16 @@ impl Component {
 				);
 				sequence += 1;
 
-				checks.push(check(session, runner.as_ref(), root));
+				checks.push(check(session, &sync, runner.as_ref(), root));
 			} else {
 				Self::sync_get_node(get, initial).await?;
 			}
 		}
 		let mut closed = false;
 
+		// Keep polling all index reads together. A pending check can hold the next slot in
+		// the LMDB read channel, so awaiting a separate lookup here can deadlock the sync.
 		let mut missing = FuturesUnordered::new();
-
 		let mut enqueue = FuturesUnordered::new();
 		let mut indexing = FuturesUnordered::new();
 		let mut pending_index = Vec::new();
@@ -195,22 +211,11 @@ impl Component {
 			// Replace stale checks before polling any result for the same request.
 			while let Some(key) = state.verify.pop_first() {
 				state.remove_delegation(&key);
-				state.delegate(session, &sync, &key, now).await;
 				let Some(request) = state.requests.get_mut(&key) else {
 					continue;
 				};
-				let check = verify_missing(
-					session,
-					&sync,
-					key,
-					request.ancestors.clone(),
-					request.roots.iter().all(|root| root.availability.subtree),
-				);
-				let (check, handle) = futures::future::abortable(check);
-				if let Some(old) = request.verification.replace(handle) {
-					old.abort();
-				}
-				missing.push(check);
+				let check = delegation(session, &sync, key, Phase::BeforeVerification);
+				missing.push(request.replace_verification(check.left_future()));
 			}
 			state.notify(session, now);
 			for key in state.nodes.drain(..) {
@@ -288,8 +293,8 @@ impl Component {
 				_ = tick.tick() => Event::Tick,
 				() = tokio::task::yield_now(), if cleaning => Event::Clean,
 				Some(result) = missing.next() => {
-					let Ok((key, subtree, ok)) = result else { continue; };
-					Event::Missing(key, subtree, ok)
+					let Ok(event) = result else { continue; };
+					event
 				},
 				Some(result) = enqueue.next() => Event::Enqueued(result),
 			};
@@ -300,7 +305,7 @@ impl Component {
 						return Err(tg::error!("unexpected sync root"));
 					}
 					sequence += 1;
-					checks.push(check(session, runner.as_ref(), root));
+					checks.push(check(session, &sync, runner.as_ref(), root));
 				},
 				Event::End => {
 					closed = true;
@@ -321,42 +326,59 @@ impl Component {
 						state.local.insert(sequence, completion);
 						let message = crate::root::submitted(root, sequence);
 						sequence += 1;
-						checks.push(check(session, None, message));
+						checks.push(check(session, &sync, None, message));
 					} else {
 						submissions = None;
 					}
 				},
-				Event::Missing(key, subtree, ok) => {
-					// Check for permissions loaded from the shared cache during verification.
-					if !ok
-						&& state.requests.contains_key(&key)
-						&& !state.delegations.contains_key(&key)
-					{
-						state.delegate(session, &sync, &key, now).await;
+				Event::Delegation(key, permissions, phase) => {
+					state.delegate(&key, permissions, now);
+					let Some(request) = state.requests.get_mut(&key) else {
+						continue;
+					};
+					if matches!(phase, Phase::AfterVerification) {
+						request.verification = None;
+						if !state.delegations.contains_key(&key) {
+							state.finish(key, false, now);
+						}
+						continue;
 					}
+					let check = verify_missing(
+						session,
+						&sync,
+						key,
+						request.ancestors.clone(),
+						request.roots.iter().all(|root| root.availability.subtree),
+					);
+					missing.push(request.replace_verification(check.right_future()));
+				},
+				Event::Missing(key, subtree, ok) => {
 					let Some(request) = state.requests.get_mut(&key) else {
 						continue;
 					};
 					request.verification = None;
-					if ok && !subtree {
-						state.graph.lock().unwrap().store_node(&key.0);
-					}
-					if ok && !subtree && request.subtree() {
-						state.node_ready(&key, now);
-						state.verify.insert(key);
-					} else if ok || !state.delegations.contains_key(&key) {
-						state.finish(key, ok, now);
-					}
-				},
-				Event::Root(root, result) => {
-					if let Err(error) = result {
-						if !get.roots.individual {
-							return Err(error);
+					if !ok {
+						// Recheck permissions loaded into the shared cache during verification.
+						if !state.delegations.contains_key(&key) {
+							let check = delegation(session, &sync, key, Phase::AfterVerification);
+							missing.push(request.replace_verification(check.left_future()));
 						}
-						state.complete(root.sequence, Err(error));
 						continue;
 					}
-					state.register(session, &sync, root, now).await;
+					if !subtree {
+						state.graph.lock().unwrap().store_node(&key.0);
+					}
+					if !subtree && request.subtree() {
+						state.node_ready(&key, now);
+						state.verify.insert(key);
+					} else {
+						state.finish(key, true, now);
+					}
+				},
+				Event::Root(root, result) => match result {
+					Ok(entries) => state.register(root, &entries, now),
+					Err(error) if get.roots.individual => state.complete(root.sequence, Err(error)),
+					Err(error) => return Err(error),
 				},
 				Event::Indexed(result) => {
 					for id in result? {
@@ -420,17 +442,13 @@ impl Component {
 }
 
 impl Roots {
-	async fn register(
+	fn register(
 		&mut self,
-		session: &Session,
-		sync: &tg::sync::Key,
 		root: PutRootMessage,
+		entries: &[tangram_cache::permission::Entry],
 		now: i64,
 	) {
-		let reuse = if session.context.principal == root.principal {
-			false
-		} else {
-			let entries = sync_permissions(session, sync, &root.principal, &root.id, now).await;
+		let reuse = !entries.is_empty() && {
 			let graph = self.graph.lock().unwrap();
 			entries
 				.iter()
@@ -815,11 +833,7 @@ impl Roots {
 	}
 
 	// Retain only verified delegations that may still be satisfied by this sync.
-	async fn delegate(&mut self, session: &Session, sync: &tg::sync::Key, key: &Key, now: i64) {
-		let Ok(principal) = key.1.try_to_principal() else {
-			return;
-		};
-		let permissions = sync_permissions(session, sync, &principal, &key.0, now).await;
+	fn delegate(&mut self, key: &Key, permissions: Permissions, now: i64) {
 		let mut entries = Vec::new();
 		for entry in permissions {
 			let Some(condition) = &entry.condition else {
@@ -962,9 +976,10 @@ fn full() -> Set {
 
 async fn check(
 	session: &Session,
+	sync: &tg::sync::Key,
 	runner: Option<&tg::runner::Id>,
 	root: PutRootMessage,
-) -> (PutRootMessage, tg::Result<()>) {
+) -> (PutRootMessage, tg::Result<Permissions>) {
 	let result = async {
 		let server = &session.server;
 		if root.public && runner.is_some() {
@@ -1007,10 +1022,22 @@ async fn check(
 		{
 			return Err(tg::error!(unauthorized, "invalid pull principal"));
 		}
-		Ok(())
+		if session.context.principal == root.principal {
+			return Ok(Vec::new());
+		}
+		Ok(sync_permissions(session, sync, &root.principal, &root.id).await)
 	}
 	.await;
 	(root, result)
+}
+
+async fn delegation(session: &Session, sync: &tg::sync::Key, key: Key, phase: Phase) -> Event {
+	let permissions = if let Ok(principal) = key.1.try_to_principal() {
+		sync_permissions(session, sync, &principal, &key.0).await
+	} else {
+		Vec::new()
+	};
+	Event::Delegation(key, permissions, phase)
 }
 
 async fn sync_permissions(
@@ -1018,8 +1045,7 @@ async fn sync_permissions(
 	sync: &tg::sync::Key,
 	principal: &tg::Principal,
 	id: &Id,
-	now: i64,
-) -> Vec<tangram_cache::permission::Entry> {
+) -> Permissions {
 	let arg = tangram_server_core::verify::Arg::new(id.clone())
 		.optional(tg::authorization::Permission::Object(
 			tg::authorization::permission::object::Permission::Subtree,
@@ -1037,6 +1063,7 @@ async fn sync_permissions(
 			return Vec::new();
 		},
 	};
+	let now = session.server.clock.unix_timestamp();
 	output
 		.conditions
 		.into_iter()
@@ -1055,7 +1082,7 @@ async fn verify_missing(
 	key: Key,
 	ancestors: Vec<tg::Id>,
 	subtree: bool,
-) -> (Key, bool, bool) {
+) -> Event {
 	let result: tg::Result<bool> = async {
 		let context = tangram_server_core::context::Context {
 			principal: key.1.try_to_principal()?,
@@ -1085,7 +1112,7 @@ async fn verify_missing(
 		Ok(output.permissions.contains(permissions) && output.storage.contains(storage))
 	}
 	.await;
-	(key, subtree, result.unwrap_or(false))
+	Event::Missing(key, subtree, result.unwrap_or(false))
 }
 
 #[cfg(test)]
