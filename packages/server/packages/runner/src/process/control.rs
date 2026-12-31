@@ -522,13 +522,13 @@ impl Component {
 
 					// Reply to every request that the runner does not hold the process once the runner has released it or abandoned its boot, including the opens of relays and the leases.
 					let held = match &session.context.principal {
-						tg::Principal::Process(process) => session
-							.server
-							.components
-							.runner
-							.state()
-							.try_get_process(process)
-							.is_some(),
+						tg::Principal::Process(process) => {
+							let state = session.server.components.runner.state();
+							state
+								.try_get_process_sandbox(process)
+								.and_then(|id| state.try_get_held_boot(&id))
+								.is_some_and(|sandbox| sandbox.processes.contains_key(process))
+						},
 						_ => true,
 					};
 					if !held {

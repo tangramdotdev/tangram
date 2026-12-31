@@ -324,9 +324,9 @@ impl Component {
 		arg.process_tasks.spawn(
 			async move {
 				if arg.from_control {
-tangram_server_core::checkpoint!(session.server, "runner.process.accepted", sandbox = %boot.sandbox).await;
-}
-let arg = ProcessTaskArg {
+					tangram_server_core::checkpoint!(session.server, "runner.process.accepted", sandbox = %boot.sandbox).await;
+				}
+				let arg = ProcessTaskArg {
 					boot,
 					event_sender: event_sender.clone(),
 					guest_url,

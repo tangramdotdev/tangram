@@ -1204,7 +1204,7 @@ impl Component {
 										checkpoint = Some("runner.control.offer_boot.accepted");
 									}
 									// A heartbeat sent while the offer was pending cannot retire it.
-									let index = component.state.heartbeat_index.load(Ordering::Acquire);
+									let index = component.state.heartbeat_index();
 									answers.record(offer, index.wrapping_add(1), answer);
 									answer
 								});
