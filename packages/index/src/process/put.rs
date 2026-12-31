@@ -79,12 +79,20 @@ pub struct Arg {
 	#[tangram_serialize(id = 8)]
 	pub parent: Option<tg::process::Id>,
 
+	/// The put of the process's parent, which is put before the process, in the same transaction, so that the index links the process to a parent that was not indexed.
+	#[tangram_serialize(default, id = 27, skip_serializing_if = "Option::is_none")]
+	pub parent_process: Option<Box<Arg>>,
+
 	/// Permissions granted after validation. The process's own put grants them even if its data loses, so that permissions merge as a union, and another principal's put grants them only if the process is new or the put carries both its data and its children.
 	#[tangram_serialize(id = 18)]
 	pub permissions: Vec<crate::permission::put::Arg>,
 
 	#[tangram_serialize(id = 19)]
 	pub principal: tg::Principal,
+
+	/// The spawn request to put in a scheduler's queue, in the same transaction, only if the process put is accepted.
+	#[tangram_serialize(default, id = 28, skip_serializing_if = "Option::is_none")]
+	pub queue: Option<crate::scheduler::process::put::Arg>,
 
 	/// Register sandbox membership during verified process initialization; ordinary writes leave this unset.
 	#[tangram_serialize(id = 9)]
@@ -164,6 +172,22 @@ pub struct Unfinished {
 }
 
 impl Arg {
+	/// Get the puts that the index applies for this put, in order, which are the put of the parent that it carries and then the put itself.
+	pub fn puts(&self) -> impl Iterator<Item = &Self> {
+		self.parent_process
+			.as_deref()
+			.into_iter()
+			.chain(std::iter::once(self))
+	}
+
+	/// Get the sandbox that the put names, either to register the process in it or in the process's data.
+	#[must_use]
+	pub fn sandbox(&self) -> Option<&tg::sandbox::Id> {
+		self.sandbox
+			.as_ref()
+			.or_else(|| self.data.as_ref().and_then(|data| data.sandbox.as_ref()))
+	}
+
 	/// Whether the merge compares the put's data with the existing data.
 	#[must_use]
 	pub fn compares_data(&self) -> bool {
@@ -465,6 +489,22 @@ impl Arg {
 		if self.boot.is_some() && self.data.is_none() {
 			return Err(tg::error!(id = %self.id, "expected the data of a process with a boot"));
 		}
+		if let Some(parent) = &self.parent_process
+			&& (self.parent.as_ref() != Some(&parent.id) || parent.parent_process.is_some())
+		{
+			return Err(tg::error!(
+				id = %self.id,
+				"the put of the parent must name the process's parent and carry no other put"
+			));
+		}
+		if let Some(queue) = &self.queue
+			&& queue.process != self.id
+		{
+			return Err(tg::error!(
+				id = %self.id,
+				"the scheduler request must name the same process"
+			));
+		}
 		let Some(children) = &self.children else {
 			return Ok(());
 		};
@@ -642,8 +682,10 @@ impl Arg {
 			name: tg::Name::default(),
 			output: None,
 			parent: None,
+			parent_process: None,
 			permissions: Vec::new(),
 			principal: tg::Principal::Process(id.clone()),
+			queue: None,
 			sandbox: None,
 			sequence: end.sequence,
 			storage: Set::default(),

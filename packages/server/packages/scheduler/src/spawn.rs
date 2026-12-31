@@ -159,7 +159,7 @@ impl Scheduler {
 			.clone()
 			.ok_or_else(|| tg::error!("expected the process's ID"))?;
 		let now = self.server.clock.unix_timestamp();
-		let record = self
+		let mut record = self
 			.server
 			.components
 			.process
@@ -182,15 +182,12 @@ impl Scheduler {
 		let entry = tangram_index::scheduler::process::put::Arg {
 			process: id,
 			request,
-			sandbox: spawn.sandbox.clone(),
 			scheduler: self.id.clone(),
 		};
+		record.queue = Some(entry);
 
-		// Write both, and send the write again until a server accepts it.
-		let writes = vec![
-			tangram_index::Write::PutProcess(Box::new(record)),
-			tangram_index::Write::PutSchedulerProcess(Box::new(entry)),
-		];
+		// Send the write again until a server accepts it.
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(record))];
 		let arg = tangram_index::write::Arg { writes };
 		self.write_until_accepted(arg).await;
 

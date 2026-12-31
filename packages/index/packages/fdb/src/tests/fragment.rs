@@ -23,16 +23,17 @@ async fn recover_replace_and_delete_large_scheduler_requests() {
 				sandbox: sandbox.clone(),
 				scheduler: scheduler.clone(),
 			};
-			let spawn = scheduler::process::put::Arg {
+			let queue = scheduler::process::put::Arg {
 				process: process.clone(),
 				request: request.to_vec(),
-				sandbox: sandbox.clone(),
 				scheduler: scheduler.clone(),
 			};
+			let mut spawn = super::process::queued_process_arg(&process, &sandbox);
+			spawn.queue = Some(queue);
 			tangram_index::write::Arg {
 				writes: vec![
 					Write::PutSchedulerSandbox(Box::new(boot)),
-					Write::PutSchedulerProcess(Box::new(spawn)),
+					Write::PutProcess(Box::new(spawn)),
 				],
 			}
 		};

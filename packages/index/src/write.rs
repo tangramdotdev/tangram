@@ -108,9 +108,6 @@ pub enum Write {
 	#[tangram_serialize(id = 41)]
 	PutScheduler(Box<crate::scheduler::put::Arg>),
 
-	#[tangram_serialize(id = 36)]
-	PutSchedulerProcess(Box<crate::scheduler::process::put::Arg>),
-
 	#[tangram_serialize(id = 34)]
 	PutSchedulerSandbox(Box<crate::scheduler::sandbox::put::Arg>),
 
@@ -227,30 +224,33 @@ impl Write {
 				| Self::DeleteSchedulerSandbox(_)
 				| Self::PutProcess(_)
 				| Self::PutSandbox(_)
-				| Self::PutSchedulerProcess(_)
 				| Self::PutSchedulerSandbox(_)
 		)
 	}
 
 	/// Route sibling appends to the same indexer by listing the parent first.
-	/// The writer uses all affinities to avoid concurrent changes to either list.
+	/// The writer uses all affinities, which include the sandbox of a parent that the write puts, to avoid concurrent changes to any list.
 	pub fn affinities(&self) -> impl Iterator<Item = Affinity> {
-		let parent = self
-			.process()
+		let process = self.process();
+		let parent = process
 			.and_then(|process| process.parent.clone())
 			.map(Affinity::Parent);
 		let sandbox = match self {
-			Self::DeleteSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
-			Self::PutProcess(arg) => arg
-				.sandbox
-				.clone()
-				.or_else(|| arg.data.as_ref().and_then(|data| data.sandbox.clone()))
-				.map(Affinity::Sandbox),
-			Self::PutSandbox(arg) => Some(Affinity::Sandbox(arg.id.clone())),
-			Self::PutSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
+			Self::DeleteSchedulerProcess(arg) => Some(&arg.sandbox),
+			Self::PutProcess(arg) => arg.sandbox(),
+			Self::PutSandbox(arg) => Some(&arg.id),
 			_ => None,
 		};
-		parent.into_iter().chain(sandbox)
+		let parent_sandbox = process
+			.and_then(|process| process.parent_process.as_deref())
+			.and_then(crate::process::put::Arg::sandbox)
+			.filter(|parent_sandbox| Some(*parent_sandbox) != sandbox);
+		let sandboxes = sandbox
+			.into_iter()
+			.chain(parent_sandbox)
+			.cloned()
+			.map(Affinity::Sandbox);
+		parent.into_iter().chain(sandboxes)
 	}
 }
 
@@ -292,7 +292,6 @@ impl Write {
 			Self::PutRunnerPush(_) => "put_runner_push",
 			Self::PutSandbox(_) => "put_sandbox",
 			Self::PutScheduler(_) => "put_scheduler",
-			Self::PutSchedulerProcess(_) => "put_scheduler_process",
 			Self::PutSchedulerSandbox(_) => "put_scheduler_sandbox",
 			Self::PutSecret(_) => "put_secret",
 			Self::PutTag(_) => "put_tag",
@@ -329,6 +328,13 @@ impl Write {
 }
 
 impl Write {
+	/// Get every process that this write puts, in order, which are the parent that the process's put carries and then the process.
+	pub fn processes(&self) -> impl Iterator<Item = &crate::process::put::Arg> {
+		self.process()
+			.into_iter()
+			.flat_map(crate::process::put::Arg::puts)
+	}
+
 	/// Get the process that this write puts, either directly or carried by a sandbox.
 	#[must_use]
 	pub fn process(&self) -> Option<&crate::process::put::Arg> {

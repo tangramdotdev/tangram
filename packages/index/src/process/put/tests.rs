@@ -482,6 +482,44 @@ fn a_write_with_a_boot_and_without_data_is_rejected() {
 	assert_eq!(state.rejected, BTreeSet::from([0]));
 }
 
+#[test]
+fn a_write_that_carries_a_put_of_another_process_is_rejected() {
+	let id = tg::process::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let parent = tg::process::Id::new();
+	let other = tg::process::Id::new();
+
+	// Create a write with its parent's put, one with another process's put, and one whose parent's put carries a put.
+	let mut child = arg(&id, &sandbox, tg::process::Status::Started);
+	child.parent = Some(parent.clone());
+	let mut valid = child.clone();
+	let parent_process = arg(&parent, &sandbox, tg::process::Status::Started);
+	valid.parent_process = Some(Box::new(parent_process));
+	let mut unrelated = child.clone();
+	let other_process = arg(&other, &sandbox, tg::process::Status::Started);
+	unrelated.parent_process = Some(Box::new(other_process));
+	let mut nested = valid.clone();
+	let parent_process = nested.parent_process.as_mut().unwrap();
+	let other_process = arg(&other, &sandbox, tg::process::Status::Started);
+	parent_process.parent = Some(other.clone());
+	parent_process.parent_process = Some(Box::new(other_process));
+
+	// Create a write with another process's spawn request.
+	let mut queued = child;
+	queued.queue = Some(crate::scheduler::process::put::Arg {
+		process: other,
+		request: Vec::new(),
+		scheduler: tg::scheduler::Id::new(),
+	});
+
+	let mut state = State::default();
+	apply(&mut state, 0, &valid, None);
+	apply(&mut state, 1, &unrelated, None);
+	apply(&mut state, 2, &nested, None);
+	apply(&mut state, 3, &queued, None);
+	assert_eq!(state.rejected, BTreeSet::from([1, 2, 3]));
+}
+
 /// Apply the writes in every order with the sandbox's record, and assert that every order leaves the same records and rejects the same writes. Return the records of the last order.
 fn assert_every_order_converges(args: &[Arg], sandbox: Option<&crate::sandbox::Sandbox>) -> State {
 	let mut expected = None;
@@ -598,8 +636,10 @@ fn arg(id: &tg::process::Id, sandbox: &tg::sandbox::Id, status: tg::process::Sta
 		name: tg::Name::default(),
 		output: None,
 		parent: None,
+		parent_process: None,
 		permissions: Vec::new(),
 		principal: tg::Principal::Process(id.clone()),
+		queue: None,
 		sandbox: None,
 		sequence: 0,
 		storage: Set::NODE,

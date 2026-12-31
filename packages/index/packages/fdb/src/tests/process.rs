@@ -63,8 +63,10 @@ fn process_arg(id: &tg::process::Id, data: tg::process::Data) -> tangram_index::
 		name: tg::Name::default(),
 		output: None,
 		parent: None,
+		parent_process: None,
 		permissions: Vec::new(),
 		principal: tg::Principal::Process(id.clone()),
+		queue: None,
 		sandbox: None,
 		sequence: 0,
 		storage: tg::process::storage::Set::NODE,
@@ -659,6 +661,118 @@ async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 }
 
 #[tokio::test]
+async fn a_put_links_a_child_to_the_parent_that_it_carries() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		let parent = tg::process::Id::new();
+		let child = tg::process::Id::new();
+
+		// Put the child with a parent that is not indexed.
+		put_process(index, child_arg(&child, &parent)).await;
+
+		// Verify that the parent is indexed and lists the child.
+		assert_eq!(
+			process_status(index, &parent).await,
+			Some(tg::process::Status::Started)
+		);
+		assert_eq!(process_children(index, &parent).await, vec![child]);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_rejected_parent_put_does_not_reject_the_child_that_carries_it() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		let parent = tg::process::Id::new();
+		let child = tg::process::Id::new();
+		let data = process_data(&parent, tg::process::Status::Started, String::new());
+		put_process(index, process_arg(&parent, data)).await;
+
+		// Put the child with a put of the parent that changes the parent's command.
+		let mut arg = child_arg(&child, &parent);
+		arg.parent_process.as_mut().unwrap().command_id = tg::command::Id::new(b"other").into();
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(arg))];
+		assert!(write_all(index, writes).await.is_err());
+
+		// Verify that the indexed parent lists the child.
+		assert_eq!(process_children(index, &parent).await, vec![child]);
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn a_spawn_request_is_queued_only_if_its_process_is_accepted() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		let sandbox = tg::sandbox::Id::new();
+		let scheduler = tg::scheduler::Id::new();
+		let accepted = tg::process::Id::new();
+		let rejected = tg::process::Id::new();
+		put_process(index, queued_process_arg(&rejected, &sandbox)).await;
+
+		// Put a process with its spawn request.
+		let queue = |id: &tg::process::Id| tangram_index::scheduler::process::put::Arg {
+			process: id.clone(),
+			request: b"request".to_vec(),
+			scheduler: scheduler.clone(),
+		};
+		let mut arg = queued_process_arg(&accepted, &sandbox);
+		arg.queue = Some(queue(&accepted));
+		put_process(index, arg).await;
+
+		// Put a spawn request with a process whose command changes.
+		let mut arg = queued_process_arg(&rejected, &sandbox);
+		arg.command_id = tg::command::Id::new(b"other").into();
+		arg.queue = Some(queue(&rejected));
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(arg))];
+		assert!(write_all(index, writes).await.is_err());
+
+		// Verify that the scheduler's queue holds only the accepted process.
+		let processes = index.get_scheduler_processes(&scheduler).await.unwrap();
+		let processes = processes
+			.into_iter()
+			.map(|process| (process.id, process.request))
+			.collect::<Vec<_>>();
+		assert_eq!(processes, vec![(accepted, b"request".to_vec())]);
+	})
+	.await;
+}
+
+/// Create the arg that links a child to a started parent, whose put the arg carries.
+fn child_arg(id: &tg::process::Id, parent: &tg::process::Id) -> tangram_index::process::put::Arg {
+	let data = process_data(parent, tg::process::Status::Started, String::new());
+	let parent_process = process_arg(parent, data);
+	let data = process_data(id, tg::process::Status::Started, String::new());
+	let mut arg = process_arg(id, data);
+	arg.boot = None;
+	arg.command = None;
+	arg.data = None;
+	arg.parent = Some(parent.clone());
+	arg.parent_process = Some(Box::new(parent_process));
+
+	arg
+}
+
+async fn process_children(index: &Index, id: &tg::process::Id) -> Vec<tg::process::Id> {
+	let children = index
+		.try_get_process_children(id, std::io::SeekFrom::Start(0), 10)
+		.await
+		.unwrap()
+		.unwrap();
+	children
+		.into_iter()
+		.map(|child| child.process.node)
+		.collect()
+}
+
+#[tokio::test]
 async fn a_write_cannot_change_the_creator_or_the_owner_of_a_process() {
 	let Some(options) = options() else {
 		return;
@@ -798,7 +912,7 @@ fn sandbox_put_arg(
 }
 
 /// Create the arg of a queued process in a sandbox.
-fn queued_process_arg(
+pub(super) fn queued_process_arg(
 	id: &tg::process::Id,
 	sandbox: &tg::sandbox::Id,
 ) -> tangram_index::process::put::Arg {

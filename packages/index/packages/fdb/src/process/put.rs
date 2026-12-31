@@ -505,7 +505,7 @@ impl Index {
 		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
 		let mut rejection = None;
-		for process in args {
+		for process in args.iter().flat_map(tangram_index::process::put::Arg::puts) {
 			// Put the process.
 			let result = crate::propagate!(
 				Self::put_process(txn, subspace, process, partition_totals, fragment_size)
@@ -540,6 +540,19 @@ impl Index {
 				)
 				.await
 			);
+
+			// Put the spawn request in the scheduler's queue, which requires the accepted process.
+			if let Some(queue) = &process.queue {
+				crate::propagate!(
+					Self::put_scheduler_process_with_transaction(
+						txn,
+						subspace,
+						queue,
+						fragment_size
+					)
+					.await
+				);
+			}
 		}
 
 		// Return the first rejection, since a rejected process does not affect the other processes.

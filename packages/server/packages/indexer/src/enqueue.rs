@@ -302,8 +302,10 @@ mod tests {
 				name: tg::Name::default(),
 				output: None,
 				parent: Some(parent.clone()),
+				parent_process: None,
 				permissions: Vec::new(),
 				principal: tg::Principal::Process(id),
+				queue: None,
 				sandbox: Some(sandbox.clone()),
 				sequence: 0,
 				storage: tg::process::storage::Set::NODE,
@@ -328,12 +330,28 @@ mod tests {
 					.eq([affinity.clone(), tangram_index::Affinity::Sandbox(sandbox)])
 			);
 		}
+
+		// A child that carries its parent's put has the affinity of the parent's sandbox too.
+		let a = tg::sandbox::Id::new();
+		let b = tg::sandbox::Id::new();
+		let mut parent_process = child(&b);
+		parent_process.id = parent.clone();
+		parent_process.parent = None;
+		let mut third = child(&a);
+		third.parent_process = Some(Box::new(parent_process));
+		let third = tangram_index::Write::PutProcess(Box::new(third));
+		assert!(third.affinities().eq([
+			affinity.clone(),
+			tangram_index::Affinity::Sandbox(a),
+			tangram_index::Affinity::Sandbox(b),
+		]));
+
 		let arg = tangram_index::write::Arg {
-			writes: vec![first, second],
+			writes: vec![first, second, third],
 		};
 		let groups = group(EnqueueArg::with_index(arg), 0);
 		assert_eq!(groups.len(), 1);
-		assert_eq!(groups[&affinity.stable_hash()].index.writes.len(), 2);
+		assert_eq!(groups[&affinity.stable_hash()].index.writes.len(), 3);
 	}
 
 	#[test]
