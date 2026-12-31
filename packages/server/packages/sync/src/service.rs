@@ -330,7 +330,7 @@ impl Component {
 					let Some((request, reply)) = incoming else {
 						break Err(tg::error!("the sync service stopped"));
 					};
-					let Request::Verify(arg) = request;
+					let Request::Verify(arg) = std::sync::Arc::unwrap_or_clone(request);
 					if let Some(roots) = &roots {
 						roots.send(crate::get::roots::Event::Verify(arg, reply)).ok();
 						continue;
@@ -449,7 +449,7 @@ impl Component {
 				continue;
 			};
 			let response = Self::sync_service_response(server, &request.arg, result);
-			request.reply.send(&Response(response));
+			request.reply.send(Response(response));
 		}
 		remaining
 	}

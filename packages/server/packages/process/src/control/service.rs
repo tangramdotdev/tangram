@@ -234,7 +234,7 @@ impl Component {
 						break;
 					};
 					let response = state.response(&request);
-					reply.send(&response);
+					reply.send(response);
 				},
 			}
 		}

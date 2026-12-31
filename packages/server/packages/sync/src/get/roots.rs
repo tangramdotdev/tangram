@@ -776,7 +776,7 @@ impl Roots {
 	async fn watch(&mut self, session: &Session, arg: VerifyArg, reply: Reply<Response>) {
 		let now = session.server.clock.unix_timestamp();
 		let Some(principal) = arg.principal.as_ref() else {
-			reply.send(&Response(Component::sync_service_response(
+			reply.send(Response(Component::sync_service_response(
 				&session.server,
 				&arg,
 				Ok(None),
@@ -784,7 +784,7 @@ impl Roots {
 			return;
 		};
 		if let Some(output) = self.answer(&arg, now) {
-			reply.send(&Response(Component::sync_service_response(
+			reply.send(Response(Component::sync_service_response(
 				&session.server,
 				&arg,
 				Ok(Some(output)),
@@ -932,7 +932,7 @@ impl Roots {
 
 	fn respond(&mut self, session: &Session, waiter: u64, output: Option<Output>) {
 		let (arg, reply) = self.remove(waiter);
-		reply.send(&Response(Component::sync_service_response(
+		reply.send(Response(Component::sync_service_response(
 			&session.server,
 			&arg,
 			Ok(output),

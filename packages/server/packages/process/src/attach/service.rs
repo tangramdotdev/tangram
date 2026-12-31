@@ -424,7 +424,7 @@ impl Component {
 					let Some((request, reply)) = incoming else {
 						return Err(tg::error!("the process attach service stopped"));
 					};
-					self.process_attach_service_request(server, &principal, &mut state, request, reply, &mut retained).await;
+					self.process_attach_service_request(server, &principal, &mut state, std::sync::Arc::unwrap_or_clone(request), reply, &mut retained).await;
 				},
 				_ = prune.tick() => {
 					retained.retain(|(_, reply)| !reply.is_cancelled());
@@ -466,13 +466,13 @@ impl Component {
 				open: None,
 				process: None,
 			};
-			reply.send(&response);
+			reply.send(response);
 			return;
 		}
 
 		// Answer the request if the attach can.
 		if let Some(response) = state.response(&request) {
-			reply.send(&response);
+			reply.send(response);
 			return;
 		}
 
@@ -492,7 +492,7 @@ impl Component {
 				continue;
 			}
 			match state.response(&request) {
-				Some(response) => reply.send(&response),
+				Some(response) => reply.send(response),
 				None => retained.push((request, reply)),
 			}
 		}

@@ -81,7 +81,7 @@ fn spawn_echo(server: &Server<Bytes, Bytes>) -> tokio::task::JoinHandle<()> {
 	let server = server.clone();
 	tokio::spawn(async move {
 		while let Some((request, reply)) = server.next().await {
-			reply.send(&request);
+			reply.send((*request).clone());
 		}
 	})
 }
@@ -145,7 +145,7 @@ async fn an_acknowledged_local_request_waits_for_its_response() {
 	.await
 	.unwrap();
 	assert!(!reply.is_cancelled());
-	reply.send(&Bytes::from("world"));
+	reply.send(Bytes::from("world"));
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("world"));
 }
 
@@ -201,4 +201,24 @@ async fn a_stopped_server_yields_no_more_requests_and_finishes() {
 	tokio::time::timeout(Duration::from_secs(5), server.wait())
 		.await
 		.expect("the server must finish");
+}
+
+#[tokio::test]
+async fn local_acceptance_prevents_fallback_even_if_stop_wins_the_select() {
+	let messenger = messenger();
+	let record = Arc::new(Record::default());
+	let client = client(&messenger, record.clone());
+	let local = server(&messenger, "key");
+	let server = local.clone();
+	let task = tokio::spawn(async move {
+		client
+			.request(&"key".to_owned(), Some(&server), Bytes::from("value"))
+			.await
+	});
+	let (_, reply) = local.next().await.unwrap();
+	assert!(reply.acknowledge());
+	local.stop();
+	drop(reply);
+	assert!(matches!(task.await.unwrap(), Err(Error::OwnerLost)));
+	assert_eq!(record.count("started"), 0);
 }
