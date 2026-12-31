@@ -8,7 +8,7 @@ use {
 	usage_rs as usage,
 };
 
-/// Spawn and await a process. Put Tangram options before the reference.
+/// Spawn and await a process.
 #[derive(Clone, Debug, usage::Args)]
 pub struct Args {
 	#[usage(flatten)]

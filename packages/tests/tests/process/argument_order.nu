@@ -9,9 +9,13 @@ let output = tg run -a first --arg-value '42' '--arg-string=-x' -a --help $path 
 success $output
 assert equal ($output.stdout | from json) [first 42 '-x' '--help' '-A' after]
 
-let output = tg build $path '--arg-value=true' --arg-string 'true' -A '42' | complete
+let output = tg build '--arg-value=true' --arg-string 'true' -A '42' $path --bootstrap --help | complete
 success $output
-assert equal ($output.stdout | from json) [true 'true' 42]
+assert equal ($output.stdout | from json) [true 'true' 42 '--bootstrap' '--help']
+
+let process = tg spawn $path --help -A true | referent node
+let output = tg output --json $process | from json
+assert equal $output ['--help' '-A' 'true']
 
 let output = tg run $path first -- -A after | complete
 success $output

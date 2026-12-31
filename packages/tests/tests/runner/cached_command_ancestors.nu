@@ -22,7 +22,7 @@ export async function wrap(directory: tg.Directory) {
 # parent can reuse wrap's result while its command upload is still pending.
 let pushed = checkpoint watch runner.process.command.sync.finished --url $servers.runner.url --count
 for i in 1..2 {
-	let process = tg build --detach --remote $path --arg-string ($i | into string) | referent node
+	let process = tg build --detach --remote --arg-string ($i | into string) $path | referent node
 	let result = timeout 15s tg wait --remote $process | complete
 	success $result 'the build should complete'
 	assert equal ($result.stdout | from json | get exit) 0

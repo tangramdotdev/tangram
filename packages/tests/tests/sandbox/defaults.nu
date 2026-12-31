@@ -25,7 +25,7 @@ for case in [
 		runner: { backend: { kind: builtin }, sandbox_pool_size: 0 },
 		scheduler: $case.scheduler,
 	}
-	let nproc = tg build $module --arg-string 'nproc'
+	let nproc = tg build --arg-string 'nproc' $module
 
 	for explicit in [false true] {
 		let args = if $explicit { [--cpu 2 --memory 134217728] } else { [] }
@@ -48,7 +48,7 @@ for case in [
 
 		# Allocate more memory than the expected limit, or a large amount of memory when the sandbox is unlimited.
 		let size = if $memory == null { 402653184 } else { $memory * 3 // 2 }
-		let allocate = tg build $module --arg-string $'dd if=/dev/zero of=/dev/null bs=($size) count=1'
+		let allocate = tg build --arg-string $'dd if=/dev/zero of=/dev/null bs=($size) count=1' $module
 		let sandbox = tg sandbox create --no-ttl ...$args | referent node
 		let process = tg spawn $'--sandbox=($sandbox)' $allocate | referent node
 		let output = tg wait $process | complete

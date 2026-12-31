@@ -16,8 +16,8 @@ let module = artifact {
 		}).env(tg.build(busybox));
 	',
 }
-let allocate = tg build $module --arg-string 'dd if=/dev/zero of=/dev/null bs=201326592 count=1'
-let succeed = tg build $module --arg-string 'true'
+let allocate = tg build --arg-string 'dd if=/dev/zero of=/dev/null bs=201326592 count=1' $module
+let succeed = tg build --arg-string 'true' $module
 let sandbox = tg sandbox create --no-ttl --memory 134217728 | referent node
 
 # Hold a process just before the runner spawns it in the sandbox.

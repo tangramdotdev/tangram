@@ -46,7 +46,7 @@ for io in $transports {
 		'
 	}
 
-	let command = tg build $module --arg-string $foreign
+	let command = tg build --arg-string $foreign $module
 	let output = tg run --sandbox $command | complete
 	success $output 'the process must read the artifacts through the VFS with permission searches disabled'
 	assert equal $output.stdout "ok\n"

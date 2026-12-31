@@ -36,9 +36,9 @@ for vfs in [true false] {
 			}
 		'
 	}
-	let directory = tg build $module --arg-string directory
+	let directory = tg build --arg-string directory $module
 	tg checkout $directory | ignore
-	let command = tg build $module --arg-string command
+	let command = tg build --arg-string command $module
 	let output = tg run --sandbox $command | complete
 	success $output $'checking out the dependency with vfs=($vfs)'
 	assert equal $output.stdout "hello\n"

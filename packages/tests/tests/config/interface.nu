@@ -134,7 +134,7 @@ assert equal ($output.stdout | from json | get exports) {}
 let output = tg check $path | complete
 failure $output
 assert ($output.stderr | str contains 'tangram.ts:1:') $output.stderr
-let output = tg build $'($path | path join greet.tg.json)#greet' --arg-string World | complete
+let output = tg build --arg-string World $'($path | path join greet.tg.json)#greet' | complete
 success $output
 assert equal ($output.stdout | from json) 'Hello, World!'
 
@@ -150,7 +150,7 @@ let path = artifact {
 let output = tg check $path | complete
 failure $output
 assert ($output.stderr | str contains 'tangram.ts:1:') $output.stderr
-let output = tg build $'($path | path join greet.tg.json)#greet' --arg-string World | complete
+let output = tg build --arg-string World $'($path | path join greet.tg.json)#greet' | complete
 success $output
 assert equal ($output.stdout | from json) 'Hello, World!'
 

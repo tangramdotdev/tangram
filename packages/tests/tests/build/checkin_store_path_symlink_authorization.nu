@@ -30,5 +30,5 @@ let path = artifact {
 	'
 }
 
-let output = tg build $path --arg-string $secret | complete
+let output = tg build --arg-string $secret $path | complete
 success $output "the process must not publish an unrelated directory through a symlink"

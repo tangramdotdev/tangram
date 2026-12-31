@@ -36,7 +36,7 @@ for io in $transports {
 			}
 		'
 	}
-	let command = tg build $module --arg-string $target --arg-string $foreign
+	let command = tg build --arg-string $target --arg-string $foreign $module
 	let output = timeout 15s tg run $'--sandbox=($sandbox)' $command | complete
 	success $output 'the tag target must be readable after listing the store'
 	assert equal $output.stdout "ok\n"

@@ -19,7 +19,7 @@ let path = artifact {
 	'
 }
 
-let output = tg build $path -a clean | complete
+let output = tg build -a clean $path | complete
 success $output 'the build must succeed against a clean store'
 
 # Accumulate unrelated artifacts that contain the same file.
@@ -30,5 +30,5 @@ let entries = 0..<1200 | each { |i|
 tg put (['tg.directory({' $entries '})'] | str join) | ignore
 tg index
 
-let output = tg build $path -a ambient | complete
+let output = tg build -a ambient $path | complete
 success $output 'a build must not fail because unrelated artifacts exhausted the permission search'

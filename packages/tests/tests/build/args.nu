@@ -8,5 +8,5 @@ let path = artifact {
 	tangram.ts: 'export default function (name: string) { return `Hello, ${name}!`; }'
 }
 
-let output = tg build $path --arg-string 'Tangram'
+let output = tg build --arg-string 'Tangram' $path
 snapshot $output

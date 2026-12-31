@@ -29,7 +29,7 @@ let command = artifact {
 		}).env(tg.build(busybox)).sandbox();
 	',
 }
-let output = tg build $command --arg-string $script | complete
+let output = tg build --arg-string $script $command | complete
 success $output 'the build should check in the output'
 let path = tg checkout ($output.stdout | str trim)
 assert equal (open --raw ($path | path join private nested file)) 'secret'

@@ -37,8 +37,8 @@ for io in $transports {
 		'
 	}
 
-	let first = tg build $module --arg-string a
-	let second = tg build $module --arg-string b
+	let first = tg build --arg-string a $module
+	let second = tg build --arg-string b $module
 	let sandbox = tg sandbox create --no-network
 	let output = tg run $'--sandbox=($sandbox)' $first | complete
 	success $output 'the first process must read an entry of the leaf'

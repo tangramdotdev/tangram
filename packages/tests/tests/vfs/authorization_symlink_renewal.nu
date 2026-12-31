@@ -44,8 +44,8 @@ for io in $transports {
 		'
 	}
 
-	let first = tg build $module --arg-string nested
-	let second = tg build $module --arg-string 'nested/.'
+	let first = tg build --arg-string nested $module
+	let second = tg build --arg-string 'nested/.' $module
 	let sandbox = tg sandbox create --no-network | referent node
 	let output = tg run $'--sandbox=($sandbox)' $first | complete
 	success $output 'the first symlink must load the shared target'

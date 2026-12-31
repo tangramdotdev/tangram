@@ -15,7 +15,7 @@ let path = artifact {
 let id = tg checkin $path | referent node
 tg tag put test $id
 
-let process = tg spawn test --executable bin/hello | referent node
+let process = tg spawn --executable bin/hello test | referent node
 let process = tg get $process | from json
 let executable = $process.command.executable
 assert equal $executable.artifact $id

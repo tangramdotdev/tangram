@@ -61,8 +61,8 @@ fn verbosity_flags_are_global() {
 }
 
 #[test]
-fn run_forwards_flags_after_the_reference() {
-	for prefix in [&["run"][..], &["r"], &[]] {
+fn process_commands_forward_flags_after_the_reference() {
+	for prefix in [&["build"][..], &["exec"], &["run"], &["r"], &[], &["spawn"]] {
 		for values in [
 			&["--help"][..],
 			&["-q", "-v", "--verbose", "--quiet"],
@@ -73,13 +73,14 @@ fn run_forwards_flags_after_the_reference() {
 			&["--", "--bootstrap"],
 		] {
 			let words = [prefix, &[".#install"], values].concat();
-			let Command::Run(args) = parse(&words).unwrap().command else {
-				panic!("expected run");
+			let trailing = match parse(&words).unwrap().command {
+				Command::Build(args) => args.trailing,
+				Command::Exec(args) => args.trailing,
+				Command::Run(args) => args.trailing,
+				Command::Spawn(args) => args.trailing,
+				_ => panic!("expected a process command"),
 			};
-			assert_eq!(
-				args.trailing,
-				values.strip_prefix(&["--"]).unwrap_or(values)
-			);
+			assert_eq!(trailing, values.strip_prefix(&["--"]).unwrap_or(values));
 		}
 	}
 	assert!(matches!(
@@ -248,7 +249,7 @@ fn command_metadata() {
 
 #[test]
 fn valueless_flags_reject_attached_values() {
-	assert!(parse(&["build", ".#install", "--public=false"]).is_err());
+	assert!(parse(&["build", "--public=false", ".#install"]).is_err());
 	assert!(parse(&["run", "-a", "--public=false", ".#install"]).is_ok());
 	assert!(parse(&["run", "--arg-string=", ".#install"]).is_ok());
 }

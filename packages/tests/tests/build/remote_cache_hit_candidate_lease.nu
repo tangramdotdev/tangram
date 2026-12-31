@@ -47,7 +47,7 @@ tg remote put default $remote.url
 def build_background [path: string, name: string] {
 	job spawn {
 		let job_id = job id
-		let output = tg build $path --arg-string $name | complete
+		let output = tg build --arg-string $name $path | complete
 		$output | job send --tag $job_id 0
 	}
 }

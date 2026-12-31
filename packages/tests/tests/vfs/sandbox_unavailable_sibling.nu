@@ -14,6 +14,6 @@ let module = artifact {
 		});
 	',
 }
-let command = tg build $module --arg-value $directory
+let command = tg build --arg-value $directory $module
 let output = tg run --sandbox $command | complete
 success $output 'the sandbox should read the available entry'

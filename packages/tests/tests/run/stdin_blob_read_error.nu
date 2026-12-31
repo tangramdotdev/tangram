@@ -18,7 +18,7 @@ let path = artifact {
 }
 
 for script in ["read value" "exit 0"] {
-	let output = timeout 15s tg build $path -a $script | complete
+	let output = timeout 15s tg build -a $script $path | complete
 	success $output
 	let result = $output.stdout | from json
 	assert ($result.exit != 0) "the stdin read must fail the process"
