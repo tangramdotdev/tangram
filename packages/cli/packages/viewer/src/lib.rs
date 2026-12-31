@@ -87,6 +87,7 @@ pub struct Options {
 	pub graph: bool,
 	pub inline: bool,
 	pub location: Option<tg::Location>,
+	pub style: Option<tangram_cli_core::print::Style>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

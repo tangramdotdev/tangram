@@ -13,7 +13,7 @@ let id = tg checkin $temp_file | referent node
 # Bundle the file.
 let bundle_id = tg bundle $id
 assert equal $bundle_id $id
-for flag in [--raw --json --table --print=tgon --pretty --compact --blobs --depth=1] {
+for flag in [--raw --json --table --print=tgon --pretty --plain --blobs --depth=1] {
 	failure (tg bundle $flag $id | complete)
 }
 

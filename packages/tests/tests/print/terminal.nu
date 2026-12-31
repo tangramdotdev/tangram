@@ -26,3 +26,16 @@ for args in [[metadata --json] [metadata --raw] [object get --raw]] {
 	success $uncolored $uncolored.stdout
 	assert equal $uncolored.stdout $plain
 }
+
+# Select the style independently of color for trees, TGON, and JSON.
+with-env { NO_COLOR: '1' } {
+	for args in [[tree] [get] [metadata --json]] {
+		let plain = ^$tangram ...$args $id
+		let pretty = ^$tangram ...$args --pretty $id
+		assert equal $plain (^$tangram ...$args --plain $id)
+		let output = ^python3 $driver $tangram ...$args $id
+		assert equal ($output | lines) ($pretty | lines)
+		let output = ^python3 $driver $tangram ...$args --plain $id
+		assert equal ($output | lines) ($plain | lines)
+	}
+}

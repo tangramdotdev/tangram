@@ -20,7 +20,7 @@ pub struct Args {
 	pub blobs: bool,
 
 	/// Write the serialized bytes of an object to stdout.
-	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--json", "--pretty", "--print", "--raw", "--table"])]
+	#[usage(long, conflicts = ["--blobs", "--depth", "--json", "--plain", "--pretty", "--print", "--raw", "--table"])]
 	pub bytes: bool,
 
 	/// Only use cached remote results. Do not fetch from remotes.

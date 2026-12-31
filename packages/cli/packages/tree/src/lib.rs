@@ -18,7 +18,11 @@ pub struct Args {
 	pub location: tangram_cli_core::location::Args,
 
 	/// The reference to display a tree for.
+	#[usage(default = ".")]
 	pub reference: tg::Reference,
+
+	#[usage(flatten)]
+	pub style: tangram_cli_core::print::StyleArgs,
 
 	/// Choose processes or graph for a process root.
 	#[usage(default = "processes", long, value_enum)]
@@ -42,6 +46,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 		location: args.location,
 		mode: tangram_cli_view::Mode::Inline,
 		reference: args.reference,
+		style: args.style,
 		tree: args.tree,
 	};
 	tangram_cli_view::run(cli, args).await?;

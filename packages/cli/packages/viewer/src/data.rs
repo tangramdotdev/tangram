@@ -6,7 +6,9 @@ use {
 		pin::pin,
 		sync::{Arc, mpsc},
 	},
-	tangram_cli_core::print::{Cell as Field, Table, metadata, record::Record as _},
+	tangram_cli_core::print::{
+		Cell as Field, Style as PrintStyle, Table, metadata, record::Record as _,
+	},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	tokio::sync::Notify,
@@ -52,8 +54,8 @@ struct MetadataLayout {
 #[derive(Clone, Copy)]
 pub struct Settings {
 	pub raw: bool,
-	table_format: tgon::Format,
-	value_format: tgon::Format,
+	table_format: PrintStyle,
+	value_format: PrintStyle,
 }
 
 impl Data {
@@ -548,7 +550,7 @@ impl Display {
 		&self.contents.raw
 	}
 
-	fn format(&self) -> tgon::Format {
+	fn format(&self) -> PrintStyle {
 		if self.contents.table.is_some() {
 			self.settings.table_format
 		} else {
@@ -557,7 +559,7 @@ impl Display {
 	}
 
 	pub fn format_hint(&self) -> Option<&'static str> {
-		(!self.settings.raw && self.contents.has_tgon()).then(|| self.format().next().name())
+		(!self.settings.raw && self.contents.has_tgon()).then(|| self.format().toggled().name())
 	}
 
 	pub fn handle(&mut self, code: crossterm::event::KeyCode) {
@@ -575,9 +577,9 @@ impl Display {
 			},
 			Key::Char('p') if self.format_hint().is_some() => {
 				if self.contents.table.is_some() {
-					self.settings.table_format = self.settings.table_format.next();
+					self.settings.table_format = self.settings.table_format.toggled();
 				} else {
-					self.settings.value_format = self.settings.value_format.next();
+					self.settings.value_format = self.settings.value_format.toggled();
 				}
 				self.scroll = (0, 0);
 				self.layout();
@@ -600,8 +602,8 @@ impl Default for Settings {
 	fn default() -> Self {
 		Self {
 			raw: false,
-			table_format: tgon::Format::Compact,
-			value_format: tgon::Format::Pretty,
+			table_format: PrintStyle::Plain,
+			value_format: PrintStyle::Pretty,
 		}
 	}
 }
@@ -670,7 +672,7 @@ fn record_continuation(labels: usize) -> Line<'static> {
 
 fn record_lines(
 	table: &Table,
-	format: tgon::Format,
+	format: PrintStyle,
 	width: usize,
 	wrap: bool,
 	labels: usize,
@@ -786,7 +788,7 @@ mod tests {
 		let mut data = Display::new(super::Settings::default());
 		data.update_contents(contents);
 		let key = crossterm::event::KeyCode::Char('p');
-		assert_eq!(data.format_hint(), Some("compact"));
+		assert_eq!(data.format_hint(), Some("plain"));
 		data.handle(key);
 		assert_eq!(data.clipboard_text(), raw);
 		let table = Table::record([("Output", Field::tgon(value.clone()))]);
@@ -800,7 +802,7 @@ mod tests {
 
 		assert_eq!(data.format_hint(), Some("pretty"));
 		data.handle(key);
-		assert_eq!(data.format_hint(), Some("compact"));
+		assert_eq!(data.format_hint(), Some("plain"));
 		assert_eq!(data.clipboard_text(), raw);
 		data.update_contents(Contents::value(value));
 		assert_eq!(data.format_hint(), Some("pretty"));

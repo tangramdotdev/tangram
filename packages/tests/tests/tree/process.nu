@@ -25,25 +25,32 @@ let id = tg run --detach --sandbox $path | referent node
 let result = tg wait $id
 snapshot $result '{"exit":0,"output":"recovered"}'
 
+# Plain trees include only the process titles and branches.
+snapshot --normalize-ids (tg tree $id) '
+	pcs_0000000000000000000000000000
+	├╴prepare
+	└╴validate
+'
+
 # Remove the elapsed times before comparing the trees.
 def normalize [] {
 	$in | ansi strip | str replace --regex --all '(?m) +(?:\d+m )?<?\d+s$' ''
 }
 
-let tree = tg tree $id | normalize
+let tree = tg tree --pretty $id | normalize
 snapshot --normalize-ids $tree '
-	✓ pcs_0000000000000000000000000000
-	├╴✓ prepare
-	└╴✗ validate
+	⚙︎ ✓ pcs_0000000000000000000000000000
+	├╴⚙︎ ✓ prepare
+	└╴⚙︎ ✗ validate
 	    missing name
 '
 
-let view = tg view --tree=processes --mode=inline --expand-processes $id | normalize
+let view = tg view --pretty --tree=processes --mode=inline --expand-processes $id | normalize
 assert equal $tree $view
 
-let collapsed = tg view --mode=inline --expand-processes --collapse-process-children $id | normalize
+let collapsed = tg view --pretty --mode=inline --expand-processes --collapse-process-children $id | normalize
 snapshot --normalize-ids $collapsed '
-	✓ pcs_0000000000000000000000000000
-	└╴✗ validate
+	⚙︎ ✓ pcs_0000000000000000000000000000
+	└╴⚙︎ ✗ validate
 	    missing name
 '

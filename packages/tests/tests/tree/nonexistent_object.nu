@@ -4,8 +4,8 @@ use ../../util/test.nu *
 
 let local = server spawn
 
-let output = tg tree fil_010000000000000000000000000000000000000000000000000000 | complete
+let output = tg tree --pretty fil_010000000000000000000000000000000000000000000000000000 | complete
 snapshot --normalize-ids $output.stdout '
-	? failed to load the object
+	▧ ? failed to load the object
 
 '

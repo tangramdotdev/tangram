@@ -13,7 +13,7 @@ let sandbox = tg sandbox create | referent node
 let subscribed = checkpoint watch sandbox.processes.subscribed --params { sandbox: $sandbox }
 let tree = job spawn {
 	let job_id = job id
-	let output = tg tree $sandbox --depth 2 | complete
+	let output = tg tree --pretty $sandbox --depth 2 | complete
 	$output | job send --tag $job_id 0
 }
 checkpoint pass $subscribed
@@ -27,8 +27,8 @@ tg sandbox destroy $sandbox
 let output = job recv --tag $tree --timeout 10sec
 success $output
 snapshot --normalize-ids ($output.stdout | str trim) '
-	sbx_0000000000000000000000000000
-	└╴✓ pcs_0000000000000000000000000000
-	  ├╴output: 42
-	  └╴command: map
+	□ sbx_0000000000000000000000000000
+	└╴⚙︎ ✓ pcs_0000000000000000000000000000
+	  ├╴N output: 42
+	  └╴∷ command: map
 '

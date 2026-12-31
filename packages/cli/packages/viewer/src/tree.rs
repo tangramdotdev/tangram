@@ -17,6 +17,7 @@ use {
 			atomic::{AtomicU32, Ordering},
 		},
 	},
+	tangram_cli_core::print,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	unicode_width::UnicodeWidthStr,
@@ -464,8 +465,15 @@ impl Node {
 				.is_some_and(|id| pattern.is_match(id.to_string().as_bytes()))
 	}
 
-	fn line(&self, now: u128, selected: bool) -> Line<'static> {
+	fn line(&self, now: u128, selected: bool, show_icon: bool) -> Line<'static> {
 		let mut line = Line::default();
+		let mut style = Style::default();
+		if show_icon {
+			let icon = self.icon();
+			style = icon.style;
+			line.push_span(icon);
+			line.push_span(" ");
+		}
 		if let Some(indicator) = self.indicator {
 			let span = indicator.span(now);
 			line.push_span(if selected { span.white() } else { span });
@@ -483,10 +491,9 @@ impl Node {
 		}
 		let title = self.title.replace(char::is_control, " ");
 		if selected || self.is_process() {
-			line.push_span(title.bold());
-		} else {
-			line.push_span(title);
+			style = style.bold();
 		}
+		line.push_span(Span::styled(title, style));
 		line
 	}
 
@@ -882,7 +889,20 @@ impl Tree {
 		{
 			return None;
 		}
-		let mut title = node.line(now, false);
+
+		// Render only the titles and branches in a plain tree.
+		if node.options.style == Some(print::Style::Plain) {
+			let title = Line::raw(node.title.replace(char::is_control, " "));
+			return Some(Display {
+				children,
+				log: None,
+				priority,
+				title,
+			});
+		}
+
+		// Include the process details in a pretty tree or a progress display.
+		let mut title = node.line(now, false, node.options.style == Some(print::Style::Pretty));
 		if !node.options.graph
 			&& let Some(duration) = node.duration()
 		{
@@ -2654,7 +2674,7 @@ impl Tree {
 		let expanded_nodes = Rc::new(RefCell::new(HashSet::new()));
 		let options = Rc::new(options);
 
-		let label = Self::item_label(&item);
+		let label = Self::item_label(&item).filter(|label| !label.is_empty());
 		let title = Self::display_title(&item, &options);
 		let expand = options.depth.is_none_or(|max_depth| max_depth > 0)
 			&& if options.ancestors {
@@ -3147,7 +3167,7 @@ impl Tree {
 					span.style.fg = None;
 				}
 			}
-			line.spans.extend(node.line(now, selected).spans);
+			line.spans.extend(node.line(now, selected, false).spans);
 			let duration = node.duration();
 			let duration_width = duration.as_ref().map_or(0, |duration| duration.width() + 1);
 			let available = usize::from(rect.width).saturating_sub(duration_width);

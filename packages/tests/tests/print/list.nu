@@ -19,7 +19,7 @@ let items = tg remote list --all-columns | from json
 assert equal (tg remote list --json | from json) [{id: $id}]
 assert equal ($items | get id) [$id]
 assert equal (tg remote list --raw | from json | get items) $items
-for flag in [--all-columns --json --print=json --pretty --compact --table --blobs --depth=1] {
+for flag in [--all-columns --json --print=json --pretty --plain --table --blobs --depth=1] {
 	failure (tg remote list --raw $flag | complete)
 }
 failure (tg remote list --raw --columns id | complete)

@@ -7,7 +7,7 @@ let output = tg clock get
 assert equal $output '{"now":"2026-01-01T00:00:00Z"}'
 assert equal (tg clock get --json) $output
 assert equal (tg clock get --print=json) $output
-assert equal (tg clock get --compact) $output
+assert equal (tg clock get --plain) $output
 let pretty = tg clock get --pretty
 snapshot $pretty '
 	{
@@ -28,7 +28,7 @@ failure (tg clock get --print=table --json | complete)
 failure (tg clock get --table --print=json | complete)
 failure (tg clock get --print=tgon | complete)
 failure (tg clock get --print=string | complete)
-failure (tg clock get --pretty --compact | complete)
+failure (tg clock get --pretty --plain | complete)
 failure (tg clock get --indent | complete)
 
 # An unsupported format must not change the clock.
