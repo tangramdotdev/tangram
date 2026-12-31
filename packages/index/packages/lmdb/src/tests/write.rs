@@ -119,6 +119,7 @@ fn sandbox_arg(
 		principal: tg::Principal::Sandbox(id),
 		process: None,
 		processes: None,
+		queue: None,
 		runner: None,
 		scheduler: None,
 		sequence: 0,

@@ -413,6 +413,7 @@ impl Component {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process: None,
 			processes: None,
+			queue: None,
 			runner: runner.clone(),
 			scheduler: None,
 			sequence: 0,

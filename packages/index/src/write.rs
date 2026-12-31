@@ -1,6 +1,6 @@
 use tangram_client::prelude::*;
 
-/// A call's independent index writes, which may execute in any order across multiple transactions, except that writes that include a conditional put apply whole in one transaction or not at all.
+/// A call's independent index writes, which may execute in any order across multiple transactions.
 #[derive(Clone, Debug, Default, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub struct Arg {
 	#[tangram_serialize(default, id = 0, skip_serializing_if = "Vec::is_empty")]
@@ -156,30 +156,6 @@ pub enum Priority {
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Affinity {
 	Sandbox(tg::sandbox::Id),
-}
-
-/// The puts among a call's writes that change a stopped sandbox, whose sandboxes' records an index backend reads before it checks the writes' conditions.
-pub fn conditional_sandbox_puts(
-	writes: &[crate::Write],
-) -> impl Iterator<Item = &crate::sandbox::put::Arg> {
-	writes.iter().filter_map(|write| match write {
-		crate::Write::PutSandbox(put) if put.stopped_boot.is_some() => Some(put.as_ref()),
-		_ => None,
-	})
-}
-
-/// Reject all of the writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names, so that writes that change a stopped sandbox apply whole or not at all. Every index backend calls this with a function that returns the record of a sandbox that `conditional_sandbox_puts` names.
-pub fn check_conditions(
-	writes: &[crate::Write],
-	mut get: impl FnMut(&tg::sandbox::Id) -> tg::Result<Option<crate::sandbox::Sandbox>>,
-) -> tg::Result<tg::Result<()>> {
-	for put in conditional_sandbox_puts(writes) {
-		let existing = get(&put.id)?;
-		if let Err(error) = put.validate_stopped_boot(existing.as_ref()) {
-			return Ok(Err(error));
-		}
-	}
-	Ok(Ok(()))
 }
 
 impl Arg {
@@ -555,6 +531,7 @@ mod tests {
 					principal: tg::Principal::Sandbox(sandbox.clone()),
 					process: None,
 					processes: None,
+					queue: None,
 					runner: None,
 					scheduler: None,
 					sequence: 0,

@@ -43,6 +43,7 @@ fn put_arg(
 		principal: tg::Principal::Sandbox(id.clone()),
 		process: None,
 		processes: None,
+		queue: None,
 		runner: None,
 		scheduler: None,
 		sequence: 0,
@@ -97,23 +98,31 @@ async fn check_a_reservation_writes_all_or_nothing(index: &Index) {
 		.await
 		.unwrap();
 	let reservation = |boot| {
-		let sandbox = put_arg(&id, boot + 1, tg::sandbox::Status::Starting, Some(boot));
+		let mut sandbox = put_arg(&id, boot + 1, tg::sandbox::Status::Starting, Some(boot));
 		let request = tangram_index::scheduler::sandbox::put::Arg {
 			boot: boot + 1,
 			request: b"request".to_vec(),
 			sandbox: id.clone(),
 			scheduler: scheduler.clone(),
 		};
+		sandbox.queue = Some(tangram_index::sandbox::put::Queue::Put(request));
 		tangram_index::write::Arg {
-			writes: vec![
-				tangram_index::Write::PutSandbox(Box::new(sandbox)),
-				tangram_index::Write::PutSchedulerSandbox(Box::new(request)),
-			],
+			writes: vec![tangram_index::Write::PutSandbox(Box::new(sandbox))],
 		}
 	};
 
-	// A reservation of a boot that the sandbox is not stopped at writes nothing.
-	assert!(index.write(reservation(1)).await.unwrap().is_err());
+	// Reject the stale reservation without rejecting an independent write in the same call.
+	let mut batch = reservation(1);
+	let other = tg::sandbox::Id::new();
+	let independent = put_arg(&other, 0, tg::sandbox::Status::Stopped, None);
+	batch
+		.writes
+		.push(tangram_index::Write::PutSandbox(Box::new(independent)));
+	assert!(index.write(batch).await.unwrap().is_err());
+	assert_eq!(
+		status(index, &other).await,
+		(0, tg::sandbox::Status::Stopped)
+	);
 	assert_eq!(status(index, &id).await, (0, tg::sandbox::Status::Stopped));
 	assert_eq!(index.try_get_sandbox_scheduler(&id).await.unwrap(), None);
 	assert!(
@@ -135,6 +144,19 @@ async fn check_a_reservation_writes_all_or_nothing(index: &Index) {
 	assert_eq!(sandboxes.len(), 1);
 	assert_eq!(sandboxes[0].id, id);
 	assert_eq!(sandboxes[0].request, b"request".to_vec());
+
+	// A destroy that requires a stopped boot cannot remove the starting boot's request.
+	let mut destroy = put_arg(&id, 1, tg::sandbox::Status::Destroying, Some(1));
+	let delete = tangram_index::scheduler::sandbox::delete::Arg {
+		boot: 1,
+		sandbox: id.clone(),
+	};
+	destroy.queue = Some(tangram_index::sandbox::put::Queue::Delete(delete));
+	assert!(put(index, destroy).await.is_err());
+	assert_eq!(
+		index.try_get_sandbox_scheduler(&id).await.unwrap(),
+		Some(scheduler.clone())
+	);
 
 	// The first runner write removes the saved boot and prevents a delayed queue write from putting it back.
 	let mut started = put_arg(&id, 1, tg::sandbox::Status::Started, None);

@@ -12,6 +12,7 @@ impl Index {
 		txn: &fdb::Transaction,
 		subspace: &fdbt::Subspace,
 		args: &[tangram_index::sandbox::put::Arg],
+		maybe_committed: bool,
 		partition_totals: crate::PartitionTotals,
 		fragment_size: usize,
 	) -> tg::Result<ControlFlow<tg::Result<()>, fdb::FdbError>> {
@@ -30,10 +31,29 @@ impl Index {
 			let zero_end = match result {
 				Ok(zero_end) => zero_end,
 				Err(error) => {
+					// An earlier attempt may have committed this write. Recognize it without replaying its queue or process changes.
+					if maybe_committed
+						&& arg.stopped_boot.is_some()
+						&& crate::propagate!(
+							Self::is_sandbox_put_applied_with_transaction(txn, subspace, arg).await
+						) {
+						continue;
+					}
 					rejection.get_or_insert(error);
 					continue;
 				},
 			};
+
+			match &arg.queue {
+				Some(tangram_index::sandbox::put::Queue::Delete(delete)) => crate::propagate!(
+					Self::delete_scheduler_sandbox_with_transaction(txn, subspace, delete).await
+				),
+				Some(tangram_index::sandbox::put::Queue::Put(put)) => crate::propagate!(
+					Self::put_scheduler_sandbox_with_transaction(txn, subspace, put, fragment_size)
+						.await
+				),
+				None => (),
+			}
 
 			// Fail the unfinished processes of a boot that this put ended with the number zero, in the same transaction.
 			if let Some((boot, sandbox)) = zero_end {
@@ -73,6 +93,41 @@ impl Index {
 		let result = rejection.map_or(Ok(()), Err);
 
 		Ok(ControlFlow::Break(result))
+	}
+
+	/// A reservation must match the stored request as well as the boot, since another scheduler may have reserved the same boot.
+	async fn is_sandbox_put_applied_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &fdbt::Subspace,
+		arg: &tangram_index::sandbox::put::Arg,
+	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
+		let existing =
+			crate::propagate!(Self::try_get_sandbox_with_transaction(txn, subspace, &arg.id).await);
+		if !arg.is_applied(existing.as_ref()) {
+			return Ok(ControlFlow::Break(false));
+		}
+		let Some(queue) = &arg.queue else {
+			return Ok(ControlFlow::Break(true));
+		};
+		let record = crate::propagate!(
+			Self::try_get_sandbox_scheduler_record_with_transaction(txn, subspace, &arg.id).await
+		);
+		let applied = match queue {
+			tangram_index::sandbox::put::Queue::Delete(delete) => record.is_some_and(|record| {
+				record.boot > delete.boot
+					|| (record.boot == delete.boot && record.scheduler.is_none())
+			}),
+			tangram_index::sandbox::put::Queue::Put(put) => {
+				let key = Key::Runner(crate::runner::Key::SchedulerSandboxData {
+					sandbox: put.sandbox.clone(),
+					scheduler: put.scheduler.clone(),
+				});
+				let result = Self::try_get_value(txn, subspace, &key).await;
+				let request = crate::retry!(result);
+				put.is_applied(record.as_ref(), request.as_deref())
+			},
+		};
+		Ok(ControlFlow::Break(applied))
 	}
 
 	pub(crate) async fn put_sandbox_with_transaction(

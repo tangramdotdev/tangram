@@ -475,22 +475,19 @@ fn of_a_start_and_a_destroy_of_a_stopped_sandbox_only_the_first_after_an_end_app
 }
 
 #[test]
-fn check_conditions_rejects_a_write_whose_condition_fails() {
-	let stopped = sandbox(data(0, tg::sandbox::Status::Stopped, None));
-	let started = sandbox(data(1, tg::sandbox::Status::Started, None));
-	let mut start = arg(data(1, tg::sandbox::Status::Starting, None));
-	start.stopped_boot = Some(0);
-	let other = arg(data(0, tg::sandbox::Status::Started, None));
-	let writes = [
-		crate::Write::PutSandbox(Box::new(other)),
-		crate::Write::PutSandbox(Box::new(start)),
-	];
-	let result = crate::write::check_conditions(&writes, |_| Ok(Some(stopped.clone()))).unwrap();
-	assert!(result.is_ok());
-	let result = crate::write::check_conditions(&writes, |_| Ok(Some(started.clone()))).unwrap();
-	assert!(result.is_err());
-	let result = crate::write::check_conditions(&writes, |_| Ok(None)).unwrap();
-	assert!(result.is_err());
+fn queue_change_must_name_the_same_sandbox_and_boot() {
+	let mut put = arg(data(1, tg::sandbox::Status::Starting, None));
+	let delete = |sandbox, boot| {
+		Some(super::Queue::Delete(
+			crate::scheduler::sandbox::delete::Arg { boot, sandbox },
+		))
+	};
+	put.queue = delete(put.id.clone(), 0);
+	assert!(put.validate().is_err());
+	put.queue = delete(tg::sandbox::Id::new(), 1);
+	assert!(put.validate().is_err());
+	put.queue = delete(put.id.clone(), 1);
+	assert!(put.validate().is_ok());
 }
 
 /// Apply the writes in every order, and assert that every order leaves the same record and rejects the same writes. Return the record of the last order.
@@ -548,6 +545,7 @@ fn arg(data: tg::sandbox::get::Output) -> Arg {
 		principal: tg::Principal::Root,
 		process: None,
 		processes: None,
+		queue: None,
 		runner: None,
 		scheduler: None,
 		sequence: 0,

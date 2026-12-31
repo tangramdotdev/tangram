@@ -29,19 +29,6 @@ impl Index {
 		process_data_fragment_size: usize,
 		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
-		// Reject all of the call's writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names.
-		let result = tangram_index::write::check_conditions(&arg.writes, |id| {
-			let key = crate::Key::Sandbox(crate::sandbox::Key::Sandbox(id.clone()));
-			let key = Self::pack(subspace, &key);
-			db.get(transaction, &key)
-				.map_err(|error| tg::error!(!error, "failed to get the sandbox"))?
-				.map(tangram_index::sandbox::Sandbox::deserialize)
-				.transpose()
-		})?;
-		if let Err(error) = result {
-			return Ok(Err(error));
-		}
-
 		let mut outputs = Vec::new();
 		let mut rejection = None;
 		for write in &arg.writes {

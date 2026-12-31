@@ -42,6 +42,10 @@ pub struct Arg {
 	#[tangram_serialize(id = 7)]
 	pub processes: Option<Vec<tg::process::Id>>,
 
+	/// The scheduler queue change to apply in the same transaction if the sandbox put succeeds.
+	#[tangram_serialize(default, id = 18, skip_serializing_if = "Option::is_none")]
+	pub queue: Option<Queue>,
+
 	/// The runner of the sandbox, which the record keeps from the first put that names one.
 	#[tangram_serialize(id = 4)]
 	pub runner: Option<tg::runner::Id>,
@@ -78,6 +82,15 @@ pub struct Merge {
 
 	/// The boot whose end this put recorded with the number zero, which is the end that the sandbox's scheduler writes for a dead runner, so that the index fails the boot's unfinished processes in the same transaction.
 	pub zero_end: Option<u64>,
+}
+
+#[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
+pub enum Queue {
+	#[tangram_serialize(id = 0)]
+	Delete(crate::scheduler::sandbox::delete::Arg),
+
+	#[tangram_serialize(id = 1)]
+	Put(crate::scheduler::sandbox::put::Arg),
 }
 
 /// The merged sandbox data and per-boot usage that a put records.
@@ -286,6 +299,17 @@ impl Arg {
 				.is_some_and(|data| !data.data.status.is_destroyed())
 		{
 			return Err(tg::error!("expected a destroyed sandbox"));
+		}
+		if let Some(queue) = &self.queue {
+			let (id, boot) = match queue {
+				Queue::Delete(arg) => (&arg.sandbox, arg.boot),
+				Queue::Put(arg) => (&arg.sandbox, arg.boot),
+			};
+			if id != &self.id || self.data.as_ref().is_none_or(|data| data.data.boot != boot) {
+				return Err(tg::error!(
+					"the scheduler request must name the same sandbox and boot"
+				));
+			}
 		}
 		let Some(processes) = &self.processes else {
 			return Ok(());

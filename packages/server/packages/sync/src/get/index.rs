@@ -1221,6 +1221,7 @@ impl Component {
 				principal: session.context.principal.clone(),
 				process: None,
 				processes: Some(message.processes),
+				queue: None,
 				runner: None,
 				scheduler: None,
 				sequence: 0,

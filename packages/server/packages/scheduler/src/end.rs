@@ -167,10 +167,9 @@ impl Scheduler {
 			boot,
 			sandbox: sandbox.clone(),
 		};
-		let mut writes = vec![tangram_index::Write::DeleteSchedulerSandbox(Box::new(
-			delete,
-		))];
-		if !recorded {
+		let write = if recorded {
+			tangram_index::Write::DeleteSchedulerSandbox(Box::new(delete))
+		} else {
 			let account = self
 				.server
 				.components
@@ -190,6 +189,7 @@ impl Scheduler {
 				principal: tg::Principal::Sandbox(sandbox.clone()),
 				process: None,
 				processes: Some(processes),
+				queue: Some(tangram_index::sandbox::put::Queue::Delete(delete)),
 				runner: Some(runner.clone()),
 				scheduler: None,
 				sequence,
@@ -197,9 +197,11 @@ impl Scheduler {
 				stopped_usage: None,
 				touched_at: now,
 			};
-			writes.insert(0, tangram_index::Write::PutSandbox(Box::new(put)));
-		}
-		let arg = tangram_index::write::Arg { writes };
+			tangram_index::Write::PutSandbox(Box::new(put))
+		};
+		let arg = tangram_index::write::Arg {
+			writes: vec![write],
+		};
 		self.server
 			.components
 			.indexer

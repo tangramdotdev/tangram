@@ -76,17 +76,14 @@ impl Index {
 		}
 	}
 
-	/// Apply each half of a call's writes in a transaction of its own, one half after the other, after a transaction with all of them was too old or too large. Writes with a conditional put are not split, because they apply whole or not at all.
+	/// Apply each half of a call's writes in a transaction of its own, one half after the other, after a transaction with all of them was too old or too large.
 	async fn write_halves(
 		arg: &Arc<Arg>,
 		writes: &[tangram_index::Write],
 		high: bool,
 		error: transaction::Error,
 	) -> super::queue::Output {
-		let conditional = tangram_index::write::conditional_sandbox_puts(writes)
-			.next()
-			.is_some();
-		if writes.len() < 2 || conditional {
+		if writes.len() < 2 {
 			let error = error.into_error();
 			return Err(tg::error!(
 				!error,
