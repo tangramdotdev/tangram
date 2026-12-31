@@ -81,6 +81,7 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 	tracing::info!(lender = lender.as_ref().map(ToString::to_string), runner = %runner.id, sandbox = %request.sandbox, scheduler = %scheduler, "offering the boot to a runner");
 	let arg = tg::runner::control::ServerRequestArg::OfferBoot(
 		tg::runner::control::OfferBootServerRequestArg {
+			offer,
 			arg: request.arg.clone(),
 			boot: request.boot,
 			capacity,
@@ -96,12 +97,12 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 		},
 	);
 
-	// Send the offer once and wait for the answer until the timeout, because the scheduler sends the offer again with the same ID if the runner does not answer. The request's own timeout bounds each wait for an acknowledgement or an answer and restarts after an acknowledgement, so the outer timeout bounds the whole wait.
-	let retry = tangram_futures::retry::Options {
-		max_retries: 0,
-		..session.server.config.control.request_retry.clone().into()
+	// Delivery retries an unanswered request within the scheduler's budget.
+	// A later placement attempt reuses the offer ID but has its own control ID.
+	let options = tangram_server_core::control::Options {
+		retry: session.server.config.control.request_retry.clone().into(),
+		timeout: session.server.config.control.request_timeout.min(timeout),
 	};
-	let options = tangram_server_core::control::Options { retry, timeout };
 	let future = session
 		.server
 		.components
@@ -111,7 +112,7 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 			&runner.id,
 			scheduler,
 			runner.connection,
-			offer,
+			tangram_server_core::control::id(),
 			arg,
 			options,
 		)

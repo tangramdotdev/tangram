@@ -51,6 +51,9 @@ pub struct BorrowableCapacityNotification {
 	tangram_serialize::Serialize,
 )]
 pub struct HeartbeatAcknowledgement {
+	#[tangram_serialize(id = 2)]
+	pub offers: std::collections::BTreeSet<String>,
+
 	#[tangram_serialize(id = 0)]
 	pub connection: u64,
 

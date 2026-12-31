@@ -19,6 +19,9 @@ pub(super) fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
 	if let Some(value) = source.control_channel_capacity {
 		target.control_channel_capacity = value;
 	}
+	if let Some(source) = source.control_service {
+		super::resolve_service(source, &mut target.control_service);
+	}
 	if let Some(value) = source.overcommit {
 		target.overcommit = value;
 	}

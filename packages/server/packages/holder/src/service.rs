@@ -115,6 +115,9 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 }
 
 impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
+	pub fn take(&self, id: &str) -> Option<Reply<Res>> {
+		self.endpoint.pending.lock().unwrap().remove(id)
+	}
 	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
 		self.endpoint.server.next().await
 	}
