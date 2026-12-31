@@ -30,4 +30,4 @@ let summary = $output.stdout | from json
 assert equal $summary.responses 0
 
 # Resolve the remote tag again after its cached response was cleared.
-assert equal (tg --url $local.url get 'cached?follow=true' | referent node) $blob
+assert equal (tg --url $local.url resolve 'cached?follow=true' | referent node) $blob
