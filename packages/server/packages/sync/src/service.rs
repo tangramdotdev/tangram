@@ -225,8 +225,8 @@ impl Component {
 				));
 			},
 
-			// Let verification recheck the index when no attempt answered before the retries ran out.
-			Err(service::Error::Timeout) => return Ok(None),
+			// Recheck the index when the sync ended before answering, even if it accepted this read.
+			Err(service::Error::Timeout | service::Error::OwnerLost) => return Ok(None),
 
 			Err(error) => return Err(tg::error!(!error, "the sync request failed")),
 		};
