@@ -54,19 +54,24 @@ impl Component {
 
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		// Read the sandbox and authorize it without a search, and then with a search, with one request ID, so that the sandbox's holder answers both reads once.
-		let request_id = tangram_server_core::control::id();
-		let mut node = None;
+		// Keep the same read and deadline across both verification passes.
+		let mut lookup = tangram_server_holder::Lookup::new(|miss| {
+			self.try_get_sandbox_local_inner_with_miss(
+				session,
+				id,
+				tangram_server_core::control::id(),
+				false,
+				Some(miss),
+			)
+		});
 		let local = async {
 			if !current {
 				return Ok(None);
 			}
-			node = self
-				.try_get_sandbox_local_inner(session, id, request_id.clone(), false)
-				.boxed()
-				.await?;
-			self.try_get_sandbox_local(session, id, request_id.clone(), node.clone(), false)
-				.await
+			if !lookup.first().await? || !self.authorize_sandbox_get(session, id, false).await? {
+				return Ok(None);
+			}
+			lookup.finish().await
 		}
 		.await;
 		let local = match local {
@@ -85,8 +90,10 @@ impl Component {
 			}
 			// Return the error of the pass without a search, because the search would only repeat it.
 			local?;
-			self.try_get_sandbox_local(session, id, request_id, node, true)
-				.await
+			if !self.authorize_sandbox_get(session, id, true).await? {
+				return Ok(None);
+			}
+			lookup.finish().await
 		};
 		let regions_future = async {
 			let Some(local) = &locations.local else {
@@ -173,14 +180,12 @@ impl Component {
 		Ok(Some(output))
 	}
 
-	pub(crate) async fn try_get_sandbox_local(
+	async fn authorize_sandbox_get(
 		&self,
 		session: &Session,
 		id: &tg::sandbox::Id,
-		request_id: String,
-		node: Option<tg::sandbox::get::Output>,
 		exhaustive: bool,
-	) -> tg::Result<Option<tg::sandbox::get::Output>> {
+	) -> tg::Result<bool> {
 		let permission = tg::authorization::Permission::Sandbox(
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
@@ -194,30 +199,25 @@ impl Component {
 			)
 			.boxed()
 			.await?;
-		if !permissions.permissions.contains(permission) {
-			return Ok(None);
-		}
-		let output = match node {
-			Some(node) => Some(node),
-			None => {
-				self.try_get_sandbox_local_inner(session, id, request_id, exhaustive)
-					.boxed()
-					.await?
-			},
-		};
-		let Some(output) = output else {
-			return Ok(None);
-		};
-
-		Ok(Some(output))
+		Ok(permissions.permissions.contains(permission))
 	}
-
 	pub(crate) async fn try_get_sandbox_local_inner(
 		&self,
 		session: &Session,
 		id: &tg::sandbox::Id,
 		request_id: String,
 		exhaustive: bool,
+	) -> tg::Result<Option<tg::sandbox::get::Output>> {
+		self.try_get_sandbox_local_inner_with_miss(session, id, request_id, exhaustive, None)
+			.await
+	}
+	async fn try_get_sandbox_local_inner_with_miss(
+		&self,
+		session: &Session,
+		id: &tg::sandbox::Id,
+		request_id: String,
+		exhaustive: bool,
+		miss: Option<tokio::sync::oneshot::Sender<()>>,
 	) -> tg::Result<Option<tg::sandbox::get::Output>> {
 		// Subscribe before reading to avoid missing a status change between the read and subscription.
 		let mut wakeups = self
@@ -236,7 +236,7 @@ impl Component {
 			)
 		};
 		let output = self
-			.request_sandbox_holder(session, id, arg, index_required)
+			.request_sandbox_holder_with_miss(session, id, arg, index_required, miss)
 			.boxed()
 			.await?
 			.ok_or_else(|| tg::error!("the sandbox status wakeup stream ended"))?;

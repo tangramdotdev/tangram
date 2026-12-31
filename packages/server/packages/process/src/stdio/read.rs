@@ -1025,9 +1025,6 @@ impl Component {
 		request: tg::process::control::ServerRequest,
 		resend: futures::stream::BoxStream<'static, ()>,
 	) -> tg::Result<futures::future::BoxFuture<'static, tg::Result<()>>> {
-		let request_id = request.id.clone();
-		let request =
-			crate::control::ServerMessage(tg::process::control::ServerMessage::Request(request));
 		let options = tangram_server_core::control::Options {
 			retry: session
 				.server
@@ -1039,37 +1036,21 @@ impl Component {
 				.into(),
 			timeout: session.server.config.process.stdio.open_timeout,
 		};
-		let arg = tangram_server_core::control::SendControlRequestArg {
-			ack: |id| {
-				crate::control::ServerMessage(tg::process::control::ServerMessage::Ack(
-					tg::process::control::ServerAck { id },
-				))
-			},
-			client_subject: format!("processes.{id}.control.client.{request_id}"),
-			is_ack: |message: &crate::control::ClientMessage| {
-				matches!(message.0, tg::process::control::ClientMessage::Ack(_))
-			},
-			marker: std::marker::PhantomData,
-			options,
-			request,
-			resend: Some(resend),
-			response: |message: crate::control::ClientMessage| match message.0 {
-				tg::process::control::ClientMessage::Response(response) => {
-					let id = response.id.clone();
-					let response = match response.into_result() {
-						Ok(ControlFlow::Break(_)) => ControlFlow::Break(Ok(())),
-						Ok(ControlFlow::Continue(retry)) => ControlFlow::Continue(retry),
-						Err(error) => ControlFlow::Break(Err(error)),
-					};
-					Ok(Some((id, response)))
-				},
-				_ => Ok(None),
-			},
-			server_subject: format!("processes.{id}.control.server"),
-		};
-		let response = session.server.send_control_request(arg).await?;
-		let response = async move { response.await? }.boxed();
-
+		let response = self
+			.send_process_control_request(
+				session,
+				id,
+				request.id,
+				request.arg,
+				options,
+				Some(resend),
+			)
+			.await?;
+		let response = async move {
+			response.await??;
+			Ok(())
+		}
+		.boxed();
 		Ok(response)
 	}
 

@@ -1,6 +1,5 @@
 use {
 	crate::Component,
-	dashmap::DashSet,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	num::ToPrimitive as _,
 	std::{
@@ -268,7 +267,6 @@ impl Component {
 			.map_err(|error| tg::error!(!error, "failed to index the sandbox"))?;
 		tangram_server_core::checkpoint!(session.server, "sandbox.control.index.submitted", sandbox = %id).await;
 
-		let forwarded_requests = Arc::new(DashSet::new());
 		let capacity = session.server.config.sandbox.control_channel_capacity;
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		let control = tangram_server_core::control::Stream::new(
@@ -359,14 +357,14 @@ impl Component {
 		let handle = {
 			let component = self.clone();
 			let ended = ended.clone();
-			let forwarded_requests = forwarded_requests.clone();
+
 			let id = id.clone();
 			let sender = control_sender.clone();
 			let server = session.server.clone();
 			move |message: tg::sandbox::control::ServerMessage| {
 				let component = component.clone();
 				let ended = ended.clone();
-				let forwarded_requests = forwarded_requests.clone();
+
 				let id = id.clone();
 				let sender = sender.clone();
 				let server = server.clone();
@@ -388,17 +386,7 @@ impl Component {
 							.await?;
 						return Ok(());
 					}
-					let acknowledged_request = match &message {
-						tg::sandbox::control::ServerMessage::Ack(ack) => Some(ack.id.clone()),
-						_ => None,
-					};
-					if let tg::sandbox::control::ServerMessage::Request(request) = &message {
-						forwarded_requests.insert(request.id.clone());
-					}
 					sender.send(message).await?;
-					if let Some(id) = acknowledged_request {
-						forwarded_requests.remove(&id);
-					}
 					Ok(())
 				}
 				.boxed()
@@ -420,26 +408,17 @@ impl Component {
 			let component = self.clone();
 			let session = session.clone();
 			let id = id.clone();
-			let forwarded_requests = forwarded_requests.clone();
+
 			let runner = runner.clone();
 
 			move |_| async move {
 				let mut control = control;
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
-						tg::sandbox::control::ClientMessage::Ack(ack) => {
-							if forwarded_requests.contains(&ack.id) {
-								component
-									.publish_sandbox_holder_ack(
-										&session.server,
-										&id,
-										tangram_server_core::sandbox::Holder::Runner,
-										ack,
-									)
-									.await?;
-							}
-						},
-						tg::sandbox::control::ClientMessage::Notification(
+						tg::sandbox::control::// A control acknowledgment only means the runner received the
+ // message. The runner may still say it is not the holder.
+ ClientMessage::Ack(_) => (),
+ tg::sandbox::control::ClientMessage::Notification(
 							tg::sandbox::control::ClientNotification::End,
 						) => {
 							session
@@ -492,7 +471,7 @@ impl Component {
 								})?;
 								continue;
 							}
-							component
+							let response_id=response.id.clone();component
 								.publish_sandbox_holder_response(
 									&session.server,
 									&id,
@@ -500,6 +479,8 @@ impl Component {
 									response,
 								)
 								.await?;
+ control_sender.send(tg::sandbox::control::ServerMessage::Ack(tg::sandbox::control::ServerAck{id:response_id})).await?;
+
 						},
 					}
 				}
@@ -776,40 +757,47 @@ impl Component {
 				id: request_id.clone(),
 			},
 		));
-		let arg = tangram_server_core::control::SendControlRequestArg {
-			ack: |id| {
-				ServerMessage(tg::sandbox::control::ServerMessage::Ack(
-					tg::sandbox::control::ServerAck { id },
-				))
-			},
-			client_subject: format!("sandboxes.{id}.control.client.{request_id}"),
-			is_ack: |message: &ClientMessage| {
-				matches!(&message.0, tg::sandbox::control::ClientMessage::Ack(_))
-			},
-			marker: std::marker::PhantomData,
-			options,
-			request,
-			resend,
-			response: |message: ClientMessage| {
-				let ClientMessage(tg::sandbox::control::ClientMessage::Response(message)) = message
+		let request = Arc::new(request);
+		let component = self.clone();
+		let id = id.clone();
+		let mut resend = resend.unwrap_or_else(|| futures::stream::pending().boxed());
+		Ok(async move {
+			let mut attempt = 0;
+			loop {
+				let response = component
+					.0
+					.holders
+					.request(
+						&id,
+						request.clone(),
+						Some(tangram_server_service::RequestOptions {
+							retry: &options.retry,
+							timeout: options.timeout,
+							wakeups: &mut resend,
+						}),
+					)
+					.await
+					.map_err(|source| {
+						tg::error!(!source, "failed to contact the sandbox holder")
+					})?;
+				let ClientMessage(tg::sandbox::control::ClientMessage::Response(message)) =
+					response
 				else {
-					return Ok(None);
+					return Err(tg::error!("invalid holder response"));
 				};
-				let id = message.id.clone();
-				let response = match message.into_result() {
-					Ok(std::ops::ControlFlow::Break(output)) => {
-						std::ops::ControlFlow::Break(Ok(output))
+				match message.into_result() {
+					Ok(ControlFlow::Break(output)) => return Ok(Ok(output)),
+					Err(error) => return Ok(Err(error)),
+					Ok(ControlFlow::Continue(_)) => {
+						attempt += 1;
+						let delay =
+							tangram_futures::retry::delay_for_attempt(attempt, &options.retry);
+						tokio::select! { ()=tokio::time::sleep(delay)=>(),Some(())=resend.next()=>() }
 					},
-					Ok(std::ops::ControlFlow::Continue(retry)) => {
-						std::ops::ControlFlow::Continue(retry)
-					},
-					Err(error) => std::ops::ControlFlow::Break(Err(error)),
-				};
-				Ok(Some((id, response)))
-			},
-			server_subject: format!("sandboxes.{id}.control.server"),
-		};
-		session.server.send_control_request(arg).await
+				}
+			}
+		}
+		.boxed())
 	}
 
 	pub(crate) async fn get_sandbox_control_stream_request(

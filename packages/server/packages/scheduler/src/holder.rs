@@ -422,9 +422,11 @@ impl SchedulerState {
 
 		match arg {
 			// Add a lease to the queued process.
-			tg::process::control::ServerRequestArg::AcquireLease(_) => {
-				let lease = tg::process::Lease::new();
-				queued.leases.push(lease);
+			tg::process::control::ServerRequestArg::AcquireLease(arg) => {
+				let lease = arg.lease;
+				if queued.lease != lease && !queued.leases.contains(&lease) {
+					queued.leases.push(lease);
+				}
 				let data = queued.to_data(&process);
 				let request = request.clone();
 				let output = tg::process::control::ClientResponseOutput::AcquireLease(

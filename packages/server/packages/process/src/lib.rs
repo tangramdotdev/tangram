@@ -46,10 +46,11 @@ pub struct State {
 	pub(crate) attach: Attach,
 	pub(crate) control: Control,
 
-	/// The replies that the holders that this server serves recently sent, so that a duplicate request is answered without acting on it again.
-	pub(crate) holder_replies:
-		tangram_server_core::holder::Replies<tg::process::control::ClientResponse>,
-
+	pub(crate) holders: tangram_server_holder::Service<
+		tg::process::Id,
+		control::ServerMessage,
+		control::ClientMessage,
+	>,
 	pub(crate) remote_put_tasks: tangram_futures::task::Set<()>,
 }
 
@@ -122,15 +123,15 @@ impl Component {
 		};
 
 		// Create the state.
-		let holder_replies = tangram_server_core::holder::Replies::new(
-			arg.config.control.reply_capacity,
-			arg.config.control.reply_time_to_live,
-			arg.config.control.request_timeout,
-		);
+		let holders = tangram_server_holder::Service::new(
+			arg.messenger,
+			"process.holder",
+			arg.config.process.control_service.clone(),
+		)?;
 		let state = State {
 			attach,
 			control,
-			holder_replies,
+			holders,
 			remote_put_tasks: tangram_futures::task::Set::default(),
 		};
 		let component = Self(Arc::new(state));
@@ -457,7 +458,13 @@ impl tangram_server_core::process::Component for Component {
 		id: &'a tg::process::Id,
 		ack: tg::process::control::ClientAck,
 	) -> BoxFuture<'a, tg::Result<()>> {
-		self.publish_process_holder_ack(server, id, ack).boxed()
+		self.publish_process_holder_ack(
+			server,
+			id,
+			tangram_server_core::sandbox::Holder::Scheduler,
+			ack,
+		)
+		.boxed()
 	}
 
 	fn publish_process_holder_response<'a>(
@@ -466,8 +473,13 @@ impl tangram_server_core::process::Component for Component {
 		id: &'a tg::process::Id,
 		response: tg::process::control::ClientResponse,
 	) -> BoxFuture<'a, tg::Result<()>> {
-		self.publish_process_holder_response(server, id, response)
-			.boxed()
+		self.publish_process_holder_response(
+			server,
+			id,
+			tangram_server_core::sandbox::Holder::Scheduler,
+			response,
+		)
+		.boxed()
 	}
 
 	fn request_process_holder<'a>(
@@ -486,7 +498,13 @@ impl tangram_server_core::process::Component for Component {
 		id: &'a tg::process::Id,
 		handle: tangram_server_core::process::HolderHandle,
 	) -> BoxFuture<'a, tg::Result<tangram_futures::task::Task<tg::Result<()>>>> {
-		self.serve_process_holder(server, id, handle).boxed()
+		self.serve_process_holder(
+			server,
+			id,
+			tangram_server_core::sandbox::Holder::Scheduler,
+			handle,
+		)
+		.boxed()
 	}
 
 	fn try_get_process_children_from_index<'a>(

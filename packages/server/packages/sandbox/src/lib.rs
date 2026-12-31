@@ -33,13 +33,11 @@ pub struct Component(Arc<State>);
 pub struct State {
 	pub(crate) control: Control,
 
-	/// The replies that the runners' holders that this server serves recently sent, so that a duplicate request is answered without acting on it again.
-	pub(crate) holder_replies:
-		tangram_server_core::holder::Replies<tg::sandbox::control::ClientResponse>,
-
-	/// The replies that this server's scheduler recently sent as a holder, which it remembers apart from the runners' replies, because the scheduler and a runner both serve requests for a sandbox.
-	pub(crate) scheduler_holder_replies:
-		tangram_server_core::holder::Replies<tg::sandbox::control::ClientResponse>,
+	pub(crate) holders: tangram_server_holder::Service<
+		tg::sandbox::Id,
+		control::ServerMessage,
+		control::ClientMessage,
+	>,
 }
 
 pub(crate) struct Control {
@@ -78,21 +76,12 @@ impl Component {
 		};
 
 		// Create the state.
-		let holder_replies = tangram_server_core::holder::Replies::new(
-			arg.config.control.reply_capacity,
-			arg.config.control.reply_time_to_live,
-			arg.config.control.request_timeout,
-		);
-		let scheduler_holder_replies = tangram_server_core::holder::Replies::new(
-			arg.config.control.reply_capacity,
-			arg.config.control.reply_time_to_live,
-			arg.config.control.request_timeout,
-		);
-		let state = State {
-			control,
-			holder_replies,
-			scheduler_holder_replies,
-		};
+		let holders = tangram_server_holder::Service::new(
+			arg.messenger,
+			"sandbox.holder",
+			arg.config.sandbox.control_service.clone(),
+		)?;
+		let state = State { control, holders };
 		let component = Self(Arc::new(state));
 
 		Ok(component)

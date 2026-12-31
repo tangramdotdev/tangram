@@ -24,7 +24,7 @@ pub type HolderHandle = Box<
 >;
 
 /// The kind of a sandbox's holder that a server serves, each of which remembers its own replies, because a sandbox's scheduler and its runner both serve requests for the sandbox.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Holder {
 	/// The runner that holds the sandbox's boot, which a sandbox control connection serves.
 	Runner,
