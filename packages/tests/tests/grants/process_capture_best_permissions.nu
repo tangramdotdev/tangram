@@ -24,7 +24,7 @@ tg --token $alice.token get --bytes $directory | ignore
 
 let source = 'export default function passthrough(file: tg.File) { return file; }'
 let module = artifact { tangram.ts: $source }
-let process = tg --token $alice.token build --detach $module --arg-value $file | referent node
+let process = tg --token $alice.token build --detach --arg-value $file $module | referent node
 let finished = tg --token $alice.token wait $process | from json
 assert equal $finished.exit 0
 

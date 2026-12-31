@@ -41,7 +41,7 @@ for checkpoint in [runner.process.control.connect process.control.header process
 	let file = tg --url $local.url put $artifact | referent node
 	let build = job spawn {
 		let job_id = job id
-		let output = tg --url $local.url build --checksum sha256:any --stdout null --stderr null --remote $file --arg-string $checkpoint | complete
+		let output = tg --url $local.url build --checksum sha256:any --stdout null --stderr null --remote --arg-string $checkpoint $file | complete
 		$output | job send --tag $job_id 0
 	}
 

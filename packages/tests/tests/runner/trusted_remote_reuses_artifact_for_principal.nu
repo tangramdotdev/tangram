@@ -21,7 +21,7 @@ let bob = tg --url $remote.url login --raw --name bob | from json
 let artifact = 'tg.file({ "contents": tg.blob("#!/bin/sh\nprintf \"%s\" \"$1\" > \"$TANGRAM_OUTPUT\""), "executable": true })'
 let artifact_a = tg --url $remote.url --token $alice.token put $artifact | referent node
 
-let output = tg --url $remote.url --token $alice.token build $artifact_a --arg-string alice | complete
+let output = tg --url $remote.url --token $alice.token build --arg-string alice $artifact_a | complete
 success $output "Alice's process should store artifact A on the runner"
 tg --url $remote.url --token $alice.token grant $bob.user.id object_subtree $artifact_a
 tg --url $remote.url index --database
@@ -30,7 +30,7 @@ assert equal (tg --url $runner.url availability --local $artifact_a | from json)
 
 let build = job spawn {
 	let job_id = job id
-	let output = tg --url $remote.url --token $bob.token build $artifact_a --arg-string bob | complete
+	let output = tg --url $remote.url --token $bob.token build --arg-string bob $artifact_a | complete
 	$output | job send --tag $job_id 0
 }
 

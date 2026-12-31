@@ -18,7 +18,7 @@ let path = artifact {
 # Build with each number of children and return the number of permissions that the remote examined.
 def measure [url: string, token: string, local: record, path: path, count: int] {
 	let watch = checkpoint watch verification.cache.entry --count --token $token --url $url
-	let output = timeout 30s tg --url $local.url build --remote $path -A ($count | into string) | complete
+	let output = timeout 30s tg --url $local.url build --remote -A ($count | into string) $path | complete
 	success $output
 	assert equal ($output.stdout | from json) true
 	let hits = checkpoint count $watch

@@ -51,7 +51,7 @@ tg --url $remote.url --token $root_token index --database
 let params = { id: $blob }
 let input = checkpoint watch sync.get.input.object --url $remote.url --token $root_token --params $params
 let run = checkpoint watch runner.process.run --url $runner.url
-let output = tg --url $local.url process spawn --cached=false --sandbox --no-tty --remote --user $alice.user.id $path --arg-value $blob | complete
+let output = tg --url $local.url process spawn --cached=false --sandbox --no-tty --remote --user $alice.user.id --arg-value $blob $path | complete
 success $output 'the spawn should return while the push of the command is held'
 let process = $output.stdout | str trim
 checkpoint wait $input | ignore

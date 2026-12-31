@@ -19,7 +19,7 @@ tg --token $root_token grant $alice.user.id object_node $directory
 tg --token $root_token index --database
 let source = 'export default function recreate(_input: tg.Directory) { return tg.directory({file: tg.file("best")}); }'
 let module = artifact { tangram.ts: $source }
-let process = tg --token $alice.token build --detach $module --arg-value $directory | referent node
+let process = tg --token $alice.token build --detach --arg-value $directory $module | referent node
 let finished = tg --token $alice.token wait $process | from json
 assert equal $finished.exit 0
 assert equal ($finished.output.value | referent node) $directory

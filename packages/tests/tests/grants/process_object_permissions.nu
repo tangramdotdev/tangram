@@ -98,7 +98,7 @@ success (read $eve.token $cached)
 
 let input = tg --token $eve.token put 'tg.file("eveinput")' | referent node
 let identity_path = artifact { tangram.ts: 'export default function (file: tg.File) { return file; }' }
-let identity_process = tg --token $eve.token build --detach $identity_path --arg-value $input | referent node
+let identity_process = tg --token $eve.token build --detach --arg-value $input $identity_path | referent node
 tg --token $eve.token wait $identity_process | ignore
 tg --token $eve.token index
 let got = tg --token $eve.token process get $identity_process | from json
