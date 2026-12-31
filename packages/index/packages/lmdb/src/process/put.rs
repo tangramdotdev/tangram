@@ -484,7 +484,7 @@ impl Index {
 		usage_aggregation_partition_total: u64,
 	) -> tg::Result<tg::Result<()>> {
 		let mut rejection = None;
-		for process in args {
+		for process in args.iter().flat_map(tangram_index::process::put::Arg::puts) {
 			// Put the process.
 			if let Err(error) = Self::put_process(
 				db,
@@ -517,6 +517,11 @@ impl Index {
 
 			// Put the captures, which require the accepted process.
 			Self::put_captures_with_transaction(db, subspace, transaction, &process.captures)?;
+
+			// Put the spawn request in the scheduler's queue, which requires the accepted process.
+			if let Some(queue) = &process.queue {
+				Self::put_scheduler_process_with_transaction(db, subspace, transaction, queue)?;
+			}
 		}
 
 		// Return the first rejection, since a rejected process does not affect the other processes.

@@ -142,7 +142,7 @@ impl Component {
 		};
 		let now = session.server.clock.unix_timestamp();
 		let child_id = &child.process.node;
-		let parent_arg = parent_data
+		let parent_process = parent_data
 			.map(|parent_data| -> tg::Result<_> {
 				let IndexProcessChildParent {
 					boot,
@@ -168,8 +168,10 @@ impl Component {
 					name: tg::Name::default(),
 					output: None,
 					parent: None,
+					parent_process: None,
 					permissions: Vec::new(),
 					principal: tg::Principal::Process(parent.clone()),
+					queue: None,
 					sandbox: None,
 					sequence,
 					storage: tg::process::storage::Set::NODE,
@@ -178,7 +180,8 @@ impl Component {
 					touched_at: now,
 				})
 			})
-			.transpose()?;
+			.transpose()?
+			.map(Box::new);
 		let account = session
 			.server
 			.components
@@ -202,8 +205,10 @@ impl Component {
 			name: child.process.name.clone(),
 			output: output_objects,
 			parent: Some(parent.clone()),
+			parent_process,
 			permissions: Vec::new(),
 			principal: session.context.principal.clone(),
+			queue: None,
 			sandbox: None,
 			sequence: 0,
 			storage: tg::process::storage::Set::NODE,
@@ -211,11 +216,7 @@ impl Component {
 			time_to_touch: session.server.config.process.time_to_touch,
 			touched_at: now,
 		};
-		let mut writes = Vec::with_capacity(3);
-		if let Some(parent_arg) = parent_arg {
-			writes.push(tangram_index::Write::PutProcess(Box::new(parent_arg)));
-		}
-		writes.push(tangram_index::Write::PutProcess(Box::new(child_arg)));
+		let writes = vec![tangram_index::Write::PutProcess(Box::new(child_arg))];
 		let arg = tangram_index::write::Arg { writes };
 		session
 			.server

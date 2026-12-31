@@ -101,7 +101,7 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 		// A put of a permission, its reverse, its expiration, and the update that it enqueues.
 		tangram_index::Write::PutPermission(arg) => permission(arg),
 
-		tangram_index::Write::PutProcess(arg) => process(arg),
+		tangram_index::Write::PutProcess(arg) => process_puts(arg),
 
 		// A put of a record and its scheduler's relation.
 		tangram_index::Write::PutRunner(arg) => {
@@ -135,11 +135,8 @@ pub(crate) fn write(write: &tangram_index::Write) -> usize {
 				+ arg.permissions.len() * PERMISSION
 				+ processes * 2 * RELATION
 				+ queue
-				+ arg.process.as_deref().map_or(0, process)
+				+ arg.process.as_deref().map_or(0, process_puts)
 		},
-
-		// A put of a process's spawn request in a scheduler's queue and its reverse.
-		tangram_index::Write::PutSchedulerProcess(arg) => RECORD + arg.request.len() + 2 * RELATION,
 
 		// A put of a boot's request in a scheduler's queue and its reverse.
 		tangram_index::Write::PutSchedulerSandbox(arg) => RECORD + arg.request.len() + 2 * RELATION,
@@ -209,7 +206,12 @@ fn captures(captures: &tangram_index::capture::Captures) -> usize {
 		+ captures.enqueues.iter().map(capture).sum::<usize>()
 }
 
-/// Estimate the bytes of a process's record, its data, its clean key, the update that it enqueues, a relation to and from each child and each object, a propagation from each child, its relations to its parent, principal, and sandbox, its permissions, its captures, and the storage entry of its account.
+/// Estimate the bytes of a process put and of the put of the parent that it carries.
+fn process_puts(arg: &tangram_index::process::put::Arg) -> usize {
+	arg.puts().map(process).sum()
+}
+
+/// Estimate the bytes of a process's record, its data, its clean key, the update that it enqueues, a relation to and from each child and each object, a propagation from each child, its relations to its parent, principal, and sandbox, its permissions, its captures, the storage entry of its account, and its spawn request in a scheduler's queue.
 fn process(arg: &tangram_index::process::put::Arg) -> usize {
 	let data = if arg.data.is_some() { PROCESS_DATA } else { 0 };
 	let children = arg.children.as_ref().map_or(0, Vec::len);
@@ -226,6 +228,10 @@ fn process(arg: &tangram_index::process::put::Arg) -> usize {
 			.map_or(0, Vec::len)
 		+ usize::from(arg.log.is_some());
 	let account = if arg.account.is_some() { ACCOUNT } else { 0 };
+	let queue = arg
+		.queue
+		.as_ref()
+		.map_or(0, |queue| RECORD + queue.request.len() + 2 * RELATION);
 	RECORD
 		+ data
 		+ 8 * RELATION
@@ -234,6 +240,7 @@ fn process(arg: &tangram_index::process::put::Arg) -> usize {
 		+ arg.permissions.len() * PERMISSION
 		+ captures(&arg.captures)
 		+ account
+		+ queue
 }
 
 fn group(arg: &tangram_index::group::put::Arg) -> usize {

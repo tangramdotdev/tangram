@@ -295,9 +295,6 @@ impl Index {
 				tangram_index::Write::PutScheduler(arg) => {
 					Self::put_scheduler_with_transaction(db, subspace, transaction, arg)?;
 				},
-				tangram_index::Write::PutSchedulerProcess(arg) => {
-					Self::put_scheduler_process_with_transaction(db, subspace, transaction, arg)?;
-				},
 				tangram_index::Write::PutSchedulerSandbox(arg) => {
 					Self::put_scheduler_sandbox_with_transaction(db, subspace, transaction, arg)?;
 				},

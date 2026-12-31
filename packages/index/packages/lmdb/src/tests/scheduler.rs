@@ -170,13 +170,14 @@ fn put_process(
 	sandbox: &tg::sandbox::Id,
 	scheduler: &tg::scheduler::Id,
 ) -> tangram_index::Write {
-	let arg = tangram_index::scheduler::process::put::Arg {
+	let queue = tangram_index::scheduler::process::put::Arg {
 		process: process.clone(),
 		request: b"request".to_vec(),
-		sandbox: sandbox.clone(),
 		scheduler: scheduler.clone(),
 	};
-	tangram_index::Write::PutSchedulerProcess(Box::new(arg))
+	let mut arg = super::process::queued_process_arg(process, sandbox);
+	arg.queue = Some(queue);
+	tangram_index::Write::PutProcess(Box::new(arg))
 }
 
 fn delete_process(

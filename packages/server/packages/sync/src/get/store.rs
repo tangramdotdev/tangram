@@ -297,6 +297,7 @@ impl Component {
 					name: tg::Name::default(),
 					output: None,
 					parent: None,
+					parent_process: None,
 					permissions: Self::sync_get_create_permission(
 						session,
 						&data.id.clone().into(),
@@ -304,6 +305,7 @@ impl Component {
 					.into_iter()
 					.collect(),
 					principal: session.context.principal.clone(),
+					queue: None,
 					sandbox: None,
 					sequence: 0,
 					storage: tg::process::storage::Set::NODE,

@@ -37,7 +37,7 @@ impl Component {
 		let finished_process = arg
 			.writes
 			.iter()
-			.filter_map(index::Write::process)
+			.flat_map(index::Write::processes)
 			.any(|arg| arg.output.is_some());
 		let destroyed_sandbox = arg.writes.iter().any(|write| {
 			matches!(write, index::Write::PutSandbox(arg)
@@ -46,12 +46,12 @@ impl Component {
 		let child_process = arg
 			.writes
 			.iter()
-			.filter_map(index::Write::process)
+			.flat_map(index::Write::processes)
 			.any(|arg| arg.parent.is_some());
 		let started_process = arg
 			.writes
 			.iter()
-			.filter_map(index::Write::process)
+			.flat_map(index::Write::processes)
 			.any(|arg| {
 				arg.data
 					.as_ref()
@@ -82,7 +82,7 @@ impl Component {
 		let processes = arg
 			.writes
 			.iter()
-			.filter_map(index::Write::process)
+			.flat_map(index::Write::processes)
 			.filter(|arg| arg.data.is_some())
 			.map(|arg| arg.id.clone())
 			.collect::<Vec<_>>();

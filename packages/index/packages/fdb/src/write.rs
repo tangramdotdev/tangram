@@ -364,17 +364,6 @@ impl Index {
 						Self::put_scheduler_with_transaction(txn, subspace, arg).await
 					);
 				},
-				tangram_index::Write::PutSchedulerProcess(arg) => {
-					crate::propagate!(
-						Self::put_scheduler_process_with_transaction(
-							txn,
-							subspace,
-							arg,
-							fragment_size
-						)
-						.await
-					);
-				},
 				tangram_index::Write::PutSchedulerSandbox(arg) => {
 					crate::propagate!(
 						Self::put_scheduler_sandbox_with_transaction(
