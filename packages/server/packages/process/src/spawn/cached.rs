@@ -777,7 +777,7 @@ impl Component {
 			region: session.server.config.region.clone(),
 		});
 		let options = tangram_server_process_core::put::Options {
-			defer_index: false,
+			defer_index: true,
 			location: Some(location),
 			outcome_sync: None,
 			sequence: 0,
