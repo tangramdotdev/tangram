@@ -9,7 +9,6 @@ use {
 	tangram_futures::task::Stopper,
 	tangram_messenger::{Payload, service::Ignore},
 	tangram_server_core::{Server, messenger::Messenger},
-	tangram_server_service as service,
 };
 
 #[cfg(test)]
@@ -63,16 +62,16 @@ pub trait Handler<K: Kind>: Send {
 	}
 }
 
-type Client<K> = service::Client<
+type Client<K> = crate::Client<
 	<K as Kind>::Id,
 	Incoming<<K as Kind>::Arg>,
 	Response<<K as Kind>::Output>,
 	Messenger,
 >;
-type Local<K> = service::Server<Incoming<<K as Kind>::Arg>, Response<<K as Kind>::Output>>;
+type Local<K> = crate::Server<Incoming<<K as Kind>::Arg>, Response<<K as Kind>::Output>>;
 pub struct Cache<K: Kind>(
 	Arc<RwLock<Vec<K::Id>>>,
-	Arc<OnceLock<Result<Client<K>, service::Error>>>,
+	Arc<OnceLock<Result<Client<K>, crate::Error>>>,
 	Arc<RwLock<Option<(K::Id, Local<K>)>>>,
 );
 pub struct Endpoint<K: Kind> {
@@ -403,8 +402,8 @@ fn options(
 	timeout: Duration,
 	ttl: Duration,
 	retry: tangram_futures::retry::Options,
-) -> service::Options {
-	service::Options {
+) -> crate::Options {
+	crate::Options {
 		attempt_time_to_live: ttl,
 		heartbeat_interval: ttl / 4,
 		idle_timeout: ttl,
@@ -425,7 +424,7 @@ impl<K: Kind> Cache<K> {
 		let client = self
 			.1
 			.get_or_init(|| {
-				service::Client::new(
+				crate::Client::new(
 					server.messenger.clone(),
 					format!("{}s", K::NAME),
 					options(settings.timeout, ttl, settings.retry),
@@ -450,7 +449,7 @@ impl<K: Kind> Cache<K> {
 		})));
 		let response = match client.request(id, local.as_ref(), request).await {
 			Ok(response) => response,
-			Err(service::Error::OwnerLost) => return Ok(Delivery::OwnerLost),
+			Err(crate::Error::OwnerLost) => return Ok(Delivery::OwnerLost),
 			Err(source) => return Err(tg::error!(!source, %id, "service request failed")),
 		};
 		if response.unavailable {
@@ -477,7 +476,7 @@ impl<K: Kind> Endpoint<K> {
 		ttl: Duration,
 		retry: tangram_futures::retry::Options,
 	) -> tg::Result<Self> {
-		let service = service::Server::start(
+		let service = crate::Server::start(
 			&server.messenger,
 			&format!("{}s", K::NAME),
 			id,
@@ -511,7 +510,7 @@ impl<K: Kind> Endpoint<K> {
 		concurrency: usize,
 		stopper: Stopper,
 	) -> tg::Result<()> {
-		let mut pending = BTreeMap::<String, service::Reply<Response<K::Output>>>::new();
+		let mut pending = BTreeMap::<String, crate::Reply<Response<K::Output>>>::new();
 		let mut publishing = tokio::task::JoinSet::new();
 		let mut cleanup = tokio::time::interval(Duration::from_secs(1));
 		cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

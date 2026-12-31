@@ -419,7 +419,7 @@ impl Component {
 		// Send the wait with one request ID until the indexer answers, so that a resend does not replace an active wait with a later barrier.
 		let config = &server.config.indexer.request;
 		let mut retries = tangram_futures::retry::Retries::new(config.retry.clone().into());
-		let output = tangram_server_discovery::retry_to(&mut retries, |id| async move {
+		let output = tangram_server_service::discovery::retry_to(&mut retries, |id| async move {
 			let arg = if priority {
 				crate::request::RequestArg::WaitPriority
 			} else {

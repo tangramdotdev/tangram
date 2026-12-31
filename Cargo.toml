@@ -132,7 +132,6 @@ members = [
   "packages/server/packages/core",
   "packages/server/packages/database",
   "packages/server/packages/directory",
-  "packages/server/packages/discovery",
   "packages/server/packages/document",
   "packages/server/packages/format",
   "packages/server/packages/get",
@@ -493,7 +492,6 @@ tangram_server_control = { path = "packages/server/packages/control" }
 tangram_server_core = { path = "packages/server/packages/core" }
 tangram_server_database = { path = "packages/server/packages/database" }
 tangram_server_directory = { path = "packages/server/packages/directory" }
-tangram_server_discovery = { path = "packages/server/packages/discovery" }
 tangram_server_document = { path = "packages/server/packages/document" }
 tangram_server_format = { path = "packages/server/packages/format" }
 tangram_server_get = { path = "packages/server/packages/get" }

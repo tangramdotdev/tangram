@@ -13,6 +13,7 @@ use {
 	tokio::sync::{Notify, mpsc, oneshot, watch},
 };
 
+pub mod discovery;
 #[cfg(test)]
 mod tests;
 

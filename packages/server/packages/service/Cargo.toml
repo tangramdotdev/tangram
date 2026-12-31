@@ -17,15 +17,18 @@ doctest = false
 workspace = true
 
 [dependencies]
+bytes = { workspace = true }
 futures = { workspace = true }
+rand = { workspace = true }
 tangram_client = { workspace = true }
+tangram_futures = { workspace = true }
 tangram_messenger = { workspace = true }
+tangram_serialize = { workspace = true }
 tangram_server_checkpoint_core = { workspace = true }
+tangram_server_core = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-bytes = { workspace = true }
-tangram_futures = { workspace = true }
 tangram_messenger_memory = { workspace = true }

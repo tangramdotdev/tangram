@@ -11153,23 +11153,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tangram_server_discovery"
-version = "0.0.0"
-dependencies = [
- "bytes",
- "futures",
- "rand 0.10.5",
- "tangram_client",
- "tangram_futures",
- "tangram_messenger",
- "tangram_serialize",
- "tangram_server_core",
- "tangram_server_service",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "tangram_server_document"
 version = "0.0.0"
 dependencies = [
@@ -11331,7 +11314,7 @@ dependencies = [
  "tangram_messenger",
  "tangram_serialize",
  "tangram_server_core",
- "tangram_server_discovery",
+ "tangram_server_service",
  "tangram_util",
  "tokio",
  "tokio-stream",
@@ -11820,9 +11803,9 @@ dependencies = [
  "tangram_index",
  "tangram_messenger",
  "tangram_server_core",
- "tangram_server_discovery",
  "tangram_server_sandbox_common",
  "tangram_server_scheduler_core",
+ "tangram_server_service",
  "tangram_util",
  "tokio",
  "tracing",
@@ -11866,11 +11849,14 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "futures",
+ "rand 0.10.5",
  "tangram_client",
  "tangram_futures",
  "tangram_messenger",
  "tangram_messenger_memory",
+ "tangram_serialize",
  "tangram_server_checkpoint_core",
+ "tangram_server_core",
  "tokio",
  "tracing",
  "uuid",

@@ -76,7 +76,7 @@ pub struct State {
 
 	pub(crate) scheduler_cache_task: Mutex<Option<Task<()>>>,
 
-	pub(crate) schedulers: tangram_server_discovery::Cache<request::Kind>,
+	pub(crate) schedulers: tangram_server_service::discovery::Cache<request::Kind>,
 
 	pub(crate) task: Mutex<Option<Task<()>>>,
 }
@@ -268,7 +268,7 @@ impl Component {
 		// Create the task handles and the scheduler cache.
 		let runner_syncs = moka::future::Cache::new(RUNNER_SYNCS_CAPACITY);
 		let scheduler_cache_task = Mutex::new(None);
-		let schedulers = tangram_server_discovery::Cache::default();
+		let schedulers = tangram_server_service::discovery::Cache::default();
 		let task = Mutex::new(None);
 
 		// Create the state.
@@ -648,7 +648,7 @@ impl Component {
 			return Err(tg::error!("no schedulers are available"));
 		}
 		let len = u64::try_from(schedulers.len()).unwrap();
-		let start = usize::try_from(tangram_server_discovery::start() % len).unwrap();
+		let start = usize::try_from(tangram_server_service::discovery::start() % len).unwrap();
 		schedulers.rotate_left(start);
 
 		// Only an explicit decline or a full queue authorizes another placement.
@@ -802,7 +802,7 @@ impl Scheduler {
 		};
 
 		// Subscribe to the scheduler's requests and notifications before starting, so that no message sent after the start is lost.
-		let endpoint = tangram_server_discovery::Endpoint::<request::Kind>::subscribe(
+		let endpoint = tangram_server_service::discovery::Endpoint::<request::Kind>::subscribe(
 			&component.schedulers,
 			server,
 			&id,
