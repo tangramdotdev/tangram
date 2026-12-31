@@ -6,7 +6,7 @@ let root_token = random chars
 let config = {
 	checkpoints: true,
 	authentication: { root: { token: $root_token } },
-	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { default: { durable: true }, priority: { durable: true } } },
 	roles: [api indexer scheduler],
 	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 }, runner_ttl: 300, durable: true },
 }

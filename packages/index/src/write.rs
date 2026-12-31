@@ -155,6 +155,7 @@ pub enum Priority {
 /// What a write changes in common with other writes, so that writes with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Affinity {
+	Parent(tg::process::Id),
 	Sandbox(tg::sandbox::Id),
 }
 
@@ -174,10 +175,13 @@ impl Arg {
 		self.writes.is_empty()
 	}
 
-	/// Get the priority of the writes, which is high if a caller waits for every one of them, low if every one of them is background work, and normal otherwise.
+	/// Keep priority queue writes and synchronous writes high, background captures low, and mixed priorities normal.
 	#[must_use]
 	pub fn priority(&self) -> Priority {
 		let high = self.writes.iter().all(|write| {
+			if write.uses_priority_queue() {
+				return true;
+			}
 			matches!(
 				write,
 				Write::DeleteGroup(_)
@@ -185,7 +189,6 @@ impl Arg {
 					| Write::DeleteOrganization(_)
 					| Write::DeleteOrganizationMember(_)
 					| Write::DeletePermission(_)
-					| Write::DeleteSandbox(_)
 					| Write::DeleteSecret(_)
 					| Write::DeleteTag(_)
 					| Write::DeleteUser(_)
@@ -214,10 +217,29 @@ impl Arg {
 }
 
 impl Write {
-	/// Get the affinity of this write, which is the sandbox that a sandbox put changes, the sandbox of the process that a process put changes if the put knows it, or the sandbox of the process whose entry in a scheduler's queue the write changes.
+	/// Route process, sandbox, and scheduler records through the indexer's priority queue.
 	#[must_use]
-	pub fn affinity(&self) -> Option<Affinity> {
-		match self {
+	pub fn uses_priority_queue(&self) -> bool {
+		matches!(
+			self,
+			Self::DeleteSandbox(_)
+				| Self::DeleteSchedulerProcess(_)
+				| Self::DeleteSchedulerSandbox(_)
+				| Self::PutProcess(_)
+				| Self::PutSandbox(_)
+				| Self::PutSchedulerProcess(_)
+				| Self::PutSchedulerSandbox(_)
+		)
+	}
+
+	/// Route sibling appends to the same indexer by listing the parent first.
+	/// The writer uses all affinities to avoid concurrent changes to either list.
+	pub fn affinities(&self) -> impl Iterator<Item = Affinity> {
+		let parent = self
+			.process()
+			.and_then(|process| process.parent.clone())
+			.map(Affinity::Parent);
+		let sandbox = match self {
 			Self::DeleteSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
 			Self::PutProcess(arg) => arg
 				.sandbox
@@ -227,7 +249,8 @@ impl Write {
 			Self::PutSandbox(arg) => Some(Affinity::Sandbox(arg.id.clone())),
 			Self::PutSchedulerProcess(arg) => Some(Affinity::Sandbox(arg.sandbox.clone())),
 			_ => None,
-		}
+		};
+		parent.into_iter().chain(sandbox)
 	}
 }
 
@@ -318,12 +341,15 @@ impl Write {
 }
 
 impl Affinity {
-	/// Hash the affinity with 64-bit FNV-1a over its sandbox ID's string, which is the same on every server and in every process and version.
+	/// Hash the affinity with 64-bit FNV-1a over its ID's string, which is the same on every server and in every process and version.
 	#[must_use]
 	pub fn stable_hash(&self) -> u64 {
-		let Self::Sandbox(id) = self;
+		let id = match self {
+			Self::Parent(id) => id.to_string(),
+			Self::Sandbox(id) => id.to_string(),
+		};
 		let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-		for byte in id.to_string().bytes() {
+		for byte in id.bytes() {
 			hash ^= u64::from(byte);
 			hash = hash.wrapping_mul(0x0100_0000_01b3);
 		}

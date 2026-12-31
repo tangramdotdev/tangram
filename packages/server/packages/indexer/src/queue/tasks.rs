@@ -143,6 +143,9 @@ impl Indexer {
 			queue::Kind::Archive => {
 				tangram_server_core::checkpoint!(self.server, "indexer.archive_queue.write").await;
 			},
+			queue::Kind::Priority => {
+				tangram_server_core::checkpoint!(self.server, "indexer.priority_queue.write").await;
+			},
 			queue::Kind::Index => {
 				tangram_server_core::checkpoint!(self.server, "indexer.index_queue.write").await;
 			},
@@ -232,7 +235,7 @@ impl Indexer {
 
 	/// Checkpoint the read sequence of each durable queue, reading each queue's read sequence under its own lock.
 	pub(crate) async fn checkpoint_queues(&self, queues: &Queues) -> tg::Result<()> {
-		for queue in [&queues.archive, &queues.index] {
+		for queue in [&queues.archive, &queues.index, &queues.priority] {
 			if !queue.options.durable {
 				continue;
 			}

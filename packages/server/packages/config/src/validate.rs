@@ -257,11 +257,19 @@ impl Config {
 			),
 			(
 				"indexer index queue capacity",
-				self.indexer.index_queue.capacity,
+				self.indexer.index_queue.default.capacity,
+			),
+			(
+				"indexer priority queue capacity",
+				self.indexer.index_queue.priority.capacity,
 			),
 			(
 				"indexer index queue channel capacity",
-				self.indexer.index_queue.channel_capacity,
+				self.indexer.index_queue.default.channel_capacity,
+			),
+			(
+				"indexer priority queue channel capacity",
+				self.indexer.index_queue.priority.channel_capacity,
 			),
 			(
 				"process attach high priority channel capacity",
@@ -369,7 +377,11 @@ impl Config {
 			),
 			(
 				"indexer index queue read batch size",
-				self.indexer.index_queue.read_batch_size,
+				self.indexer.index_queue.default.read_batch_size,
+			),
+			(
+				"indexer priority queue read batch size",
+				self.indexer.index_queue.priority.read_batch_size,
 			),
 			(
 				"process default children page size",
@@ -583,9 +595,12 @@ impl Config {
 					"the indexer archive queue must be durable in multi-server mode"
 				));
 			}
-			if self.roles.contains(&super::Role::Indexer) && !self.indexer.index_queue.durable {
+			if self.roles.contains(&super::Role::Indexer)
+				&& (!self.indexer.index_queue.default.durable
+					|| !self.indexer.index_queue.priority.durable)
+			{
 				return Err(tg::error!(
-					"the indexer index queue must be durable in multi-server mode"
+					"both index queues must be durable in multi-server mode"
 				));
 			}
 			if self.roles.contains(&super::Role::Scheduler) && !self.scheduler.durable {
@@ -596,19 +611,21 @@ impl Config {
 			return Ok(());
 		}
 
-		// Both durable queues must survive a server restart.
+		// Every durable queue must survive a server restart.
 		if matches!(self.cache, super::Cache::Memory(_))
-			&& (self.indexer.archive_queue.durable || self.indexer.index_queue.durable)
+			&& (self.indexer.archive_queue.durable
+				|| self.indexer.index_queue.default.durable
+				|| self.indexer.index_queue.priority.durable)
 		{
 			return Err(tg::error!(
 				"durable indexer queues require a persistent cache"
 			));
 		}
 
-		// Require a durable index queue for a durable scheduler on a single server, because the scheduler recovers from the index writes that the queue makes durable.
-		if self.scheduler.durable && !self.indexer.index_queue.durable {
+		// Require a durable priority queue for a durable scheduler on a single server, because the scheduler recovers from the index writes that the queue makes durable.
+		if self.scheduler.durable && !self.indexer.index_queue.priority.durable {
 			return Err(tg::error!(
-				"a durable scheduler requires a durable indexer index queue"
+				"a durable scheduler requires a durable priority index queue"
 			));
 		}
 
@@ -804,7 +821,10 @@ impl Config {
 					"the indexer request concurrency must be greater than zero"
 				));
 			}
-			if indexer.archive_queue.concurrency == 0 || indexer.index_queue.concurrency == 0 {
+			if indexer.archive_queue.concurrency == 0
+				|| indexer.index_queue.default.concurrency == 0
+				|| indexer.index_queue.priority.concurrency == 0
+			{
 				return Err(tg::error!(
 					"the indexer queue concurrency must be greater than zero"
 				));
@@ -960,16 +980,20 @@ impl Config {
 		}
 
 		// Validate the index queue configuration.
-		let queue = &self.indexer.index_queue;
-		if queue.write_concurrency == 0 {
-			return Err(tg::error!(
-				"the indexer index queue write concurrency must be greater than zero"
-			));
-		}
-		if queue.sequence_reservation_size == 0 {
-			return Err(tg::error!(
-				"the indexer index queue sequence reservation size must be greater than zero"
-			));
+		for queue in [
+			&self.indexer.index_queue.default,
+			&self.indexer.index_queue.priority,
+		] {
+			if queue.write_concurrency == 0 {
+				return Err(tg::error!(
+					"the indexer index queue write concurrency must be greater than zero"
+				));
+			}
+			if queue.sequence_reservation_size == 0 {
+				return Err(tg::error!(
+					"the indexer index queue sequence reservation size must be greater than zero"
+				));
+			}
 		}
 
 		Ok(())
@@ -1503,7 +1527,8 @@ mod tests {
 		let mut indexer = config.clone();
 		indexer.roles = BTreeSet::from([crate::Role::Indexer]);
 		indexer.indexer.archive_queue.durable = true;
-		indexer.indexer.index_queue.durable = true;
+		indexer.indexer.index_queue.default.durable = true;
+		indexer.indexer.index_queue.priority.durable = true;
 		assert_invalid(&indexer, "indexer ID");
 		indexer.indexer.id = Some(tg::indexer::Id::new());
 		indexer.validate().unwrap();
@@ -1579,46 +1604,48 @@ mod tests {
 		config.indexer.archive_queue.durable = true;
 		assert_invalid(&config, "persistent cache");
 		config.indexer.archive_queue.durable = false;
-		config.indexer.index_queue.durable = true;
+		config.indexer.index_queue.default.durable = true;
 		assert_invalid(&config, "persistent cache");
 	}
 
 	#[test]
 	fn validate_requires_a_durable_index_queue_for_a_durable_scheduler() {
-		// A durable scheduler on a single server requires only the index queue to be durable.
+		// A durable scheduler on a single server requires only the priority queue to be durable.
 		let mut config = Config::default();
 		config.scheduler.durable = true;
 		let error = config.validate_durability().unwrap_err();
 		assert_eq!(
 			error.to_string(),
-			"a durable scheduler requires a durable indexer index queue"
+			"a durable scheduler requires a durable priority index queue"
 		);
-		config.indexer.index_queue.durable = true;
+		config.indexer.index_queue.priority.durable = true;
 		config.validate_durability().unwrap();
 	}
 
 	#[test]
-	fn validate_requires_both_durable_queues_in_multi_server_mode() {
-		// A server with the indexer role in multi-server mode requires both queues to be durable.
+	fn validate_requires_all_durable_queues_in_multi_server_mode() {
+		// A server with the indexer role in multi-server mode requires all queues to be durable.
 		let mut config = Config {
 			multi_server: true,
 			..Default::default()
 		};
 		config.roles = BTreeSet::from([crate::Role::Indexer]);
-		config.indexer.index_queue.durable = true;
+		config.indexer.index_queue.default.durable = true;
 		let error = config.validate_durability().unwrap_err();
 		assert_eq!(
 			error.to_string(),
 			"the indexer archive queue must be durable in multi-server mode"
 		);
 		config.indexer.archive_queue.durable = true;
-		config.indexer.index_queue.durable = false;
+		config.indexer.index_queue.default.durable = false;
 		let error = config.validate_durability().unwrap_err();
 		assert_eq!(
 			error.to_string(),
-			"the indexer index queue must be durable in multi-server mode"
+			"both index queues must be durable in multi-server mode"
 		);
-		config.indexer.index_queue.durable = true;
+		config.indexer.index_queue.default.durable = true;
+		assert!(config.validate_durability().is_err());
+		config.indexer.index_queue.priority.durable = true;
 		config.validate_durability().unwrap();
 
 		// A server with the scheduler role in multi-server mode requires a durable scheduler, and not durable queues.

@@ -138,6 +138,12 @@ impl Index {
 			tangram_index::indexer::update::Value::IndexWriteSequence(value) => {
 				indexer.index_write_sequence = *value;
 			},
+			tangram_index::indexer::update::Value::PriorityReadSequence(value) => {
+				indexer.priority_read_sequence = *value;
+			},
+			tangram_index::indexer::update::Value::PriorityWriteSequence(value) => {
+				indexer.priority_write_sequence = *value;
+			},
 		}
 		let value = indexer.serialize()?;
 		txn.set(&key, &value);

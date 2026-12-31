@@ -719,7 +719,7 @@ impl Component {
 			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
 		if !unrecorded.is_empty() {
-			session.wait_for_index_writes().await?;
+			session.wait_for_priority_index_writes().await?;
 			let mut read = session
 				.server
 				.index

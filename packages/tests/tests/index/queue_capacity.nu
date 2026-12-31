@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let server = server spawn --config {
 	checkpoints: true,
 	indexer: {
-		index_queue: { capacity: 2, write_concurrency: 1 },
+		index_queue: { default: { capacity: 2, write_concurrency: 1 }, priority: { capacity: 2, write_concurrency: 1 } },
 	},
 }
 

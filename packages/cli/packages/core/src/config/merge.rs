@@ -172,6 +172,7 @@ merge! {
 		write_retry: section,
 	}
 	super::IndexerEnqueue { request_size, retry: section }
+	super::IndexerIndexQueues { default: section, priority: section }
 	super::IndexerIndexQueue {
 		capacity,
 		channel_capacity,

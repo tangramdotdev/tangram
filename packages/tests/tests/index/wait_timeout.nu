@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # An acknowledged request to await indexing must survive its acknowledgment timeout without being replaced.
 let local = server spawn --config {
 	checkpoints: true,
-	indexer: { archive_queue: { durable: true }, index_queue: { durable: true }, request: { timeout: 0.05 } },
+	indexer: { archive_queue: { durable: true }, index_queue: { default: { durable: true }, priority: { durable: true } }, request: { timeout: 0.05 } },
 	roles: [api indexer],
 	scheduler: { durable: true },
 }

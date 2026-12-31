@@ -32,7 +32,7 @@ pub struct Indexer {
 	pub id: Option<tg::indexer::Id>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub index_queue: Option<IndexerIndexQueue>,
+	pub index_queue: Option<IndexerIndexQueues>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub log_cache: Option<BoolOr<IndexerLogCache>>,
@@ -89,6 +89,17 @@ pub struct IndexerArchiveQueue {
 	/// The retry options of the archive write task's wait for an object put to reach the cache.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub write_retry: Option<Retry>,
+}
+
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
+pub struct IndexerIndexQueues {
+	/// The queue for all other index writes, including objects and permissions.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub default: Option<IndexerIndexQueue>,
+	/// The queue for process, sandbox and scheduler records.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub priority: Option<IndexerIndexQueue>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]

@@ -232,9 +232,12 @@ impl Indexer {
 						tg::error!(!error, "failed to delete the archive queue item")
 					})?;
 			},
-			Kind::Index => {
+			Kind::Index | Kind::Priority => {
 				let arg = tangram_server_core::cache::index::queue::delete::batch::Arg {
-					indexer,
+					queue: tangram_server_core::cache::index::queue::Id {
+						indexer,
+						priority: kind == Kind::Priority,
+					},
 					sequences,
 				};
 				self.server

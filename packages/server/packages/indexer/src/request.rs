@@ -27,6 +27,9 @@ pub(crate) enum RequestArg {
 
 	#[tangram_serialize(id = 1)]
 	Wait,
+
+	#[tangram_serialize(id = 2)]
+	WaitPriority,
 }
 
 #[derive(
@@ -54,7 +57,7 @@ pub(super) struct Handler {
 	pub queues: Queues,
 	pub requests: tokio::task::JoinSet<tg::Result<()>>,
 	pub state: Arc<Mutex<IndexerState>>,
-	pub wait_sender: wait::Sender,
+	pub wait_sender: wait::Senders,
 }
 
 struct HandleIndexerRequestArgs {
@@ -62,7 +65,7 @@ struct HandleIndexerRequestArgs {
 	queues: Queues,
 	request: Request,
 	sender: Sender,
-	wait_sender: wait::Sender,
+	wait_sender: wait::Senders,
 }
 
 pub(super) struct Guard {
@@ -101,8 +104,12 @@ impl Indexer {
 			RequestArg::Enqueue(arg) => Self::handle_enqueue_request(&queues, arg)
 				.await
 				.map(|()| ResponseOutput::Enqueue),
-			RequestArg::Wait => self
-				.wait_for_indexing(&wait_sender, request.id.clone())
+			RequestArg::Wait | RequestArg::WaitPriority => self
+				.wait_for_indexing(
+					&wait_sender,
+					request.id.clone(),
+					matches!(request.arg, RequestArg::WaitPriority),
+				)
 				.await
 				.map(|()| ResponseOutput::Wait),
 		};
@@ -115,26 +122,27 @@ impl Indexer {
 
 	#[tracing::instrument(name = "indexer.enqueue", level = "debug", skip_all, fields(archive = arg.archive.writes.len(), index = arg.index.writes.len()), err(level = "debug"))]
 	async fn handle_enqueue_request(queues: &Queues, arg: EnqueueArg) -> tg::Result<()> {
-		// Route the archive writes and the index writes to their queues, which accept them independently, and accept the request when both queues have accepted their writes.
-		let EnqueueArg { archive, index } = arg;
-		let archive = async {
-			if archive.is_empty() {
-				return Ok(());
-			}
-			Self::enqueue_writes(&queues.archive, queue::Writes::Archive(archive)).await
-		};
-		let index = async {
-			if index.is_empty() {
-				return Ok(());
-			}
-			Self::enqueue_writes(&queues.index, queue::Writes::Index(index)).await
-		};
-		future::try_join(archive, index).await?;
-
+		// Each write is independent. Keep the original vector for the common object-only request.
+		let EnqueueArg { archive, mut index } = arg;
+		let writes = index
+			.writes
+			.extract_if(.., |write| write.uses_priority_queue())
+			.collect();
+		let priority = tangram_index::write::Arg { writes };
+		future::try_join3(
+			Self::enqueue_writes(&queues.archive, queue::Writes::Archive(archive)),
+			Self::enqueue_writes(&queues.index, queue::Writes::Index(index)),
+			Self::enqueue_writes(&queues.priority, queue::Writes::Index(priority)),
+		)
+		.await?;
 		Ok(())
 	}
 
 	async fn enqueue_writes(queue: &Queue, writes: queue::Writes) -> tg::Result<()> {
+		if writes.len() == 0 {
+			return Ok(());
+		}
+
 		// Send the writes to the queue's queue task, which puts them in the queue's memory for the write task or writes them to the cache's queue.
 		let (assigned, assigned_receiver) = tokio::sync::oneshot::channel();
 		let (written, written_receiver) = tokio::sync::oneshot::channel();
@@ -209,7 +217,7 @@ impl service::Handler<Kind> for Handler {
 
 	fn accept(&mut self, request: &Request) -> Option<Self::Accepted> {
 		// Accept requests only while the indexer is available, so that callers retry or fail over while it starts or stops.
-		let enqueue = !matches!(request.arg, RequestArg::Wait);
+		let enqueue = matches!(request.arg, RequestArg::Enqueue(_));
 		let mut state = self.state.lock().unwrap();
 		if !state.available {
 			return None;

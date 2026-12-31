@@ -39,7 +39,12 @@ pub(super) fn resolve_indexer(source: &Indexer) -> server::Indexer {
 		target.id = Some(id.clone());
 	}
 	if let Some(source) = source.index_queue {
-		target.index_queue = resolve_indexer_index_queue(source);
+		if let Some(default) = source.default {
+			target.index_queue.default = resolve_indexer_index_queue(default);
+		}
+		if let Some(priority) = source.priority {
+			target.index_queue.priority = resolve_indexer_index_queue(priority);
+		}
 	}
 	if let Some(source) = source.log_cache {
 		target.log_cache = resolve_indexer_log_cache(source);

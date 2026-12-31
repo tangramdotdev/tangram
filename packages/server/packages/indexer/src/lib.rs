@@ -39,12 +39,13 @@ pub struct Component(Arc<State>);
 pub struct State {
 	pub(crate) capture_wake: tokio::sync::Notify,
 	pub(crate) index_changed: tokio::sync::Notify,
-	pub(crate) index_wait_receiver: Mutex<Option<index::wait::Receiver>>,
+	pub(crate) index_wait_receiver: Mutex<Option<index::wait::Receivers>>,
 	pub(crate) index_wait_sender: index::wait::Sender,
 	pub(crate) index_wait_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexer_cache_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexer_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexers: tangram_server_core::service::Cache<request::Kind>,
+	priority_wait_sender: index::wait::Sender,
 }
 
 #[derive(Clone)]
@@ -76,15 +77,18 @@ struct Tasks {
 	capture: SharedTask<tg::Result<()>>,
 	cleaning: Task<tg::Result<()>>,
 	database_index_queue: Task<tg::Result<()>>,
-	permission_update: Task<tg::Result<()>>,
 	index_queue: SharedTask<tg::Result<()>>,
 	index_sequence_reservations: SharedTask<tg::Result<()>>,
 	index_write: SharedTask<tg::Result<()>>,
 	log_cache: Task<tg::Result<()>>,
-	storage_and_metadata_update: Task<tg::Result<()>>,
 	object_cache: Task<tg::Result<()>>,
+	permission_update: Task<tg::Result<()>>,
+	priority_queue: SharedTask<tg::Result<()>>,
+	priority_sequence_reservations: SharedTask<tg::Result<()>>,
+	priority_write: SharedTask<tg::Result<()>>,
 	queue_checkpoints: SharedTask<tg::Result<()>>,
 	request: SharedTask<tg::Result<()>>,
+	storage_and_metadata_update: Task<tg::Result<()>>,
 	usage_aggregation_update: Task<tg::Result<()>>,
 	usage_propagation_update: Task<tg::Result<()>>,
 	wait: SharedTask<tg::Result<()>>,
@@ -93,10 +97,15 @@ struct Tasks {
 impl Component {
 	#[must_use]
 	pub fn new(arg: &tangram_server_core::component::Arg<'_>) -> Self {
-		// Create the index wait channel.
+		// Create the index wait channels.
 		let (index_wait_sender, index_wait_receiver) =
 			tokio::sync::mpsc::channel(arg.config.indexer.request.wait_batch_size);
-		let index_wait_receiver = Mutex::new(Some(index_wait_receiver));
+		let (priority_wait_sender, priority_wait_receiver) =
+			tokio::sync::mpsc::channel(arg.config.indexer.request.wait_batch_size);
+		let index_wait_receiver = Mutex::new(Some(index::wait::Receivers {
+			default: index_wait_receiver,
+			priority: priority_wait_receiver,
+		}));
 
 		// Create the indexer cache.
 		let indexers = tangram_server_core::service::Cache::default();
@@ -122,12 +131,13 @@ impl Component {
 			indexer_cache_task,
 			indexer_task,
 			indexers,
+			priority_wait_sender,
 		};
 
 		Self(Arc::new(state))
 	}
 
-	fn spawn_index_wait_task(&self, server: &Server, receiver: index::wait::Receiver) -> Task<()> {
+	fn spawn_index_wait_task(&self, server: &Server, receiver: index::wait::Receivers) -> Task<()> {
 		let component = self.clone();
 		let server = server.clone();
 		Task::spawn(move |stopper| async move {
@@ -227,16 +237,20 @@ impl Component {
 			id,
 			server: server.clone(),
 		};
-		// Create the archive queue and the index queue, each of which restores its own sequences if it is durable.
+		// Restore each durable queue from its own sequences.
 		let (archive_queue, archive_queue_receiver) = indexer
 			.create_queue(queue::Kind::Archive, &indexer_state)
 			.await?;
 		let (index_queue, index_queue_receiver) = indexer
 			.create_queue(queue::Kind::Index, &indexer_state)
 			.await?;
+		let (priority_queue, priority_queue_receiver) = indexer
+			.create_queue(queue::Kind::Priority, &indexer_state)
+			.await?;
 		let queues = queue::Queues {
 			archive: Arc::new(archive_queue),
 			index: Arc::new(index_queue),
+			priority: Arc::new(priority_queue),
 		};
 
 		// Create the indexer state, which is independent of the queues' states.
@@ -248,86 +262,57 @@ impl Component {
 		let changed = Arc::new(tokio::sync::Notify::new());
 		let (checkpoint_sender, checkpoint_receiver) = tokio::sync::mpsc::unbounded_channel();
 
-		// Spawn the archive write task.
-		let archive_write_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let queue = queues.archive.clone();
-			move |stopper| async move { indexer.write_task(&queue, stopper).await }
-		});
-
-		// Spawn the index write task.
-		let index_write_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let queue = queues.index.clone();
-			move |stopper| async move { indexer.write_task(&queue, stopper).await }
-		});
-
-		// Spawn the archive queue task.
-		let archive_queue_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let queue = queues.archive.clone();
-			move |stopper| async move {
-				tokio::select! {
-					result = indexer.queue_task(&queue, archive_queue_receiver) => result,
-					() = stopper.wait() => Ok(()),
+		// Run each queue independently, including its durable reservations and cache writes.
+		let spawn = |queue: &Arc<queue::Queue>, receiver| {
+			let write_task = SharedTask::spawn({
+				let indexer = indexer.clone();
+				let queue = queue.clone();
+				move |stopper| async move { indexer.write_task(&queue, stopper).await }
+			});
+			let queue_task = SharedTask::spawn({
+				let indexer = indexer.clone();
+				let queue = queue.clone();
+				move |stopper| async move {
+					tokio::select! {
+						result = indexer.queue_task(&queue, receiver) => result,
+						() = stopper.wait() => Ok(()),
+					}
 				}
-			}
-		});
-
-		// Spawn the index queue task.
-		let index_queue_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let queue = queues.index.clone();
-			move |stopper| async move {
-				tokio::select! {
-					result = indexer.queue_task(&queue, index_queue_receiver) => result,
-					() = stopper.wait() => Ok(()),
+			});
+			let reservations = SharedTask::spawn({
+				let indexer = indexer.clone();
+				let changed = changed.clone();
+				let queue = queue.clone();
+				let state = state.clone();
+				move |stopper| async move {
+					if !queue.options.durable {
+						stopper.wait().await;
+						return Ok(());
+					}
+					tokio::select! {
+						result = indexer.sequence_reservations_task(&state, &changed, &queue) => result,
+						() = stopper.wait() => Ok(()),
+					}
 				}
-			}
-		});
-
-		// Spawn the archive sequence reservations task.
-		let archive_sequence_reservations_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let changed = changed.clone();
-			let queue = queues.archive.clone();
-			let state = state.clone();
-			move |stopper| async move {
-				if !queue.options.durable {
-					stopper.wait().await;
-					return Ok(());
-				}
-				tokio::select! {
-					result = indexer.sequence_reservations_task(&state, &changed, &queue) => result,
-					() = stopper.wait() => Ok(()),
-				}
-			}
-		});
-
-		// Spawn the index sequence reservations task.
-		let index_sequence_reservations_task = SharedTask::spawn({
-			let indexer = indexer.clone();
-			let changed = changed.clone();
-			let queue = queues.index.clone();
-			let state = state.clone();
-			move |stopper| async move {
-				if !queue.options.durable {
-					stopper.wait().await;
-					return Ok(());
-				}
-				tokio::select! {
-					result = indexer.sequence_reservations_task(&state, &changed, &queue) => result,
-					() = stopper.wait() => Ok(()),
-				}
-			}
-		});
+			});
+			(queue_task, write_task, reservations)
+		};
+		let (archive_queue_task, archive_write_task, archive_sequence_reservations_task) =
+			spawn(&queues.archive, archive_queue_receiver);
+		let (index_queue_task, index_write_task, index_sequence_reservations_task) =
+			spawn(&queues.index, index_queue_receiver);
+		let (priority_queue_task, priority_write_task, priority_sequence_reservations_task) =
+			spawn(&queues.priority, priority_queue_receiver);
 
 		// Spawn the queue checkpoints task.
 		let queue_checkpoints_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let queues = queues.clone();
 			move |stopper| async move {
-				if !queues.archive.options.durable && !queues.index.options.durable {
+				if !queues.archive.options.durable
+					&& !queues.index.options.durable
+					&& !queues.priority.options.durable
+				{
 					stopper.wait().await;
 					return Ok(());
 				}
@@ -500,14 +485,23 @@ impl Component {
 			}
 		});
 
+		let (priority_wait_sender, priority_wait_receiver) =
+			tokio::sync::mpsc::channel(config.request.wait_batch_size);
 		let (wait_sender, wait_receiver) =
 			tokio::sync::mpsc::channel(config.request.wait_batch_size);
 
-		// Spawn the wait task.
+		// Poll the two index queues independently so remote object puts never delay priority waits.
 		let wait_task = SharedTask::spawn({
 			let indexer = indexer.clone();
 			let queue = queues.index.clone();
-			move |stopper| async move { indexer.wait_task(&queue, wait_receiver, stopper).await }
+			let priority = queues.priority.clone();
+			move |stopper| async move {
+				tokio::select! {
+					result = indexer.wait_task(&queue, wait_receiver) => result,
+					result = indexer.wait_task(&priority, priority_wait_receiver) => result,
+					() = stopper.wait() => Ok(()),
+				}
+			}
 		});
 
 		// Subscribe to the indexer's requests, and spawn the request task.
@@ -525,7 +519,10 @@ impl Component {
 				queues: queues.clone(),
 				requests: tokio::task::JoinSet::new(),
 				state: state.clone(),
-				wait_sender: wait_sender.clone(),
+				wait_sender: wait::Senders {
+					default: wait_sender.clone(),
+					priority: priority_wait_sender.clone(),
+				},
 			};
 			let concurrency = config.request.concurrency;
 			let server = server.clone();
@@ -550,15 +547,18 @@ impl Component {
 			capture: capture_task,
 			cleaning: cleaning_task,
 			database_index_queue: database_index_queue_task,
-			permission_update: permission_update_task,
 			index_queue: index_queue_task,
 			index_sequence_reservations: index_sequence_reservations_task,
 			index_write: index_write_task,
 			log_cache: log_cache_task,
-			storage_and_metadata_update: storage_and_metadata_update_task,
 			object_cache: object_cache_task,
+			permission_update: permission_update_task,
+			priority_queue: priority_queue_task,
+			priority_sequence_reservations: priority_sequence_reservations_task,
+			priority_write: priority_write_task,
 			queue_checkpoints: queue_checkpoints_task,
 			request: request_task,
+			storage_and_metadata_update: storage_and_metadata_update_task,
 			usage_aggregation_update: usage_aggregation_update_task,
 			usage_propagation_update: usage_propagation_update_task,
 			wait: wait_task,
@@ -570,7 +570,9 @@ impl Component {
 			("archive write", tasks.archive_write.clone()),
 			("capture", tasks.capture.clone()),
 			("index queue", tasks.index_queue.clone()),
+			("priority queue", tasks.priority_queue.clone()),
 			("index write", tasks.index_write.clone()),
+			("priority write", tasks.priority_write.clone()),
 			("request", tasks.request.clone()),
 			("wait", tasks.wait.clone()),
 			(
@@ -580,6 +582,10 @@ impl Component {
 			(
 				"index sequence reservations",
 				tasks.index_sequence_reservations.clone(),
+			),
+			(
+				"priority sequence reservations",
+				tasks.priority_sequence_reservations.clone(),
 			),
 			("queue checkpoints", tasks.queue_checkpoints.clone()),
 		]
@@ -659,15 +665,18 @@ impl Indexer {
 			capture,
 			cleaning,
 			database_index_queue,
-			permission_update,
 			index_queue,
 			index_sequence_reservations,
 			index_write,
 			log_cache,
-			storage_and_metadata_update,
 			object_cache,
+			permission_update,
+			priority_queue,
+			priority_sequence_reservations,
+			priority_write,
 			queue_checkpoints,
 			request,
+			storage_and_metadata_update,
 			usage_aggregation_update,
 			usage_propagation_update,
 			wait,
@@ -725,7 +734,10 @@ impl Indexer {
 		}
 
 		// Checkpoint the queues, which the indexer recovers from when it restarts with the same ID.
-		if queues.archive.options.durable || queues.index.options.durable {
+		if queues.archive.options.durable
+			|| queues.index.options.durable
+			|| queues.priority.options.durable
+		{
 			self.checkpoint_queues_with_retry(checkpoints).await?;
 		}
 		request.stop();
@@ -744,9 +756,14 @@ impl Indexer {
 				archive_sequence_reservations,
 			),
 			("index sequence reservations", index_sequence_reservations),
+			(
+				"priority sequence reservations",
+				priority_sequence_reservations,
+			),
 			("queue checkpoints", queue_checkpoints),
 			("archive queue", archive_queue),
 			("index queue", index_queue),
+			("priority queue", priority_queue),
 		] {
 			task.stop();
 			task.wait()
@@ -756,6 +773,7 @@ impl Indexer {
 		for (name, task) in [
 			("archive write", archive_write),
 			("index write", index_write),
+			("priority write", priority_write),
 		] {
 			task.stop();
 			task.wait()

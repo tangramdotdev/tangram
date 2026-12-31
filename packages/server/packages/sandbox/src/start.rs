@@ -256,7 +256,7 @@ impl Component {
 					Some(indexed) if stopped(&indexed) => Some(indexed),
 					_ => {
 						// Await the index writes, because the holder's write of the stop may not be applied yet.
-						session.wait_for_index_writes().await?;
+						session.wait_for_priority_index_writes().await?;
 						self.try_get_sandbox_from_index(session, id).await?
 					},
 				};

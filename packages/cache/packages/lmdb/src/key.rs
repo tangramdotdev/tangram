@@ -7,7 +7,7 @@ pub enum Key<'a> {
 		sequence: u64,
 	},
 	IndexQueue {
-		indexer: &'a tg::indexer::Id,
+		queue: &'a tangram_cache::index::queue::Id,
 		sequence: u64,
 	},
 	Log(crate::log::Key<'a>),
@@ -46,9 +46,9 @@ impl fdbt::TuplePack for Key<'_> {
 				sequence,
 			)
 				.pack(writer, tuple_depth),
-			Self::IndexQueue { indexer, sequence } => (
+			Self::IndexQueue { queue, sequence } => (
 				Kind::IndexQueue.to_i32().unwrap(),
-				indexer.to_bytes().as_ref(),
+				queue.to_bytes().as_ref(),
 				sequence,
 			)
 				.pack(writer, tuple_depth),

@@ -682,7 +682,7 @@ impl Component {
 			if started.wait_for(|started| *started).await.is_err() {
 				return Ok(false);
 			}
-			session.wait_for_index_writes().await?;
+			session.wait_for_priority_index_writes().await?;
 			return Ok(true);
 		}
 
@@ -704,7 +704,7 @@ impl Component {
 		if !matches!(output.reply, Some(Ok(_))) {
 			return Ok(false);
 		}
-		session.wait_for_index_writes().await?;
+		session.wait_for_priority_index_writes().await?;
 
 		Ok(true)
 	}
@@ -731,7 +731,7 @@ impl Component {
 		}
 
 		// Await the index writes, which alone produce a process's status and data.
-		session.wait_for_index_writes().await?;
+		session.wait_for_priority_index_writes().await?;
 
 		session.server.index.try_get_process(id).await
 	}
@@ -774,7 +774,7 @@ impl Component {
 		}
 
 		// Await the index writes, which alone produce a process's status and data.
-		session.wait_for_index_writes().await?;
+		session.wait_for_priority_index_writes().await?;
 
 		session.server.index.try_get_process_with_data(id).await
 	}

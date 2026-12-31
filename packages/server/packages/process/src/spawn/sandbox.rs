@@ -192,7 +192,7 @@ impl Component {
 				}
 
 				// Wait for pending writes before checking whether the process started before its sandbox's boot ended.
-				session.wait_for_index_writes().await?;
+				session.wait_for_priority_index_writes().await?;
 				if Self::try_get_process_start_from_index(session, id).await? {
 					return Ok(());
 				}

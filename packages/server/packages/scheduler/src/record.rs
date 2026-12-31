@@ -7,7 +7,7 @@ use {
 /// Await indexing, so that the index has applied every write that was acknowledged before.
 pub(super) async fn index(server: &tangram_server_core::Server) -> tg::Result<()> {
 	let session = server.session(&server.context);
-	session.wait_for_index_writes().await?;
+	session.wait_for_priority_index_writes().await?;
 	Ok(())
 }
 

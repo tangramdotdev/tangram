@@ -5,7 +5,7 @@ use ../../util/test.nu *
 let root_token = random chars
 let remote = server spawn --name remote --config {
 	authentication: { root: { token: $root_token } },
-	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { default: { durable: true }, priority: { durable: true } } },
 	roles: [api indexer scheduler],
 	scheduler: { defaults: { cpu: 1, memory: 1_073_741_824 }, runner_ttl: 2, durable: true },
 }

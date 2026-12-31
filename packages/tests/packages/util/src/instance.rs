@@ -334,8 +334,11 @@ pub(crate) fn assign_ids(config: &mut Config) {
 	if multi_server && config.value()["indexer"]["archive_queue"]["durable"].is_null() {
 		config.merge(value!({ "indexer": { "archive_queue": { "durable": true } } }));
 	}
-	if multi_server && config.value()["indexer"]["index_queue"]["durable"].is_null() {
-		config.merge(value!({ "indexer": { "index_queue": { "durable": true } } }));
+	if multi_server && config.value()["indexer"]["index_queue"]["default"]["durable"].is_null() {
+		config.merge(value!({ "indexer": { "index_queue": { "default": { "durable": true } } } }));
+	}
+	if multi_server && config.value()["indexer"]["index_queue"]["priority"]["durable"].is_null() {
+		config.merge(value!({ "indexer": { "index_queue": { "priority": { "durable": true } } } }));
 	}
 	if multi_server && config.value()["scheduler"]["durable"].is_null() {
 		config.merge(value!({ "scheduler": { "durable": true } }));

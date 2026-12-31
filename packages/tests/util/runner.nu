@@ -5,7 +5,7 @@ export def --env spawn_without_search [--checkpoints --cloud --runner-config: re
 	let remote = server spawn --cloud=$cloud --name remote --config {
 		checkpoints: $checkpoints,
 		authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-		indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
+		indexer: { archive_queue: { durable: true }, index_queue: { default: { durable: true }, priority: { durable: true } } },
 		roles: [api indexer scheduler],
 		verification: { permissions: { searches: false } },
 		scheduler: { durable: true },

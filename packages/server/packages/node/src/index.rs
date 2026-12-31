@@ -44,6 +44,11 @@ impl Component {
 		};
 		let writes = if ids.iter().all(named) {
 			Writes::Database
+		} else if ids
+			.iter()
+			.all(|id| matches!(id.kind(), tg::id::Kind::Process | tg::id::Kind::Sandbox))
+		{
+			Writes::Priority
 		} else if ids.iter().any(named) {
 			Writes::Both
 		} else {

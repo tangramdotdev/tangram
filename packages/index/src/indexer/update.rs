@@ -22,4 +22,10 @@ pub enum Value {
 
 	#[tangram_serialize(id = 3)]
 	IndexWriteSequence(u64),
+
+	#[tangram_serialize(id = 4)]
+	PriorityReadSequence(u64),
+
+	#[tangram_serialize(id = 5)]
+	PriorityWriteSequence(u64),
 }
