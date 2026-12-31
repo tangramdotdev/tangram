@@ -29,6 +29,7 @@ let event = {
 	type: 'customer.updated',
 }
 assert equal (send_stripe_webhook $local $webhook_secret $event) 200 "a valid webhook should be accepted"
+tg index --database --no-updates
 
 let created = tg --token $alice.token sandbox create --group acme/team --no-network | complete
 success $created "a group should inherit its organization's billing status"

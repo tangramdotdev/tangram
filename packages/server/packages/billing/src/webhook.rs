@@ -8,7 +8,6 @@ use {
 	tangram_http::{
 		body::Boxed as BoxBody, request::Ext as _, response::Ext as _, response::builder::Ext as _,
 	},
-	tangram_index::prelude::*,
 	tangram_server_core::Session,
 };
 
@@ -46,7 +45,7 @@ impl Component {
 		let event = event.id;
 		tangram_server_core::checkpoint!(session.server, "billing.webhook.store", %event).await;
 		let server = session.server.clone();
-		let batch = session
+		let users = session
 			.server
 			.database
 			.run(|transaction| {
@@ -66,7 +65,7 @@ impl Component {
 				.boxed()
 			})
 			.await?;
-		let Some((batch, users)) = batch else {
+		let Some(users) = users else {
 			return Ok(());
 		};
 		for user in users {
@@ -87,7 +86,6 @@ impl Component {
 			.components
 			.indexer
 			.spawn_publish_database_index_queue_notification_task(&session.server);
-		session.server.index.write(batch).await??;
 
 		Ok(())
 	}
@@ -98,12 +96,8 @@ impl Component {
 		event: &str,
 		created_at: i64,
 		update: Option<&CustomerUpdate>,
-	) -> tg::Result<
-		ControlFlow<
-			Option<(tangram_index::write::Arg, Vec<tg::user::Id>)>,
-			tangram_server_core::database::Error,
-		>,
-	> {
+	) -> tg::Result<ControlFlow<Option<Vec<tg::user::Id>>, tangram_server_core::database::Error>>
+	{
 		let p = transaction.p();
 		let statement = format!(
 			"insert into billing_webhooks (id, created_at) values ({p}1, {p}2) on conflict (id) do nothing;"
@@ -207,7 +201,7 @@ impl Component {
 			ControlFlow::Continue(error) => return Ok(ControlFlow::Continue(error)),
 		}
 
-		Ok(ControlFlow::Break(Some((batch, affected_users))))
+		Ok(ControlFlow::Break(Some(affected_users)))
 	}
 
 	async fn is_billing_webhook_event_processed(
