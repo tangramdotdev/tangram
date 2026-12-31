@@ -263,7 +263,7 @@ impl Runners {
 	pub fn new() -> Self {
 		Self {
 			entries: HashMap::default(),
-			next_connection: tangram_server_core::service::start() >> 1,
+			next_connection: tangram_server_discovery::start() >> 1,
 		}
 	}
 

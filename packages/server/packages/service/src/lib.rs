@@ -197,7 +197,7 @@ where
 		let event = Event::RequestSent {
 			attempt: None,
 			id,
-			request,
+			request: request.as_ref(),
 		};
 		self.observer.observe(event).await;
 		let acknowledged = Arc::new(Acceptance::default());
@@ -226,7 +226,7 @@ where
 					let event = Event::Acknowledged {
 						attempt: LOCAL,
 						id,
-						request,
+						request:request.as_ref(),
 					};
 					self.observer.observe(event).await;
 				},
@@ -305,6 +305,17 @@ where
 		}
 	}
 
+	pub async fn ready(&self) -> Result<(), Error> {
+		let mut startup = self.shared.startup.clone();
+		match startup
+			.wait_for(|state| !matches!(state, Startup::Pending))
+			.await
+			.as_deref()
+		{
+			Ok(Startup::Started(_)) => Ok(()),
+			_ => Err(Error::Closed),
+		}
+	}
 	/// Get the next request from this server or the messenger, or `None` once the server stops.
 	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
 		let mut receiver = self.shared.receiver.lock().await;

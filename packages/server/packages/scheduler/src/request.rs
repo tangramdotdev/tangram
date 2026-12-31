@@ -5,7 +5,8 @@ use {
 		atomic::{AtomicBool, Ordering},
 	},
 	tangram_client::prelude::*,
-	tangram_server_core::{Server, Session, service},
+	tangram_server_core::{Server, Session},
+	tangram_server_discovery as service,
 	tangram_server_scheduler_core::{RequestArg, ResponseOutput},
 };
 
@@ -42,7 +43,10 @@ impl Component {
 			service::start(),
 			|scheduler, id| {
 				let arg = arg.clone();
-				async move { Self::send_scheduler_request_inner(server, &scheduler, &id, arg).await }
+				async move {
+					self.send_scheduler_request_inner(server, &scheduler, &id, arg)
+						.await
+				}
 			},
 		)
 		.await
@@ -68,7 +72,10 @@ impl Component {
 		let retry = config.retry.clone().into();
 		service::retry_to(&retry, config.response_time_to_live, |id| {
 			let arg = arg.clone();
-			async move { Self::send_scheduler_request_inner(server, scheduler, &id, arg).await }
+			async move {
+				self.send_scheduler_request_inner(server, scheduler, &id, arg)
+					.await
+			}
 		})
 		.await
 	}
@@ -85,12 +92,16 @@ impl Component {
 		let config = &server.config.scheduler.request;
 		service::try_retry_to(retries, config.response_time_to_live, |id| {
 			let arg = arg.clone();
-			async move { Self::send_scheduler_request_inner(server, scheduler, &id, arg).await }
+			async move {
+				self.send_scheduler_request_inner(server, scheduler, &id, arg)
+					.await
+			}
 		})
 		.await
 	}
 
 	async fn send_scheduler_request_inner(
+		&self,
 		server: &Server,
 		scheduler: &tg::scheduler::Id,
 		id: &str,
@@ -101,7 +112,16 @@ impl Component {
 			retry: config.retry.clone().into(),
 			timeout: config.timeout,
 		};
-		service::send::<Kind>(server, scheduler, id, arg, options).await
+		self.schedulers
+			.send(
+				server,
+				scheduler,
+				id,
+				arg,
+				options,
+				config.response_time_to_live,
+			)
+			.await
 	}
 }
 

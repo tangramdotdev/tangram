@@ -20,13 +20,8 @@ tg checkpoint wait indexer.request.receive $receive_watch | ignore
 tg checkpoint continue indexer.request.receive $receive_watch 0
 tg checkpoint wait indexer.request.wait $wait_watch | ignore
 
-# Let the acknowledged request time out twice, so that its loop completes a full pass after a timeout.
-let timeout_watch = tg checkpoint watch control.request.timeout | from json | get watch
-for hit in [0 1] {
-	tg checkpoint wait control.request.timeout $timeout_watch | ignore
-	tg checkpoint continue control.request.timeout $timeout_watch $hit
-}
-tg checkpoint unwatch control.request.timeout $timeout_watch
+# The acknowledgment deadline is real time. Hold the original wait across two deadlines.
+sleep 150ms
 tg checkpoint unwatch indexer.request.wait $wait_watch
 
 # Any replacement request would be held at the next receive checkpoint.
