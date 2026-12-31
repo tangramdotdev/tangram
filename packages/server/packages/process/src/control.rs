@@ -351,10 +351,10 @@ impl Component {
 			move |_| async move {
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
-						tg::process::control::// A control acknowledgment only means the runner received the
- // message. The runner may still say it is not the holder.
- ClientMessage::Ack(_) => (),
- tg::process::control::ClientMessage::Notification(
+						// A control acknowledgment only means the runner received the
+						// message. The runner may still say it is not the holder.
+						tg::process::control::ClientMessage::Ack(_) => (),
+						tg::process::control::ClientMessage::Notification(
 							tg::process::control::ClientNotification::End,
 						) => {
 							session

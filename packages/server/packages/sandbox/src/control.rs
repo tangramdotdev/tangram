@@ -415,10 +415,10 @@ impl Component {
 				let mut control = control;
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
-						tg::sandbox::control::// A control acknowledgment only means the runner received the
- // message. The runner may still say it is not the holder.
- ClientMessage::Ack(_) => (),
- tg::sandbox::control::ClientMessage::Notification(
+						// A control acknowledgment only means the runner received the
+						// message. The runner may still say it is not the holder.
+						tg::sandbox::control::ClientMessage::Ack(_) => (),
+						tg::sandbox::control::ClientMessage::Notification(
 							tg::sandbox::control::ClientNotification::End,
 						) => {
 							session

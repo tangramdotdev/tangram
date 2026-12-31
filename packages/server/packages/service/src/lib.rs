@@ -236,7 +236,7 @@ where
 					let event = Event::Acknowledged {
 						attempt: LOCAL,
 						id,
-						request:request.as_ref(),
+						request: request.as_ref(),
 					};
 					self.observer.observe(event).await;
 				},

@@ -91,7 +91,6 @@ impl Component {
 					arg.location.as_ref(),
 					tg::authorization::permission::process::Set::PARENT,
 				)
-				.boxed()
 				.await
 			},
 			_ => Ok(None),
@@ -132,6 +131,7 @@ impl Component {
 		let local = match &id {
 			Some(id) if current => {
 				self.try_write_process_stdio_local(session, id, &arg, open.clone(), false)
+					.boxed()
 					.await
 			},
 			_ => Ok(None),
