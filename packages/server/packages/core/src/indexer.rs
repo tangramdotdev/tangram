@@ -9,6 +9,7 @@ use {
 /// Queues whose acknowledged writes must be visible before a read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Writes {
+	Priority,
 	Indexers,
 	Database,
 	Both,
@@ -131,6 +132,10 @@ impl EnqueueArg {
 }
 
 impl Session {
+	pub async fn wait_for_priority_index_writes(&self) -> tg::Result<()> {
+		self.wait_for_index(Writes::Priority, BTreeSet::new()).await
+	}
+
 	pub async fn wait_for_index_writes(&self) -> tg::Result<()> {
 		self.wait_for_index(Writes::Indexers, BTreeSet::new()).await
 	}

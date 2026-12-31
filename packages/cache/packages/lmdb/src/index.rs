@@ -16,7 +16,7 @@ impl Cache {
 			.sequences
 			.into_iter()
 			.map(|sequence| index::queue::delete::Arg {
-				indexer: arg.indexer.clone(),
+				queue: arg.queue.clone(),
 				sequence,
 			})
 			.collect();
@@ -72,12 +72,12 @@ impl Cache {
 		arg: &index::queue::get::batch::Arg,
 	) -> tg::Result<Vec<index::queue::Item>> {
 		let sequence_start = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence_start,
 		}
 		.pack_to_vec();
 		let sequence_end = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence_end,
 		}
 		.pack_to_vec();
@@ -94,7 +94,7 @@ impl Cache {
 					.map_err(|error| tg::error!(!error, "failed to get an index queue item"))?;
 				let (_, _, sequence): (i32, Vec<u8>, u64) = fdbt::unpack(key)
 					.map_err(|error| tg::error!(!error, "failed to unpack an index queue key"))?;
-				let item = decode_index_queue_item(arg.indexer.clone(), sequence, value);
+				let item = decode_index_queue_item(arg.queue.clone(), sequence, value);
 
 				Ok(item)
 			})
@@ -107,7 +107,7 @@ impl Cache {
 		arg: &index::queue::delete::Arg,
 	) -> tg::Result<()> {
 		let key = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence,
 		}
 		.pack_to_vec();
@@ -127,12 +127,12 @@ impl Cache {
 			return Ok(());
 		}
 		let start = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence_start,
 		}
 		.pack_to_vec();
 		let end = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence_end - 1,
 		}
 		.pack_to_vec();
@@ -148,7 +148,7 @@ impl Cache {
 	) -> tg::Result<()> {
 		let item = arg.item;
 		let key = Key::IndexQueue {
-			indexer: &item.indexer,
+			queue: &item.queue,
 			sequence: item.sequence,
 		}
 		.pack_to_vec();
@@ -165,7 +165,7 @@ impl Cache {
 		arg: &index::queue::get::Arg,
 	) -> tg::Result<Option<index::queue::Item>> {
 		let key = Key::IndexQueue {
-			indexer: &arg.indexer,
+			queue: &arg.queue,
 			sequence: arg.sequence,
 		}
 		.pack_to_vec();
@@ -175,7 +175,7 @@ impl Cache {
 		else {
 			return Ok(None);
 		};
-		let item = decode_index_queue_item(arg.indexer.clone(), arg.sequence, value);
+		let item = decode_index_queue_item(arg.queue.clone(), arg.sequence, value);
 
 		Ok(Some(item))
 	}
@@ -219,13 +219,13 @@ impl tangram_cache::index::Cache for Cache {
 }
 
 fn decode_index_queue_item(
-	indexer: tg::indexer::Id,
+	queue: index::queue::Id,
 	sequence: u64,
 	value: &[u8],
 ) -> index::queue::Item {
 	let payload = bytes::Bytes::copy_from_slice(value);
 	index::queue::Item {
-		indexer,
+		queue,
 		payload,
 		sequence,
 	}

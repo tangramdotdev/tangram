@@ -23,7 +23,7 @@ impl Cache {
 		arg: index::queue::delete::batch::Arg,
 	) -> tg::Result<()> {
 		// Delete the items concurrently, because the rows share a partition but have no batch statement.
-		let indexer = arg.indexer.to_bytes();
+		let indexer = arg.queue.to_bytes();
 		let sequences = arg
 			.sequences
 			.into_iter()
@@ -48,7 +48,7 @@ impl Cache {
 		&self,
 		arg: index::queue::delete::range::Arg,
 	) -> tg::Result<()> {
-		let indexer = arg.indexer.to_bytes();
+		let indexer = arg.queue.to_bytes();
 		let sequence_end = sequence(arg.sequence_end)?;
 		let sequence_start = sequence(arg.sequence_start)?;
 		self.session
@@ -67,7 +67,7 @@ impl Cache {
 		arg: index::queue::get::batch::Arg,
 	) -> tg::Result<Vec<index::queue::Item>> {
 		// Page the rows, because a range of items can exceed ScyllaDB's memory limit for unpaged queries.
-		let indexer = arg.indexer.to_bytes();
+		let indexer = arg.queue.to_bytes();
 		let sequence_end = sequence(arg.sequence_end)?;
 		let sequence_start = sequence(arg.sequence_start)?;
 		let pager = self
@@ -90,7 +90,7 @@ impl Cache {
 			.map_err(|error| tg::error!(!error, "failed to read an index queue row"))?
 		{
 			let item = index::queue::Item {
-				indexer: arg.indexer.clone(),
+				queue: arg.queue.clone(),
 				payload: payload.into(),
 				sequence: value(sequence)?,
 			};
@@ -102,7 +102,7 @@ impl Cache {
 
 	pub async fn put_index_queue_item(&self, arg: index::queue::put::Arg) -> tg::Result<()> {
 		let item = arg.item;
-		let indexer = item.indexer.to_bytes();
+		let indexer = item.queue.to_bytes();
 		let sequence = sequence(item.sequence)?;
 		let params = (indexer.as_ref(), item.payload, sequence);
 		self.session
@@ -117,7 +117,7 @@ impl Cache {
 		&self,
 		arg: index::queue::get::Arg,
 	) -> tg::Result<Option<index::queue::Item>> {
-		let indexer = arg.indexer.to_bytes();
+		let indexer = arg.queue.to_bytes();
 		let sequence = sequence(arg.sequence)?;
 		let result = self
 			.session
@@ -130,7 +130,7 @@ impl Cache {
 			.maybe_first_row::<(Vec<u8>,)>()
 			.map_err(|error| tg::error!(!error, "failed to deserialize the index queue row"))?
 			.map(|(payload,)| index::queue::Item {
-				indexer: arg.indexer.clone(),
+				queue: arg.queue.clone(),
 				payload: payload.into(),
 				sequence: arg.sequence,
 			});

@@ -4,14 +4,14 @@ impl Cache {
 	pub fn delete_index_queue_item_batch(&self, arg: index::queue::delete::batch::Arg) {
 		let mut state = self.state();
 		for sequence in arg.sequences {
-			state.index_queue.remove(&(arg.indexer.clone(), sequence));
+			state.index_queue.remove(&(arg.queue.clone(), sequence));
 		}
 	}
 
 	pub fn delete_index_queue_item_range(&self, arg: index::queue::delete::range::Arg) {
 		let mut state = self.state();
-		let start = (arg.indexer.clone(), arg.sequence_start);
-		let end = (arg.indexer, arg.sequence_end);
+		let start = (arg.queue.clone(), arg.sequence_start);
+		let end = (arg.queue, arg.sequence_end);
 		let keys = state
 			.index_queue
 			.range(start..end)
@@ -29,14 +29,14 @@ impl Cache {
 	) -> Vec<index::queue::Item> {
 		self.state()
 			.index_queue
-			.range((arg.indexer.clone(), arg.sequence_start)..(arg.indexer, arg.sequence_end))
+			.range((arg.queue.clone(), arg.sequence_start)..(arg.queue, arg.sequence_end))
 			.map(|(_, item)| item.clone())
 			.collect()
 	}
 
 	pub fn put_index_queue_item(&self, arg: index::queue::put::Arg) {
 		let item = arg.item;
-		let key = (item.indexer.clone(), item.sequence);
+		let key = (item.queue.clone(), item.sequence);
 		self.state().index_queue.insert(key, item);
 	}
 
@@ -47,7 +47,7 @@ impl Cache {
 	) -> Option<index::queue::Item> {
 		self.state()
 			.index_queue
-			.get(&(arg.indexer, arg.sequence))
+			.get(&(arg.queue, arg.sequence))
 			.cloned()
 	}
 }

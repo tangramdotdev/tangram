@@ -7,7 +7,7 @@ let local = server spawn --config {
 	verification: { permissions: { searches: { unnamed: true } } },
 	checkpoints: true,
 	authentication: { root: { token: $root_token }, users: { providers: { insecure: true } } },
-	indexer: { archive_queue: { durable: true }, index_queue: { durable: true } },
+	indexer: { archive_queue: { durable: true }, index_queue: { default: { durable: true }, priority: { durable: true } } },
 	scheduler: { durable: true },
 }
 let alice = tg login --raw --name alice | from json

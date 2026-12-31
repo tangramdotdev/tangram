@@ -36,7 +36,7 @@ struct State {
 pub(crate) struct Entry {
 	pub affinities: BTreeSet<tangram_index::Affinity>,
 
-	/// Whether a caller waits for every one of the writes.
+	/// Whether every write in the entry has high priority.
 	pub high: bool,
 
 	/// The room that the entry takes in the queue until a write task takes it.
@@ -84,7 +84,7 @@ impl Queue {
 		let affinities = arg
 			.writes
 			.iter()
-			.filter_map(tangram_index::Write::affinity)
+			.flat_map(tangram_index::Write::affinities)
 			.collect();
 		let high = arg.priority() == tangram_index::write::Priority::High;
 		let size = super::size::arg(&arg);
@@ -280,6 +280,17 @@ mod tests {
 		assert!(batch.entries[0].high);
 		let batch = queue.take(1).unwrap();
 		assert!(!batch.entries[0].high);
+	}
+
+	#[tokio::test]
+	async fn scheduler_writes_are_taken_before_normal_writes() {
+		let queue = Queue::new(usize::MAX);
+		push(&queue, vec![sync()]).await;
+		push(&queue, vec![sandbox(&tg::sandbox::Id::new())]).await;
+		let batch = queue.take(1).unwrap();
+		assert!(batch.entries[0].high);
+		assert!(batch.entries[0].writes[0].uses_priority_queue());
+		assert!(!queue.take(1).unwrap().entries[0].high);
 	}
 
 	#[tokio::test]

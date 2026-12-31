@@ -20,8 +20,8 @@ pub use {
 	indexer::{
 		Indexer, IndexerArchiveQueue, IndexerBillingCleanup, IndexerCache, IndexerCapture,
 		IndexerCleaning, IndexerDatabaseIndexQueue, IndexerEnqueue, IndexerIndexQueue,
-		IndexerLogCache, IndexerObjectCache, IndexerPartitions, IndexerRequest, IndexerUpdate,
-		IndexerUpdates,
+		IndexerIndexQueues, IndexerLogCache, IndexerObjectCache, IndexerPartitions, IndexerRequest,
+		IndexerUpdate, IndexerUpdates,
 	},
 	process::{
 		Process, ProcessAttach, ProcessChildren, ProcessLog, ProcessStdio, ProcessStdioLogBatch,

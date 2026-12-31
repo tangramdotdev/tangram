@@ -2274,7 +2274,7 @@ mod tests {
 					"wait_concurrency": 5,
 				},
 				"archive_queue": { "concurrency": 4 },
-				"index_queue": { "concurrency": 7 },
+				"index_queue": { "default": { "concurrency": 7 }, "priority": { "concurrency": 9 } },
 			},
 			"scheduler": { "request": { "concurrency": 6 } },
 		}))
@@ -2284,7 +2284,8 @@ mod tests {
 		assert_eq!(target.indexer.request.wait_batch_size, 123);
 		assert_eq!(target.indexer.request.wait_concurrency, 5);
 		assert_eq!(target.indexer.archive_queue.concurrency, 4);
-		assert_eq!(target.indexer.index_queue.concurrency, 7);
+		assert_eq!(target.indexer.index_queue.default.concurrency, 7);
+		assert_eq!(target.indexer.index_queue.priority.concurrency, 9);
 		assert_eq!(target.scheduler.request.concurrency, 6);
 	}
 
@@ -2568,13 +2569,15 @@ mod tests {
 					},
 				},
 				"index_queue": {
-					"capacity": 21,
-					"channel_capacity": 22,
-					"concurrency": 23,
-					"durable": true,
-					"read_batch_size": 24,
-					"sequence_reservation_size": 300,
-					"write_concurrency": 42,
+					"default": {
+						"capacity": 21,
+						"channel_capacity": 22,
+						"concurrency": 23,
+						"durable": true,
+						"read_batch_size": 24,
+						"sequence_reservation_size": 300,
+						"write_concurrency": 42,
+					},
 				},
 			},
 			"object": {
@@ -2620,7 +2623,7 @@ mod tests {
 		assert_eq!(queue.write_retry.jitter, Duration::from_millis(25));
 		assert_eq!(queue.write_retry.max_delay, Duration::from_secs(1));
 		assert_eq!(queue.write_retry.max_retries, 4);
-		let queue = &target.indexer.index_queue;
+		let queue = &target.indexer.index_queue.default;
 		assert_eq!(queue.capacity, 21);
 		assert_eq!(queue.channel_capacity, 22);
 		assert_eq!(queue.concurrency, 23);

@@ -172,7 +172,7 @@ impl Component {
 		match arg.mode {
 			tg::process::control::Mode::Resume { .. } => {
 				if local_process_control {
-					process_session.wait_for_index_writes().await?;
+					process_session.wait_for_priority_index_writes().await?;
 				}
 				let process = self.get_process_from_index(&process_session, &id).await?;
 				process
@@ -514,7 +514,7 @@ impl Component {
 			.sandbox
 			.try_get_sandbox_control_runner(sandbox);
 		let index = async {
-			session.wait_for_index_writes().await?;
+			session.wait_for_priority_index_writes().await?;
 			let sandbox = session.server.index.try_get_sandbox(sandbox).await?;
 			Ok(sandbox.and_then(|sandbox| sandbox.runner))
 		};

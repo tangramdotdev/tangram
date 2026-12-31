@@ -9,7 +9,7 @@ let config = {
 		archive_queue: { durable: true },
 		enqueue: { request_size: 64 },
 		id: 'idx_0000000000000000000000000000',
-		index_queue: { durable: true },
+		index_queue: { default: { durable: true }, priority: { durable: true } },
 	},
 	scheduler: { durable: true },
 }

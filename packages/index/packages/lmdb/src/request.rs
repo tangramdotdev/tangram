@@ -33,7 +33,7 @@ pub(super) enum Priority {
 }
 
 impl Request {
-	/// Get the priority of the request. A caller waits for a high priority write, and the background work is low.
+	/// Get the request priority, preserving the priority assigned to index writes.
 	#[must_use]
 	pub(super) fn priority(&self) -> Priority {
 		match self {

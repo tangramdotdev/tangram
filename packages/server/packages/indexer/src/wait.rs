@@ -6,7 +6,6 @@ use {
 		time::{Duration, Instant},
 	},
 	tangram_client::prelude::*,
-	tangram_futures::task::Stopper,
 };
 
 #[cfg(test)]
@@ -14,6 +13,12 @@ mod tests;
 
 pub(super) type Receiver = tokio::sync::mpsc::Receiver<Request>;
 pub(super) type Sender = tokio::sync::mpsc::Sender<Request>;
+
+#[derive(Clone)]
+pub(super) struct Senders {
+	pub default: Sender,
+	pub priority: Sender,
+}
 
 pub(super) struct Request {
 	id: String,
@@ -32,18 +37,11 @@ impl Request {
 }
 
 impl Indexer {
-	#[tracing::instrument(name = "indexer.wait", level = "info", skip_all, fields(
-		%id,
-		admission_ms = tracing::field::Empty,
-		object_puts_ms = tracing::field::Empty,
-		queue_ms = tracing::field::Empty,
-		queue_read = tracing::field::Empty,
-		queue_target = tracing::field::Empty,
-	), err)]
 	pub(crate) async fn wait_for_indexing(
 		&self,
-		wait_sender: &Sender,
+		senders: &Senders,
 		id: String,
+		priority: bool,
 	) -> tg::Result<()> {
 		tangram_server_core::checkpoint!(
 			self.server,
@@ -51,6 +49,26 @@ impl Indexer {
 			request = id.clone()
 		)
 		.await;
+		if priority {
+			return Self::wait_for_queue(&senders.priority, id, true).await;
+		}
+		futures::future::try_join(
+			Self::wait_for_queue(&senders.default, id.clone(), false),
+			Self::wait_for_queue(&senders.priority, id, true),
+		)
+		.await?;
+		Ok(())
+	}
+
+	#[tracing::instrument(name = "indexer.wait", level = "info", skip_all, fields(
+		%id, priority = priority,
+		admission_ms = tracing::field::Empty,
+		object_puts_ms = tracing::field::Empty,
+		queue_ms = tracing::field::Empty,
+		queue_read = tracing::field::Empty,
+		queue_target = tracing::field::Empty,
+	), err)]
+	async fn wait_for_queue(wait_sender: &Sender, id: String, priority: bool) -> tg::Result<()> {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let request = Request {
 			id,
@@ -68,28 +86,24 @@ impl Indexer {
 		Ok(())
 	}
 
-	/// Answer each wait request once the object put tasks have finished and the index queue has processed the index writes that it was given before the request.
-	pub(super) async fn wait_task(
-		&self,
-		queue: &Queue,
-		receiver: Receiver,
-		stopper: Stopper,
-	) -> tg::Result<()> {
+	/// Answer a wait once this queue has applied the writes it had accepted.
+	pub(super) async fn wait_task(&self, queue: &Queue, receiver: Receiver) -> tg::Result<()> {
 		let config = &self.server.config.indexer.request;
 		let batches = tokio_stream::wrappers::ReceiverStream::new(receiver)
 			.ready_chunks(config.wait_batch_size)
-			.map(|requests| self.wait_batch(requests))
+			.map(|requests| self.wait_batch(requests, queue.kind))
 			.buffer_unordered(config.wait_concurrency);
 		let limit = config
 			.wait_batch_size
 			.saturating_mul(config.wait_concurrency);
-		tokio::select! {
-			() = stopper.wait() => Ok(()),
-			result = Self::wait_queue(queue, batches, limit, config.poll_interval) => result,
-		}
+		Self::wait_queue(queue, batches, limit, config.poll_interval).await
 	}
 
-	async fn wait_batch(&self, mut requests: Vec<Request>) -> Vec<Request> {
+	async fn wait_batch(
+		&self,
+		mut requests: Vec<Request>,
+		kind: crate::queue::Kind,
+	) -> Vec<Request> {
 		requests.retain(|request| !request.sender.is_closed());
 		let Some(first) = requests.first() else {
 			return requests;
@@ -97,6 +111,9 @@ impl Indexer {
 		let request = first.id.clone();
 		for item in &mut requests {
 			item.finish_phase("admission_ms");
+		}
+		if kind == crate::queue::Kind::Priority {
+			return requests;
 		}
 		tangram_server_core::checkpoint!(self.server, "indexer.request.wait", request,).await;
 		self.server

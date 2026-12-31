@@ -22,6 +22,12 @@ pub struct Indexer {
 
 	#[tangram_serialize(id = 4)]
 	pub index_write_sequence: u64,
+
+	#[tangram_serialize(id = 5)]
+	pub priority_read_sequence: u64,
+
+	#[tangram_serialize(id = 6)]
+	pub priority_write_sequence: u64,
 }
 
 #[expect(
@@ -41,6 +47,12 @@ struct Data {
 
 	#[tangram_serialize(id = 4)]
 	index_write_sequence: u64,
+
+	#[tangram_serialize(id = 5)]
+	priority_read_sequence: u64,
+
+	#[tangram_serialize(id = 6)]
+	priority_write_sequence: u64,
 }
 
 pub trait Index {
@@ -72,6 +84,8 @@ impl Indexer {
 			id,
 			index_read_sequence: 0,
 			index_write_sequence: 0,
+			priority_read_sequence: 0,
+			priority_write_sequence: 0,
 		}
 	}
 
@@ -84,6 +98,8 @@ impl Indexer {
 			id,
 			index_read_sequence: data.index_read_sequence,
 			index_write_sequence: data.index_write_sequence,
+			priority_read_sequence: data.priority_read_sequence,
+			priority_write_sequence: data.priority_write_sequence,
 		};
 
 		Ok(indexer)
@@ -95,6 +111,8 @@ impl Indexer {
 			archive_write_sequence: self.archive_write_sequence,
 			index_read_sequence: self.index_read_sequence,
 			index_write_sequence: self.index_write_sequence,
+			priority_read_sequence: self.priority_read_sequence,
+			priority_write_sequence: self.priority_write_sequence,
 		};
 		let bytes = tangram_serialize::to_vec(&data)
 			.map_err(|error| tg::error!(!error, "failed to serialize the indexer"))?;

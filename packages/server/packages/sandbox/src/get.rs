@@ -335,7 +335,7 @@ impl Component {
 		}
 
 		// Await the index writes, which alone produce a sandbox's record.
-		session.wait_for_index_writes().await?;
+		session.wait_for_priority_index_writes().await?;
 
 		session.server.index.try_get_sandbox(id).await
 	}

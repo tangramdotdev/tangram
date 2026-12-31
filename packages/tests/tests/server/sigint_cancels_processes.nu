@@ -3,7 +3,7 @@ use ../../util/test.nu *
 # Stop a server with one running process and a second process waiting for the only CPU.
 for durable in [false true] {
 	let local = server spawn --config {
-		indexer: { archive_queue: { durable: $durable }, index_queue: { durable: $durable } },
+		indexer: { archive_queue: { durable: $durable }, index_queue: { default: { durable: $durable }, priority: { durable: $durable } } },
 		scheduler: { durable: $durable, defaults: { cpu: 1 } },
 		runner: { capacity: { cpus: 1 }, overcommit: { cpu: 1 }, sandbox_pool_size: 0 },
 	}

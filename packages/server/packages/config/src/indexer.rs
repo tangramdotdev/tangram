@@ -14,7 +14,7 @@ pub struct Indexer {
 	pub database_index_queue: IndexerDatabaseIndexQueue,
 	pub enqueue: IndexerEnqueue,
 	pub id: Option<tg::indexer::Id>,
-	pub index_queue: IndexerIndexQueue,
+	pub index_queue: IndexerIndexQueues,
 	pub log_cache: IndexerLogCache,
 	pub object_cache: IndexerObjectCache,
 	pub queue_checkpoint_interval: Duration,
@@ -48,6 +48,12 @@ pub struct IndexerArchiveQueue {
 
 	/// The retry options of the archive write task's wait for an object put to reach the cache.
 	pub write_retry: Retry,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IndexerIndexQueues {
+	pub default: IndexerIndexQueue,
+	pub priority: IndexerIndexQueue,
 }
 
 #[derive(Clone, Debug)]
@@ -208,7 +214,7 @@ impl Default for Indexer {
 			database_index_queue: IndexerDatabaseIndexQueue::default(),
 			enqueue: IndexerEnqueue::default(),
 			id: None,
-			index_queue: IndexerIndexQueue::default(),
+			index_queue: IndexerIndexQueues::default(),
 			log_cache: IndexerLogCache::default(),
 			object_cache: IndexerObjectCache::default(),
 			queue_checkpoint_interval: Duration::from_secs(1),

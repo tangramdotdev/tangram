@@ -184,7 +184,7 @@ async fn attach_command_sync_window() -> tg::Result<()> {
 	config.merge(deser_value::value!({
 		"checkpoints": true,
 		"authentication": { "root": { "token": root_token }, "users": { "providers": { "insecure": true } } },
-		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "default": { "durable": true }, "priority": { "durable": true } } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
 		"sync": { "get": { "store": { "lmdb": store.clone(), "memory": store.clone(), "scylla": store } } },
@@ -390,7 +390,7 @@ async fn attach_control_authorization() -> tg::Result<()> {
 	let mut config = Config::new();
 	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": remote_root }, "users": { "providers": { "insecure": true } } },
-		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "durable": true } },
+		"indexer": { "archive_queue": { "durable": true }, "index_queue": { "default": { "durable": true }, "priority": { "durable": true } } },
 		"roles": ["api", "indexer", "scheduler"],
 		"scheduler": { "durable": true },
 		"verification": { "permissions": { "searches": { "unnamed": true } } },

@@ -128,7 +128,7 @@ impl Request {
 	}
 }
 
-/// Group a call's archive writes and index writes by their target, which is the stable hash of an index write's affinity, the same hash that chooses the write's lane in the writer, or the call's start for an archive write or an index write without an affinity. The groups are in the order of their targets.
+/// Route each index write by its first affinity. Archive writes and writes without an affinity use the call's start.
 fn group(arg: EnqueueArg, start: u64) -> BTreeMap<u64, EnqueueArg> {
 	let mut groups = BTreeMap::<u64, EnqueueArg>::new();
 	if !arg.archive.is_empty() {
@@ -136,7 +136,8 @@ fn group(arg: EnqueueArg, start: u64) -> BTreeMap<u64, EnqueueArg> {
 	}
 	for write in arg.index.writes {
 		let target = write
-			.affinity()
+			.affinities()
+			.next()
 			.map_or(start, |affinity| affinity.stable_hash());
 		groups.entry(target).or_default().index.writes.push(write);
 	}
@@ -275,6 +276,64 @@ mod tests {
 			touched_at: 0,
 		};
 		tangram_index::Write::PutSandbox(Box::new(arg))
+	}
+
+	#[test]
+	fn siblings_route_by_parent_and_keep_their_sandbox_affinities() {
+		let parent = tg::process::Id::new();
+		let child = |sandbox: &tg::sandbox::Id| {
+			let id = tg::process::Id::new();
+			let command = tg::object::Id::from(tg::blob::Id::new(b"command"));
+
+			tangram_index::process::put::Arg {
+				account: None,
+				boot: None,
+				cached: false,
+				captures: tangram_index::capture::Captures::default(),
+				children: None,
+				command: Some(vec![command.clone()]),
+				command_id: command,
+				data: None,
+				error: None,
+				id: id.clone(),
+				location: None,
+				log: None,
+				metadata: tg::process::Metadata::default(),
+				name: tg::Name::default(),
+				output: None,
+				parent: Some(parent.clone()),
+				permissions: Vec::new(),
+				principal: tg::Principal::Process(id),
+				sandbox: Some(sandbox.clone()),
+				sequence: 0,
+				storage: tg::process::storage::Set::NODE,
+				strict: false,
+				time_to_touch: std::time::Duration::ZERO,
+				touched_at: 0,
+			}
+		};
+		let a = tg::sandbox::Id::new();
+		let b = tg::sandbox::Id::new();
+		let first = tangram_index::Write::PutProcess(Box::new(child(&a)));
+		let mut second = sandbox_put(&b);
+		let tangram_index::Write::PutSandbox(arg) = &mut second else {
+			unreachable!()
+		};
+		arg.process = Some(Box::new(child(&b)));
+		let affinity = tangram_index::Affinity::Parent(parent.clone());
+		for (write, sandbox) in [(&first, a), (&second, b)] {
+			assert!(
+				write
+					.affinities()
+					.eq([affinity.clone(), tangram_index::Affinity::Sandbox(sandbox)])
+			);
+		}
+		let arg = tangram_index::write::Arg {
+			writes: vec![first, second],
+		};
+		let groups = group(EnqueueArg::with_index(arg), 0);
+		assert_eq!(groups.len(), 1);
+		assert_eq!(groups[&affinity.stable_hash()].index.writes.len(), 2);
 	}
 
 	#[test]

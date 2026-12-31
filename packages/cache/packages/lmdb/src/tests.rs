@@ -528,15 +528,18 @@ async fn deletes_a_range_of_index_queue_items() {
 	};
 	let cache = Cache::new(&config).unwrap();
 
-	// Put items of two indexers.
+	// Put items in both queues of one indexer and in the default queue of another.
 	let indexer = tg::indexer::Id::new();
 	let other = tg::indexer::Id::new();
-	for (indexer, sequence) in (0..5)
-		.map(|sequence| (&indexer, sequence))
-		.chain([(&other, 2)])
+	for (indexer, priority, sequence) in (0..5)
+		.map(|sequence| (&indexer, false, sequence))
+		.chain([(&indexer, true, 2), (&other, false, 2)])
 	{
 		let item = tangram_cache::index::queue::Item {
-			indexer: indexer.clone(),
+			queue: tangram_cache::index::queue::Id {
+				indexer: indexer.clone(),
+				priority,
+			},
 			payload: Bytes::from_static(b"payload"),
 			sequence,
 		};
@@ -546,15 +549,21 @@ async fn deletes_a_range_of_index_queue_items() {
 
 	// Delete the indexer's items from 1 up to 4.
 	let arg = tangram_cache::index::queue::delete::range::Arg {
-		indexer: indexer.clone(),
+		queue: tangram_cache::index::queue::Id {
+			indexer: indexer.clone(),
+			priority: false,
+		},
 		sequence_end: 4,
 		sequence_start: 1,
 	};
 	cache.delete_index_queue_item_range(arg).await.unwrap();
 
-	// Only the items outside the range and the other indexer's item remain.
+	// The other queues retain the same sequence.
 	let arg = tangram_cache::index::queue::get::batch::Arg {
-		indexer: indexer.clone(),
+		queue: tangram_cache::index::queue::Id {
+			indexer: indexer.clone(),
+			priority: false,
+		},
 		sequence_end: 5,
 		sequence_start: 0,
 	};
@@ -566,9 +575,11 @@ async fn deletes_a_range_of_index_queue_items() {
 		.map(|item| item.sequence)
 		.collect::<Vec<_>>();
 	assert_eq!(sequences, vec![0, 4]);
-	let arg = tangram_cache::index::queue::get::Arg {
-		indexer: other,
-		sequence: 2,
-	};
-	assert!(cache.try_get_index_queue_item(arg).await.unwrap().is_some());
+	for (indexer, priority) in [(other, false), (indexer, true)] {
+		let arg = tangram_cache::index::queue::get::Arg {
+			queue: tangram_cache::index::queue::Id { indexer, priority },
+			sequence: 2,
+		};
+		assert!(cache.try_get_index_queue_item(arg).await.unwrap().is_some());
+	}
 }

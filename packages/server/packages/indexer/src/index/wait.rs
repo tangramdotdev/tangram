@@ -13,6 +13,11 @@ mod tests;
 
 pub(crate) type Receiver = tokio::sync::mpsc::Receiver<WaitArg>;
 
+pub(crate) struct Receivers {
+	pub default: Receiver,
+	pub priority: Receiver,
+}
+
 pub(crate) type Sender = tokio::sync::mpsc::Sender<WaitArg>;
 
 struct Timing {
@@ -116,7 +121,12 @@ impl Component {
 			target,
 			updates,
 		};
-		self.index_wait_sender
+		let sender = if matches!(target, Target::Writes(Writes::Priority)) {
+			&self.priority_wait_sender
+		} else {
+			&self.index_wait_sender
+		};
+		sender
 			.send(arg)
 			.await
 			.map_err(|error| tg::error!(!error, "the index wait task stopped"))?;
@@ -128,24 +138,30 @@ impl Component {
 	pub(crate) async fn index_wait_task(
 		&self,
 		server: &Server,
-		receiver: Receiver,
+		receiver: Receivers,
 		stopper: Stopper,
 	) {
 		let config = &server.config.indexer.request;
 		let (sender, updates) = tokio::sync::mpsc::channel(config.wait_batch_size);
-		let batches = tokio_stream::wrappers::ReceiverStream::new(receiver)
-			.ready_chunks(config.wait_batch_size)
-			.for_each_concurrent(config.wait_concurrency, |requests| {
-				self.wait_batch(server, requests, &sender)
-			});
+
+		// Keep admission independent even if every default batch is waiting for objects.
+		let batches = |receiver| {
+			tokio_stream::wrappers::ReceiverStream::new(receiver)
+				.ready_chunks(config.wait_batch_size)
+				.for_each_concurrent(config.wait_concurrency, |requests| {
+					self.wait_batch(server, requests, &sender)
+				})
+		};
 		tokio::select! {
 			() = stopper.wait() => {},
-			() = batches => {},
+			() = batches(receiver.default) => {},
+			() = batches(receiver.priority) => {},
 			() = self.update_waits(server, updates) => {},
 		}
 	}
 
 	async fn wait_batch(&self, server: &Server, requests: Vec<WaitArg>, sender: &UpdateSender) {
+		let mut priority = Vec::new();
 		let mut indexers = Vec::new();
 		let mut database = Vec::new();
 		let mut both = Vec::new();
@@ -157,6 +173,7 @@ impl Component {
 			request.timing.record("admission_ms");
 			request.timing.start = std::time::Instant::now();
 			match request.target {
+				Target::Writes(Writes::Priority) => priority.push(request),
 				Target::Writes(Writes::Indexers) => indexers.push(request),
 				Target::Writes(Writes::Database) => database.push(request),
 				Target::Writes(Writes::Both) => both.push(request),
@@ -166,9 +183,16 @@ impl Component {
 
 		// Only callers admitted together may share write snapshots. Complete each
 		// group independently so a slow database cannot hold up indexer writes.
-		let indexer_writes = self.wait_for_indexers(server).shared();
+		let indexer_writes = self.wait_for_indexers(server, false).shared();
 		let database_writes = self.wait_for_database(server).shared();
 		tokio::join!(
+			Self::wait_group(
+				priority,
+				self.wait_for_indexers(server, true),
+				future::ok(()),
+				server.index.get_transaction_id(),
+				sender
+			),
 			Self::wait_group(
 				indexers,
 				indexer_writes.clone(),
@@ -236,7 +260,10 @@ impl Component {
 					.span
 					.record("indexers_ms", indexer_time.as_secs_f64() * 1000.);
 			}
-			if !matches!(request.target, Target::Writes(Writes::Indexers)) {
+			if !matches!(
+				request.target,
+				Target::Writes(Writes::Indexers | Writes::Priority)
+			) {
 				request
 					.timing
 					.span
@@ -369,7 +396,7 @@ impl Component {
 		}
 	}
 
-	async fn wait_for_indexers(&self, server: &Server) -> tg::Result<()> {
+	async fn wait_for_indexers(&self, server: &Server, priority: bool) -> tg::Result<()> {
 		let indexers = Component::get_indexers(server).await?;
 		if indexers.is_empty() {
 			return Err(tg::error!("no indexers are available"));
@@ -377,13 +404,18 @@ impl Component {
 		future::try_join_all(
 			indexers
 				.iter()
-				.map(|indexer| self.wait_for_indexer(server, &indexer.id)),
+				.map(|indexer| self.wait_for_indexer(server, &indexer.id, priority)),
 		)
 		.await?;
 		Ok(())
 	}
 
-	async fn wait_for_indexer(&self, server: &Server, indexer: &tg::indexer::Id) -> tg::Result<()> {
+	async fn wait_for_indexer(
+		&self,
+		server: &Server,
+		indexer: &tg::indexer::Id,
+		priority: bool,
+	) -> tg::Result<()> {
 		// Send the wait with one request ID until the indexer answers, so that a resend does not replace an active wait with a later barrier.
 		let config = &server.config.indexer.request;
 		let retry = config.retry.clone().into();
@@ -391,8 +423,12 @@ impl Component {
 			&retry,
 			config.response_time_to_live,
 			|id| async move {
-				self.send_indexer_request(server, indexer, &id, crate::request::RequestArg::Wait)
-					.await
+				let arg = if priority {
+					crate::request::RequestArg::WaitPriority
+				} else {
+					crate::request::RequestArg::Wait
+				};
+				self.send_indexer_request(server, indexer, &id, arg).await
 			},
 		)
 		.await?;
@@ -400,7 +436,7 @@ impl Component {
 			.map_err(|source| tg::error!(!source, %indexer, "the indexer failed to wait"))?
 			.try_unwrap_wait()
 			.map_err(|_| tg::error!("expected a wait response"))?;
-		tangram_server_core::checkpoint!(server, "indexer.wait.complete", %indexer).await;
+		tangram_server_core::checkpoint!(server, "indexer.wait.complete", %indexer, priority).await;
 
 		Ok(())
 	}

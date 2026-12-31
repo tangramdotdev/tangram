@@ -117,7 +117,7 @@ impl Index {
 		Ok(output)
 	}
 
-	/// Apply the writes of each call in one transaction, and return each call's output. The transaction yields to transactions at the default priority unless a caller waits for its writes.
+	/// Apply the writes of each call in one transaction, and return each call's output. Use the default transaction priority when any entry has high priority, and batch priority otherwise.
 	async fn write_transaction(
 		arg: &Arc<Arg>,
 		writes: Vec<Arc<Vec<tangram_index::Write>>>,

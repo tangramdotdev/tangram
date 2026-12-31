@@ -23,6 +23,7 @@ pub(crate) type Sender = tokio::sync::mpsc::Sender<Request>;
 pub(super) enum Kind {
 	Archive,
 	Index,
+	Priority,
 }
 
 #[derive(Clone, Copy)]
@@ -46,11 +47,12 @@ pub(crate) struct Assignment {
 	pub sequences: Vec<u64>,
 }
 
-/// The archive queue and the index queue, which have independent locks, state, and tasks.
+/// The archive and index queues, which have independent locks, state, and tasks.
 #[derive(Clone)]
 pub(crate) struct Queues {
 	pub archive: Arc<Queue>,
 	pub index: Arc<Queue>,
+	pub priority: Arc<Queue>,
 }
 
 /// A queue of writes of one kind, with its own lock, its own options, and the sender of its queue task's requests.
@@ -205,8 +207,12 @@ impl Options {
 					write_concurrency: config.write_concurrency,
 				}
 			},
-			Kind::Index => {
-				let config = &config.index_queue;
+			Kind::Index | Kind::Priority => {
+				let config = if kind == Kind::Priority {
+					&config.index_queue.priority
+				} else {
+					&config.index_queue.default
+				};
 				Self {
 					capacity: config.capacity,
 					channel_capacity: config.channel_capacity,
@@ -227,7 +233,9 @@ impl Writes {
 			Kind::Archive => Self::Archive(tangram_server_core::archive::write::Arg::deserialize(
 				bytes,
 			)?),
-			Kind::Index => Self::Index(tangram_index::write::Arg::deserialize(bytes)?),
+			Kind::Index | Kind::Priority => {
+				Self::Index(tangram_index::write::Arg::deserialize(bytes)?)
+			},
 		};
 		Ok(writes)
 	}
@@ -484,6 +492,10 @@ impl Indexer {
 					indexer.archive_write_sequence,
 				),
 				Kind::Index => (indexer.index_read_sequence, indexer.index_write_sequence),
+				Kind::Priority => (
+					indexer.priority_read_sequence,
+					indexer.priority_write_sequence,
+				),
 			};
 			let mut state =
 				State::with_durable_sequences(options.capacity, read_sequence, write_sequence);
@@ -510,6 +522,7 @@ impl Indexer {
 		let value = match kind {
 			Kind::Archive => tangram_index::indexer::update::Value::ArchiveReadSequence(sequence),
 			Kind::Index => tangram_index::indexer::update::Value::IndexReadSequence(sequence),
+			Kind::Priority => tangram_index::indexer::update::Value::PriorityReadSequence(sequence),
 		};
 		let arg = tangram_index::indexer::update::Arg {
 			id: self.id.clone(),
@@ -543,6 +556,9 @@ impl Indexer {
 		let value = match reservation.kind {
 			Kind::Archive => {
 				tangram_index::indexer::update::Value::ArchiveWriteSequence(reservation.end)
+			},
+			Kind::Priority => {
+				tangram_index::indexer::update::Value::PriorityWriteSequence(reservation.end)
 			},
 			Kind::Index => {
 				tangram_index::indexer::update::Value::IndexWriteSequence(reservation.end)
@@ -601,9 +617,12 @@ impl Indexer {
 						tg::error!(!error, "failed to delete the previous archive queue items")
 					})?;
 			},
-			Kind::Index => {
+			Kind::Index | Kind::Priority => {
 				let arg = tangram_server_core::cache::index::queue::delete::range::Arg {
-					indexer: self.id.clone(),
+					queue: tangram_server_core::cache::index::queue::Id {
+						indexer: self.id.clone(),
+						priority: kind == Kind::Priority,
+					},
 					sequence_end,
 					sequence_start: 0,
 				};
@@ -642,9 +661,12 @@ impl Indexer {
 					.map(|item| (item.sequence, item.payload))
 					.collect()
 			},
-			Kind::Index => {
+			Kind::Index | Kind::Priority => {
 				let arg = tangram_server_core::cache::index::queue::get::batch::Arg {
-					indexer,
+					queue: tangram_server_core::cache::index::queue::Id {
+						indexer,
+						priority: kind == Kind::Priority,
+					},
 					sequence_end,
 					sequence_start,
 				};
@@ -683,9 +705,12 @@ impl Indexer {
 					.await
 					.map_err(|error| tg::error!(!error, "failed to put an archive queue item"))?;
 			},
-			Kind::Index => {
+			Kind::Index | Kind::Priority => {
 				let item = tangram_server_core::cache::index::queue::Item {
-					indexer,
+					queue: tangram_server_core::cache::index::queue::Id {
+						indexer,
+						priority: kind == Kind::Priority,
+					},
 					payload,
 					sequence,
 				};

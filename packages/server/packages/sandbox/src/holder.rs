@@ -210,7 +210,7 @@ impl tangram_server_core::holder::Item for Item<'_> {
 				.and_then(|sandbox| sandbox.data.as_ref())
 				.is_some_and(|data| data.data.status.is_stopped());
 			if stopped && !self.get {
-				self.session.wait_for_index_writes().await?;
+				self.session.wait_for_priority_index_writes().await?;
 				indexed = self.reindex(exhaustive).await?;
 			}
 
