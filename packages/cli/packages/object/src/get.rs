@@ -12,10 +12,6 @@ pub struct Args {
 	#[usage(long, requires = "--raw")]
 	pub availability: bool,
 
-	/// Print the object as TGON (the default).
-	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--bytes", "--raw"])]
-	pub format: Option<Format>,
-
 	#[usage(flatten)]
 	pub locations: tangram_cli_core::location::Args,
 
@@ -24,37 +20,10 @@ pub struct Args {
 	pub metadata: bool,
 
 	#[usage(flatten)]
-	pub print: PrintOptions,
-
-	/// Print the complete client response as JSON.
-	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth", "--plain", "--pretty"])]
-	pub raw: bool,
+	pub print: print::ObjectOptions,
 
 	/// The object to print.
 	pub reference: tg::Reference,
-}
-
-#[derive(Clone, Debug, Default, usage::Args)]
-pub struct PrintOptions {
-	/// Include blob contents in TGON (the default when getting a blob).
-	#[usage(long)]
-	pub blobs: bool,
-
-	/// Write the serialized object bytes to stdout.
-	#[usage(long, conflicts = ["--blobs", "--depth", "--plain", "--pretty"])]
-	pub bytes: bool,
-
-	/// Set the depth of objects to load for TGON.
-	#[usage(long)]
-	pub depth: Option<print::Depth>,
-
-	#[usage(flatten)]
-	pub style: print::StyleArgs,
-}
-
-#[derive(Clone, Copy, Debug, usage::ValueEnum)]
-pub enum Format {
-	Tgon,
 }
 
 pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
@@ -79,9 +48,6 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 		.ok_or_else(
 			|| tg::error!(%id, "failed to find the object, or to prove permission to it"),
 		)?;
-	if args.raw {
-		return Cli::print_raw(&output).await;
-	}
 	print_output(cli, object, output, location, args.print).await
 }
 
@@ -90,9 +56,12 @@ pub async fn print_output(
 	object: tg::Referent<tg::object::Id>,
 	output: tg::object::get::Output,
 	location: Option<tg::location::Arg>,
-	options: PrintOptions,
+	options: print::ObjectOptions,
 ) -> tg::Result<()> {
-	if options.bytes {
+	if options.raw {
+		return Cli::print_raw(&output).await;
+	}
+	if options.object.bytes {
 		tokio::io::stdout()
 			.write_all(&output.bytes)
 			.await
@@ -101,12 +70,7 @@ pub async fn print_output(
 	}
 	let object = tg::Object::with_referent(object);
 	object.state().load_output(output)?;
-	let print = print::ValueOptions {
-		blobs: options.blobs || matches!(object, tg::Object::Blob(_)),
-		depth: Some(options.depth.unwrap_or(print::Depth::Finite(1))),
-		style: options.style,
-		..Default::default()
-	};
+	let print = options.into_value_options(&object);
 	let value = tg::Value::Object(object);
 	cli.print_value(&value, print, location).await?;
 	Ok(())

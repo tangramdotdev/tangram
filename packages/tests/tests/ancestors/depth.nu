@@ -10,7 +10,7 @@ tg index
 
 # Count edges from the target and resume between siblings at the depth boundary.
 let parents = [$first $second] | sort
-assert equal (tg ancestors $file --depth 0 --json | from json) []
+assert equal (tg ancestors $file -D 0 --json | from json) []
 let page = tg ancestors $file --depth 1 --limit 1 --raw | from json
 assert equal $page.paths [[$parents.0]]
 assert equal $page.next [$parents.0]
@@ -21,3 +21,6 @@ failure (tg ancestors $file --depth 1 --after $"($root),($parents.0)" | complete
 # A depth cutoff must not turn a nonmatching path into a match.
 assert equal (tg ancestors $file --depth 2 --until tag --json | from json) []
 assert equal (tg ancestors $file --depth 3 --until tag --json | from json | length) 2
+
+# Follow every path when the depth is unlimited.
+assert equal (tg ancestors $file -D inf --all --json) (tg ancestors $file --all --json)

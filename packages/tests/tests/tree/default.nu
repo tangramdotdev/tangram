@@ -7,6 +7,6 @@ let path = artifact {
 }
 cd $path
 assert equal (tg tree) (tg tree .)
-let root = tg tree --depth 0
+let root = tg tree -D 0
 assert equal $root (tg tree . --depth 0)
 assert ($root | str starts-with "dir_")

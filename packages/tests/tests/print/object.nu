@@ -38,6 +38,13 @@ for flag in [--blobs --plain --depth=1 --json --pretty --print=tgon --raw --tabl
 	failure (tg object get --bytes $flag $id | complete)
 	failure (tg get --bytes $flag $id | complete)
 }
+for flag in [--blobs --depth=1] {
+	failure (tg object get --raw $flag $id | complete)
+	failure (tg get --raw $flag $id | complete)
+	let conflict = tg get --fields id $flag /nonexistent/path/nowhere | complete
+	failure $conflict
+	assert ($conflict.stderr | str contains 'cannot combine --fields with --blobs or --depth')
+}
 failure (tg object get --raw --print=tgon $id | complete)
 failure (tg get --raw --print=tgon $id | complete)
 
@@ -46,5 +53,7 @@ let blob = "hello" | tg write | referent node
 assert equal (tg get $blob) 'tg.blob("hello")'
 assert equal (tg object get $blob) 'tg.blob("hello")'
 assert equal (tg get $blob --depth=0) $blob
-assert (tg get $id --depth=inf | str contains $blob)
+assert equal (tg object get $blob -D 0) $blob
+assert (tg get $id -D inf | str contains $blob)
 assert equal (tg get $id --depth=inf --blobs) 'tg.file("hello")'
+assert equal (tg object get --print=tgon -D inf --blobs $id) 'tg.file("hello")'

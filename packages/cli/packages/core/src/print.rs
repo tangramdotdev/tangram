@@ -7,7 +7,7 @@
 //! Validate the selected format before a command makes changes. Keep diagnostics on stderr.
 
 use {
-	crate::{Cli, terminal::eprintln},
+	crate::{Cli, Depth, terminal::eprintln},
 	anstream::println,
 	crossterm::style::{Color, Stylize as _},
 	futures::{Stream, TryStreamExt as _},
@@ -61,23 +61,37 @@ pub struct Options {
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct NodeOptions {
 	/// Select the output format.
-	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--json", "--table"])]
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--bytes", "--json", "--table"])]
 	pub format: Option<NodeFormat>,
 
 	/// Print JSON.
-	#[usage(long, conflicts = "--table")]
+	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth", "--table"])]
 	pub json: bool,
 
+	#[usage(flatten)]
+	pub object: ObjectArgs,
+
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print", "--table"])]
+	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth", "--json", "--plain", "--pretty", "--print", "--table"])]
 	pub raw: bool,
 
-	#[usage(flatten)]
-	pub style: StyleArgs,
-
 	/// Print a human-readable table.
-	#[usage(long)]
+	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth"])]
 	pub table: bool,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct ObjectOptions {
+	/// Print the object as TGON (the default).
+	#[usage(long = "print", value_enum, value_name = "FORMAT", conflicts = ["--bytes", "--raw"])]
+	pub format: Option<ObjectFormat>,
+
+	#[usage(flatten)]
+	pub object: ObjectArgs,
+
+	/// Print the complete client response as JSON.
+	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth", "--plain", "--pretty"])]
+	pub raw: bool,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -128,14 +142,6 @@ pub struct StringOptions {
 
 #[derive(Clone, Debug, Default, usage::Args)]
 pub struct ValueOptions {
-	/// Whether to print blobs in the value.
-	#[usage(long = "blobs")]
-	pub blobs: bool,
-
-	/// The depth with which to print the value.
-	#[usage(long = "depth", value_name = "DEPTH")]
-	pub depth: Option<Depth>,
-
 	/// Select the output format.
 	#[usage(
 		long = "print",
@@ -155,6 +161,9 @@ pub struct ValueOptions {
 
 	#[usage(flatten)]
 	pub style: StyleArgs,
+
+	#[usage(flatten)]
+	pub tgon: TgonArgs,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -187,6 +196,19 @@ pub struct JsonOptions {
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
+pub struct ObjectArgs {
+	/// Write the serialized object bytes to stdout.
+	#[usage(long, conflicts = ["--blobs", "--depth", "--plain", "--pretty"])]
+	pub bytes: bool,
+
+	#[usage(flatten)]
+	pub style: StyleArgs,
+
+	#[usage(flatten)]
+	pub tgon: TgonArgs,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
 pub struct StyleArgs {
 	/// Use plain output (the default when stdout is piped).
 	#[usage(long, conflicts = "--pretty")]
@@ -195,6 +217,17 @@ pub struct StyleArgs {
 	/// Use pretty output (the terminal default for JSON, TGON, and trees).
 	#[usage(long)]
 	pretty: bool,
+}
+
+#[derive(Clone, Debug, Default, usage::Args)]
+pub struct TgonArgs {
+	/// Include blob contents in TGON.
+	#[usage(long)]
+	pub blobs: bool,
+
+	/// Set the depth of objects to load for TGON. Use inf for unlimited depth.
+	#[usage(long, short = 'D')]
+	pub depth: Option<Depth<u64>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,12 +241,6 @@ pub enum JsonFormat {
 	Json,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Depth {
-	Finite(u64),
-	Infinite,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
 pub enum Format {
 	Json,
@@ -224,6 +251,11 @@ pub enum Format {
 pub enum NodeFormat {
 	Json,
 	Table,
+	Tgon,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
+pub enum ObjectFormat {
 	Tgon,
 }
 
@@ -280,23 +312,68 @@ impl Options {
 }
 
 impl NodeOptions {
-	pub fn table_options(&self) -> tg::Result<Options> {
+	#[must_use]
+	pub fn requires_object(&self) -> bool {
+		self.object.bytes || self.object.tgon.is_explicit() || self.format == Some(NodeFormat::Tgon)
+	}
+
+	#[must_use]
+	pub fn table_options(&self) -> Options {
 		let format = match self.format {
 			Some(NodeFormat::Json) => Some(Format::Json),
 			Some(NodeFormat::Table) => Some(Format::Table),
-			Some(NodeFormat::Tgon) => {
-				return Err(tg::error!("expected --print=table or --print=json"));
-			},
-			None => None,
+			Some(NodeFormat::Tgon) | None => None,
 		};
-		Ok(Options {
+		Options {
 			format,
 			json: self.json,
 			raw: self.raw,
-			style: self.style.clone(),
+			style: self.object.style.clone(),
 			table: self.table,
 			..Default::default()
-		})
+		}
+	}
+
+	pub fn validate_selection(&self, selection: &selection::Selection) -> tg::Result<()> {
+		if selection.is_explicit() && self.object.tgon.is_explicit() {
+			return Err(tg::error!(
+				"cannot combine --fields with --blobs or --depth"
+			));
+		}
+		Ok(())
+	}
+
+	pub fn into_object_options(self) -> tg::Result<ObjectOptions> {
+		if self.json
+			|| self.table
+			|| matches!(self.format, Some(NodeFormat::Json | NodeFormat::Table))
+		{
+			return Err(tg::error!(
+				"expected --print=tgon, --bytes or --raw for an object"
+			));
+		}
+		let format = self.format.map(|_| ObjectFormat::Tgon);
+		let options = ObjectOptions {
+			format,
+			object: self.object,
+			raw: self.raw,
+		};
+
+		Ok(options)
+	}
+}
+
+impl ObjectOptions {
+	#[must_use]
+	pub fn into_value_options(self, object: &tg::Object) -> ValueOptions {
+		let mut tgon = self.object.tgon;
+		tgon.blobs |= matches!(object, tg::Object::Blob(_));
+		tgon.depth.get_or_insert(Depth::Finite(1));
+		ValueOptions {
+			style: self.object.style,
+			tgon,
+			..Default::default()
+		}
 	}
 }
 
@@ -311,7 +388,7 @@ impl ValueOptions {
 	}
 
 	pub fn validate(&self) -> tg::Result<()> {
-		if (self.blobs || self.depth.is_some())
+		if self.tgon.is_explicit()
 			&& matches!(self.format(), Some(ValueFormat::Json | ValueFormat::String))
 		{
 			return Err(tg::error!("--blobs and --depth require TGON output"));
@@ -320,7 +397,7 @@ impl ValueOptions {
 	}
 
 	pub fn string_options(&self) -> tg::Result<StringOptions> {
-		if self.blobs || self.depth.is_some() || self.format == Some(ValueFormat::Tgon) {
+		if self.tgon.is_explicit() || self.format == Some(ValueFormat::Tgon) {
 			return Err(tg::error!(
 				"a process ID requires string or JSON output without --depth or --blobs"
 			));
@@ -351,6 +428,13 @@ impl StyleArgs {
 
 	fn pretty(&self) -> bool {
 		self.resolve() == Style::Pretty
+	}
+}
+
+impl TgonArgs {
+	#[must_use]
+	fn is_explicit(&self) -> bool {
+		self.blobs || self.depth.is_some()
 	}
 }
 
@@ -729,14 +813,11 @@ impl Cli {
 		}
 
 		// Load the objects requested for TGON output.
-		let depth = match options.depth.unwrap_or(Depth::Finite(0)) {
-			Depth::Finite(depth) => Some(depth),
-			Depth::Infinite => None,
-		};
+		let depth = options.tgon.depth.unwrap_or(Depth::Finite(0)).limit();
 		if depth != Some(0) && !value.objects().is_empty() {
 			let client = self.client().await?;
 			let load = tg::value::load::Options {
-				blobs: options.blobs,
+				blobs: options.tgon.blobs,
 				depth,
 				location,
 			};
@@ -745,7 +826,7 @@ impl Cli {
 
 		// Print the value.
 		let options = tg::value::print::Options {
-			blobs: options.blobs,
+			blobs: options.tgon.blobs,
 			color: color(),
 			depth,
 			indent: 0,
@@ -776,21 +857,6 @@ impl Cli {
 
 	pub fn print_error_message(string: &str) {
 		eprintln!("{} {string}", "error".red().bold());
-	}
-}
-
-impl std::str::FromStr for Depth {
-	type Err = tg::Error;
-
-	fn from_str(s: &str) -> Result<Self, Self::Err> {
-		let depth = if matches!(s, "inf" | "infinite" | "infinity") {
-			Self::Infinite
-		} else {
-			s.parse()
-				.map(Self::Finite)
-				.map_err(|_| tg::error!("invalid depth"))?
-		};
-		Ok(depth)
 	}
 }
 
