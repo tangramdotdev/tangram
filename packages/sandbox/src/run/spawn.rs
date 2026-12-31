@@ -427,25 +427,14 @@ pub(crate) async fn spawn(
 	let mut command = tokio::process::Command::new(&arg.tangram_path);
 	let config = crate::run::configure_command(&mut command, &launch)?;
 
-	// Continue into the builtin sandbox init in the launcher's process instead of executing it.
+	// The builtin launcher calls setsid itself. A pre_exec hook here forces the runner to fork
+	// for every sandbox instead of using posix_spawn.
 	if matches!(arg.backend, crate::Backend::Builtin) {
 		command.arg("--in-process");
-
-		// Give the detachable launcher a session independent of the runner.
-		// SAFETY: The child calls only async-signal-safe functions before exec.
-		unsafe {
-			command.pre_exec(|| {
-				if libc::setsid() < 0 {
-					return Err(std::io::Error::last_os_error());
-				}
-				Ok(())
-			});
-		}
 	} else {
 		command.process_group(0);
 	}
 
-	// Keep the launcher outside the server's terminal process group during Ctrl-C shutdown.
 	command
 		.kill_on_drop(!matches!(arg.backend, crate::Backend::Builtin))
 		.stdout(std::process::Stdio::piped())

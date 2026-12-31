@@ -251,6 +251,11 @@ pub fn run(args: Args) -> tg::Result<std::process::ExitCode> {
 	} else if launch {
 		args.options.arg()?
 	} else {
+		// Start the detachable launcher in its own session before receiving the runner's descriptors.
+		#[cfg(target_os = "linux")]
+		if args.in_process {
+			tangram_sandbox::linux::start_session()?;
+		}
 		tangram_sandbox::run::receive_config()?
 	};
 

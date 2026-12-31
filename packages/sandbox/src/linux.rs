@@ -267,7 +267,7 @@ pub(crate) fn set_hostname(hostname: &str) -> tg::Result<()> {
 	Ok(())
 }
 
-pub(crate) fn start_session() -> tg::Result<()> {
+pub fn start_session() -> tg::Result<()> {
 	let ret = unsafe { libc::setsid() };
 	if ret < 0 {
 		let error = std::io::Error::last_os_error();

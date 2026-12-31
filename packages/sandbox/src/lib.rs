@@ -594,7 +594,7 @@ impl Sandbox {
 
 		// Release the inherited FUSE socket and mount descriptors.
 		#[cfg(target_os = "linux")]
-		let arg = Arg {
+		let mut arg = Arg {
 			fuse_fd: None,
 			mount_sources: MountSources::default(),
 			..arg
@@ -681,6 +681,9 @@ impl Sandbox {
 				Client::with_listener(listener, arg.http2, arg.request_timeout).boxed()
 			},
 		};
+		// The guest has its own copy of the API listener after detach::listen.
+		#[cfg(target_os = "linux")]
+		drop(arg.tangram_socket.take());
 		let client = match tokio::time::timeout_at(deadline, async {
 			tokio::select! {
 				result = connect => result,
