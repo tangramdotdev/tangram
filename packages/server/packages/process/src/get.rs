@@ -355,7 +355,7 @@ impl Component {
 	}
 
 	/// Get the process locally, verifying only a permission that the caller has not already proven.
-
+	#[expect(clippy::too_many_arguments)]
 	async fn try_get_process_local_with_verification(
 		&self,
 		session: &Session,
@@ -656,21 +656,22 @@ impl Component {
 		id: &tg::process::Id,
 		reply: tg::process::control::ClientResponseOutput,
 	) -> tg::Result<Option<tg::process::Data>> {
-		let Ok(mut output) = reply.try_unwrap_get() else {
+		let Ok(output) = reply.try_unwrap_get() else {
 			return Ok(None);
 		};
 		output.data.validate_id(id)?;
+		let mut data = std::sync::Arc::unwrap_or_clone(output.data);
 		if let Some(sync) = &output.sync {
-			output.data = output.data.without_location();
+			data = data.without_location();
 			Self::cache_process_outcome_sync_permissions(
 				session,
 				&tg::Principal::Process(id.clone()),
-				&output.data,
+				&data,
 				sync,
 			)
 			.await;
 		}
-		Ok(Some(output.data))
+		Ok(Some(data))
 	}
 
 	/// Wait for the index to have a process that a read of the index did not find, if the process's holder answers for it, and return whether to read the index again. Verify the caller's permission first, so that the wait does not reveal that the process exists.

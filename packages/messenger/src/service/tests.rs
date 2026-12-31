@@ -277,7 +277,7 @@ async fn the_server_cancels_the_requests_of_an_attempt_whose_heartbeats_stop() {
 }
 
 #[tokio::test]
-async fn a_request_times_out_without_an_server() {
+async fn a_request_times_out_without_a_server() {
 	let messenger = TestMessenger::default();
 	let client = client(&messenger, options());
 	let result = spawn_request(&client, "nobody").await.unwrap();
@@ -511,4 +511,17 @@ fn messages_roundtrip() {
 		let bytes = message.serialize().unwrap();
 		assert_eq!(Message::deserialize(bytes).unwrap(), message);
 	}
+}
+
+#[tokio::test]
+async fn a_declined_request_can_be_accepted_after_handoff() {
+	let messenger = TestMessenger::default();
+	let server = server(&messenger, options()).await;
+	let client = client(&messenger, options());
+	let request = spawn_request(&client, "handoff");
+	let (_, reply) = server.next().await.unwrap();
+	drop(reply);
+	let (value, reply) = server.next().await.unwrap();
+	reply.send(&value).unwrap();
+	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("handoff"));
 }

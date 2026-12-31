@@ -72,7 +72,7 @@ impl Component {
 			}
 		}
 
-		// Send each request to its target indexer until it answers, and move a request to another indexer only if the indexer is unavailable.
+		// Send each request to its target indexer and keep that placement across service retries.
 		let requests = requests
 			.into_iter()
 			.map(|(start, arg)| self.enqueue_request(server, start, arg));
@@ -92,7 +92,6 @@ impl Component {
 			&self.indexers,
 			server,
 			&retry,
-			server.config.indexer.request.response_time_to_live,
 			start,
 			|indexer, id| {
 				let arg = RequestArg::Enqueue(arg.clone());

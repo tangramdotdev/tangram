@@ -206,7 +206,8 @@ impl Scheduler {
 		let mut wakeups = component
 			.create_sandbox_status_wakeup_stream(&session, sandbox, None, None)
 			.await?;
-		let request = tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn.arg.clone());
+		let request =
+			tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn.arg.clone().into());
 		tangram_server_core::checkpoint!(self.server, "scheduler.process.spawn", %sandbox).await;
 		let reply = loop {
 			let retry = self.server.config.control.request_retry.clone().into();

@@ -82,7 +82,7 @@ impl Component {
 		indexer: &tg::indexer::Id,
 		id: &str,
 		arg: RequestArg,
-	) -> tg::Result<Option<tg::Result<ResponseOutput>>> {
+	) -> tg::Result<tangram_server_discovery::Delivery<tg::Result<ResponseOutput>>> {
 		let config = &server.config.indexer.request;
 		let options = tangram_server_core::control::Options {
 			retry: config.retry.clone().into(),

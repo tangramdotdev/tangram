@@ -220,22 +220,32 @@ where
 				Output::Pending => (),
 			}
 			tokio::select! {
-			biased;
-			changed=receiver.changed()=>{changed.map_err(|_|Error::Closed)?;continue;},
-			result=async {stopped.wait_for(|stopped|*stopped).await.map(|_|())}=>return Err(if result.is_ok(){Error::Stopped}else{Error::Closed}),
-			()=&mut deadline,if !accepted=>{
-			if retries>=retry.max_retries{return Err(Error::Timeout);}
-			retries+=1;
-			let delay=tangram_futures::retry::delay_for_attempt(retries,retry);
-			tokio::select!{
-			biased;
-			changed=receiver.changed()=>{changed.map_err(|_|Error::Closed)?;continue;},
-			()=tokio::time::sleep(delay)=>(),
-			Some(())=wakeups.next()=>(),
-			}
-			deadline.as_mut().reset(Instant::now()+timeout);
-			},
-			Some(())=wakeups.next(),if !accepted=>(),
+				biased;
+				changed = receiver.changed() => {
+					changed.map_err(|_| Error::Closed)?;
+					continue;
+				},
+				result = async { stopped.wait_for(|stopped| *stopped).await.map(|_| ()) } => {
+					return Err(if result.is_ok() { Error::Stopped } else { Error::Closed });
+				},
+				() = &mut deadline, if !accepted => {
+					if retries >= retry.max_retries {
+						return Err(Error::Timeout);
+					}
+					retries += 1;
+					let delay = tangram_futures::retry::delay_for_attempt(retries, retry);
+					tokio::select! {
+						biased;
+						changed = receiver.changed() => {
+							changed.map_err(|_| Error::Closed)?;
+							continue;
+						},
+						() = tokio::time::sleep(delay) => (),
+						Some(()) = wakeups.next() => (),
+					}
+					deadline.as_mut().reset(Instant::now() + timeout);
+				},
+				Some(()) = wakeups.next(), if !accepted => (),
 			}
 			if !accepted && !receiver.has_changed().unwrap_or(true) {
 				connection
@@ -440,88 +450,88 @@ where
 		let mut stopping = false;
 		loop {
 			tokio::select! {
-					   stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
-						   stopping = true;
-						   if stopped {
-							   closed_at = Some(Instant::now());
-							   self.fail(&Error::Stopped);
-						   }
-					   },
-					   command = commands.recv(), if closed_at.is_none() => {
-						   match command {
-							   Some(Command::Cancel(id)) => {
-								   if let Some(request) = self.state.requests.remove(&id) {
-									   self.cancel(&id, request.owner).await;
-								   }
-							   },
-							   Some(Command::Retry(id))=>{
-			if self.state.requests.get(&id).is_some_and(|request|request.owner.is_none()){
-			self.send_request(&id).await;
-			}
-			},
-			Some(Command::Request { bytes, id, request, sender }) => {
-			self.state.idle_at = None;
-			// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
-								   if self.state.requests.is_empty() {
-									   self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
-								   }
-								   let pending = Pending {
-									   owner: None,
-									   bytes,
-									   request,
-									   sender,
-									   sent_at: Instant::now(),
-								   };
-								   self.state.requests.insert(id.clone(), pending);
-								   self.send_request(&id).await;
-							   },
-							   None => {
-								   closed_at = Some(Instant::now());
-							   },
-						   }
-					   },
-					   message = messages.recv() => {
-						   // Fail the pending requests with the pool subscription's error, so that they report its cause.
-						   let error = match message {
-							   Some(Ok(message)) => {
-								   self.message(message).await;
-								   continue;
-							   },
-							   Some(Err(error)) => error,
-							   None => Error::Closed,
-						   };
-						   self.fail(&error);
-						   return;
-					   },
-					   result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
-						   subscribing = None;
-						   match result {
-							   Ok(stream) => {
-								   announcements = Some(stream);
-							   },
-							   Err(error) => {
-								   self.fail(&Error::messenger(error));
-								   return;
-							   },
-						   }
-					   },
-					   message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
-						   if message.is_none() {
-							   self.fail(&Error::Closed);
-							   return;
-						   }
+				stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
+					stopping = true;
+					if stopped {
+						closed_at = Some(Instant::now());
+						self.fail(&Error::Stopped);
+					}
+				},
+				command = commands.recv(), if closed_at.is_none() => {
+					match command {
+						Some(Command::Cancel(id)) => {
+							if let Some(request) = self.state.requests.remove(&id) {
+								self.cancel(&id, request.owner).await;
+							}
+						},
+						Some(Command::Retry(id)) => {
+							if self.state.requests.get(&id).is_some_and(|request| request.owner.is_none()) {
+								self.send_request(&id).await;
+							}
+						},
+						Some(Command::Request { bytes, id, request, sender }) => {
+							self.state.idle_at = None;
+							// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
+							if self.state.requests.is_empty() {
+								self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
+							}
+							let pending = Pending {
+								owner: None,
+								bytes,
+								request,
+								sender,
+								sent_at: Instant::now(),
+							};
+							self.state.requests.insert(id.clone(), pending);
+							self.send_request(&id).await;
+						},
+						None => {
+							closed_at = Some(Instant::now());
+						},
+					}
+				},
+				message = messages.recv() => {
+					// Fail the pending requests with the pool subscription's error, so that they report its cause.
+					let error = match message {
+						Some(Ok(message)) => {
+							self.message(message).await;
+							continue;
+						},
+						Some(Err(error)) => error,
+						None => Error::Closed,
+					};
+					self.fail(&error);
+					return;
+				},
+				result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
+					subscribing = None;
+					match result {
+						Ok(stream) => {
+							announcements = Some(stream);
+						},
+						Err(error) => {
+							self.fail(&Error::messenger(error));
+							return;
+						},
+					}
+				},
+				message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
+					if message.is_none() {
+						self.fail(&Error::Closed);
+						return;
+					}
 
-						   // A new subscriber does not change the owner of an accepted request.
-						   if closed_at.is_none() && !self.state.requests.is_empty() {
-							   self.resend_unacknowledged().await;
-						   }
-					   },
-					   _ = tick.tick() => {
-									  if self.tick(closed_at.is_none(), &commands).await {
-										  break;
-									  }
-								  },
-							  }
+					// A new subscriber does not change the owner of an accepted request.
+					if closed_at.is_none() && !self.state.requests.is_empty() {
+						self.resend_unacknowledged().await;
+					}
+				},
+				_ = tick.tick() => {
+					if self.tick(closed_at.is_none(), &commands).await {
+						break;
+					}
+				},
+			}
 			if closed_at
 				.is_some_and(|time| Instant::now() >= time + self.options.attempt_time_to_live)
 			{

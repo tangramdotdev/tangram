@@ -91,6 +91,7 @@ impl Component {
 					arg.location.as_ref(),
 					tg::authorization::permission::process::Set::PARENT,
 				)
+				.boxed()
 				.await
 			},
 			_ => Ok(None),

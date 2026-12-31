@@ -409,6 +409,7 @@ impl Component {
 								.await?;
 							match request.arg {
 								tg::process::control::ClientRequestArg::Finish(arg) => {
+									let arg = Arc::unwrap_or_clone(arg);
 									let result = async {
 										let outcome_sync = sync.clone();
 										component
@@ -447,12 +448,20 @@ impl Component {
 							{
 								output.sync = sync.clone();
 							}
-							let response_id=response.id.clone();component
-								.publish_process_holder_response(&session.server,&id,tangram_server_core::sandbox::Holder::Runner,response)
+							let response_id = response.id.clone();
+							component
+								.publish_process_holder_response(
+									&session.server,
+									&id,
+									tangram_server_core::sandbox::Holder::Runner,
+									response,
+								)
 								.boxed()
 								.await?;
- control_sender.send(tg::process::control::ServerMessage::Ack(tg::process::control::ServerAck{id:response_id})).await?;
-
+							let ack = tg::process::control::ServerMessage::Ack(
+								tg::process::control::ServerAck { id: response_id },
+							);
+							control_sender.send(ack).await?;
 						},
 					}
 				}
@@ -1025,7 +1034,7 @@ impl Component {
 		let request = ServerMessage(tg::process::control::ServerMessage::Request(
 			tg::process::control::ServerRequest {
 				arg,
-				id: request_id.clone(),
+				id: request_id,
 			},
 		));
 		let request = Arc::new(request);
@@ -1060,10 +1069,14 @@ impl Component {
 					Ok(ControlFlow::Break(output)) => return Ok(Ok(output)),
 					Err(error) => return Ok(Err(error)),
 					Ok(ControlFlow::Continue(_)) => {
+						// The request ID also identifies the stdio relay.
 						attempt += 1;
 						let delay =
 							tangram_futures::retry::delay_for_attempt(attempt, &options.retry);
-						tokio::select! { ()=tokio::time::sleep(delay)=>(),Some(())=resend.next()=>() }
+						tokio::select! {
+							() = tokio::time::sleep(delay) => (),
+							Some(()) = resend.next() => (),
+						}
 					},
 				}
 			}

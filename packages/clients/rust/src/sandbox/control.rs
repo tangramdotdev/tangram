@@ -131,7 +131,7 @@ pub enum ClientResponseOutput {
 	Get(GetClientResponseOutput),
 
 	#[tangram_serialize(id = 2)]
-	GetProcesses(GetProcessesClientResponseOutput),
+	GetProcesses(std::sync::Arc<GetProcessesClientResponseOutput>),
 
 	#[tangram_serialize(id = 3)]
 	SpawnProcess(SpawnProcessClientResponseOutput),
@@ -204,7 +204,7 @@ pub enum ServerRequestArg {
 	GetProcesses(GetProcessesServerRequestArg),
 
 	#[tangram_serialize(id = 3)]
-	SpawnProcess(SpawnProcessServerRequestArg),
+	SpawnProcess(std::sync::Arc<SpawnProcessServerRequestArg>),
 
 	#[tangram_serialize(id = 5)]
 	Start(StartServerRequestArg),
@@ -337,7 +337,7 @@ pub struct GetServerRequestArg {}
 )]
 pub struct GetClientResponseOutput {
 	#[tangram_serialize(id = 0)]
-	pub data: tg::sandbox::get::Output,
+	pub data: std::sync::Arc<tg::sandbox::get::Output>,
 }
 
 #[derive(

@@ -94,7 +94,8 @@ pub(super) async fn send_offer(session: &Session, arg: OfferArg<'_>) -> Outcome 
 			sandbox: request.sandbox.clone(),
 			sequence: tangram_index::sandbox::put::FIRST_HOLDER_WRITE,
 			token: request.token.clone(),
-		},
+		}
+		.into(),
 	);
 
 	// Delivery retries an unanswered request within the scheduler's budget.

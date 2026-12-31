@@ -708,12 +708,7 @@ fn resolve_control(source: &Control) -> server::Control {
 	if let Some(value) = source.read_timeout {
 		target.read_timeout = value;
 	}
-	if let Some(value) = source.reply_capacity {
-		target.reply_capacity = value;
-	}
-	if let Some(value) = source.reply_time_to_live {
-		target.reply_time_to_live = value;
-	}
+
 	if let Some(source) = source.request_retry {
 		target.request_retry = resolve_retry_with_default(source, target.request_retry);
 	}

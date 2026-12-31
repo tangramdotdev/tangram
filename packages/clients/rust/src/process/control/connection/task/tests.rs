@@ -125,7 +125,7 @@ async fn start_requires_a_successful_response_before_resume() {
 			shortcut: None,
 		};
 		let request = ClientRequest {
-			arg: ClientRequestArg::Start(start),
+			arg: ClientRequestArg::Start(start.into()),
 			id: "start".into(),
 		};
 		let message = Message::Send {
@@ -190,7 +190,7 @@ async fn a_rejected_start_ends_the_connection_and_fails_pending_requests() {
 		shortcut: None,
 	};
 	let start = ClientMessage::Request(ClientRequest {
-		arg: ClientRequestArg::Start(start),
+		arg: ClientRequestArg::Start(start.into()),
 		id: "start".into(),
 	});
 	let start = sender.request(start, Priority::High).await.unwrap();
@@ -256,7 +256,7 @@ fn request(id: &str) -> ClientMessage {
 		sequence: 0,
 	};
 	ClientMessage::Request(ClientRequest {
-		arg: ClientRequestArg::Finish(finish),
+		arg: ClientRequestArg::Finish(finish.into()),
 		id: id.into(),
 	})
 }

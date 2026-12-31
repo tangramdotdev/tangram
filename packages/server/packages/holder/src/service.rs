@@ -105,7 +105,7 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 		if let Some(endpoint) = self.local(key, holder)
 			&& let Some(reply) = endpoint.pending.lock().unwrap().get(id)
 		{
-			reply.acknowledge();
+			let _ = reply.acknowledge();
 		}
 	}
 
@@ -119,15 +119,22 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
 		self.endpoint.pending.lock().unwrap().remove(id)
 	}
 	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
-		self.endpoint.server.next().await
+		loop {
+			let cleanup = !self.endpoint.pending.lock().unwrap().is_empty();
+			tokio::select! {
+				incoming = self.endpoint.server.next() => return incoming,
+				() = tokio::time::sleep(std::time::Duration::from_secs(1)), if cleanup => {
+					self.endpoint.pending.lock().unwrap().retain(|_, reply| !reply.is_cancelled());
+				},
+			}
+		}
 	}
 
 	/// Match the holder's asynchronous response to its caller, even if a
 	/// previous caller stopped waiting for this logical operation.
 	pub fn insert(&self, id: String, reply: Reply<Res>) -> bool {
 		let mut pending = self.endpoint.pending.lock().unwrap();
-		pending.retain(|_, reply| !reply.is_cancelled());
-		if pending.contains_key(&id) {
+		if pending.get(&id).is_some_and(|reply| !reply.is_cancelled()) {
 			return false;
 		}
 		pending.insert(id, reply);
@@ -140,6 +147,12 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Drop for Registration<K, Req, Res
 		self.local.remove_if(&self.key, |_, entry| {
 			entry.as_ptr() == Arc::as_ptr(&self.endpoint)
 		});
-		self.endpoint.server.stop();
+		let server = self.endpoint.server.clone();
+		server.stop();
+		if let Ok(handle) = tokio::runtime::Handle::try_current() {
+			handle.spawn(async move {
+				server.wait().await;
+			});
+		}
 	}
 }

@@ -1,8 +1,4 @@
 use {futures::stream::BoxStream, tangram_client::prelude::*};
-mod replies;
-
-pub use self::replies::{Begin, Replies};
-
 pub struct Arg<'a, Request> {
 	/// The prefix of the names of the checkpoints that the request hits, such as `process.get`, which hits `process.get.index` after each read of the item from the index and `process.get.index.required` when a reply requires the index.
 	pub checkpoint: Option<&'static str>,

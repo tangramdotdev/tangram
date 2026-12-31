@@ -340,10 +340,10 @@ impl Component {
 					let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), vec![request]);
 					if let Some(request) = requests.into_iter().next() {
 						tangram_server_core::checkpoint!(server, "sync.service.request.retain", node = %node).await;
+						if !request.reply.acknowledge() { continue; }
 						if finished.is_none() {
 							reads.request(&graph.lock().unwrap(),&request.arg);
 						}
-						request.reply.acknowledge();
 						retained.entry(node.clone()).or_default().push(request);
 					}
 				},

@@ -418,19 +418,15 @@ impl Component {
 	) -> tg::Result<()> {
 		// Send the wait with one request ID until the indexer answers, so that a resend does not replace an active wait with a later barrier.
 		let config = &server.config.indexer.request;
-		let retry = config.retry.clone().into();
-		let output = tangram_server_discovery::retry_to(
-			&retry,
-			config.response_time_to_live,
-			|id| async move {
-				let arg = if priority {
-					crate::request::RequestArg::WaitPriority
-				} else {
-					crate::request::RequestArg::Wait
-				};
-				self.send_indexer_request(server, indexer, &id, arg).await
-			},
-		)
+		let mut retries = tangram_futures::retry::Retries::new(config.retry.clone().into());
+		let output = tangram_server_discovery::retry_to(&mut retries, |id| async move {
+			let arg = if priority {
+				crate::request::RequestArg::WaitPriority
+			} else {
+				crate::request::RequestArg::Wait
+			};
+			self.send_indexer_request(server, indexer, &id, arg).await
+		})
 		.await?;
 		output
 			.map_err(|source| tg::error!(!source, %indexer, "the indexer failed to wait"))?

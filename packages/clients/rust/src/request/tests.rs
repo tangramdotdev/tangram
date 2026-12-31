@@ -69,7 +69,7 @@ async fn sse_unknown_fields_follow_the_receiver() {
 
 	let request = tangram_http::sse::Event::new(
 		Some("request"),
-		r#"{"id":"1","arg":{"kind":"acquire_lease","value":{}},"future":true}"#.into(),
+		deser_json::to_string(&value!({"id":"1","arg":{"kind":"acquire_lease","value":{"lease":tg::process::Lease::new().to_string()}},"future":true})).unwrap(),
 	);
 	tg::process::control::ServerMessage::try_from(request).unwrap();
 

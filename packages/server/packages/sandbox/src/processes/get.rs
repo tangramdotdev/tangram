@@ -522,10 +522,12 @@ impl Component {
 			return Ok(None);
 		};
 		let woken = output.woken;
-		let control = output
-			.reply
-			.and_then(Result::ok)
-			.and_then(|reply| reply.try_unwrap_get_processes().ok());
+		let control = output.reply.and_then(Result::ok).and_then(|reply| {
+			reply
+				.try_unwrap_get_processes()
+				.ok()
+				.map(std::sync::Arc::unwrap_or_clone)
+		});
 		let output = Output {
 			control,
 			indexed: output.indexed,

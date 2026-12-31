@@ -884,8 +884,8 @@ impl Component {
 						&mut message
 						&& let tg::runner::control::ServerRequestArg::OfferBoot(arg) =
 							&mut request.arg
-						&& let Some(process) = &mut arg.process
 						&& !trusted
+						&& let Some(process) = &mut Arc::make_mut(arg).process
 					{
 						process.command_permissions.clear();
 					}

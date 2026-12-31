@@ -1,5 +1,6 @@
 use {
 	futures::{FutureExt as _, future::BoxFuture},
+	std::task::Poll,
 	tangram_client::prelude::*,
 	tokio::sync::oneshot,
 };
@@ -10,7 +11,7 @@ use {
 pub struct Lookup<'a, T> {
 	miss: oneshot::Receiver<()>,
 	read: BoxFuture<'a, tg::Result<Option<T>>>,
-	output: Option<Option<T>>,
+	output: Poll<Option<T>>,
 }
 
 impl<'a, T> Lookup<'a, T> {
@@ -21,21 +22,26 @@ impl<'a, T> Lookup<'a, T> {
 		Self {
 			miss,
 			read: read(sender).boxed(),
-			output: None,
+			output: Poll::Pending,
 		}
 	}
 
 	pub async fn first(&mut self) -> tg::Result<bool> {
 		tokio::select! {
-		output=&mut self.read=>{ let output=output?;let found=output.is_some();self.output=Some(output);Ok(found) },
-		Ok(())=&mut self.miss=>Ok(false),
+			output = &mut self.read => {
+				let output = output?;
+				let found = output.is_some();
+				self.output = Poll::Ready(output);
+				Ok(found)
+			},
+			Ok(()) = &mut self.miss => Ok(false),
 		}
 	}
 
 	pub async fn finish(&mut self) -> tg::Result<Option<T>> {
-		match self.output.take() {
-			Some(output) => Ok(output),
-			None => (&mut self.read).await,
+		match std::mem::replace(&mut self.output, Poll::Pending) {
+			Poll::Ready(output) => Ok(output),
+			Poll::Pending => (&mut self.read).await,
 		}
 	}
 }

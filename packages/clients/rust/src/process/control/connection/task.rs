@@ -288,24 +288,7 @@ impl State {
 					}
 					self.start = None;
 				}
-				let pending = self.pending.shift_remove(&response.id);
-				let delivered = if let Some(pending) = pending
-					&& let Some(sender) = pending.response
-				{
-					self.untracked.push_back((
-						ClientMessage::Ack(ClientAck {
-							id: response.id.clone(),
-						}),
-						pending.priority,
-					));
-					sender.send(message.clone()).ok();
-					true
-				} else {
-					false
-				};
-
-				// End the connection when the server rejects the start, because a reconnect cannot resume a process that did not start.
-				if let Some(error) = rejected {
+				let rejected = if let Some(error) = rejected {
 					let error = error
 						.map(tg::Error::try_from)
 						.transpose()
@@ -315,10 +298,25 @@ impl State {
 					} else {
 						tg::error!("the server rejected the process start")
 					};
-					return Err(error);
+					Some(error)
+				} else {
+					None
+				};
+				let pending = self.pending.shift_remove(&response.id);
+				if let Some(pending) = pending
+					&& let Some(sender) = pending.response
+				{
+					self.untracked.push_back((
+						ClientMessage::Ack(ClientAck {
+							id: response.id.clone(),
+						}),
+						pending.priority,
+					));
+					sender.send(message).ok();
+					return rejected.map_or(Ok(()), Err);
 				}
-				if delivered {
-					return Ok(());
+				if let Some(error) = rejected {
+					return Err(error);
 				}
 			},
 			ServerMessage::Notification(notification) => match *notification {},

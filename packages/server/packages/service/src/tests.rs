@@ -136,7 +136,7 @@ async fn an_acknowledged_local_request_waits_for_its_response() {
 		}
 	});
 	let (_, reply) = server.next().await.unwrap();
-	reply.acknowledge();
+	assert!(reply.acknowledge());
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while record.count("acknowledged") == 0 {
 			tokio::time::sleep(Duration::from_millis(1)).await;
@@ -221,4 +221,24 @@ async fn local_acceptance_prevents_fallback_even_if_stop_wins_the_select() {
 	drop(reply);
 	assert!(matches!(task.await.unwrap(), Err(Error::OwnerLost)));
 	assert_eq!(record.count("started"), 0);
+}
+
+#[tokio::test]
+async fn a_local_decline_allows_a_remote_subscriber_to_answer() {
+	let messenger = messenger();
+	let client = client(&messenger, Arc::new(Record::default()));
+	let local = server(&messenger, "key");
+	let remote = server(&messenger, "key");
+	remote.ready().await.unwrap();
+	let key = "key".to_owned();
+	let request = client.request(&key, Some(&local), Bytes::from("request"));
+	let answer = async {
+		let (_, reply) = local.next().await.unwrap();
+		drop(reply);
+		let (_, reply) = remote.next().await.unwrap();
+		assert!(reply.acknowledge());
+		reply.send(Bytes::from("remote"));
+	};
+	let (output, ()) = tokio::join!(request, answer);
+	assert_eq!(output.unwrap(), Bytes::from("remote"));
 }

@@ -142,9 +142,10 @@ impl SchedulerState {
 			Some((State::Accepted { .. }, boot))
 				if matches!(arg, tg::sandbox::control::ServerRequestArg::SpawnProcess(_)) =>
 			{
-				let tg::sandbox::control::ServerRequestArg::SpawnProcess(mut arg) = arg else {
+				let tg::sandbox::control::ServerRequestArg::SpawnProcess(arg) = arg else {
 					unreachable!()
 				};
+				let mut arg = std::sync::Arc::unwrap_or_clone(arg);
 				arg.boot = Some(boot);
 
 				// Remember that this scheduler offered the process into the boot, so that the runner's reports of the boot may finish it.
@@ -225,7 +226,7 @@ impl SchedulerState {
 			tg::sandbox::control::ServerRequestArg::Get(_) => {
 				let data = Self::queued_sandbox_get_output(scheduler, request);
 				let output = tg::sandbox::control::ClientResponseOutput::Get(
-					tg::sandbox::control::GetClientResponseOutput { data },
+					tg::sandbox::control::GetClientResponseOutput { data: data.into() },
 				);
 				self.publish_sandbox_holder_response(scheduler, sandbox, id, None, output);
 			},
@@ -249,7 +250,8 @@ impl SchedulerState {
 						length,
 						processes,
 						status: tg::sandbox::Status::Starting,
-					},
+					}
+					.into(),
 				);
 				self.publish_sandbox_holder_response(scheduler, sandbox, id, None, output);
 			},
@@ -300,7 +302,7 @@ impl SchedulerState {
 			},
 			tg::sandbox::control::ServerRequestArg::Get(_) => {
 				tg::sandbox::control::ClientResponseOutput::Get(
-					tg::sandbox::control::GetClientResponseOutput { data },
+					tg::sandbox::control::GetClientResponseOutput { data: data.into() },
 				)
 			},
 			tg::sandbox::control::ServerRequestArg::GetProcesses(_) => {
@@ -309,7 +311,8 @@ impl SchedulerState {
 						length: 0,
 						processes: Vec::new(),
 						status,
-					},
+					}
+					.into(),
 				)
 			},
 			tg::sandbox::control::ServerRequestArg::Start(_) => {
@@ -447,7 +450,10 @@ impl SchedulerState {
 			tg::process::control::ServerRequestArg::Get(_) => {
 				let data = queued.to_data(&process);
 				let output = tg::process::control::ClientResponseOutput::Get(
-					tg::process::control::GetClientResponseOutput { data, sync: None },
+					tg::process::control::GetClientResponseOutput {
+						data: data.into(),
+						sync: None,
+					},
 				);
 				self.publish_process_holder_response(scheduler, process, id, None, output);
 			},
