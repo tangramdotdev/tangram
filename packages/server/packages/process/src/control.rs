@@ -167,6 +167,7 @@ impl Component {
 		};
 		let process_session = session.server.session(&context);
 
+		let account;
 		let runner;
 		let mut parent = None;
 		match arg.mode {
@@ -178,6 +179,13 @@ impl Component {
 				process
 					.status
 					.ok_or_else(|| tg::error!(%id, "missing the process data"))?;
+
+				account = process_session
+					.server
+					.components
+					.usage
+					.usage_account(&process_session, &process.owner)
+					.await?;
 
 				// Restore the runner that hosts the process's sandbox, so that the service of a resumed process answers its runner as the service of its start did.
 				runner = Self::get_process_control_runner(
@@ -260,7 +268,7 @@ impl Component {
 					.boxed()
 					.await;
 				match result {
-					Ok(ControlFlow::Break(())) => (),
+					Ok(ControlFlow::Break(start_account)) => account = start_account,
 					Ok(ControlFlow::Continue(error)) => return Ok(ControlFlow::Continue(error)),
 					Err(error) => {
 						if shortcut {
@@ -424,6 +432,7 @@ impl Component {
 												arg,
 												parent.as_ref(),
 												outcome_sync,
+												account.clone(),
 											)
 											.boxed()
 											.await
@@ -536,7 +545,7 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: IndexProcessControlArg,
-	) -> tg::Result<ControlFlow<(), tg::Error>> {
+	) -> tg::Result<ControlFlow<Option<tg::usage::Account>, tg::Error>> {
 		let IndexProcessControlArg {
 			assign,
 			boot,
@@ -624,7 +633,7 @@ impl Component {
 			captures.extend(command_captures);
 		}
 		let process_arg = tangram_index::process::put::Arg {
-			account,
+			account: account.clone(),
 			boot: Some(boot),
 			cached: false,
 			captures,
@@ -678,7 +687,9 @@ impl Component {
 		}
 		tangram_server_core::checkpoint!(session.server, "process.control.index.submitted", process = %id).await;
 
-		Ok(ControlFlow::Break(()))
+		// Finish can arrive before this write is indexed. Keep the account on the connection
+		// so that finishing never has to ask this same connection for the process owner.
+		Ok(ControlFlow::Break(account))
 	}
 
 	/// Verify that a runner derived a process's ID within the proof window.

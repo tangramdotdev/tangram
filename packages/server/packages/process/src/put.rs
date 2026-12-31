@@ -64,8 +64,9 @@ impl Component {
 			tangram_server_process_common::validate_process_children(children)?;
 		}
 		let principal = session.context.principal.clone();
+		let account = Self::process_usage_account(session).await?;
 		let output = self
-			.put_process_local_inner(session, arg, principal, options, Capture::All)
+			.put_process_local_inner(session, arg, principal, options, Capture::All, account)
 			.await?;
 
 		Ok(output)
@@ -78,6 +79,7 @@ impl Component {
 		data: tg::process::Data,
 		children: Vec<tg::process::data::Child>,
 		options: Options,
+		account: Option<tg::usage::Account>,
 	) -> tg::Result<()> {
 		data.validate_id(id)?;
 		tangram_server_process_common::validate_process_data(&data)?;
@@ -90,11 +92,29 @@ impl Component {
 			location: None,
 			public: false,
 		};
-		self.put_process_local_inner(session, entry, principal, options, Capture::Outcome)
-			.await
-			.map_err(|error| tg::error!(!error, %id, "failed to store the finished process"))?;
+		self.put_process_local_inner(
+			session,
+			entry,
+			principal,
+			options,
+			Capture::Outcome,
+			account,
+		)
+		.await
+		.map_err(|error| tg::error!(!error, %id, "failed to store the finished process"))?;
 
 		Ok(())
+	}
+
+	pub(crate) async fn process_usage_account(
+		session: &Session,
+	) -> tg::Result<Option<tg::usage::Account>> {
+		session
+			.server
+			.components
+			.usage
+			.usage_account(session, &session.context.principal)
+			.await
 	}
 
 	async fn put_process_local_inner(
@@ -104,6 +124,7 @@ impl Component {
 		principal: tg::Principal,
 		options: Options,
 		capture: Capture,
+		account: Option<tg::usage::Account>,
 	) -> tg::Result<tg::process::put::Output> {
 		let Options {
 			defer_index,
@@ -179,7 +200,7 @@ impl Component {
 		};
 		let data = store_data.then(|| arg.data.clone());
 		let mut put_process_arg = tangram_index::process::put::Arg {
-			account: None,
+			account,
 			boot: None,
 			cached: false,
 			captures,
@@ -246,12 +267,6 @@ impl Component {
 			put_process_arg.permissions.push(permission);
 		}
 		put_process_arg.permissions.extend(owner_permission);
-		put_process_arg.account = session
-			.server
-			.components
-			.usage
-			.usage_account(session, &session.context.principal)
-			.await?;
 
 		// Put the process in the index.
 		let write = tangram_index::write::Arg {

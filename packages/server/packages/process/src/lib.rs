@@ -443,8 +443,12 @@ impl tangram_server_core::process::Component for Component {
 		children: Vec<tg::process::data::Child>,
 		options: Options,
 	) -> BoxFuture<'a, tg::Result<()>> {
-		self.put_finished_process_local(session, id, data, children, options)
-			.boxed()
+		async move {
+			let account = Self::process_usage_account(session).await?;
+			self.put_finished_process_local(session, id, data, children, options, account)
+				.await
+		}
+		.boxed()
 	}
 
 	fn publish_process_holder_ack<'a>(

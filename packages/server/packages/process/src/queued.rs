@@ -153,7 +153,8 @@ impl Component {
 			sequence,
 			store_data: true,
 		};
-		self.put_finished_process_local(&session, id, data, Vec::new(), options)
+		let account = Self::process_usage_account(&session).await?;
+		self.put_finished_process_local(&session, id, data, Vec::new(), options, account)
 			.boxed()
 			.await
 			.map_err(|source| tg::error!(!source, process = %id, "failed to store the process"))?;

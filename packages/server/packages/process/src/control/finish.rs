@@ -13,6 +13,7 @@ impl Component {
 		arg: tg::process::control::FinishClientRequestArg,
 		parent: Option<&tg::process::Id>,
 		outcome_sync: Option<tg::sync::Key>,
+		account: Option<tg::usage::Account>,
 	) -> tg::Result<tg::process::control::FinishServerResponseOutput> {
 		Self::spawn_publish_process_status_task(&session.server, id);
 		tangram_server_core::checkpoint!(session.server, "process.control.finish", id = %id).await;
@@ -29,7 +30,7 @@ impl Component {
 			sequence: arg.sequence,
 			store_data: true,
 		};
-		self.put_finished_process_local(session, id, arg.data, arg.children, options)
+		self.put_finished_process_local(session, id, arg.data, arg.children, options, account)
 			.await?;
 		// A shortcut parent can wait on the runner without the API observing the wait.
 		if let (Some(parent), Some(sync)) = (parent, outcome_sync) {
