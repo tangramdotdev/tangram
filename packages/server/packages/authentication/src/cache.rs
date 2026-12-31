@@ -15,7 +15,6 @@ use {
 			cache::{Hash, Invalidation},
 		},
 		config,
-		messenger::Messenger,
 	},
 };
 
@@ -43,14 +42,8 @@ impl Component {
 			tracing::error!(error = %error.trace(), "failed to invalidate the local authentication cache");
 			self.cache.set_ready(false);
 		}
-		Self::spawn_publish_authentication_invalidation_task(server, invalidation);
-	}
 
-	pub(crate) fn spawn_publish_authentication_invalidation_task(
-		server: &Server,
-		invalidation: Invalidation,
-	) {
-		let messenger = server.messenger.clone();
+		// Publish once per region, falling back to the current region if none are configured.
 		let regions = server
 			.config
 			.regions
@@ -62,79 +55,39 @@ impl Component {
 					.map(|region| region.name.clone())
 					.collect::<BTreeSet<_>>()
 			});
-		tokio::spawn(Self::publish_authentication_invalidation_task(
-			messenger,
-			regions,
-			invalidation,
-		));
-	}
-
-	async fn publish_authentication_invalidation_task(
-		messenger: Messenger,
-		regions: BTreeSet<String>,
-		invalidation: Invalidation,
-	) {
-		for attempt in 0..=3 {
-			if attempt != 0 {
-				tokio::time::sleep(Duration::from_secs(1)).await;
-			}
-			let result = Self::publish_authentication_invalidation_with_messenger(
-				&messenger,
-				&regions,
-				&invalidation,
-			)
-			.await;
-			match result {
-				Ok(()) => return,
-				Err(error) if attempt == 0 => {
-					tracing::warn!(error = %error.trace(), "failed to publish an authentication invalidation; retrying");
-				},
-				Err(error) if attempt == 3 => {
-					tracing::error!(error = %error.trace(), "failed to publish an authentication invalidation after 3 retries");
-				},
-				Err(_) => {},
-			}
-		}
-	}
-
-	/// Publish an invalidation to every region, or to this server's region when no regions are configured, because each server subscribes to invalidations only in its own region.
-	async fn publish_authentication_invalidation_with_messenger(
-		messenger: &Messenger,
-		regions: &BTreeSet<String>,
-		invalidation: &Invalidation,
-	) -> tg::Result<()> {
-		let publish = async {
-			if regions.is_empty() {
-				messenger
-					.publish(
-						"authentication.invalidate".into(),
-						Json(invalidation.clone()),
-					)
-					.await?;
-			}
-			for region in regions {
-				messenger
-					.publish_to_region(
-						Some(region),
-						"authentication.invalidate".into(),
-						Json(invalidation.clone()),
-					)
-					.await?;
-			}
-			Ok::<_, tangram_messenger::Error>(())
+		let publish = |region: Option<String>| {
+			let messenger = server.messenger.clone();
+			let payload = Json(invalidation.clone());
+			tokio::spawn(async move {
+				let subject = "authentication.invalidate".into();
+				let publish = async {
+					match &region {
+						Some(region) => {
+							messenger
+								.publish_to_region(Some(region), subject, payload)
+								.await
+						},
+						None => messenger.publish(subject, payload).await,
+					}
+				};
+				match tokio::time::timeout(Duration::from_secs(1), publish).await {
+					Ok(Ok(())) => (),
+					Ok(Err(error)) => {
+						tracing::warn!(?region, %error, "failed to publish an authentication invalidation");
+					},
+					Err(_) => tracing::warn!(
+						?region,
+						"timed out publishing an authentication invalidation"
+					),
+				}
+			});
 		};
-		let result = tokio::time::timeout(Duration::from_secs(1), publish)
-			.await
-			.map_err(|error| {
-				tg::error!(
-					!error,
-					"timed out publishing the authentication invalidation"
-				)
-			})?;
-		result.map_err(|error| {
-			tg::error!(!error, "failed to publish the authentication invalidation")
-		})?;
-		Ok(())
+		if regions.is_empty() {
+			publish(None);
+		}
+		for region in regions {
+			publish(Some(region));
+		}
 	}
 
 	pub(crate) async fn authentication_cache_task(
