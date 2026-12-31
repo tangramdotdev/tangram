@@ -21,9 +21,8 @@ pub struct Args {
 	#[usage(flatten)]
 	pub columns: Columns,
 
-	/// The maximum number of levels to walk. Use 1 for immediate parents.
-	#[usage(long)]
-	pub depth: Option<u32>,
+	#[usage(flatten)]
+	pub depth: tangram_cli_core::depth::Args,
 
 	pub id: tg::Id,
 
@@ -56,7 +55,7 @@ pub async fn run(cli: &mut Cli, mut args: Args) -> tg::Result<()> {
 	let client = cli.client().await?;
 	let mut arg = tg::ancestors::Arg {
 		after: args.after,
-		depth: args.depth,
+		depth: args.depth.limit(),
 		limit: args.limit,
 		location: args.location.get(),
 		until: args.until,

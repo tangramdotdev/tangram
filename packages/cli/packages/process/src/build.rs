@@ -49,8 +49,8 @@ pub async fn print_build_output(
 	Ok(())
 }
 
-pub async fn build(cli: &mut Cli, args: Args) -> tg::Result<Output> {
-	build_inner(cli, args, crate::run::Mode::Build).await
+pub fn build(cli: &mut Cli, args: Args) -> impl Future<Output = tg::Result<Output>> {
+	build_inner(cli, args, crate::run::Mode::Build)
 }
 
 pub(crate) async fn build_inner(

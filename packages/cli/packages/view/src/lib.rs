@@ -20,9 +20,8 @@ pub struct Args {
 	#[usage(long)]
 	pub collapse_process_children: bool,
 
-	/// The maximum depth to render, in levels below the root. Zero renders only the root.
-	#[usage(long)]
-	pub depth: Option<u32>,
+	#[usage(flatten)]
+	pub depth: tangram_cli_core::depth::Args,
 
 	/// Expand groups.
 	#[usage(long)]
@@ -155,7 +154,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				ancestors: args.ancestors,
 				collapse_process_children: args.collapse_process_children,
 				config,
-				depth: args.depth,
+				depth: args.depth.limit(),
 				expand_groups: args.expand_groups,
 				expand_metadata: args.expand_metadata,
 				expand_objects: args.expand_objects,

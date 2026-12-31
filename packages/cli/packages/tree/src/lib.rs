@@ -10,9 +10,8 @@ pub struct Args {
 	#[usage(long)]
 	pub ancestors: bool,
 
-	/// The maximum depth to render, in levels below the root. Zero renders only the root.
-	#[usage(long)]
-	pub depth: Option<u32>,
+	#[usage(flatten)]
+	pub depth: tangram_cli_core::depth::Args,
 
 	#[usage(flatten)]
 	pub location: tangram_cli_core::location::Args,

@@ -110,6 +110,9 @@ let output = tg output --json $build | from json | get value
 let id = $output | referent node
 assert equal (tg output --json $build | from json | get value | referent node) $id
 assert equal (tg output $build) $id
+assert equal (tg output --print=tgon -D inf --blobs $build) 'tg.file("hello")'
+failure (tg output --json -D 1 $build | complete)
+failure (tg output --print=string --blobs $build | complete)
 
 # Null results stay silent by default and are valid JSON when requested.
 let empty = artifact { tangram.ts: 'export default function () { return null; }' }

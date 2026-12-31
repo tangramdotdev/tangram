@@ -20,11 +20,12 @@ let path = artifact {
 	}
 }
 
-let id = tg build --detach ($path | path join 'c') | referent node
+let id = tg build -d ($path | path join 'c') | referent node
 let output = tg wait $id
 snapshot $output '{"exit":0,"output":42.0}'
+assert equal (tg output -D 1 $id) (tg output --depth 1 $id)
 
-let output = tg view --pretty --tree=graph $id --mode=inline --expand-processes --depth 1
+let output = tg view --pretty --tree=graph $id --mode=inline --expand-processes -D 1
 
 let tree = tg tree --pretty --tree=graph --depth 1 $id
 assert equal $tree $output

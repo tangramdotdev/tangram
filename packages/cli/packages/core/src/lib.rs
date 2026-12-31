@@ -1,10 +1,11 @@
 use {std::path::PathBuf, tangram_client::prelude::*, tangram_uri::Uri, usage_rs as usage};
 
-pub use self::config::Config;
+pub use self::{config::Config, depth::Depth};
 
 pub mod browser;
 pub mod client;
 pub mod config;
+pub mod depth;
 pub mod error;
 pub mod location;
 pub mod log;

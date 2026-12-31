@@ -14,3 +14,7 @@ snapshot --normalize-ids $output '
 	root
 	└╴dir_010000000000000000000000000000000000000000000000000000
 '
+
+# An explicit infinite depth has the same effect as omitting the limit.
+assert equal (tg tree -D inf root) (tg tree root)
+assert equal (tg view --mode inline --expand-tags --expand-objects --depth inf root) (tg view --mode inline --expand-tags --expand-objects root)
