@@ -386,6 +386,19 @@ impl Component {
 							.await?;
 						return Ok(());
 					}
+					// Only the control service for the requested boot can take this
+					// offer. Receipt of a control frame alone says nothing about ownership.
+					if let tg::sandbox::control::ServerMessage::Request(request) = &message
+						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn) =
+							&request.arg
+						&& spawn.boot == Some(boot)
+						&& !component.0.holders.accept(
+							&id,
+							tangram_server_core::sandbox::Holder::Runner,
+							&request.id,
+						) {
+						return Ok(());
+					}
 					sender.send(message).await?;
 					Ok(())
 				}
@@ -481,7 +494,7 @@ impl Component {
 								continue;
 							}
 							let response_id = response.id.clone();
-							component
+							let delivered = component
 								.publish_sandbox_holder_response(
 									&session.server,
 									&id,
@@ -489,6 +502,11 @@ impl Component {
 									response,
 								)
 								.await?;
+							// A reply can precede the new registration on reconnect.
+							// Leave it in the runner's outbox until a caller takes it.
+							if !delivered {
+								continue;
+							}
 							let ack = tg::sandbox::control::ServerMessage::Ack(
 								tg::sandbox::control::ServerAck { id: response_id },
 							);
@@ -754,6 +772,10 @@ impl Component {
 			tg::Result<tg::Result<tg::sandbox::control::ClientResponseOutput>>,
 		>,
 	> {
+		let offer = matches!(
+			&arg,
+			tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn) if spawn.boot.is_some()
+		);
 		let kind = match &arg {
 			tg::sandbox::control::ServerRequestArg::Destroy(_) => "destroy",
 			tg::sandbox::control::ServerRequestArg::Get(_) => "get",
@@ -788,10 +810,19 @@ impl Component {
 							wakeups: &mut resend,
 						}),
 					)
-					.await
-					.map_err(|source| {
-						tg::error!(!source, "failed to contact the sandbox holder")
-					})?;
+					.await;
+				let response = match response {
+					Ok(response) => response,
+					// A saved offer is bound to a particular boot. Re-register with
+					// its original ID after reconnect so a pending reply can reach us.
+					Err(
+						tangram_server_service::Error::OwnerLost
+						| tangram_server_service::Error::Timeout,
+					) if offer => continue,
+					Err(source) => {
+						return Err(tg::error!(!source, "failed to contact the sandbox holder"));
+					},
+				};
 				let ClientMessage(tg::sandbox::control::ClientMessage::Response(message)) =
 					response
 				else {

@@ -194,7 +194,8 @@ impl Scheduler {
 		Ok(())
 	}
 
-	/// Offer a process to the runner with the boot by sending the spawn to the sandbox's holder, and send it again on each status wakeup, after each timeout, and after each failure to send it, with no limit, because the holder helper's resends spend no retries, until the runner answers or the boot ends, such as when its runner is declared dead. Return the output of the runner's yes, and an error for every other outcome.
+	/// Keep offering the saved spawn to the same boot until the runner answers or the boot ends.
+	/// A timeout before acceptance retries delivery. A reconnect reuses the original request ID.
 	async fn offer_spawn(
 		&self,
 		spawn: &Spawn,
@@ -210,7 +211,10 @@ impl Scheduler {
 			tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn.arg.clone().into());
 		tangram_server_core::checkpoint!(self.server, "scheduler.process.spawn", %sandbox).await;
 		let reply = loop {
-			let retry = self.server.config.control.request_retry.clone().into();
+			let mut retry: tangram_futures::retry::Options =
+				self.server.config.control.request_retry.clone().into();
+			// An unanswered offer is still outstanding until this boot ends.
+			retry.max_retries = u64::MAX;
 			let timeout = self.server.config.control.request_timeout;
 			let options = tangram_server_core::control::Options { retry, timeout };
 			let holder_arg = tangram_server_core::sandbox::HolderArg {

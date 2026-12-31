@@ -22,14 +22,17 @@ pub trait Observer<Req>: Send + Sync + 'static {
 
 /// An event of a service's server or clients.
 pub enum Event<'a, Req> {
-	/// A client received the server's acknowledgment of a request.
-	Acknowledged {
+	/// A subscriber received the request. Other subscribers may still respond.
+	Received { attempt: &'a str, id: &'a str },
+
+	/// A server started a response before its final payload was ready.
+	ResponseStarted {
 		attempt: &'a str,
 		id: &'a str,
 		request: &'a Req,
 	},
 
-	/// A client established an attempt with a server, from a heartbeat response or from the acknowledgment of a request.
+	/// A client established an attempt with a server, from a heartbeat response or from the start of a response.
 	Attempt { attempt: &'a str, client: &'a str },
 
 	/// The server received a client's cancellation of a request.
@@ -76,7 +79,7 @@ pub struct Options {
 	/// How long a client without pending requests waits before it stops.
 	pub idle_timeout: Duration,
 
-	/// How long a client waits for an acknowledgment of a request before retrying.
+	/// How long a client waits for a response to start before retrying.
 	pub request_ack_timeout: Duration,
 
 	/// The retry options for requests and responses.
@@ -122,6 +125,10 @@ enum Message {
 		request: Bytes,
 	},
 	RequestAck {
+		attempt: String,
+		id: String,
+	},
+	ResponseStart {
 		attempt: String,
 		id: String,
 		time_to_live: Duration,
@@ -174,6 +181,11 @@ impl Payload for Message {
 				put_string(&mut bytes, attempt);
 				put_string(&mut bytes, id);
 			},
+			Self::RequestAck { attempt, id } => {
+				bytes.put_u8(8);
+				put_string(&mut bytes, attempt);
+				put_string(&mut bytes, id);
+			},
 			Self::Announce => {
 				bytes.put_u8(1);
 			},
@@ -214,7 +226,7 @@ impl Payload for Message {
 				put_string(&mut bytes, id);
 				bytes.put_slice(request);
 			},
-			Self::RequestAck {
+			Self::ResponseStart {
 				attempt,
 				id,
 				time_to_live,
@@ -250,6 +262,12 @@ impl Payload for Message {
 				let id = get_string(&mut bytes)?;
 				end(&bytes)?;
 				Self::Ack { attempt, id }
+			},
+			8 => {
+				let attempt = get_string(&mut bytes)?;
+				let id = get_string(&mut bytes)?;
+				end(&bytes)?;
+				Self::RequestAck { attempt, id }
 			},
 			1 => {
 				end(&bytes)?;
@@ -303,7 +321,7 @@ impl Payload for Message {
 					return Err(invalid());
 				}
 				let time_to_live = Duration::from_millis(bytes.get_u64());
-				Self::RequestAck {
+				Self::ResponseStart {
 					attempt,
 					id,
 					time_to_live,

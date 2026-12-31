@@ -479,6 +479,7 @@ impl tangram_server_core::process::Component for Component {
 			tangram_server_core::sandbox::Holder::Scheduler,
 			response,
 		)
+		.map(|result| result.map(|_| ()))
 		.boxed()
 	}
 

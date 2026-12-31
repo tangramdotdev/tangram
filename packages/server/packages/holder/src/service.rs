@@ -101,16 +101,27 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 			.await
 	}
 
-	pub fn acknowledge(&self, key: &K, holder: Holder, id: &str) {
+	pub fn accept(&self, key: &K, holder: Holder, id: &str) -> bool {
 		if let Some(endpoint) = self.local(key, holder)
 			&& let Some(reply) = endpoint.pending.lock().unwrap().get(id)
 		{
-			let _ = reply.acknowledge();
+			return reply.accept();
 		}
+		false
 	}
 
-	pub fn take(&self, key: &K, holder: Holder, id: &str) -> Option<Reply<Res>> {
-		self.local(key, holder)?.pending.lock().unwrap().remove(id)
+	/// An unmatched write response must remain in the runner's outbox. The
+	/// caller may still be registering the same request after a reconnect.
+	/// A non-holder has no result and leaves other subscribers free to answer.
+	#[must_use]
+	pub fn deliver(&self, key: &K, holder: Holder, id: &str, response: Option<Res>) -> bool {
+		let reply = self
+			.local(key, holder)
+			.and_then(|endpoint| endpoint.pending.lock().unwrap().remove(id));
+		let Some(response) = response else {
+			return true;
+		};
+		reply.is_some_and(|reply| reply.try_send(response))
 	}
 }
 
@@ -154,5 +165,45 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Drop for Registration<K, Req, Res
 				server.wait().await;
 			});
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::*, std::time::Duration};
+
+	#[tokio::test]
+	async fn a_replayed_reply_waits_for_the_caller_to_register_again() {
+		let messenger = Messenger::memory(
+			&tangram_messenger_memory::Config {
+				subscription_capacity: 16,
+			},
+			None,
+			None,
+		);
+		let service = Service::<String, (), ()>::new(
+			&messenger,
+			"test",
+			Options {
+				attempt_time_to_live: Duration::from_secs(5),
+				heartbeat_interval: Duration::from_secs(1),
+				idle_timeout: Duration::from_secs(1),
+				request_ack_timeout: Duration::from_secs(1),
+				retry: tangram_futures::retry::Options::default(),
+			},
+		)
+		.unwrap();
+		let key = "sandbox".to_owned();
+		let registration = service.serve(&key, Holder::Runner).await.unwrap();
+		let replay = || service.deliver(&key, Holder::Runner, "spawn", Some(()));
+		assert!(!replay());
+		let request = service.request(&key, Arc::new(()), None);
+		let answer = async {
+			let (_, reply) = registration.next().await.unwrap();
+			assert!(registration.insert("spawn".to_owned(), reply));
+			assert!(replay());
+		};
+		let (result, ()) = tokio::join!(request, answer);
+		result.unwrap();
 	}
 }

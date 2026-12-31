@@ -65,13 +65,13 @@ struct Route {
 
 #[derive(Clone)]
 enum Output {
-	Acknowledged,
+	Started,
 	Pending,
 	Ready(Result<Bytes, Error>),
 }
 
 /// Optional per-request delivery budget and wakeups from changes in routing.
-/// Wakeups can only expedite an unaccepted request.
+/// Wakeups can only expedite an unstarted request.
 pub struct RequestOptions<'a> {
 	pub timeout: Duration,
 	pub retry: &'a tangram_futures::retry::Options,
@@ -157,17 +157,17 @@ where
 
 	/// Send a request to the server of a subject and wait for its response. The server may start before or after the request is sent. Dropping the future cancels the request at the server.
 	pub async fn request(&self, subject: &str, request: Req) -> Result<Res, Error> {
-		self.request_with_ack(subject, request, None).await
+		self.request_with_start(subject, request, None).await
 	}
 
-	/// Notify the caller whenever a server accepts the request, including after a reconnect.
-	pub async fn request_with_ack(
+	/// Notify the caller when the first response starts.
+	pub async fn request_with_start(
 		&self,
 		subject: &str,
 		request: Req,
-		ack: Option<&Notify>,
+		response_started: Option<&Notify>,
 	) -> Result<Res, Error> {
-		self.request_shared(subject, Arc::new(request), id(), ack, None)
+		self.request_shared(subject, Arc::new(request), id(), response_started, None)
 			.await
 	}
 	pub async fn request_shared(
@@ -175,7 +175,7 @@ where
 		subject: &str,
 		request: Arc<Req>,
 		id: String,
-		ack: Option<&Notify>,
+		response_started: Option<&Notify>,
 		options: Option<RequestOptions<'_>>,
 	) -> Result<Res, Error> {
 		let mut stopped = self.stopped.subscribe();
@@ -199,9 +199,9 @@ where
 			retry: &self.options.retry,
 			wakeups: &mut pending,
 		});
-		// Keep the receiver alive during backoff. In particular, a late acceptance
+		// Keep the receiver alive during backoff. In particular, a late response
 		// or an owner loss during backoff must prevent another broadcast.
-		let mut accepted = false;
+		let mut started = false;
 		let mut retries = 0;
 		let deadline = tokio::time::sleep(timeout);
 		tokio::pin!(deadline);
@@ -211,11 +211,11 @@ where
 					cancel.connection = None;
 					return Res::deserialize(result?).map_err(Error::messenger);
 				},
-				Output::Acknowledged => {
-					if !accepted && let Some(ack) = ack {
-						ack.notify_one();
+				Output::Started => {
+					if !started && let Some(response_started) = response_started {
+						response_started.notify_one();
 					}
-					accepted = true;
+					started = true;
 				},
 				Output::Pending => (),
 			}
@@ -228,7 +228,7 @@ where
 				result = async { stopped.wait_for(|stopped| *stopped).await.map(|_| ()) } => {
 					return Err(if result.is_ok() { Error::Stopped } else { Error::Closed });
 				},
-				() = &mut deadline, if !accepted => {
+				() = &mut deadline, if !started => {
 					if retries >= retry.max_retries {
 						return Err(Error::Timeout);
 					}
@@ -245,9 +245,9 @@ where
 					}
 					deadline.as_mut().reset(Instant::now() + timeout);
 				},
-				Some(()) = wakeups.next(), if !accepted => (),
+				Some(()) = wakeups.next(), if !started => (),
 			}
-			if !accepted && !receiver.has_changed().unwrap_or(true) {
+			if !started && !receiver.has_changed().unwrap_or(true) {
 				connection
 					.sender
 					.send(Command::Retry(id.clone()))
@@ -521,9 +521,9 @@ where
 						return;
 					}
 
-					// A new subscriber does not change the owner of an accepted request.
+					// A new subscriber does not change the owner of a request whose response has started.
 					if closed_at.is_none() && !self.state.requests.is_empty() {
-						self.resend_unacknowledged().await;
+						self.resend_pending().await;
 					}
 				},
 				_ = tick.tick() => {
@@ -612,7 +612,15 @@ where
 				self.publish(server_subject(&self.state.subject), message)
 					.await;
 			},
-			Message::RequestAck {
+			Message::RequestAck { attempt, id } => {
+				self.observer
+					.observe(Event::Received {
+						attempt: &attempt,
+						id: &id,
+					})
+					.await;
+			},
+			Message::ResponseStart {
 				attempt,
 				id,
 				time_to_live,
@@ -637,11 +645,11 @@ where
 						client: &self.state.client,
 					})
 					.await;
-				// Mark the request acknowledged, so that the client stops retrying it and waits for the response.
+				// Bind the response stream to its first sender.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					request.owner = Some(attempt.clone());
-					request.sender.send_replace(Output::Acknowledged);
-					let event = Event::Acknowledged {
+					request.sender.send_replace(Output::Started);
+					let event = Event::ResponseStarted {
 						attempt: &attempt,
 						id: &id,
 						request: request.request.as_ref(),
@@ -654,7 +662,7 @@ where
 				id,
 				response,
 			} => {
-				// A response can arrive before the acceptance acknowledgment.
+				// A response can arrive before the response start frame.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					if request.owner.as_ref().is_some_and(|id| id != &attempt) {
 						return;
@@ -681,8 +689,8 @@ where
 		}
 	}
 
-	/// Resend active unacknowledged requests immediately after a server starts or a new attempt is established.
-	async fn resend_unacknowledged(&mut self) {
+	/// Resend requests without a response immediately after a server starts or a new attempt is established.
+	async fn resend_pending(&mut self) {
 		let ids = self
 			.state
 			.requests
@@ -699,7 +707,7 @@ where
 		tokio::time::timeout(timeout, future).await.ok();
 	}
 
-	/// Only unaccepted requests are broadcast.
+	/// Only requests without a response are broadcast.
 	async fn send_request(&mut self, id: &str) {
 		let attempt: Option<String> = None;
 		let now = Instant::now();

@@ -11290,6 +11290,7 @@ dependencies = [
  "tangram_client",
  "tangram_futures",
  "tangram_messenger",
+ "tangram_messenger_memory",
  "tangram_server_core",
  "tangram_server_service",
  "tokio",

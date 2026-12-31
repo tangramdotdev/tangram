@@ -451,7 +451,7 @@ impl Component {
 								output.sync = sync.clone();
 							}
 							let response_id = response.id.clone();
-							component
+							let delivered = component
 								.publish_process_holder_response(
 									&session.server,
 									&id,
@@ -460,6 +460,11 @@ impl Component {
 								)
 								.boxed()
 								.await?;
+							// A reply can precede the new registration on reconnect.
+							// Leave it in the runner's outbox until a caller takes it.
+							if !delivered {
+								continue;
+							}
 							let ack = tg::process::control::ServerMessage::Ack(
 								tg::process::control::ServerAck { id: response_id },
 							);

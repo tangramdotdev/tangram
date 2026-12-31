@@ -793,7 +793,7 @@ impl Roots {
 		}
 		tangram_server_core::checkpoint!(session.server,"sync.service.request.retain",node=%arg.node).await;
 		let subject = principal.to_subject();
-		if !reply.acknowledge() {
+		if !reply.accept() {
 			return;
 		}
 		let waiter = self.next_waiter;

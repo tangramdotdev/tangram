@@ -203,7 +203,7 @@ impl Component {
 					else {
 						continue;
 					};
-					if reply.acknowledge() && registration.insert(request.id.clone(), reply) {
+					if reply.accept() && registration.insert(request.id.clone(), reply) {
 						control_sender
 							.send(Arc::unwrap_or_clone(message).message)
 							.await?;

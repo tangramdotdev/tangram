@@ -104,7 +104,7 @@ impl Component {
 		holder: tangram_server_core::sandbox::Holder,
 		ack: tg::sandbox::control::ClientAck,
 	) -> tg::Result<()> {
-		self.0.holders.acknowledge(id, holder, &ack.id);
+		self.0.holders.accept(id, holder, &ack.id);
 		Ok(())
 	}
 
@@ -115,7 +115,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		holder: tangram_server_core::sandbox::Holder,
 		response: tg::sandbox::control::ClientResponse,
-	) -> tg::Result<()> {
+	) -> tg::Result<bool> {
 		let kind = match (response.retry, response.output.as_ref()) {
 			(Some(tg::control::Retry::NotHolder), _) => "not_holder",
 			(Some(tg::control::Retry::NotReady), _) => "not_ready",
@@ -138,14 +138,22 @@ impl Component {
 			sandbox = %id,
 		)
 		.await;
-		if let Some(reply) = self.0.holders.take(id, holder, &response.id)
-			&& response.retry != Some(tg::control::Retry::NotHolder)
-		{
-			reply.send(ClientMessage(
-				tg::sandbox::control::ClientMessage::Response(response),
-			));
-		}
-		Ok(())
+		let request = response.id.clone();
+		// The index can win a read while the runner is answering. No one
+		// will re-register that read, so retire its response in either case.
+		let read = matches!(
+			&response.output,
+			Some(
+				tg::sandbox::control::ClientResponseOutput::Get(_)
+					| tg::sandbox::control::ClientResponseOutput::GetProcesses(_)
+			)
+		);
+		let response = (response.retry != Some(tg::control::Retry::NotHolder)).then_some(
+			ClientMessage(tg::sandbox::control::ClientMessage::Response(response)),
+		);
+		let delivered = self.0.holders.deliver(id, holder, &request, response) || read;
+
+		Ok(delivered)
 	}
 }
 

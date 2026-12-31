@@ -46,7 +46,7 @@ pub trait Kind: Send + Sync + 'static {
 pub trait Handler<K: Kind>: Send {
 	type Accepted: Send;
 
-	/// Accept a request, or return `None` to let another subscriber accept.
+	/// Accept a request, or report that this designated server is unavailable.
 	fn accept(&mut self, request: &Request<K::Arg>) -> Option<Self::Accepted>;
 
 	/// Handle an accepted request, which responds through the sender.
@@ -112,16 +112,21 @@ pub struct Response<O> {
 
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub output: Option<O>,
+
+	#[tangram_serialize(id = 3, default)]
+	pub unavailable: bool,
 }
 
 /// The operation's application-level result, or the loss of its owner after acceptance.
 pub enum Delivery<T> {
+	/// The designated server explicitly declined before taking the operation.
+	Unavailable,
 	Answered(T),
 	OwnerLost,
 }
 
-/// Select a server once. These callers can recover an interrupted operation
-/// at the same server using the original ID. Silence never changes placement.
+/// Reselect only on an explicit refusal from the designated server. After
+/// acceptance, recover only at that server and with the original operation ID.
 pub async fn retry<K, T, F, Fut>(
 	cache: &Cache<K>,
 	server: &Server,
@@ -134,19 +139,72 @@ where
 	F: Fn(K::Id, String) -> Fut,
 	Fut: Future<Output = tg::Result<Delivery<T>>>,
 {
+	retry_candidates(
+		options,
+		start,
+		|refresh| async move {
+			if refresh || cache.is_empty() {
+				cache.refresh(server).await?;
+			}
+			Ok(cache.available())
+		},
+		f,
+	)
+	.await
+}
+
+async fn retry_candidates<
+	I: Clone + Display,
+	T,
+	A: Future<Output = tg::Result<Vec<I>>>,
+	B: Future<Output = tg::Result<Delivery<T>>>,
+>(
+	options: &tangram_futures::retry::Options,
+	start: u64,
+	available: impl Fn(bool) -> A,
+	f: impl Fn(I, String) -> B,
+) -> tg::Result<(I, T)> {
 	let mut retries = tangram_futures::retry::Retries::new(options.clone());
+	let mut candidates = Vec::new();
 	let mut refresh = false;
-	let id = loop {
-		match cache.select(server, start, refresh).await {
-			Ok(id) => break id,
-			Err(error) => {
-				retries.wait(error).await?;
-				refresh = true;
+	loop {
+		if candidates.is_empty() {
+			candidates = match available(refresh).await {
+				Ok(ids) => ids,
+				Err(error) => {
+					retries.wait(error).await?;
+					continue;
+				},
+			};
+			refresh = true;
+			if candidates.is_empty() {
+				retries.wait(tg::error!("no servers are available")).await?;
+				continue;
+			}
+			let offset = usize::try_from(start % u64::try_from(candidates.len()).unwrap()).unwrap();
+			candidates.rotate_left(offset);
+			candidates.reverse();
+		}
+		let id = candidates.pop().unwrap();
+		let request_id = tangram_server_core::control::id();
+		match f(id.clone(), request_id.clone()).await? {
+			Delivery::Answered(output) => return Ok((id, output)),
+			Delivery::Unavailable => {
+				retries
+					.wait(tg::error!(%id, "the selected server is unavailable"))
+					.await?;
+			},
+			Delivery::OwnerLost => {
+				retries
+					.wait(tg::error!(%id, "the accepting server disappeared"))
+					.await?;
+				let output =
+					retry_pinned(&mut retries, request_id, |request| f(id.clone(), request))
+						.await?;
+				return Ok((id, output));
 			},
 		}
-	};
-	let result = retry_to(&mut retries, |request_id| f(id.clone(), request_id)).await?;
-	Ok((id, result))
+	}
 }
 
 /// Opt into retrying an idempotent operation at the same server after it
@@ -159,10 +217,26 @@ where
 	F: Fn(String) -> Fut,
 	Fut: Future<Output = tg::Result<Delivery<T>>>,
 {
-	let id = tangram_server_core::control::id();
+	retry_pinned(retries, tangram_server_core::control::id(), f).await
+}
+
+async fn retry_pinned<T, F, Fut>(
+	retries: &mut tangram_futures::retry::Retries,
+	id: String,
+	f: F,
+) -> tg::Result<T>
+where
+	F: Fn(String) -> Fut,
+	Fut: Future<Output = tg::Result<Delivery<T>>>,
+{
 	loop {
 		match f(id.clone()).await? {
 			Delivery::Answered(output) => return Ok(output),
+			Delivery::Unavailable => {
+				retries
+					.wait(tg::error!("the designated server is unavailable"))
+					.await?;
+			},
 			Delivery::OwnerLost => {
 				retries
 					.wait(tg::error!("the accepting server disappeared"))
@@ -247,11 +321,13 @@ impl<O> Response<O> {
 	pub fn new(id: String, result: tg::Result<O>) -> Self {
 		match result {
 			Ok(output) => Self {
+				unavailable: false,
 				error: None,
 				id,
 				output: Some(output),
 			},
 			Err(error) => Self {
+				unavailable: false,
 				error: Some(error.to_data_or_id()),
 				id,
 				output: None,
@@ -377,6 +453,9 @@ impl<K: Kind> Cache<K> {
 			Err(service::Error::OwnerLost) => return Ok(Delivery::OwnerLost),
 			Err(source) => return Err(tg::error!(!source, %id, "service request failed")),
 		};
+		if response.unavailable {
+			return Ok(Delivery::Unavailable);
+		}
 		if let Some(error) = response.error {
 			let error = tg::Error::try_from(error).map_err(|source| {
 				tg::error!(!source, "failed to deserialize the response error")
@@ -457,10 +536,12 @@ impl<K: Kind> Endpoint<K> {
 					};
 					let (request, accepted) = {
 						let mut slot = incoming.0.lock().unwrap();
-						let Some(accepted) = handler.accept(slot.as_ref().unwrap()) else {
+						let request = slot.as_ref().unwrap();
+						let Some(accepted) = handler.accept(request) else {
+							reply.send(Response { id: request.id.clone(), unavailable: true, error: None, output: None });
 							continue;
 						};
-						if !reply.acknowledge() {
+						if !reply.accept() {
 							continue;
 						}
 						(slot.take().unwrap(), accepted)

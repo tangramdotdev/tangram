@@ -52,7 +52,7 @@ enum Command {
 		attempt: String,
 		id: String,
 	},
-	Acknowledge {
+	StartResponse {
 		attempt: String,
 		id: String,
 	},
@@ -94,8 +94,8 @@ struct Entry {
 
 	cancelled: Option<watch::Sender<bool>>,
 
-	/// Whether the server acknowledged the request.
-	received: bool,
+	/// Whether the server started a response.
+	started: bool,
 
 	response: Option<Message>,
 
@@ -194,9 +194,10 @@ where
 }
 
 impl<Res: Payload> Reply<Res> {
-	/// Acknowledge the request without responding, so that the client stops resending it and waits for the response.
-	pub fn acknowledge(&self) {
-		let command = Command::Acknowledge {
+	/// Start a response before sending its payload. Only the first responder
+	/// can complete this response, even if another subscriber also received the request.
+	pub fn start_response(&self) {
+		let command = Command::StartResponse {
 			attempt: self.attempt.clone(),
 			id: self.id.clone(),
 		};
@@ -217,8 +218,7 @@ impl<Res: Payload> Reply<Res> {
 			id: self.id.clone(),
 			response,
 		};
-		self.commands.send(command).ok();
-		Ok(())
+		self.commands.send(command).map_err(|_| Error::Stopped)
 	}
 }
 
@@ -266,12 +266,12 @@ where
 					match command {
 						Command::Decline { attempt, id } => {
 							if let Some(owner) = self.state.attempts.get_mut(&attempt)
-								&& owner.entries.get(&id).is_some_and(|entry| !entry.received && entry.response.is_none() && entry.acknowledged_at.is_none())
+								&& owner.entries.get(&id).is_some_and(|entry| !entry.started && entry.response.is_none() && entry.acknowledged_at.is_none())
 							{
 								owner.entries.remove(&id);
 							}
 						},
-						Command::Acknowledge { attempt, id } => self.acknowledge(attempt, id).await,
+						Command::StartResponse { attempt, id } => self.start_response(attempt, id).await,
 						Command::Respond { attempt, id, response } => self.respond(attempt, id, response).await,
 					}
 				},
@@ -372,6 +372,7 @@ where
 			Message::Announce
 			| Message::HeartbeatResponse { .. }
 			| Message::RequestAck { .. }
+			| Message::ResponseStart { .. }
 			| Message::Response { .. } => (),
 		}
 	}
@@ -401,7 +402,7 @@ where
 		let heartbeat = Entry {
 			acknowledged_at: None,
 			cancelled: None,
-			received: true,
+			started: true,
 			response: Some(response.clone()),
 			retry_attempt: 0,
 			retry_at: Some(now + delay),
@@ -445,24 +446,21 @@ where
 			return;
 		}
 
-		// Answer a retransmitted request with its response, or acknowledge it again if the server acknowledged it. A request that the server has not acknowledged yet is still being handled.
+		// A duplicate gets the latest response frame or a receipt. A receipt
+		// never selects this subscriber as the responder.
 		if let Some(previous) = entry.entries.get(&id) {
 			let message = match &previous.response {
-				Some(response) => Some(response.clone()),
-				None if previous.received => Some(Message::RequestAck {
-					attempt: attempt.clone(),
-					id: id.clone(),
+				Some(response) => response.clone(),
+				None if previous.started => Message::ResponseStart {
+					attempt,
+					id,
 					time_to_live: self.options.attempt_time_to_live,
-				}),
-				None => None,
+				},
+				None => Message::RequestAck { attempt, id },
 			};
-			if let Some(message) = message {
-				self.publish(&client, message).await;
-			}
+			self.publish(&client, message).await;
 			return;
 		}
-
-		// Deliver a new request to the server, which acknowledges it or responds, unless the server is stopping.
 		let Some(incoming) = self.incoming.clone() else {
 			return;
 		};
@@ -473,7 +471,7 @@ where
 		let entry = Entry {
 			acknowledged_at: None,
 			cancelled: Some(cancelled_sender),
-			received: false,
+			started: false,
 			response: None,
 			retry_attempt: 0,
 			retry_at: None,
@@ -491,10 +489,13 @@ where
 			id: id.clone(),
 			marker: PhantomData,
 		};
-		incoming.send((request, reply)).ok();
+		if incoming.send((request, reply)).is_ok() {
+			self.publish(&client, Message::RequestAck { attempt, id })
+				.await;
+		}
 	}
 
-	async fn acknowledge(&mut self, attempt: String, id: String) {
+	async fn start_response(&mut self, attempt: String, id: String) {
 		let Some(entry) = self.state.attempts.get_mut(&attempt) else {
 			return;
 		};
@@ -502,11 +503,11 @@ where
 		let Some(entry) = entry.entries.get_mut(&id) else {
 			return;
 		};
-		if entry.received || entry.response.is_some() {
+		if entry.started || entry.response.is_some() {
 			return;
 		}
-		entry.received = true;
-		let message = Message::RequestAck {
+		entry.started = true;
+		let message = Message::ResponseStart {
 			attempt,
 			id,
 			time_to_live: self.options.attempt_time_to_live,

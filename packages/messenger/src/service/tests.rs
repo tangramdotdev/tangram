@@ -13,7 +13,8 @@ struct Record {
 impl Observer<Bytes> for Record {
 	fn observe<'a>(&'a self, event: Event<'a, Bytes>) -> BoxFuture<'a, ()> {
 		let name = match event {
-			Event::Acknowledged { .. } => "acknowledged",
+			Event::Received { .. } => "received",
+			Event::ResponseStarted { .. } => "acknowledged",
 			Event::Attempt { .. } => "attempt",
 			Event::Cancelled { .. } => "cancelled",
 			Event::HeartbeatResponded { .. } => "heartbeat_responded",
@@ -104,7 +105,7 @@ async fn a_request_is_answered_without_waiting_for_a_heartbeat() {
 		Arc::new(Client::new(messenger.clone(), "test.service", options, record.clone()).unwrap());
 	let request = spawn_request(&client, "hello");
 	let (_, reply) = server.next().await.unwrap();
-	reply.acknowledge();
+	reply.start_response();
 	reply.send(&Bytes::from("world")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("world"));
 	assert_eq!(record.count("heartbeat_sent"), 0);
@@ -172,7 +173,7 @@ async fn heartbeats_keep_a_request_alive_while_the_server_takes_longer_than_the_
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "slow");
 	let (_, reply) = server.next().await.unwrap();
-	reply.acknowledge();
+	reply.start_response();
 	tokio::time::sleep(options().attempt_time_to_live * 3).await;
 	assert!(!reply.is_cancelled());
 	reply.send(&Bytes::from("done")).unwrap();
@@ -232,10 +233,11 @@ async fn a_request_is_resent_until_the_server_acknowledges_it() {
 	// The server holds the acknowledgment, so the client resends.
 	tokio::time::sleep(options().request_ack_timeout * 3).await;
 	assert!(record.count("request_sent") > 1);
+	assert!(record.count("received") > 0);
 	assert_eq!(record.count("acknowledged"), 0);
 
 	// Once acknowledged, the client stops resending.
-	reply.acknowledge();
+	reply.start_response();
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while record.count("acknowledged") == 0 {
 			tokio::time::sleep(Duration::from_millis(1)).await;
@@ -294,7 +296,7 @@ async fn requests_on_one_subject_have_distinct_owners() {
 		let request = spawn_request(&client, name);
 		drop(other.next().await.unwrap());
 		let (payload, reply) = owner.next().await.unwrap();
-		reply.acknowledge();
+		reply.start_response();
 		reply.send(&payload).unwrap();
 		assert_eq!(request.await.unwrap().unwrap(), Bytes::from(name));
 	}
@@ -309,11 +311,11 @@ async fn an_accepted_request_is_not_reassigned() {
 	let signal = ack.clone();
 	let request = tokio::spawn(async move {
 		client
-			.request_with_ack("test", Bytes::from("one"), Some(&signal))
+			.request_with_start("test", Bytes::from("one"), Some(&signal))
 			.await
 	});
 	let (_, reply) = first.next().await.unwrap();
-	reply.acknowledge();
+	reply.start_response();
 	ack.notified().await;
 	drop(first);
 	let _second = server(&messenger, options()).await;
@@ -498,6 +500,10 @@ fn messages_roundtrip() {
 			request: Bytes::new(),
 		},
 		Message::RequestAck {
+			attempt: "a".into(),
+			id: "i".into(),
+		},
+		Message::ResponseStart {
 			attempt: string(),
 			id: string(),
 			time_to_live: Duration::from_millis(1234),
