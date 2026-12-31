@@ -285,38 +285,40 @@ async fn a_request_times_out_without_an_server() {
 }
 
 #[tokio::test]
-async fn a_request_is_retried_by_a_new_server_after_the_first_stops() {
+async fn requests_on_one_subject_have_distinct_owners() {
 	let messenger = TestMessenger::default();
 	let first = server(&messenger, options()).await;
-	let client = client(&messenger, options());
-	let request = spawn_request(&client, "moved");
-	let (_, reply) = first.next().await.unwrap();
-	reply.acknowledge();
-	drop(first);
 	let second = server(&messenger, options()).await;
-	let (_, reply) = second.next().await.unwrap();
-	reply.send(&Bytes::from("second")).unwrap();
-	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("second"));
+	let client = client(&messenger, options());
+	for (name, owner, other) in [("one", &first, &second), ("two", &second, &first)] {
+		let request = spawn_request(&client, name);
+		drop(other.next().await.unwrap());
+		let (payload, reply) = owner.next().await.unwrap();
+		reply.acknowledge();
+		reply.send(&payload).unwrap();
+		assert_eq!(request.await.unwrap().unwrap(), Bytes::from(name));
+	}
 }
 
 #[tokio::test]
-async fn an_acknowledged_request_is_retried_after_attempt_expiration() {
+async fn an_accepted_request_is_not_reassigned() {
 	let messenger = TestMessenger::default();
 	let first = server(&messenger, options()).await;
 	let client = client(&messenger, options());
-	let request = spawn_request(&client, "expired");
+	let ack = Arc::new(tokio::sync::Notify::new());
+	let signal = ack.clone();
+	let request = tokio::spawn(async move {
+		client
+			.request_with_ack("test", Bytes::from("one"), Some(&signal))
+			.await
+	});
 	let (_, reply) = first.next().await.unwrap();
 	reply.acknowledge();
+	ack.notified().await;
 	drop(first);
-
-	// Let the attempt expire before starting the replacement server.
-	tokio::time::sleep(options().attempt_time_to_live + Duration::from_millis(50)).await;
-	let second = server(&messenger, options()).await;
-	let (_, reply) = second.next().await.unwrap();
-	reply.send(&Bytes::from("recovered")).unwrap();
-	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("recovered"));
+	let _second = server(&messenger, options()).await;
+	assert!(matches!(request.await.unwrap(), Err(Error::OwnerLost)));
 }
-
 #[tokio::test]
 async fn stopping_the_client_fails_its_pending_requests() {
 	let messenger = TestMessenger::default();
@@ -365,10 +367,11 @@ async fn the_server_status_counts_unacknowledged_responses_until_they_are_acknow
 	let request = spawn_request(&client, "status");
 	let (_, reply) = server.next().await.unwrap();
 	assert_eq!(server.status().attempts, 1);
-	reply.send(&Bytes::from("ok")).unwrap();
+	let payload = Bytes::from(vec![42; 65536]);
+	reply.send(&payload).unwrap();
 	request.await.unwrap().unwrap();
 	tokio::time::timeout(Duration::from_secs(5), async {
-		while server.status().unacknowledged != 0 {
+		while server.status().unacknowledged != 0 || !payload.is_unique() {
 			tokio::time::sleep(Duration::from_millis(1)).await;
 		}
 	})

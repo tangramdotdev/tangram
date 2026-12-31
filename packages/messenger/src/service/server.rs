@@ -48,6 +48,10 @@ struct Shared<Req, Res> {
 }
 
 enum Command {
+	Decline {
+		attempt: String,
+		id: String,
+	},
 	Acknowledge {
 		attempt: String,
 		id: String,
@@ -60,6 +64,7 @@ enum Command {
 }
 
 struct Task<Req, Res, M> {
+	publications: tokio::task::JoinSet<()>,
 	commands: mpsc::UnboundedSender<Command>,
 	incoming: Option<mpsc::UnboundedSender<(Req, Reply<Res>)>>,
 	messenger: M,
@@ -73,11 +78,11 @@ struct Task<Req, Res, M> {
 struct State {
 	attempts: BTreeMap<String, Attempt>,
 	clients: BTreeMap<String, String>,
-	response_cursor: Option<(String, String)>,
+	retries: BTreeSet<(Instant, String, String)>,
 }
 
 struct Attempt {
-	cancelled: BTreeSet<String>,
+	cancelled: BTreeMap<String, Instant>,
 	client: String,
 	entries: BTreeMap<String, Entry>,
 	expires_at: Instant,
@@ -138,6 +143,7 @@ where
 		let (stop, stopped) = watch::channel(false);
 		let (finished_sender, finished) = watch::channel(false);
 		let task = Task {
+			publications: tokio::task::JoinSet::new(),
 			commands: command_sender,
 			incoming: Some(incoming_sender),
 			messenger: messenger.clone(),
@@ -207,8 +213,8 @@ impl<Res: Payload> Reply<Res> {
 	pub fn send(self, response: &Res) -> Result<(), Error> {
 		let response = response.serialize().map_err(Error::messenger)?;
 		let command = Command::Respond {
-			attempt: self.attempt,
-			id: self.id,
+			attempt: self.attempt.clone(),
+			id: self.id.clone(),
 			response,
 		};
 		self.commands.send(command).ok();
@@ -216,6 +222,16 @@ impl<Res: Payload> Reply<Res> {
 	}
 }
 
+impl<Res> Drop for Reply<Res> {
+	fn drop(&mut self) {
+		self.commands
+			.send(Command::Decline {
+				attempt: self.attempt.clone(),
+				id: self.id.clone(),
+			})
+			.ok();
+	}
+}
 impl<Req, Res, M> Task<Req, Res, M>
 where
 	Req: Payload,
@@ -239,6 +255,7 @@ where
 					stopping_at = Some(Instant::now() + self.options.attempt_time_to_live);
 					self.incoming = None;
 				},
+				Some(_) = self.publications.join_next(), if !self.publications.is_empty() => {},
 				message = messages.next() => {
 					let Some(Ok(message)) = message else {
 						break;
@@ -247,6 +264,13 @@ where
 				},
 				Some(command) = commands.recv() => {
 					match command {
+						Command::Decline { attempt, id } => {
+							if let Some(owner) = self.state.attempts.get_mut(&attempt)
+								&& owner.entries.get(&id).is_some_and(|entry| !entry.received && entry.response.is_none() && entry.acknowledged_at.is_none())
+							{
+								owner.entries.remove(&id);
+							}
+						},
 						Command::Acknowledge { attempt, id } => self.acknowledge(attempt, id).await,
 						Command::Respond { attempt, id, response } => self.respond(attempt, id, response).await,
 					}
@@ -289,7 +313,13 @@ where
 					.and_then(|attempt| attempt.entries.get_mut(&id))
 					&& entry.response.is_some()
 				{
-					entry.acknowledged_at.get_or_insert_with(Instant::now);
+					entry.acknowledged_at = Some(Instant::now());
+					entry.response = None;
+					if let Some(time) = entry.retry_at {
+						self.state
+							.retries
+							.remove(&(time, attempt.clone(), id.clone()));
+					}
 					entry.retry_at = None;
 					let event = Event::ResponseAcknowledged {
 						attempt: &attempt,
@@ -311,11 +341,16 @@ where
 				let Some(entry) = self.state.attempts.get_mut(&attempt) else {
 					return;
 				};
-				entry.cancelled.insert(id.clone());
-				if let Some(entry) = entry.entries.remove(&id)
-					&& let Some(cancelled) = entry.cancelled
-				{
-					cancelled.send_replace(true);
+				entry.cancelled.insert(id.clone(), Instant::now());
+				if let Some(entry) = entry.entries.remove(&id) {
+					if let Some(time) = entry.retry_at {
+						self.state
+							.retries
+							.remove(&(time, attempt.clone(), id.clone()));
+					}
+					if let Some(cancelled) = entry.cancelled {
+						cancelled.send_replace(true);
+					}
 				}
 				let event = Event::Cancelled {
 					attempt: &attempt,
@@ -371,6 +406,9 @@ where
 			retry_attempt: 0,
 			retry_at: Some(now + delay),
 		};
+		self.state
+			.retries
+			.insert((now + delay, attempt.clone(), id.clone()));
 		entry.entries.insert(id.clone(), heartbeat);
 		let event = Event::HeartbeatResponded {
 			attempt: &attempt,
@@ -403,7 +441,7 @@ where
 		if entry.client != client || Instant::now() >= entry.expires_at {
 			return;
 		}
-		if entry.cancelled.contains(&id) {
+		if entry.cancelled.contains_key(&id) {
 			return;
 		}
 
@@ -488,14 +526,16 @@ where
 			return;
 		}
 		let message = Message::Response {
-			attempt,
-			id,
+			attempt: attempt.clone(),
+			id: id.clone(),
 			response,
 		};
 		let delay = tangram_futures::retry::delay_for_attempt(1, &self.options.retry);
 		entry.response = Some(message.clone());
 		entry.retry_attempt = 0;
-		entry.retry_at = Some(Instant::now() + delay);
+		let at = Instant::now() + delay;
+		entry.retry_at = Some(at);
+		self.state.retries.insert((at, attempt, id));
 		self.publish(&client, message).await;
 	}
 
@@ -517,7 +557,7 @@ where
 		}
 		let attempt = super::id();
 		let entry = Attempt {
-			cancelled: BTreeSet::new(),
+			cancelled: BTreeMap::new(),
 			client: client.to_owned(),
 			entries: BTreeMap::new(),
 			expires_at: Instant::now() + self.options.attempt_time_to_live,
@@ -534,7 +574,8 @@ where
 	fn expire(&mut self) {
 		let now = Instant::now();
 		let time_to_live = self.options.attempt_time_to_live;
-		self.state.attempts.retain(|_, attempt| {
+		self.state.attempts.retain(|owner, attempt| {
+			attempt.cancelled.retain(|_, at| now < *at + time_to_live);
 			attempt.entries.retain(|_, entry| {
 				entry
 					.acknowledged_at
@@ -542,7 +583,10 @@ where
 			});
 			let alive = now < attempt.expires_at;
 			if !alive {
-				for entry in attempt.entries.values() {
+				for (id, entry) in &attempt.entries {
+					if let Some(at) = entry.retry_at {
+						self.state.retries.remove(&(at, owner.clone(), id.clone()));
+					}
 					if let Some(cancelled) = &entry.cancelled {
 						cancelled.send_replace(true);
 					}
@@ -557,68 +601,32 @@ where
 	}
 
 	fn next_retry_at(&self) -> Option<Instant> {
-		self.state
-			.attempts
-			.values()
-			.flat_map(|attempt| attempt.entries.values())
-			.filter(|entry| entry.acknowledged_at.is_none() && entry.response.is_some())
-			.filter_map(|entry| entry.retry_at)
-			.min()
+		self.state.retries.first().map(|key| key.0)
 	}
-
 	async fn send_responses(&mut self) {
 		let now = Instant::now();
-		let mut responses = self
-			.state
-			.attempts
-			.iter()
-			.flat_map(|(attempt, entry)| {
-				entry
-					.entries
-					.iter()
-					.filter(|(_, entry)| {
-						entry.acknowledged_at.is_none()
-							&& entry.response.is_some()
-							&& entry.retry_at.is_some_and(|retry_at| now >= retry_at)
-					})
-					.map(|(id, _)| (attempt.clone(), id.clone()))
-			})
-			.collect::<Vec<_>>();
-		responses.sort_unstable();
-		if let Some(cursor) = &self.state.response_cursor {
-			let offset = responses.partition_point(|key| key <= cursor);
-			responses.rotate_left(offset);
-		}
-
-		// Resume at the next response if a slow messenger exhausts this batch's time.
-		let timeout = self.options.publish_timeout();
-		let future = async {
-			for (attempt, id) in responses {
-				self.state.response_cursor = Some((attempt.clone(), id.clone()));
-				let entry = self.state.attempts.get_mut(&attempt).unwrap();
-				let client = entry.client.clone();
-				let response_entry = entry.entries.get_mut(&id).unwrap();
-				response_entry.retry_attempt = response_entry.retry_attempt.saturating_add(1);
-				let delay = tangram_futures::retry::delay_for_attempt(
-					response_entry.retry_attempt,
+		for _ in 0..64 {
+			if self.next_retry_at().is_none_or(|at| at > now) {
+				break;
+			}
+			let (_, owner, id) = self.state.retries.pop_first().unwrap();
+			let attempt = self.state.attempts.get_mut(&owner).unwrap();
+			let client = attempt.client.clone();
+			let entry = attempt.entries.get_mut(&id).unwrap();
+			entry.retry_attempt = entry.retry_attempt.saturating_add(1);
+			let at = Instant::now()
+				+ tangram_futures::retry::delay_for_attempt(
+					entry.retry_attempt,
 					&self.options.retry,
 				);
-				response_entry.retry_at = Some(Instant::now() + delay);
-				let message = response_entry.response.clone().unwrap();
-				self.publish(&client, message).await;
-			}
-		};
-		tokio::time::timeout(timeout, future).await.ok();
+			entry.retry_at = Some(at);
+			self.state.retries.insert((at, owner, id));
+			let message = entry.response.clone().unwrap();
+			self.publish(&client, message).await;
+		}
 	}
-
 	fn update_status(&self) {
-		let unacknowledged = self
-			.state
-			.attempts
-			.values()
-			.flat_map(|attempt| attempt.entries.values())
-			.filter(|entry| entry.response.is_some() && entry.acknowledged_at.is_none())
-			.count();
+		let unacknowledged = self.state.retries.len();
 		let status = Status {
 			attempts: self.state.attempts.len(),
 			unacknowledged,
@@ -631,13 +639,18 @@ where
 	}
 
 	/// Publish a message to a client, whose identity is the subject that its responses are published to.
-	async fn publish(&self, client: &str, message: Message) {
-		tokio::time::timeout(
-			self.options.publish_timeout(),
-			self.messenger.publish(client.to_owned(), message),
-		)
-		.await
-		.ok();
+	async fn publish(&mut self, client: &str, message: Message) {
+		if self.publications.len() >= 64 {
+			self.publications.join_next().await;
+		}
+		let timeout = self.options.publish_timeout();
+		let client = client.to_owned();
+		let messenger = self.messenger.clone();
+		self.publications.spawn(async move {
+			tokio::time::timeout(timeout, messenger.publish(client, message))
+				.await
+				.ok();
+		});
 	}
 }
 
