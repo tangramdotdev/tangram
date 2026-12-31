@@ -696,6 +696,14 @@ fn record_lines(
 		]);
 		let text = if let Some(value) = value.value() {
 			tgon::render(value, format, wrap.then_some(available))
+		} else if let Some(lines) = value.json_lines() {
+			lines
+				.map(|tokens| {
+					tokens
+						.map(|(token, color)| Span::styled(token.to_owned(), color_style(color)))
+						.collect::<Line>()
+				})
+				.collect::<Text>()
 		} else {
 			Text::styled(value.contents().to_owned(), style(value))
 		};
@@ -736,17 +744,21 @@ fn record_lines(
 }
 
 fn style(cell: &Field) -> Style {
+	let style = color_style(cell.foreground());
+	if cell.bold() { style.bold() } else { style }
+}
+
+fn color_style(color: Option<crossterm::style::Color>) -> Style {
 	use crossterm::style::Color as Ansi;
-	let style = match cell.foreground() {
-		Some(Ansi::DarkBlue) => Style::default().blue(),
+	match color {
+		Some(Ansi::Blue | Ansi::DarkBlue) => Style::default().blue(),
 		Some(Ansi::DarkCyan) => Style::default().cyan(),
 		Some(Ansi::DarkGreen) => Style::default().green(),
 		Some(Ansi::DarkGrey) => Style::default().dim(),
 		Some(Ansi::DarkRed) => Style::default().red(),
-		Some(Ansi::DarkYellow) => Style::default().yellow(),
+		Some(Ansi::DarkYellow | Ansi::Yellow) => Style::default().yellow(),
 		_ => Style::default(),
-	};
-	if cell.bold() { style.bold() } else { style }
+	}
 }
 
 #[cfg(test)]
@@ -756,6 +768,27 @@ mod tests {
 		ratatui::prelude::*,
 		tangram_client::prelude::*,
 	};
+
+	#[test]
+	fn colors_wrapped_json_fields() {
+		let value = std::collections::BTreeMap::from([("cpu", 12345)]);
+		let cell = Field::structured(&value, false).unwrap();
+		let table = Table::record([("Data", cell)]);
+		let lines = super::record_lines(&table, super::PrintStyle::Plain, 15, true, 4);
+		assert_eq!(lines.len(), 2);
+		assert!(
+			lines[0]
+				.spans
+				.iter()
+				.any(|span| span.content == "\"cpu\"" && span.style.fg == Some(Color::Blue))
+		);
+		assert!(
+			lines[1]
+				.spans
+				.iter()
+				.any(|span| span.content == "2345" && span.style.fg == Some(Color::Yellow))
+		);
+	}
 
 	#[tokio::test]
 	async fn dropping_the_data_view_cancels_the_process_load() {

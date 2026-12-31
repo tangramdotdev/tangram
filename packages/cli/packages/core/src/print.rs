@@ -711,7 +711,7 @@ impl Cli {
 				while let Some(value) = stream.try_next().await? {
 					let row = render(&value);
 					let row = Row(indices.iter().map(|&i| row.0[i].clone()).collect());
-					let row = layout.row(&row);
+					let row = layout.data_row(row, false);
 					stdout
 						.write_all(row.as_bytes())
 						.await
@@ -893,20 +893,37 @@ async fn write_output(output: &str) -> tg::Result<()> {
 }
 
 fn json<T: deser::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<String> {
+	let text = plain_json(value, pretty)?;
+	let output = if color() { color_json(&text) } else { text };
+	Ok(output)
+}
+
+fn plain_json<T: deser::Serialize + ?Sized>(value: &T, pretty: bool) -> tg::Result<String> {
 	let result = if pretty {
 		tangram_util::json::to_string_pretty(value)
 	} else {
 		deser_json::to_string(value)
 	};
 	let text = result.map_err(|error| tg::error!(!error, "failed to serialize the value"))?;
-	let output = if color() { color_json(&text) } else { text };
-	Ok(output)
+	Ok(text)
 }
 
 // Color the serialized tokens without changing the escaping, whitespace, or number formatting.
-fn color_json(mut text: &str) -> String {
+fn color_json(text: &str) -> String {
 	let mut output = String::with_capacity(text.len());
-	while let Some(first) = text.as_bytes().first().copied() {
+	for (token, color) in json_tokens(text) {
+		if let Some(color) = color {
+			write!(output, "{}", token.with(color)).unwrap();
+		} else {
+			output.push_str(token);
+		}
+	}
+	output
+}
+
+fn json_tokens(mut text: &str) -> impl Iterator<Item = (&str, Option<Color>)> {
+	std::iter::from_fn(move || {
+		let first = *text.as_bytes().first()?;
 		let (length, color) = match first {
 			b'"' => {
 				let mut bytes = text[1..].bytes();
@@ -925,7 +942,7 @@ fn color_json(mut text: &str) -> String {
 				} else {
 					Color::DarkGreen
 				};
-				(length, color)
+				(length, Some(color))
 			},
 			b'-' | b'0'..=b'9' | b'f' | b'n' | b't' => {
 				let length = text
@@ -936,19 +953,14 @@ fn color_json(mut text: &str) -> String {
 				} else {
 					Color::Yellow
 				};
-				(length, color)
+				(length, Some(color))
 			},
-			_ => {
-				output.push(char::from(first));
-				text = &text[1..];
-				continue;
-			},
+			_ => (text.chars().next()?.len_utf8(), None),
 		};
 		let (token, rest) = text.split_at(length);
-		write!(output, "{}", token.with(color)).unwrap();
 		text = rest;
-	}
-	output
+		Some((token, color))
+	})
 }
 
 fn write_error(error: std::io::Error) -> tg::Error {

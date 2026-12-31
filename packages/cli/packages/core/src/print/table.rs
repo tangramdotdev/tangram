@@ -22,6 +22,7 @@ pub struct Row(pub(super) Vec<Cell>);
 pub struct Cell {
 	bold: bool,
 	color: Option<Color>,
+	json: bool,
 	right: bool,
 	text: String,
 	value: Option<Box<tg::Value>>,
@@ -209,11 +210,8 @@ impl Table {
 			layout.widths[0] = layout.widths[0].max(3);
 		}
 		let mut output = layout.start(self.header.as_ref(), pagination.previous);
-		for mut row in self.rows {
-			if self.header.is_none() {
-				row.0[1].wrap(layout.widths[1]);
-			}
-			output.push_str(&layout.row(&row));
+		for row in self.rows {
+			output.push_str(&layout.data_row(row, self.header.is_none()));
 		}
 		output.push_str(&layout.end(pagination.next));
 		output
@@ -256,6 +254,7 @@ impl Cell {
 		Self {
 			bold: false,
 			color: None,
+			json: false,
 			right: false,
 			text,
 			value: None,
@@ -371,8 +370,17 @@ impl Cell {
 	}
 
 	pub fn structured(value: &impl deser::Serialize, pretty: bool) -> tg::Result<Self> {
-		let text = super::json(value, pretty)?;
-		Ok(Self::text(text))
+		let text = super::plain_json(value, pretty)?;
+		let mut cell = Self::text(text);
+		cell.json = true;
+		Ok(cell)
+	}
+
+	#[must_use]
+	pub fn json_lines(
+		&self,
+	) -> Option<impl Iterator<Item = impl Iterator<Item = (&str, Option<Color>)>>> {
+		self.json.then(|| self.text.lines().map(super::json_tokens))
 	}
 
 	// Wrap record values without splitting graphemes or ANSI escape sequences.
@@ -390,7 +398,7 @@ impl Cell {
 		let mut style = String::new();
 		for (part, escape) in AnsiCodeIterator::new(&self.text) {
 			if escape {
-				if part == "\x1b[0m" {
+				if matches!(part, "\x1b[0m" | "\x1b[39m") {
 					style.clear();
 				} else if part.ends_with('m') {
 					style.push_str(part);
@@ -489,7 +497,21 @@ impl Layout {
 		}
 	}
 
-	pub(super) fn row(&self, row: &Row) -> String {
+	pub(super) fn data_row(&self, mut row: Row, wrap: bool) -> String {
+		if self.color {
+			for cell in &mut row.0 {
+				if cell.json {
+					cell.text = super::color_json(&cell.text);
+				}
+			}
+		}
+		if wrap {
+			row.0[1].wrap(self.widths[1]);
+		}
+		self.row(&row)
+	}
+
+	fn row(&self, row: &Row) -> String {
 		let separator = self.dim("│");
 		let mut output = String::new();
 		let mut columns = row
@@ -563,4 +585,26 @@ fn title(name: &str) -> String {
 		_ => return humanize(name),
 	}
 	.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn structured_cell_colors_survive_wrapping() {
+		let cell = Cell::structured(&[12345, 67890], false).unwrap();
+		assert_eq!(cell.contents(), "[12345,67890]");
+		let render = |color| {
+			Table::record([("Data", cell.clone())]).render(
+				color,
+				false,
+				19,
+				crate::print::Pagination::default(),
+			)
+		};
+		let colored = render(true);
+		assert!(colored.contains(&"12345".with(Color::Yellow).to_string()));
+		assert_eq!(console::strip_ansi_codes(&colored), render(false));
+	}
 }
