@@ -1,17 +1,12 @@
 use {
 	ratatui::prelude::*,
 	std::fmt,
+	tangram_cli_core::print::Style as PrintStyle,
 	tangram_client::{
 		prelude::*,
 		value::print::{Color, Options, Printer},
 	},
 };
-
-#[derive(Clone, Copy)]
-pub(super) enum Format {
-	Compact,
-	Pretty,
-}
 
 #[derive(Default)]
 struct Writer {
@@ -19,11 +14,11 @@ struct Writer {
 	text: Text<'static>,
 }
 
-pub(super) fn render(value: &tg::Value, format: Format, width: Option<usize>) -> Text<'static> {
+pub(super) fn render(value: &tg::Value, format: PrintStyle, width: Option<usize>) -> Text<'static> {
 	let options = Options {
 		color: true,
 		depth: Some(1),
-		indentation: matches!(format, Format::Pretty).then_some("  "),
+		indentation: matches!(format, PrintStyle::Pretty).then_some("  "),
 		..Default::default()
 	};
 	let mut writer = Writer::default();
@@ -41,7 +36,7 @@ pub(super) fn render(value: &tg::Value, format: Format, width: Option<usize>) ->
 		.value(value)
 		.unwrap();
 
-	if let (Format::Compact, Some(width)) = (format, width)
+	if let (PrintStyle::Plain, Some(width)) = (format, width)
 		&& let Some(line) = writer.text.lines.first_mut()
 		&& line.width() > width
 	{
@@ -60,22 +55,6 @@ pub(super) fn render(value: &tg::Value, format: Format, width: Option<usize>) ->
 	}
 
 	writer.text
-}
-
-impl Format {
-	pub fn next(self) -> Self {
-		match self {
-			Self::Compact => Self::Pretty,
-			Self::Pretty => Self::Compact,
-		}
-	}
-
-	pub fn name(self) -> &'static str {
-		match self {
-			Self::Compact => "compact",
-			Self::Pretty => "pretty",
-		}
-	}
 }
 
 impl fmt::Write for Writer {

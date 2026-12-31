@@ -67,6 +67,9 @@ pub struct Args {
 	#[usage(default = ".")]
 	pub reference: tg::Reference,
 
+	#[usage(flatten)]
+	pub style: tangram_cli_core::print::StyleArgs,
+
 	/// Choose processes or graph for a process root.
 	#[usage(default = "processes", long, value_enum)]
 	pub tree: Tree,
@@ -165,6 +168,7 @@ pub async fn run(cli: &mut Cli, args: Args) -> tg::Result<()> {
 				graph: matches!(args.tree, Tree::Graph),
 				inline,
 				location,
+				style: Some(args.style.resolve()),
 			};
 			let mut viewer =
 				tangram_cli_viewer::Viewer::new(&client, root, exit_receiver, options)?;

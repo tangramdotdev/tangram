@@ -20,9 +20,9 @@ assert equal (tg health --fields version,processes --table | labels) [Version Pr
 assert ($table | str contains '"started"')
 assert ($table | str contains "[]")
 
-# Pretty-print nested JSON in the record without changing the compact default.
-let compact = tg health --fields database --table --compact
-assert ($compact | str contains '"available_connections":')
+# Pretty-print nested JSON in the record without changing the plain default.
+let plain = tg health --fields database --table --plain
+assert ($plain | str contains '"available_connections":')
 let pretty = tg health --fields database --table --pretty
 assert ($pretty | str contains '│ Database │ { ')
 assert ($pretty | str contains '│   "available_connections": ')

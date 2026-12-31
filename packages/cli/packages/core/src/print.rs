@@ -44,14 +44,14 @@ pub struct Options {
 	pub pagination: Pagination,
 
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
+	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print", "--table"])]
 	pub raw: bool,
 
 	#[usage(skip)]
 	pub selection: selection::Selection,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 
 	/// Print a human-readable table.
 	#[usage(long)]
@@ -69,11 +69,11 @@ pub struct NodeOptions {
 	pub json: bool,
 
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print", "--table"])]
+	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print", "--table"])]
 	pub raw: bool,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 
 	/// Print a human-readable table.
 	#[usage(long)]
@@ -96,11 +96,11 @@ pub struct ReferentOptions {
 	pub json: bool,
 
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print"])]
 	pub raw: bool,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -119,11 +119,11 @@ pub struct StringOptions {
 	pub json: bool,
 
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print"])]
 	pub raw: bool,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
@@ -150,11 +150,11 @@ pub struct ValueOptions {
 	pub json: bool,
 
 	/// Print the complete response as JSON, with one line per stream item when piped.
-	#[usage(long, conflicts = ["--blobs", "--depth", "--compact", "--json", "--pretty", "--print"])]
+	#[usage(long, conflicts = ["--blobs", "--depth", "--json", "--plain", "--pretty", "--print"])]
 	pub raw: bool,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -179,22 +179,28 @@ pub struct JsonOptions {
 	pub json: bool,
 
 	/// Print the complete response as JSON.
-	#[usage(long, conflicts = ["--compact", "--json", "--pretty", "--print"])]
+	#[usage(long, conflicts = ["--json", "--plain", "--pretty", "--print"])]
 	pub raw: bool,
 
 	#[usage(flatten)]
-	pub style: Style,
+	pub style: StyleArgs,
 }
 
 #[derive(Clone, Debug, Default, usage::Args)]
-pub struct Style {
-	/// Print compact JSON or TGON.
+pub struct StyleArgs {
+	/// Use plain output (the default when stdout is piped).
 	#[usage(long, conflicts = "--pretty")]
-	compact: bool,
+	plain: bool,
 
-	/// Pretty-print JSON or TGON, including TGON in tables.
+	/// Use pretty output (the terminal default for JSON, TGON, and trees).
 	#[usage(long)]
 	pretty: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Style {
+	Plain,
+	Pretty,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, usage::ValueEnum)]
@@ -328,14 +334,41 @@ impl ValueOptions {
 	}
 }
 
-impl Style {
+impl StyleArgs {
 	#[must_use]
 	pub fn pretty_table(&self) -> bool {
 		self.pretty
 	}
 
+	#[must_use]
+	pub fn resolve(&self) -> Style {
+		if self.pretty || (!self.plain && std::io::stdout().is_terminal()) {
+			Style::Pretty
+		} else {
+			Style::Plain
+		}
+	}
+
 	fn pretty(&self) -> bool {
-		self.pretty || (!self.compact && std::io::stdout().is_terminal())
+		self.resolve() == Style::Pretty
+	}
+}
+
+impl Style {
+	#[must_use]
+	pub fn toggled(self) -> Self {
+		match self {
+			Self::Plain => Self::Pretty,
+			Self::Pretty => Self::Plain,
+		}
+	}
+
+	#[must_use]
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::Plain => "plain",
+			Self::Pretty => "pretty",
+		}
 	}
 }
 
@@ -378,7 +411,7 @@ impl Cli {
 	}
 
 	pub async fn print_raw<T: deser::Serialize + ?Sized>(value: &T) -> tg::Result<()> {
-		write_json(value, Style::default().pretty()).await?;
+		write_json(value, StyleArgs::default().pretty()).await?;
 		Ok(())
 	}
 

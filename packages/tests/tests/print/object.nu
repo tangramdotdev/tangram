@@ -34,7 +34,7 @@ for flag in [--json --print=json --table --print=string] {
 	failure (tg object get $flag $id | complete)
 	failure (tg get $flag $id | complete)
 }
-for flag in [--blobs --compact --depth=1 --json --pretty --print=tgon --raw --table] {
+for flag in [--blobs --plain --depth=1 --json --pretty --print=tgon --raw --table] {
 	failure (tg object get --bytes $flag $id | complete)
 	failure (tg get --bytes $flag $id | complete)
 }

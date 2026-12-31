@@ -57,7 +57,7 @@ impl Help {
 			("h j k l", "Scroll horizontally or vertically"),
 			("g / G", "Top or bottom"),
 			("m", "Jump between Data and Metadata"),
-			("p", "Toggle compact and pretty TGON"),
+			("p", "Toggle plain and pretty TGON"),
 			("r", "Toggle raw data"),
 			("y", "Copy data"),
 			("", "Log"),

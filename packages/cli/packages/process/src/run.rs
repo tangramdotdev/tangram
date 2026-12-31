@@ -280,6 +280,7 @@ pub(crate) async fn run_inner(
 						graph: false,
 						inline: matches!(view, View::Inline),
 						location,
+						style: None,
 					};
 					let mut viewer = tangram_cli_viewer::Viewer::new(
 						&client,

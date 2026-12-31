@@ -27,7 +27,7 @@ pub struct Args {
 	pub print: PrintOptions,
 
 	/// Print the complete client response as JSON.
-	#[usage(long, conflicts = ["--blobs", "--bytes", "--compact", "--depth", "--pretty"])]
+	#[usage(long, conflicts = ["--blobs", "--bytes", "--depth", "--plain", "--pretty"])]
 	pub raw: bool,
 
 	/// The object to print.
@@ -41,7 +41,7 @@ pub struct PrintOptions {
 	pub blobs: bool,
 
 	/// Write the serialized object bytes to stdout.
-	#[usage(long, conflicts = ["--blobs", "--compact", "--depth", "--pretty"])]
+	#[usage(long, conflicts = ["--blobs", "--depth", "--plain", "--pretty"])]
 	pub bytes: bool,
 
 	/// Set the depth of objects to load for TGON.
@@ -49,7 +49,7 @@ pub struct PrintOptions {
 	pub depth: Option<print::Depth>,
 
 	#[usage(flatten)]
-	pub style: print::Style,
+	pub style: print::StyleArgs,
 }
 
 #[derive(Clone, Copy, Debug, usage::ValueEnum)]
