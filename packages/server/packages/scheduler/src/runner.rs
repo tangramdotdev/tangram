@@ -1855,6 +1855,7 @@ impl Component {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process: None,
 			processes: None,
+			queue: Some(tangram_index::sandbox::put::Queue::Delete(delete)),
 			runner: indexed.runner.or_else(|| runner.cloned()),
 			scheduler: None,
 			sequence: 0,
@@ -1862,10 +1863,7 @@ impl Component {
 			stopped_usage: None,
 			touched_at: now,
 		};
-		let writes = vec![
-			tangram_index::Write::PutSandbox(Box::new(put)),
-			tangram_index::Write::DeleteSchedulerSandbox(Box::new(delete)),
-		];
+		let writes = vec![tangram_index::Write::PutSandbox(Box::new(put))];
 		let arg = tangram_index::write::Arg { writes };
 		let applied = server
 			.index

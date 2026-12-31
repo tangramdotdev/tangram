@@ -1,7 +1,5 @@
 use {
-	super::Index,
-	foundationdb as fdb, foundationdb_tuple as fdbt,
-	std::{collections::BTreeMap, ops::ControlFlow},
+	super::Index, foundationdb as fdb, foundationdb_tuple as fdbt, std::ops::ControlFlow,
 	tangram_client::prelude::*,
 };
 
@@ -34,31 +32,6 @@ impl Index {
 		maybe_committed: bool,
 	) -> tg::Result<ControlFlow<tg::Result<Vec<tangram_index::write::Output>>, fdb::FdbError>> {
 		let partition_total = partition_totals.cleaning;
-
-		// Read the records of the sandboxes that the conditional puts change.
-		let mut sandboxes = BTreeMap::new();
-		for put in tangram_index::write::conditional_sandbox_puts(writes) {
-			let existing = crate::propagate!(
-				Self::try_get_sandbox_with_transaction(txn, subspace, &put.id).await
-			);
-			sandboxes.insert(put.id.clone(), existing);
-		}
-
-		// Reject all of the writes if one changes a stopped sandbox that is no longer stopped at the boot that the change names. Accept them as applied if an earlier attempt of this transaction may have committed and the index has what the writes produce.
-		let result = tangram_index::write::check_conditions(writes, |id| {
-			Ok(sandboxes.get(id).cloned().flatten())
-		})?;
-		if let Err(error) = result {
-			if maybe_committed {
-				let applied = crate::propagate!(
-					Self::is_write_applied_with_transaction(txn, subspace, writes).await
-				);
-				if applied {
-					return Ok(ControlFlow::Break(Ok(Vec::new())));
-				}
-			}
-			return Ok(ControlFlow::Break(Err(error)));
-		}
 
 		let mut outputs = Vec::new();
 		let mut rejection = None;
@@ -376,6 +349,7 @@ impl Index {
 							txn,
 							subspace,
 							std::slice::from_ref(arg),
+							maybe_committed,
 							partition_totals,
 							fragment_size,
 						)
@@ -492,47 +466,5 @@ impl Index {
 		let result = rejection.map_or(Ok(outputs), Err);
 
 		Ok(ControlFlow::Break(result))
-	}
-
-	/// Whether the index has everything that writes of a stopped sandbox produce, which is the record of each stopped sandbox that the writes put and the request of each boot that they put in a scheduler's queue.
-	async fn is_write_applied_with_transaction(
-		txn: &fdb::Transaction,
-		subspace: &fdbt::Subspace,
-		writes: &[tangram_index::Write],
-	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
-		for write in writes {
-			match write {
-				tangram_index::Write::PutSandbox(put) if put.stopped_boot.is_some() => {
-					let existing = crate::propagate!(
-						Self::try_get_sandbox_with_transaction(txn, subspace, &put.id).await
-					);
-					if !put.is_applied(existing.as_ref()) {
-						return Ok(ControlFlow::Break(false));
-					}
-				},
-				tangram_index::Write::PutSchedulerSandbox(put) => {
-					let record = crate::propagate!(
-						Self::try_get_sandbox_scheduler_record_with_transaction(
-							txn,
-							subspace,
-							&put.sandbox
-						)
-						.await
-					);
-					let key = crate::Key::Runner(crate::runner::Key::SchedulerSandboxData {
-						sandbox: put.sandbox.clone(),
-						scheduler: put.scheduler.clone(),
-					});
-					let result = Self::try_get_value(txn, subspace, &key).await;
-					let request = crate::retry!(result);
-					if !put.is_applied(record.as_ref(), request.as_deref()) {
-						return Ok(ControlFlow::Break(false));
-					}
-				},
-				_ => (),
-			}
-		}
-
-		Ok(ControlFlow::Break(true))
 	}
 }

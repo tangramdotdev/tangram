@@ -678,6 +678,7 @@ fn sandbox_arg(id: &tg::sandbox::Id, sequence: u64) -> crate::sandbox::put::Arg 
 		principal: tg::Principal::Root,
 		process: None,
 		processes: None,
+		queue: None,
 		runner: None,
 		scheduler: None,
 		sequence,

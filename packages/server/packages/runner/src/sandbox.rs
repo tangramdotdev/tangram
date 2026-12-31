@@ -4411,6 +4411,7 @@ impl Component {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process: None,
 			processes: processes.map(<[_]>::to_vec),
+			queue: None,
 			runner: None,
 			scheduler: None,
 			sequence,

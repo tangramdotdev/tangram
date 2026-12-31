@@ -266,6 +266,7 @@ mod tests {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process: None,
 			processes: None,
+			queue: None,
 			runner: None,
 			scheduler: None,
 			sequence: 0,

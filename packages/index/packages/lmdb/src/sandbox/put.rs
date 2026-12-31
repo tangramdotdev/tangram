@@ -31,6 +31,21 @@ impl Index {
 				},
 			};
 
+			match &arg.queue {
+				Some(tangram_index::sandbox::put::Queue::Delete(delete)) => {
+					Self::delete_scheduler_sandbox_with_transaction(
+						db,
+						subspace,
+						transaction,
+						delete,
+					)?;
+				},
+				Some(tangram_index::sandbox::put::Queue::Put(put)) => {
+					Self::put_scheduler_sandbox_with_transaction(db, subspace, transaction, put)?;
+				},
+				None => (),
+			}
+
 			// Fail the unfinished processes of a boot that this put ended with the number zero, in the same transaction.
 			if let Some((boot, sandbox)) = zero_end {
 				Self::fail_sandbox_boot_processes_with_transaction(

@@ -84,24 +84,6 @@ impl Scheduler {
 			.boot
 			.checked_sub(1)
 			.ok_or_else(|| tg::error!(%id, "expected the start of a later boot"))?;
-		let put_arg = tangram_index::sandbox::put::Arg {
-			account,
-			created_at: request.created_at,
-			data: Some(data),
-			id: id.clone(),
-			location: Some(location),
-			permissions: Vec::new(),
-			principal: tg::Principal::Sandbox(id.clone()),
-			process: None,
-			processes: None,
-			runner: request.runner.clone(),
-			scheduler: Some(self.id.clone()),
-			sequence: 0,
-			stopped_boot: Some(stopped_boot),
-			stopped_usage: None,
-			touched_at: now,
-		};
-
 		// Create the entry in this scheduler's queue.
 		let stored = EnqueueSandboxRequestArg {
 			token: None,
@@ -116,11 +98,26 @@ impl Scheduler {
 			scheduler: self.id.clone(),
 		};
 
-		// Write both in one transaction, which the index rejects unless the sandbox is still stopped at the boot before the start.
-		let writes = vec![
-			tangram_index::Write::PutSandbox(Box::new(put_arg.clone())),
-			tangram_index::Write::PutSchedulerSandbox(Box::new(queue_arg)),
-		];
+		let put_arg = tangram_index::sandbox::put::Arg {
+			account,
+			created_at: request.created_at,
+			data: Some(data),
+			id: id.clone(),
+			location: Some(location),
+			permissions: Vec::new(),
+			principal: tg::Principal::Sandbox(id.clone()),
+			process: None,
+			processes: None,
+			queue: Some(tangram_index::sandbox::put::Queue::Put(queue_arg)),
+			runner: request.runner.clone(),
+			scheduler: Some(self.id.clone()),
+			sequence: 0,
+			stopped_boot: Some(stopped_boot),
+			stopped_usage: None,
+			touched_at: now,
+		};
+
+		let writes = vec![tangram_index::Write::PutSandbox(Box::new(put_arg.clone()))];
 		let arg = tangram_index::write::Arg { writes };
 		let result = self.server.index.write(arg).await;
 
@@ -241,6 +238,26 @@ impl Scheduler {
 			Vec::new()
 		};
 
+		// Record the accepted request in the scheduler's queue with a starting sandbox, keep it while the scheduler destroys the sandbox, and remove it once the boot ends unplaced, in the same write as the sandbox's status.
+		let boot = request.boot;
+		let queue = if let Some(request) = stored {
+			let arg = tangram_index::scheduler::sandbox::put::Arg {
+				boot,
+				request,
+				sandbox: id.clone(),
+				scheduler: self.id.clone(),
+			};
+			Some(tangram_index::sandbox::put::Queue::Put(arg))
+		} else if !status.is_starting() && status != tg::sandbox::Status::Destroying {
+			let arg = tangram_index::scheduler::sandbox::delete::Arg {
+				boot,
+				sandbox: id.clone(),
+			};
+			Some(tangram_index::sandbox::put::Queue::Delete(arg))
+		} else {
+			None
+		};
+
 		// Enqueue the write.
 		let processes = (request.boot == 0 && status.is_destroyed()).then(Vec::new);
 		let arg = tangram_index::sandbox::put::Arg {
@@ -253,6 +270,7 @@ impl Scheduler {
 			principal: tg::Principal::Sandbox(id.clone()),
 			process,
 			processes,
+			queue,
 			runner: (request.boot > 0).then(|| request.runner.clone()).flatten(),
 			scheduler: Some(self.id.clone()),
 			sequence,
@@ -260,25 +278,7 @@ impl Scheduler {
 			stopped_usage: None,
 			touched_at: now,
 		};
-		let mut writes = vec![tangram_index::Write::PutSandbox(Box::new(arg))];
-
-		// Record the accepted request in the scheduler's queue with a starting sandbox, keep it while the scheduler destroys the sandbox, and remove it once the boot ends unplaced, in the same write as the sandbox's status.
-		let boot = request.boot;
-		if let Some(request) = stored {
-			let arg = tangram_index::scheduler::sandbox::put::Arg {
-				boot,
-				request,
-				sandbox: id.clone(),
-				scheduler: self.id.clone(),
-			};
-			writes.push(tangram_index::Write::PutSchedulerSandbox(Box::new(arg)));
-		} else if !status.is_starting() && status != tg::sandbox::Status::Destroying {
-			let arg = tangram_index::scheduler::sandbox::delete::Arg {
-				boot,
-				sandbox: id.clone(),
-			};
-			writes.push(tangram_index::Write::DeleteSchedulerSandbox(Box::new(arg)));
-		}
+		let writes = vec![tangram_index::Write::PutSandbox(Box::new(arg))];
 		let arg = tangram_index::write::Arg { writes };
 		self.write_until_accepted(arg).await;
 
