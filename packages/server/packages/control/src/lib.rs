@@ -13,6 +13,7 @@ use {
 	tangram_client::prelude::*,
 };
 
+pub mod handlers;
 pub mod runner;
 mod sandbox;
 #[cfg(test)]

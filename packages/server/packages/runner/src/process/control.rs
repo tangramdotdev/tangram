@@ -459,9 +459,18 @@ impl Component {
 		})
 		.boxed();
 		let mut local_open = true;
+		use tangram_server_core::control::handlers::{Handlers, Order};
+		let mut requests = Handlers::default();
+		let mut leases = Order::default();
+		let mut signals = Order::default();
+		let mut ttys = Order::default();
+		// Keep backpressure on the local stdio channel, while still polling
+		// control and completing other requests.
+		let mut io: Option<futures::future::BoxFuture<'_, ()>> = None;
 		let mut relays = tokio::task::JoinSet::new();
 		loop {
 			let (message, sender) = tokio::select! {
+				result = requests.reap() => return result,
 				Some(_) = relays.join_next(), if !relays.is_empty() => continue,
 				event = control.try_next() => {
 					let Some(event) = event.map_err(|source| tg::error!(!source, "failed to get the next control request"))? else { break; };
@@ -470,24 +479,37 @@ impl Component {
 						tg::control::Event::Reconnect => continue,
 					}
 				},
-				message = local.recv(), if local_open => {
+				() = async { io.as_mut().unwrap().await }, if io.is_some() => {
+					io = None;
+					continue;
+				},
+				message = local.recv(), if local_open && io.is_none() => {
 					match message.map(|message| *message) {
 						Some(local::Message::Ack { position, streams }) => {
-							let message = stdio::Message::Ack { position, streams };
-							stdio_sender.send(message).await.ok();
+							let stdio_sender = stdio_sender.clone();
+							io = Some(async move {
+								let message = stdio::Message::Ack { position, streams };
+								stdio_sender.send(message).await.ok();
+							}.boxed());
 							continue;
 						},
 						Some(local::Message::Read { arg, sender }) => {
-							Self::open_process_stdio_read(&stdio_sender, arg, sender).await;
+							let stdio_sender = stdio_sender.clone();
+							io = Some(async move {
+								Self::open_process_stdio_read(&stdio_sender, arg, sender).await;
+							}.boxed());
 							continue;
 						},
 						Some(local::Message::Request { request, sender }) => (tg::process::control::ServerMessage::Request(request), sender),
 						Some(local::Message::Write { data, sender }) => {
-							let write = stdin::Write { data, sender };
-							if let Err(tokio::sync::mpsc::error::SendError(write)) = stdin_sender.send(write).await {
-								let error = tg::error!("the process stdin task has finished");
-								write.sender.send(Err(error)).ok();
-							}
+							let stdin_sender = stdin_sender.clone();
+							io = Some(async move {
+								let write = stdin::Write { data, sender };
+								if let Err(tokio::sync::mpsc::error::SendError(write)) = stdin_sender.send(write).await {
+									let error = tg::error!("the process stdin task has finished");
+									write.sender.send(Err(error)).ok();
+								}
+							}.boxed());
 							continue;
 						},
 						None => { local_open = false; continue; },
@@ -511,105 +533,12 @@ impl Component {
 					};
 					if !held {
 						let response = Self::process_control_not_holder_response(request_id);
-						sender.send(response).await?;
+						requests.spawn(async move { sender.send(response).await });
 						continue;
 					}
 
+					// Opens already have a task for the lifetime of the relay.
 					match message.arg {
-						tg::process::control::ServerRequestArg::AcquireLease(arg) => {
-							let result = Self::acquire_process_lease(arg.lease, session)
-								.map(tg::process::control::ClientResponseOutput::AcquireLease);
-							let response = Self::process_control_response(request_id, result);
-							sender.send(response).await?;
-						},
-						tg::process::control::ServerRequestArg::Finish(finish) => {
-							// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
-							let result = match &session.context.principal {
-								tg::Principal::Process(process) => {
-									let finished = session
-										.server
-										.components
-										.runner
-										.state()
-										.try_update_process(process, |process| {
-											if !process.data.status.is_finished() {
-												process.finish.get_or_insert(finish);
-												process.stopper.stop();
-											}
-										});
-									if finished.is_none() {
-										let response =
-											Self::process_control_not_holder_response(request_id);
-										sender.send(response).await?;
-										continue;
-									}
-									Ok(tg::process::control::ClientResponseOutput::Finish(
-										tg::process::control::FinishClientResponseOutput {},
-									))
-								},
-								_ => Err(tg::error!("expected a process principal")),
-							};
-							let response = Self::process_control_response(request_id, result);
-							sender.send(response).await?;
-						},
-						tg::process::control::ServerRequestArg::Get(_) => {
-							// Reply with the process, or that the runner does not hold it if the runner has released it.
-							let result = match &session.context.principal {
-								tg::Principal::Process(process) => {
-									let data = session
-										.server
-										.components
-										.runner
-										.state()
-										.try_get_process(process);
-									let Some(data) = data else {
-										let response =
-											Self::process_control_not_holder_response(request_id);
-										sender.send(response).await?;
-										continue;
-									};
-									let output = tg::process::control::ClientResponseOutput::Get(
-										tg::process::control::GetClientResponseOutput {
-											data: data.into(),
-											sync: None,
-										},
-									);
-									Ok(output)
-								},
-								_ => Err(tg::error!("expected a process principal")),
-							};
-							let response = Self::process_control_response(request_id, result);
-							sender.send(response).await?;
-						},
-						tg::process::control::ServerRequestArg::GetChildren(arg) => {
-							// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
-							let result = match &session.context.principal {
-								tg::Principal::Process(process) => {
-									let children = session
-										.server
-										.components
-										.runner
-										.state()
-										.try_get_process_children(
-											process,
-											arg.position,
-											arg.length,
-										);
-									let Some(children) = children else {
-										let response =
-											Self::process_control_not_holder_response(request_id);
-										sender.send(response).await?;
-										continue;
-									};
-									Ok(tg::process::control::ClientResponseOutput::GetChildren(
-										children.into(),
-									))
-								},
-								_ => Err(tg::error!("expected a process principal")),
-							};
-							let response = Self::process_control_response(request_id, result);
-							sender.send(response).await?;
-						},
 						tg::process::control::ServerRequestArg::Open(open)
 							if open
 								.arg
@@ -625,6 +554,7 @@ impl Component {
 								stdin_sender: &stdin_sender,
 							};
 							self.open_process_stdin_relay(session, arg);
+							continue;
 						},
 						tg::process::control::ServerRequestArg::Open(open) => {
 							let arg = OpenProcessStdioRelayArg {
@@ -635,86 +565,214 @@ impl Component {
 								stdio_arg: open.arg,
 								stdio_sender: &stdio_sender,
 							};
-							self.open_process_stdio_relay(session, arg).await;
+							self.open_process_stdio_relay(session, arg);
+							continue;
 						},
-						tg::process::control::ServerRequestArg::ReleaseLease(arg) => {
-							let result = Self::release_process_lease(session, &arg)
-								.map(tg::process::control::ClientResponseOutput::ReleaseLease);
-							let response = Self::process_control_response(request_id, result);
-							sender.send(response).await?;
-						},
-						tg::process::control::ServerRequestArg::Signal(signal) => {
-							tangram_server_core::checkpoint!(session.server, "runner.process.control.signal.received", process = %session.context.principal).await;
 
-							// Reply that the runner does not hold the process if the runner has released it, and reject a signal to a cacheable process.
-							let result = match &session.context.principal {
-								tg::Principal::Process(process) => {
-									let data = session
-										.server
-										.components
-										.runner
-										.state()
-										.try_get_process(process);
-									match data {
-										Some(data) if data.cacheable => Some(Err(
-											tg::error!(%process, "cannot signal cacheable processes"),
-										)),
-										Some(_) => None,
-										None => {
+						_ => (),
+					}
+					let order = match &message.arg {
+						tg::process::control::ServerRequestArg::AcquireLease(_)
+						| tg::process::control::ServerRequestArg::ReleaseLease(_)
+						| tg::process::control::ServerRequestArg::Finish(_) => Some(&mut leases),
+						tg::process::control::ServerRequestArg::Signal(_) => Some(&mut signals),
+						tg::process::control::ServerRequestArg::Tty(_) => Some(&mut ttys),
+						_ => None,
+					};
+					let session = session.clone();
+					let signal_sender = signal_sender.clone();
+					let tty_sender = tty_sender.clone();
+					let task = async move {
+						let session = &session;
+						match message.arg {
+							tg::process::control::ServerRequestArg::AcquireLease(arg) => {
+								let result = Self::acquire_process_lease(arg.lease, session)
+									.map(tg::process::control::ClientResponseOutput::AcquireLease);
+								let response = Self::process_control_response(request_id, result);
+								sender.send(response).await?;
+							},
+							tg::process::control::ServerRequestArg::Finish(finish) => {
+								// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
+								let result = match &session.context.principal {
+									tg::Principal::Process(process) => {
+										let finished = session
+											.server
+											.components
+											.runner
+											.state()
+											.try_update_process(process, |process| {
+												if !process.data.status.is_finished() {
+													process.finish.get_or_insert(finish);
+													process.stopper.stop();
+												}
+											});
+										if finished.is_none() {
 											let response =
 												Self::process_control_not_holder_response(
 													request_id,
 												);
 											sender.send(response).await?;
-											continue;
-										},
-									}
-								},
-								_ => Some(Err(tg::error!("expected a process principal"))),
-							};
-							if let Some(result) = result {
+											return Ok(());
+										}
+										Ok(tg::process::control::ClientResponseOutput::Finish(
+											tg::process::control::FinishClientResponseOutput {},
+										))
+									},
+									_ => Err(tg::error!("expected a process principal")),
+								};
 								let response = Self::process_control_response(request_id, result);
 								sender.send(response).await?;
-								continue;
-							}
-
-							// Queue the signal.
-							signal_sender
-								.send((request_id, signal, sender))
-								.await
-								.map_err(|_| {
-									tg::error!("failed to queue the process signal request")
-								})?;
-						},
-						tg::process::control::ServerRequestArg::Tty(tty) => {
-							tangram_server_core::checkpoint!(session.server, "runner.process.control.tty.received", process = %session.context.principal).await;
-
-							// Reply that the runner does not hold the process if the runner has released it.
-							let released = match &session.context.principal {
-								tg::Principal::Process(process) => session
-									.server
-									.components
-									.runner
-									.state()
-									.try_get_process(process)
-									.is_none(),
-								_ => false,
-							};
-							if released {
-								let response =
-									Self::process_control_not_holder_response(request_id);
+							},
+							tg::process::control::ServerRequestArg::Get(_) => {
+								// Reply with the process, or that the runner does not hold it if the runner has released it.
+								let result = match &session.context.principal {
+									tg::Principal::Process(process) => {
+										let data = session
+											.server
+											.components
+											.runner
+											.state()
+											.try_get_process(process);
+										let Some(data) = data else {
+											let response =
+												Self::process_control_not_holder_response(
+													request_id,
+												);
+											sender.send(response).await?;
+											return Ok(());
+										};
+										let output =
+											tg::process::control::ClientResponseOutput::Get(
+												tg::process::control::GetClientResponseOutput {
+													data: data.into(),
+													sync: None,
+												},
+											);
+										Ok(output)
+									},
+									_ => Err(tg::error!("expected a process principal")),
+								};
+								let response = Self::process_control_response(request_id, result);
 								sender.send(response).await?;
-								continue;
-							}
+							},
+							tg::process::control::ServerRequestArg::GetChildren(arg) => {
+								// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
+								let result = match &session.context.principal {
+									tg::Principal::Process(process) => {
+										let children = session
+											.server
+											.components
+											.runner
+											.state()
+											.try_get_process_children(
+												process,
+												arg.position,
+												arg.length,
+											);
+										let Some(children) = children else {
+											let response =
+												Self::process_control_not_holder_response(
+													request_id,
+												);
+											sender.send(response).await?;
+											return Ok(());
+										};
+										Ok(tg::process::control::ClientResponseOutput::GetChildren(
+											children.into(),
+										))
+									},
+									_ => Err(tg::error!("expected a process principal")),
+								};
+								let response = Self::process_control_response(request_id, result);
+								sender.send(response).await?;
+							},
+							tg::process::control::ServerRequestArg::Open(_) => unreachable!(),
+							tg::process::control::ServerRequestArg::ReleaseLease(arg) => {
+								let result = Self::release_process_lease(session, &arg)
+									.map(tg::process::control::ClientResponseOutput::ReleaseLease);
+								let response = Self::process_control_response(request_id, result);
+								sender.send(response).await?;
+							},
+							tg::process::control::ServerRequestArg::Signal(signal) => {
+								tangram_server_core::checkpoint!(session.server, "runner.process.control.signal.received", process = %session.context.principal).await;
 
-							// Queue the request.
-							tty_sender
-								.send((request_id, tty, sender))
-								.await
-								.map_err(|_| {
-									tg::error!("failed to queue the process tty request")
-								})?;
-						},
+								// Reply that the runner does not hold the process if the runner has released it, and reject a signal to a cacheable process.
+								let result = match &session.context.principal {
+									tg::Principal::Process(process) => {
+										let data = session
+											.server
+											.components
+											.runner
+											.state()
+											.try_get_process(process);
+										match data {
+											Some(data) if data.cacheable => Some(Err(
+												tg::error!(%process, "cannot signal cacheable processes"),
+											)),
+											Some(_) => None,
+											None => {
+												let response =
+													Self::process_control_not_holder_response(
+														request_id,
+													);
+												sender.send(response).await?;
+												return Ok(());
+											},
+										}
+									},
+									_ => Some(Err(tg::error!("expected a process principal"))),
+								};
+								if let Some(result) = result {
+									let response =
+										Self::process_control_response(request_id, result);
+									sender.send(response).await?;
+									return Ok(());
+								}
+
+								// Queue the signal.
+								signal_sender
+									.send((request_id, signal, sender))
+									.await
+									.map_err(|_| {
+										tg::error!("failed to queue the process signal request")
+									})?;
+							},
+							tg::process::control::ServerRequestArg::Tty(tty) => {
+								tangram_server_core::checkpoint!(session.server, "runner.process.control.tty.received", process = %session.context.principal).await;
+
+								// Reply that the runner does not hold the process if the runner has released it.
+								let released = match &session.context.principal {
+									tg::Principal::Process(process) => session
+										.server
+										.components
+										.runner
+										.state()
+										.try_get_process(process)
+										.is_none(),
+									_ => false,
+								};
+								if released {
+									let response =
+										Self::process_control_not_holder_response(request_id);
+									sender.send(response).await?;
+									return Ok(());
+								}
+
+								// Queue the request.
+								tty_sender
+									.send((request_id, tty, sender))
+									.await
+									.map_err(|_| {
+										tg::error!("failed to queue the process tty request")
+									})?;
+							},
+						}
+						Ok(())
+					};
+					if let Some(order) = order {
+						requests.spawn_ordered(order, task);
+					} else {
+						requests.spawn(task);
 					}
 				},
 				tg::process::control::ServerMessage::Notification(notification) => {
@@ -724,6 +782,11 @@ impl Component {
 				tg::process::control::ServerMessage::Ack(_) => unreachable!(),
 			}
 		}
+
+		if let Some(io) = io {
+			io.await;
+		}
+		requests.drain().await?;
 
 		// Wait for the relays to finish, so that they are aborted only with this task.
 		while relays.join_next().await.is_some() {}
@@ -745,7 +808,7 @@ impl Component {
 		}
 	}
 
-	async fn open_process_stdio_relay(&self, session: &Session, arg: OpenProcessStdioRelayArg<'_>) {
+	fn open_process_stdio_relay(&self, session: &Session, arg: OpenProcessStdioRelayArg<'_>) {
 		let OpenProcessStdioRelayArg {
 			id,
 			location,
@@ -757,13 +820,14 @@ impl Component {
 		// Write the read's bytes to the relay, and answer the open request when the write ends.
 		let (sender, receiver) = tokio::sync::mpsc::channel(1);
 		let streams = stdio_arg.streams.clone();
-		Self::open_process_stdio_read(stdio_sender, stdio_arg, sender).await;
+
 		let component = self.clone();
 		let session = session.clone();
 		let location = location.clone();
 		let stdio_sender = stdio_sender.clone();
 		relays.spawn(
 			async move {
+				Self::open_process_stdio_read(&stdio_sender, stdio_arg, sender).await;
 				let result = component
 					.write_process_stdio_relay(
 						&session,

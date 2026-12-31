@@ -50,6 +50,8 @@ pub(super) struct SpawnProcessTaskArg<'a> {
 	/// The boot of the process's sandbox, which the process belongs to, which numbers the process's start and finish and finishes the process as failed if no server accepts its finish.
 	pub boot: Arc<Boot>,
 
+	pub from_control: bool,
+
 	pub guest_url: &'a tangram_uri::Uri,
 
 	pub linger_stopper: Stopper,
@@ -321,7 +323,10 @@ impl Component {
 		let linger_stopper = arg.linger_stopper;
 		arg.process_tasks.spawn(
 			async move {
-				let arg = ProcessTaskArg {
+				if arg.from_control {
+tangram_server_core::checkpoint!(session.server, "runner.process.accepted", sandbox = %boot.sandbox).await;
+}
+let arg = ProcessTaskArg {
 					boot,
 					event_sender: event_sender.clone(),
 					guest_url,

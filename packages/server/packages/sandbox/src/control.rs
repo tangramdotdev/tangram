@@ -413,7 +413,9 @@ impl Component {
 
 			move |_| async move {
 				let mut control = control;
-				while let Some(message) = control.recv_without_ack().await? {
+				let mut requests = tangram_server_core::control::handlers::Handlers::default();
+				let mut order = tangram_server_core::control::handlers::Order::default();
+				while let Some(message) = requests.receive(control.recv_without_ack()).await? {
 					match message {
 						// A control acknowledgment only means the runner received the
 						// message. The runner may still say it is not the holder.
@@ -427,35 +429,42 @@ impl Component {
 						tg::sandbox::control::ClientMessage::Request(request) => {
 							let request_id = request.id;
 							control.acknowledge(request_id.clone()).await?;
-							let result = match request.arg {
-								tg::sandbox::control::ClientRequestArg::Destroy(request) => {
-									component
-										.destroy_sandbox_control_request(
-											&session,
-											&id,
-											request,
-											created_at,
-											runner.clone(),
-										)
-										.await
-										.map(tg::sandbox::control::ServerResponseOutput::Destroy)
-								},
-								tg::sandbox::control::ClientRequestArg::Stop(request) => component
-									.stop_sandbox_control_request(
-										&session,
-										&id,
-										request,
-										created_at,
-										runner.clone(),
+							let component = component.clone();
+							let session = session.clone();
+							let id = id.clone();
+							let control_sender = control_sender.clone();
+							let runner = runner.clone();
+							requests.spawn_ordered(&mut order, async move {
+								let result = match request.arg {
+									tg::sandbox::control::ClientRequestArg::Destroy(request) => {
+										component
+											.destroy_sandbox_control_request(
+												&session, &id, request, created_at, runner,
+											)
+											.await
+											.map(
+												tg::sandbox::control::ServerResponseOutput::Destroy,
+											)
+									},
+									tg::sandbox::control::ClientRequestArg::Stop(request) => {
+										component
+											.stop_sandbox_control_request(
+												&session, &id, request, created_at, runner,
+											)
+											.await
+											.map(tg::sandbox::control::ServerResponseOutput::Stop)
+									},
+								};
+								let response =
+									Self::sandbox_control_server_response(request_id, result);
+								control_sender.send(response).await.map_err(|error| {
+									tg::error!(
+										!error,
+										"failed to send the sandbox control response"
 									)
-									.await
-									.map(tg::sandbox::control::ServerResponseOutput::Stop),
-							};
-							let response =
-								Self::sandbox_control_server_response(request_id, result);
-							control_sender.send(response).await.map_err(|error| {
-								tg::error!(!error, "failed to send the sandbox control response")
-							})?;
+								})?;
+								Ok(())
+							});
 						},
 						tg::sandbox::control::ClientMessage::Response(response) => {
 							// Acknowledge the response to the connection's request to end the boot, which no other server waits for, so that the runner stops sending it.
@@ -487,7 +496,7 @@ impl Component {
 						},
 					}
 				}
-				Ok::<_, tg::Error>(())
+				requests.drain().await
 			}
 		});
 

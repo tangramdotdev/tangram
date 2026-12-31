@@ -522,7 +522,9 @@ impl Component {
 		}
 		.boxed();
 		let mut first = true;
-		let mut answers = tangram_server_core::control::runner::Answers::default();
+		let answers = Arc::new(Mutex::new(
+			tangram_server_core::control::runner::Answers::default(),
+		));
 		let mut retries = None::<BoxStream<'static, ()>>;
 		loop {
 			let started = tokio::time::Instant::now();
@@ -531,7 +533,7 @@ impl Component {
 				&id,
 				&previous,
 				&mut first,
-				&mut answers,
+				&answers,
 				stopper.clone(),
 			);
 			tokio::pin!(run_future);
@@ -653,7 +655,7 @@ impl Component {
 		id: &tg::runner::Id,
 		previous: &[tg::sandbox::Id],
 		first: &mut bool,
-		answers: &mut tangram_server_core::control::runner::Answers,
+		answers: &Arc<Mutex<tangram_server_core::control::runner::Answers>>,
 		stopper: Stopper,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Get the location.
@@ -684,7 +686,10 @@ impl Component {
 
 		self.push_queue.set_sync(header.sync);
 
-		answers.reconnect(header.runner_time_to_live);
+		answers
+			.lock()
+			.unwrap()
+			.reconnect(header.runner_time_to_live);
 		// Keep the previous run's directories on the first connection before accepting work, and abandon the reported boots that the scheduler ended.
 		let index = 1;
 		if *first {
@@ -746,29 +751,6 @@ impl Component {
 				);
 			}
 		}
-	}
-
-	/// Destroy a stopped sandbox in a task, so that the control stream keeps receiving the response to the sandbox's destroy report.
-	fn spawn_destroy_stopped_sandbox_task(
-		&self,
-		session: &Session,
-		id: String,
-		arg: tg::runner::control::DestroySandboxServerRequestArg,
-		sender: &RunnerSender,
-	) {
-		let component = self.clone();
-		let session = session.clone();
-		let sender = sender.clone();
-		tokio::spawn(async move {
-			let result = component
-				.destroy_stopped_sandbox(&session, arg, &sender)
-				.await
-				.map(tg::runner::control::ClientResponseOutput::DestroySandbox);
-			let message = Self::create_runner_control_response(id, result);
-			if let Err(error) = sender.send(message).await {
-				tracing::error!(error = %error.trace(), "failed to send the destroy sandbox response");
-			}
-		});
 	}
 
 	/// Report a sandbox that this runner started on the shortcut path to its scheduler through the runner control stream. A report that the scheduler refuses is final.
@@ -1124,12 +1106,12 @@ impl Component {
 		&self,
 		session: &Session,
 		location: tg::Location,
-		mut control: tangram_server_core::control::Stream<
+		control: tangram_server_core::control::Stream<
 			tg::runner::control::ServerMessage,
 			tg::runner::control::ClientMessage,
 		>,
 		mut index: u64,
-		answers: &mut tangram_server_core::control::runner::Answers,
+		answers: &Arc<Mutex<tangram_server_core::control::runner::Answers>>,
 		stopper: Stopper,
 	) -> tg::Result<()> {
 		let sender = control.sender();
@@ -1141,6 +1123,14 @@ impl Component {
 		});
 
 		let mut interval = tokio::time::interval(session.server.config.runner.heartbeat_interval);
+
+		let mut requests = tangram_server_core::control::handlers::Handlers::default();
+		// Do not cancel an in-flight acknowledgment to send a heartbeat.
+		let mut messages = futures::stream::try_unfold(control, |mut control| async move {
+			let message = control.recv_with_ack().await?;
+			Ok::<_, tg::Error>(message.map(|message| (message, control)))
+		})
+		.boxed();
 
 		// Process the messages the scheduler sends to this runner.
 		loop {
@@ -1159,7 +1149,8 @@ impl Component {
 					sender.send(message).await?;
 					continue;
 				},
-				message = control.recv_with_ack() => message.map_err(|source| {
+				result = requests.reap() => return result,
+				message = futures::TryStreamExt::try_next(&mut messages) => message.map_err(|source| {
 					tg::error!(!source, "failed to receive a runner control message")
 				})?,
 			};
@@ -1170,7 +1161,7 @@ impl Component {
 			let message = match message {
 				tg::runner::control::ServerMessage::Ack(_) => unreachable!(),
 				tg::runner::control::ServerMessage::Heartbeat(heartbeat) => {
-					answers.heartbeat(&heartbeat);
+					answers.lock().unwrap().heartbeat(&heartbeat);
 					continue;
 				},
 
@@ -1179,183 +1170,168 @@ impl Component {
 				// The control stream has already acknowledged duplicate responses.
 				tg::runner::control::ServerMessage::Response(_) => continue,
 			};
-			let id = message.id;
-			let request = match message.arg {
-				tg::runner::control::ServerRequestArg::OfferBoot(request) => {
-					Arc::unwrap_or_clone(request)
-				},
-				tg::runner::control::ServerRequestArg::DestroySandbox(arg) => {
-					self.spawn_destroy_stopped_sandbox_task(session, id.clone(), arg, &sender);
-					continue;
-				},
-			};
-			tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %request.sandbox).await;
+			let component = self.clone();
+			let session = session.clone();
+			let location = location.clone();
+			let sender = sender.clone();
+			let answers = answers.clone();
+			let stopper = stopper.clone();
+			requests.spawn(async move {
+				let id = message.id;
+				let result = match message.arg {
+					tg::runner::control::ServerRequestArg::DestroySandbox(arg) => component
+						.destroy_stopped_sandbox(&session, arg, &sender)
+						.await
+						.map(tg::runner::control::ClientResponseOutput::DestroySandbox),
+					tg::runner::control::ServerRequestArg::OfferBoot(request) => {
+						let sandbox = request.sandbox.clone();
+						tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %sandbox).await;
 
-			// Answer an offer that the scheduler sent again with the reply to the offer, without acting on it again, so that a boot that ended is not created again.
-			if let Some(answer) = answers.get(&request.offer) {
-				let output = tg::runner::control::OfferBootClientResponseOutput { answer };
-				let message = Self::create_runner_control_response(
-					id,
-					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
-				);
-				tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot.replied", sandbox = %request.sandbox).await;
-				sender.send(message).await?;
-				continue;
-			}
-
-			// Acquire the storage of a stopped sandbox that starts again, which the scheduler places without it because this runner keeps it reserved.
-			let mut requested = request.capacity;
-			if request.boot > 0 {
-				requested.storage = request.arg.storage.unwrap_or_default();
-			}
-
-			// Answer yes to a boot that this runner holds or ended itself, whose end it reports, because a scheduler can send a boot again after it restarts. Answer that a boot that this runner abandoned or that a later boot of the sandbox replaced ended, because the runner never holds it again, so that the scheduler handles it as the end of a boot that the runner held.
-			let state = session.server.components.runner.state();
-			let boots = [
-				state.boots.get(&request.sandbox, request.boot),
-				state.boots.latest(&request.sandbox),
-				state
-					.sandboxes
-					.get_by_id(&request.sandbox)
-					.map(|sandbox| sandbox.boot.clone()),
-			];
-			let joined = boots
-				.iter()
-				.flatten()
-				.any(|boot| boot.number == request.boot && boot.abandoned().is_none());
-			let ended = boots.iter().flatten().any(|boot| {
-				boot.number > request.boot
-					|| (boot.number == request.boot && boot.abandoned().is_some())
+						// Check, reserve capacity and remember the decision together.
+						// No checkpoint or send holds the lock.
+						let (result, checkpoint) = {
+							let mut answers = answers.lock().unwrap();
+							if let Some(answer) = answers.get(&request.offer) {
+								(Ok(answer), Some("runner.control.offer_boot.replied"))
+							} else {
+								let offer = request.offer.clone();
+								let result = component.answer_boot_offer(
+									&session, &location, &stopper, Arc::unwrap_or_clone(request),
+								);
+								let mut checkpoint = None;
+								let result = result.map(|(answer, started)| {
+									if started {
+										checkpoint = Some("runner.control.offer_boot.accepted");
+									}
+									// A heartbeat sent while the offer was pending cannot retire it.
+									let index = component.state.heartbeat_index.load(Ordering::Acquire);
+									answers.record(offer, index.wrapping_add(1), answer);
+									answer
+								});
+								(result, checkpoint)
+							}
+						};
+						if let Some(checkpoint) = checkpoint {
+							tangram_server_core::checkpoint!(session.server, checkpoint, sandbox = %sandbox).await;
+						}
+						result.map(|answer| {
+							let output = tg::runner::control::OfferBootClientResponseOutput { answer };
+							tg::runner::control::ClientResponseOutput::OfferBoot(output)
+						})
+					},
+				};
+				sender.send(Self::create_runner_control_response(id, result)).await
 			});
-			let answer = if joined {
-				Some(tg::runner::control::Answer::Yes)
-			} else if ended {
-				Some(tg::runner::control::Answer::Ended)
-			} else {
-				None
-			};
-			if let Some(answer) = answer {
-				if matches!(answer, tg::runner::control::Answer::Ended) {
-					state.handoffs().remove(&request.sandbox, request.boot);
-				}
-				let output = tg::runner::control::OfferBootClientResponseOutput { answer };
-				answers.record(request.offer, index, output.answer);
-				let message = Self::create_runner_control_response(
-					id.clone(),
-					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
-				);
+		}
+		Ok(())
+	}
 
-				sender.send(message).await?;
-				continue;
-			}
-
-			// Decline work once shutdown begins.
-			if stopper.stopped() {
-				let output = tg::runner::control::OfferBootClientResponseOutput {
-					answer: tg::runner::control::Answer::No,
-				};
-				answers.record(request.offer, index, output.answer);
-				let message = Self::create_runner_control_response(
-					id.clone(),
-					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
-				);
-
-				sender.send(message).await?;
-				continue;
-			}
-
-			// Reject a request without the sandbox's token string.
-			let sandbox = request.sandbox.clone();
-			let Some(token) = request.token else {
-				let message = Self::create_runner_control_response(
-					id.clone(),
-					Err(tg::error!(%sandbox, "missing the sandbox token string")),
-				);
-
-				sender.send(message).await?;
-				continue;
-			};
-
-			// Decline work if capacity is unavailable. A start of a stopped sandbox releases the storage that its directory keeps reserved before it acquires its capacity, and reserves the storage again if the capacity is unavailable.
-			let stopped_storage = (request.boot > 0)
-				.then(|| self.state.stopped_storage.remove(&request.sandbox))
-				.flatten()
-				.map(|(_, storage)| storage.capacity());
-			let allocation = session
-				.server
-				.components
-				.process
-				.try_acquire_scheduled_sandbox_capacity(
-					session,
-					request.lender.as_ref(),
-					request.parent.as_ref(),
-					requested,
-				);
-			if allocation.is_none()
-				&& let Some(capacity) = stopped_storage
-			{
-				match self.state.capacity.try_acquire(capacity) {
-					Some(storage) => {
-						self.state
-							.stopped_storage
-							.insert(request.sandbox.clone(), storage);
-					},
-					None => {
-						tracing::warn!(%sandbox, "failed to reserve the stopped sandbox's storage again");
-					},
-				}
-			}
-			let Some(allocation) = allocation else {
-				let output = tg::runner::control::OfferBootClientResponseOutput {
-					answer: tg::runner::control::Answer::No,
-				};
-				answers.record(request.offer, index, output.answer);
-				let message = Self::create_runner_control_response(
-					id.clone(),
-					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
-				);
-
-				sender.send(message).await?;
-				continue;
-			};
-
-			// Spawn the sandbox task.
-			let handoff = state.handoffs().take(&sandbox, request.boot);
-			let _ = self.spawn_sandbox_task(
-				&session.server,
-				tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
-					allocation,
-					arg: request.arg,
-					boot: request.boot,
-					creator: request.creator,
-					handoff,
-					id: Some(sandbox.clone()),
-					location: location.clone(),
-					owner: request.owner,
-					placed: request.placed,
-					process: request.process,
-					public: false,
-					scheduled: true,
-					sequence: request.sequence,
-					token: Some(token),
-				},
-			);
-
-			// Send the response.
-			let output = tg::runner::control::OfferBootClientResponseOutput {
-				answer: tg::runner::control::Answer::Yes,
-			};
-			answers.record(request.offer, index, output.answer);
-			tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot.accepted", sandbox = %sandbox).await;
-			let message = Self::create_runner_control_response(
-				id.clone(),
-				Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
-			);
-
-			sender.send(message).await?;
+	fn answer_boot_offer(
+		&self,
+		session: &Session,
+		location: &tg::Location,
+		stopper: &Stopper,
+		request: tg::runner::control::OfferBootServerRequestArg,
+	) -> tg::Result<(tg::runner::control::Answer, bool)> {
+		// Acquire the storage of a stopped sandbox that starts again, which the scheduler places without it because this runner keeps it reserved.
+		let mut requested = request.capacity;
+		if request.boot > 0 {
+			requested.storage = request.arg.storage.unwrap_or_default();
 		}
 
-		Ok(())
+		// Answer yes to a boot that this runner holds or ended itself, whose end it reports, because a scheduler can send a boot again after it restarts. Answer that a boot that this runner abandoned or that a later boot of the sandbox replaced ended, because the runner never holds it again, so that the scheduler handles it as the end of a boot that the runner held.
+		let state = session.server.components.runner.state();
+		let boots = [
+			state.boots.get(&request.sandbox, request.boot),
+			state.boots.latest(&request.sandbox),
+			state
+				.sandboxes
+				.get_by_id(&request.sandbox)
+				.map(|sandbox| sandbox.boot.clone()),
+		];
+		let joined = boots
+			.iter()
+			.flatten()
+			.any(|boot| boot.number == request.boot && boot.abandoned().is_none());
+		let ended = boots.iter().flatten().any(|boot| {
+			boot.number > request.boot
+				|| (boot.number == request.boot && boot.abandoned().is_some())
+		});
+		let answer = if joined {
+			Some(tg::runner::control::Answer::Yes)
+		} else if ended {
+			Some(tg::runner::control::Answer::Ended)
+		} else {
+			None
+		};
+		if let Some(answer) = answer {
+			if matches!(answer, tg::runner::control::Answer::Ended) {
+				state.handoffs().remove(&request.sandbox, request.boot);
+			}
+			return Ok((answer, false));
+		}
+		if stopper.stopped() {
+			return Ok((tg::runner::control::Answer::No, false));
+		}
+		let sandbox = request.sandbox.clone();
+		let token = request
+			.token
+			.ok_or_else(|| tg::error!(%sandbox, "missing the sandbox token string"))?;
+		// Decline work if capacity is unavailable. A start of a stopped sandbox releases the storage that its directory keeps reserved before it acquires its capacity, and reserves the storage again if the capacity is unavailable.
+		let stopped_storage = (request.boot > 0)
+			.then(|| self.state.stopped_storage.remove(&request.sandbox))
+			.flatten()
+			.map(|(_, storage)| storage.capacity());
+		let allocation = session
+			.server
+			.components
+			.process
+			.try_acquire_scheduled_sandbox_capacity(
+				session,
+				request.lender.as_ref(),
+				request.parent.as_ref(),
+				requested,
+			);
+		if allocation.is_none()
+			&& let Some(capacity) = stopped_storage
+		{
+			match self.state.capacity.try_acquire(capacity) {
+				Some(storage) => {
+					self.state
+						.stopped_storage
+						.insert(request.sandbox.clone(), storage);
+				},
+				None => {
+					tracing::warn!(%sandbox, "failed to reserve the stopped sandbox's storage again");
+				},
+			}
+		}
+		let Some(allocation) = allocation else {
+			return Ok((tg::runner::control::Answer::No, false));
+		};
+		// Spawn the sandbox task.
+		let handoff = state.handoffs().take(&sandbox, request.boot);
+		let _ = self.spawn_sandbox_task(
+			&session.server,
+			tangram_server_runner_core::sandbox::SpawnSandboxTaskArg {
+				allocation,
+				arg: request.arg,
+				boot: request.boot,
+				creator: request.creator,
+				handoff,
+				id: Some(sandbox.clone()),
+				location: location.clone(),
+				owner: request.owner,
+				placed: request.placed,
+				process: request.process,
+				public: false,
+				scheduled: true,
+				sequence: request.sequence,
+				token: Some(token),
+			},
+		);
+
+		Ok((tg::runner::control::Answer::Yes, true))
 	}
 
 	#[must_use]

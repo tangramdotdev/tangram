@@ -8,6 +8,7 @@ use {
 mod tests;
 
 pub(super) struct Control {
+	pub(super) requests: tangram_server_core::control::handlers::Handlers,
 	local: tokio::sync::mpsc::Receiver<Box<Message>>,
 	local_open: bool,
 	remote: BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
@@ -32,6 +33,7 @@ impl Control {
 		})
 		.boxed();
 		Self {
+			requests: tangram_server_core::control::handlers::Handlers::default(),
 			local,
 			local_open: true,
 			remote,
@@ -43,6 +45,7 @@ impl Control {
 	pub(super) async fn recv(&mut self) -> tg::Result<Option<Message>> {
 		loop {
 			tokio::select! {
+				result = self.requests.reap(), if !self.requests.is_empty() => return result,
 				message = self.local.recv(), if self.local_open => {
 					let Some(message) = message else {
 						self.local_open = false;

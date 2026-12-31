@@ -1175,6 +1175,7 @@ impl Component {
 		let (sandbox_ready_sender, sandbox_ready_receiver) = tokio::sync::oneshot::channel();
 		let process_task_output = process.map(|process| {
 			let arg = SpawnProcessTaskArg {
+				from_control: false,
 				resume: None,
 				boot: boot.clone(),
 				guest_url: &create_output.guest_url,
@@ -1198,6 +1199,7 @@ impl Component {
 			let mut outputs = Vec::new();
 			for resume in detached.processes {
 				let arg = SpawnProcessTaskArg {
+					from_control: false,
 					boot: boot.clone(),
 					guest_url: &create_output.guest_url,
 					linger_stopper: stopper.clone(),
@@ -2242,7 +2244,7 @@ impl Component {
 						let connected_event = match result {
 							Ok(event) => event,
 							Err(error) => {
-								self.reply_to_spawn(session, reply, process, &boot, Err(error.clone())).boxed().await?;
+								self.reply_to_spawn(session, reply, process, &boot, Err(error.clone()), &mut control.requests);
 								tracing::error!(error = %error.trace(), sandbox = %id, "failed to start a sandbox process");
 								if !ready {
 									event_sender.send(Err(error)).ok();
@@ -2252,7 +2254,7 @@ impl Component {
 						};
 						process_events.insert(connected_event.process.clone(), UnboundedReceiverStream::new(events));
 						if let Some(reply) = reply {
-							self.reply_to_spawn(session, Some(reply), process, &boot, Ok(connected_event)).boxed().await?;
+							self.reply_to_spawn(session, Some(reply), process, &boot, Ok(connected_event), &mut control.requests);
 						} else {
 							let event = ReadyEvent { connected_event: Some(connected_event), sandbox: id.clone() };
 							event_sender.send(Ok(Event::Ready(event))).ok();
@@ -2270,7 +2272,7 @@ impl Component {
 
 						// Serve the message, and start a process that the boot accepted, or end the boot.
 						let phase = Phase::Started { reported: reported.load(Ordering::Acquire) };
-						match self.serve_control(session, &boot, phase, message).boxed().await? {
+						match self.serve_control(session, &boot, phase, message, &mut control.requests)? {
 							Handled::Done => {},
 							Handled::End(end) => {
 								teardown = end;
@@ -2279,6 +2281,7 @@ impl Component {
 							Handled::Spawn(Spawn { process, public, reply }) => {
 								timer_future.take();
 								let arg = SpawnProcessTaskArg {
+									from_control: true,
 									boot: boot.clone(),
 									guest_url: &guest_url,
 									linger_stopper: stopper.clone(),
@@ -2472,6 +2475,7 @@ impl Component {
 
 			// Stop the underlying processes and await their initialization.
 			process_stopper.stop();
+			let mut replies = tangram_server_core::control::handlers::Handlers::default();
 			while let Some((result, events, process, reply)) = pending.next().await {
 				let result =
 					result.map_err(|source| tg::error!(!source, %id, "the sandbox was destroyed"));
@@ -2479,10 +2483,9 @@ impl Component {
 					process_events
 						.insert(event.process.clone(), UnboundedReceiverStream::new(events));
 				}
-				self.reply_to_spawn(session, reply, process, &boot, result)
-					.boxed()
-					.await?;
+				self.reply_to_spawn(session, reply, process, &boot, result, &mut replies);
 			}
+			replies.drain().await?;
 
 			let allocation = {
 				let mut state = session
@@ -2760,6 +2763,8 @@ impl Component {
 		self.serve_control_while(session, &boot, Phase::Ended, &mut control, linger)
 			.await?;
 
+		control.requests.drain().await?;
+
 		// Only destroyed sandboxes retain their control stream through linger.
 		session.schedule_permission_eviction(tg::Principal::Sandbox(boot.sandbox.clone()));
 		let message = tg::sandbox::control::ClientMessage::Notification(
@@ -2794,7 +2799,7 @@ impl Component {
 							continue;
 						},
 					};
-					if let Err(error) = self.serve_control(session, boot, phase, message).boxed().await {
+					if let Err(error) = self.serve_control(session, boot, phase, message, &mut control.requests) {
 						tracing::error!(error = %error.trace(), sandbox = %boot.sandbox, "failed to serve a sandbox control request");
 					}
 				},
@@ -2803,12 +2808,13 @@ impl Component {
 	}
 
 	/// Serve a request of a boot's control stream, which is the only handler of the stream in every phase of the boot. Abandon the boot first if the request says that the index records the boot as ended, and reply to every request for a boot that the runner abandoned, local or remote, that the runner does not hold the boot, so that the boot neither answers nor acts for the sandbox's next boot.
-	async fn serve_control(
+	fn serve_control(
 		&self,
 		session: &Session,
 		boot: &Arc<Boot>,
 		phase: Phase<'_>,
 		message: Message,
+		requests: &mut tangram_server_core::control::handlers::Handlers,
 	) -> tg::Result<Handled> {
 		let id = &boot.sandbox;
 
@@ -2817,7 +2823,7 @@ impl Component {
 			self.abandon_boot(session, boot, kind);
 		}
 		if boot.abandoned().is_some() {
-			Self::send_sandbox_not_holder_response(message.sender).await?;
+			requests.spawn(Self::send_sandbox_not_holder_response(message.sender));
 			return Ok(Handled::Done);
 		}
 
@@ -2855,7 +2861,7 @@ impl Component {
 					// Reply that the runner does not hold a boot that it stopped, so that the destroy reaches the index, which holds the stopped sandbox.
 					Phase::Ended | Phase::Stopping { .. } => {
 						if status.is_some_and(|status| status.is_stopped()) {
-							Self::send_sandbox_not_holder_response(message.sender).await?;
+							requests.spawn(Self::send_sandbox_not_holder_response(message.sender));
 							return Ok(Handled::Done);
 						}
 						Ok(tg::sandbox::control::ClientResponseOutput::Destroy(
@@ -2890,16 +2896,14 @@ impl Component {
 				})
 				.ok_or_else(|| tg::error!(%id, "failed to find the sandbox")),
 			tg::sandbox::control::ServerRequestArg::SpawnProcess(request) => {
-				return self
-					.serve_spawn(
-						session,
-						boot,
-						phase,
-						message.sender,
-						std::sync::Arc::unwrap_or_clone(request),
-					)
-					.boxed()
-					.await;
+				return Ok(Self::serve_spawn(
+					session,
+					boot,
+					phase,
+					message.sender,
+					std::sync::Arc::unwrap_or_clone(request),
+					requests,
+				));
 			},
 			tg::sandbox::control::ServerRequestArg::Start(_) => session
 				.server
@@ -2938,12 +2942,15 @@ impl Component {
 				},
 			},
 		};
-		message
-			.sender
-			.send(result)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to send the sandbox control response"))?;
-
+		// Commit the boot transition in receive order. Only the response
+		// can yield, and must not stop the next control request.
+		requests.spawn(async move {
+			message
+				.sender
+				.send(result)
+				.await
+				.map_err(|error| tg::error!(!error, "failed to send the sandbox control response"))
+		});
 		Ok(handled)
 	}
 
@@ -3055,14 +3062,14 @@ impl Component {
 	}
 
 	/// Serve a spawn into a boot, which is the one handler of a spawn on the runner. Reply to a server's spawn without a boot that the runner does not hold the sandbox's boot, because the sandbox's scheduler sends the spawn to the runner with the boot, or that the runner is not ready until the scheduler has acknowledged the report of a boot on the shortcut path. Say yes to a spawn into the boot while the sandbox is started at the boot and the boot accepts the process, which starts it, reply that the runner does not hold the boot to a spawn for a later boot, so that the sender finds the later boot, and say no, that the boot is over, to a spawn for an earlier boot of the sandbox and to a spawn into a boot that is not started, ending, or abandoned, so that the spawn's holder ends the process. Refuse a spawn whose process is not in the sandbox.
-	async fn serve_spawn(
-		&self,
+	fn serve_spawn(
 		session: &Session,
 		boot: &Arc<Boot>,
 		phase: Phase<'_>,
 		reply: Reply,
 		request: tg::sandbox::control::SpawnProcessServerRequestArg,
-	) -> tg::Result<Handled> {
+		requests: &mut tangram_server_core::control::handlers::Handlers,
+	) -> Handled {
 		let id = &boot.sandbox;
 
 		// Reply to a server's spawn without a boot, and to a spawn for a later boot.
@@ -3077,10 +3084,12 @@ impl Component {
 			};
 		}
 		if let SpawnAnswer::Retry(retry) = answer {
-			reply.send_retry(retry).await.map_err(|error| {
-				tg::error!(!error, "failed to send the sandbox control response")
-			})?;
-			return Ok(Handled::Done);
+			requests.spawn(async move {
+				reply.send_retry(retry).await.map_err(|error| {
+					tg::error!(!error, "failed to send the sandbox control response")
+				})
+			});
+			return Handled::Done;
 		}
 
 		// Say yes to a spawn into the boot of a started sandbox that accepts the process, which starts the process.
@@ -3088,20 +3097,21 @@ impl Component {
 			let process = match Self::prepare_process(request.process, id) {
 				Ok(process) => process,
 				Err(error) => {
-					reply.send(Err(error)).await.map_err(|error| {
-						tg::error!(!error, "failed to send the sandbox control response")
-					})?;
-					return Ok(Handled::Done);
+					requests.spawn(async move {
+						reply.send(Err(error)).await.map_err(|error| {
+							tg::error!(!error, "failed to send the sandbox control response")
+						})
+					});
+					return Handled::Done;
 				},
 			};
 			if boot.accept(process.clone(), request.boot.is_none()) {
-				tangram_server_core::checkpoint!(session.server, "runner.process.accepted", sandbox = %id).await;
 				let spawn = Spawn {
 					process,
 					public: request.public,
 					reply,
 				};
-				return Ok(Handled::Spawn(spawn));
+				return Handled::Spawn(spawn);
 			}
 		}
 
@@ -3126,25 +3136,28 @@ impl Component {
 				"the sandbox is not started"
 			)
 		};
-		tangram_server_core::checkpoint!(session.server, "runner.process.refused", sandbox = %id)
-			.await;
-		reply
-			.send(Err(error))
-			.await
-			.map_err(|error| tg::error!(!error, "failed to send the sandbox control response"))?;
-
-		Ok(Handled::Done)
+		let server = session.server.clone();
+		let id = id.clone();
+		requests.spawn(async move {
+			tangram_server_core::checkpoint!(server, "runner.process.refused", sandbox = %id).await;
+			reply
+				.send(Err(error))
+				.await
+				.map_err(|error| tg::error!(!error, "failed to send the sandbox control response"))
+		});
+		Handled::Done
 	}
 
 	/// Answer a spawn that the runner accepted into a boot with yes, and finish its process as failed if it cannot run, because from the yes only the runner finishes the process. Every reply to a spawn that the runner accepted goes through this function, and so does the failure of a boot's initial process, which has no spawn to answer. Refuse a spawn whose process has no ID and that cannot run, because no record of it exists.
-	async fn reply_to_spawn(
+	fn reply_to_spawn(
 		&self,
 		session: &Session,
 		reply: Option<Reply>,
 		process: tg::runner::control::Process,
 		boot: &Arc<Boot>,
 		result: tg::Result<ConnectedEvent>,
-	) -> tg::Result<()> {
+		requests: &mut tangram_server_core::control::handlers::Handlers,
+	) {
 		let output = match result {
 			Ok(event) => Ok(tg::sandbox::control::SpawnProcessClientResponseOutput {
 				lease: event.lease,
@@ -3167,16 +3180,14 @@ impl Component {
 				None => Err(error),
 			},
 		};
-		let Some(reply) = reply else {
-			return Ok(());
-		};
-		let output = output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess);
-		reply
-			.send(output)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to send the sandbox control response"))?;
-
-		Ok(())
+		if let Some(reply) = reply {
+			let output = output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess);
+			requests.spawn(async move {
+				reply.send(output).await.map_err(|error| {
+					tg::error!(!error, "failed to send the sandbox control response")
+				})
+			});
+		}
 	}
 
 	/// Finish as failed with the error processes that the runner accepted and that cannot run, in a sandbox task, which the runner's drain waits for. If the boot's sandbox failed, then finish them with the sandbox's error instead. Begin each process's finish at once, so that the end of the boot waits for it, and record each finish as answered once a server accepts or refuses it. Finish a process that this server spawned on this server, and report the processes that the sandbox's scheduler offered to the scheduler in one report.

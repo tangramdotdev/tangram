@@ -349,7 +349,9 @@ impl Component {
 			let id = id.clone();
 
 			move |_| async move {
-				while let Some(message) = control.recv_without_ack().await? {
+				let mut requests = tangram_server_core::control::handlers::Handlers::default();
+				let mut order = tangram_server_core::control::handlers::Order::default();
+				while let Some(message) = requests.receive(control.recv_without_ack()).await? {
 					match message {
 						// A control acknowledgment only means the runner received the
 						// message. The runner may still say it is not the holder.
@@ -407,40 +409,40 @@ impl Component {
 									tg::process::control::Priority::High,
 								)
 								.await?;
-							match request.arg {
-								tg::process::control::ClientRequestArg::Finish(arg) => {
-									let arg = Arc::unwrap_or_clone(arg);
-									let result = async {
-										let outcome_sync = sync.clone();
+							let component = component.clone();
+							let session = session.clone();
+							let id = id.clone();
+							let control_sender = control_sender.clone();
+							let parent = parent.clone();
+							let account = account.clone();
+							let sync = sync.clone();
+							requests.spawn_ordered(&mut order, async move {
+								let result = match request.arg {
+									tg::process::control::ClientRequestArg::Finish(arg) => {
 										component
 											.finish_process_control_request(
 												&session,
 												&id,
-												arg,
+												Arc::unwrap_or_clone(arg),
 												parent.as_ref(),
-												outcome_sync,
-												account.clone(),
+												sync,
+												account,
 											)
 											.boxed()
 											.await
-									}
-									.await
-									.map(tg::process::control::ServerResponseOutput::Finish);
-									let response =
-										Self::process_control_server_response(request_id, result);
-									control_sender.send(response).await?;
-								},
-								tg::process::control::ClientRequestArg::Start(_) => {
-									let output = tg::process::control::StartServerResponseOutput {};
-									let output =
-										tg::process::control::ServerResponseOutput::Start(output);
-									let response = Self::process_control_server_response(
-										request_id,
-										Ok(output),
-									);
-									control_sender.send(response).await?;
-								},
-							}
+											.map(tg::process::control::ServerResponseOutput::Finish)
+									},
+									tg::process::control::ClientRequestArg::Start(_) => {
+										Ok(tg::process::control::ServerResponseOutput::Start(
+											tg::process::control::StartServerResponseOutput {},
+										))
+									},
+								};
+								let response =
+									Self::process_control_server_response(request_id, result);
+								control_sender.send(response).await?;
+								Ok(())
+							});
 						},
 						tg::process::control::ClientMessage::Response(mut response) => {
 							if let Some(tg::process::control::ClientResponseOutput::Get(output)) =
@@ -465,7 +467,7 @@ impl Component {
 						},
 					}
 				}
-				Ok::<_, tg::Error>(())
+				requests.drain().await
 			}
 		});
 
