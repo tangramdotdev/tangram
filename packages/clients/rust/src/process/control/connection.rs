@@ -13,14 +13,14 @@ use {
 mod task;
 
 pub struct Connection {
-	receiver: mpsc::Receiver<tg::Result<tg::control::Event<ServerMessage>>>,
+	receiver: mpsc::Receiver<Box<tg::Result<tg::control::Event<ServerMessage>>>>,
 	sender: Sender,
 	task: Task<()>,
 }
 
 #[derive(Clone)]
 pub struct Sender {
-	messages: mpsc::Sender<task::Message>,
+	messages: mpsc::Sender<Box<task::Message>>,
 	updates: mpsc::UnboundedSender<task::Update>,
 }
 
@@ -40,8 +40,8 @@ impl Connection {
 	#[must_use]
 	pub fn new(
 		input: BoxStream<'static, tg::Result<ServerMessage>>,
-		high: mpsc::Sender<ClientMessage>,
-		low: mpsc::Sender<ClientMessage>,
+		high: mpsc::Sender<Box<ClientMessage>>,
+		low: mpsc::Sender<Box<ClientMessage>>,
 		config: Config,
 	) -> Self {
 		let input = input
@@ -60,8 +60,8 @@ impl Connection {
 
 	fn with_input_and_output(
 		input: BoxStream<'static, tg::Result<tg::control::Event<ServerMessage>>>,
-		high: Option<mpsc::Sender<ClientMessage>>,
-		low: Option<mpsc::Sender<ClientMessage>>,
+		high: Option<mpsc::Sender<Box<ClientMessage>>>,
+		low: Option<mpsc::Sender<Box<ClientMessage>>>,
 		config: Config,
 	) -> Self {
 		let (messages, message_receiver) = mpsc::channel(config.message_capacity);
@@ -109,7 +109,7 @@ impl Connection {
 		&mut self,
 	) -> tg::Result<Option<tg::control::Event<ServerMessage>>> {
 		loop {
-			let Some(event) = self.receiver.recv().await.transpose()? else {
+			let Some(event) = self.receiver.recv().await.map(|event| *event).transpose()? else {
 				return Ok(None);
 			};
 			if let tg::control::Event::Message(message) = &event {
@@ -141,7 +141,7 @@ impl Connection {
 
 	pub async fn recv_without_ack(&mut self) -> tg::Result<Option<ServerMessage>> {
 		loop {
-			match self.receiver.recv().await.transpose()? {
+			match self.receiver.recv().await.map(|event| *event).transpose()? {
 				Some(tg::control::Event::Message(message)) => return Ok(Some(message)),
 				Some(tg::control::Event::Reconnect) => {},
 				None => return Ok(None),
@@ -198,7 +198,7 @@ impl Sender {
 		let stream = futures::stream::select_with_strategy(high, low, |(): &mut ()| {
 			futures::stream::PollNext::Left
 		});
-		Ok((lease, stream.map(Ok).boxed()))
+		Ok((lease, stream.map(|message| Ok(*message)).boxed()))
 	}
 
 	pub async fn send(&self, message: ClientMessage) -> tg::Result<()> {
@@ -217,11 +217,11 @@ impl Sender {
 		priority: Priority,
 	) -> tg::Result<()> {
 		self.messages
-			.send(task::Message::Send {
+			.send(Box::new(task::Message::Send {
 				message,
 				priority,
 				response: None,
-			})
+			}))
 			.await
 			.map_err(|_| tg::error!("the process control connection closed"))?;
 		Ok(())
@@ -238,11 +238,11 @@ impl Sender {
 		let id = request.id.clone();
 		let (response, receiver) = oneshot::channel();
 		self.messages
-			.send(task::Message::Send {
+			.send(Box::new(task::Message::Send {
 				message,
 				priority,
 				response: Some(response),
-			})
+			}))
 			.await
 			.map_err(|_| tg::error!("the process control connection closed"))?;
 		Ok(Response {
@@ -254,7 +254,10 @@ impl Sender {
 
 	pub async fn wait_for_empty(&self) {
 		let (sender, receiver) = oneshot::channel();
-		self.messages.send(task::Message::Wait(sender)).await.ok();
+		self.messages
+			.send(Box::new(task::Message::Wait(sender)))
+			.await
+			.ok();
 		receiver.await.ok();
 	}
 }

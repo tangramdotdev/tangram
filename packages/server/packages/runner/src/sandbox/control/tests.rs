@@ -11,7 +11,7 @@ async fn local_requests_do_not_cancel_remote_acknowledgments() {
 		id: "occupied".into(),
 	};
 	output
-		.send(tg::sandbox::control::ClientMessage::Ack(ack))
+		.send(Box::new(tg::sandbox::control::ClientMessage::Ack(ack)))
 		.await
 		.unwrap();
 	let stream = tangram_server_core::control::Stream::new(
@@ -76,7 +76,7 @@ async fn local_requests_do_not_cancel_remote_acknowledgments() {
 		tg::sandbox::control::ServerRequestArg::Get(_)
 	));
 	assert!(
-		matches!(responses.recv().await, Some(tg::sandbox::control::ClientMessage::Ack(ack)) if ack.id == "remote")
+		matches!(responses.recv().await.map(|message| *message), Some(tg::sandbox::control::ClientMessage::Ack(ack)) if ack.id == "remote")
 	);
 	message
 		.sender
@@ -84,7 +84,7 @@ async fn local_requests_do_not_cancel_remote_acknowledgments() {
 		.await
 		.unwrap();
 	assert!(
-		matches!(responses.recv().await, Some(tg::sandbox::control::ClientMessage::Response(response)) if response.id == "remote" && response.error.is_some())
+		matches!(responses.recv().await.map(|message| *message), Some(tg::sandbox::control::ClientMessage::Response(response)) if response.id == "remote" && response.error.is_some())
 	);
 }
 

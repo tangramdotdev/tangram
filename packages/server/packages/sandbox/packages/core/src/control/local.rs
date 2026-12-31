@@ -8,7 +8,7 @@ mod tests;
 
 #[derive(Clone)]
 pub struct Local {
-	sender: tokio::sync::mpsc::Sender<Message>,
+	sender: tokio::sync::mpsc::Sender<Box<Message>>,
 }
 
 pub struct Message {
@@ -32,7 +32,7 @@ pub enum Reply {
 
 impl Local {
 	#[must_use]
-	pub fn new(capacity: usize) -> (Self, tokio::sync::mpsc::Receiver<Message>) {
+	pub fn new(capacity: usize) -> (Self, tokio::sync::mpsc::Receiver<Box<Message>>) {
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		(Self { sender }, receiver)
 	}
@@ -59,7 +59,7 @@ impl Local {
 			sender: Reply::Local(sender),
 		};
 		self.sender
-			.send(message)
+			.send(Box::new(message))
 			.await
 			.map_err(|_| tg::error!("the runner control channel closed"))?;
 		let future = async move {

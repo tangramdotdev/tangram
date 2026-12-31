@@ -42,7 +42,7 @@ pub(super) struct RunProcessControlTaskArg {
 
 	pub linger_stopper: Stopper,
 
-	pub local: tokio::sync::mpsc::Receiver<local::Message>,
+	pub local: tokio::sync::mpsc::Receiver<Box<local::Message>>,
 
 	pub location: tg::Location,
 
@@ -70,7 +70,7 @@ pub(super) struct RunProcessControlTaskArg {
 
 struct RunProcessControlHandlerTaskArg {
 	control: tg::process::control::Connection,
-	local: tokio::sync::mpsc::Receiver<local::Message>,
+	local: tokio::sync::mpsc::Receiver<Box<local::Message>>,
 	location: tg::Location,
 	sender: ProcessControlSender,
 	signal_sender:
@@ -471,7 +471,7 @@ impl Component {
 					}
 				},
 				message = local.recv(), if local_open => {
-					match message {
+					match message.map(|message| *message) {
 						Some(local::Message::Ack { position, streams }) => {
 							let message = stdio::Message::Ack { position, streams };
 							stdio_sender.send(message).await.ok();

@@ -11,7 +11,7 @@ mod tests;
 
 #[derive(Clone)]
 pub struct Local {
-	sender: tokio::sync::mpsc::Sender<Message>,
+	sender: tokio::sync::mpsc::Sender<Box<Message>>,
 }
 
 pub enum Message {
@@ -39,13 +39,13 @@ pub type Response =
 
 #[derive(Clone)]
 pub enum Reply {
-	Local(tokio::sync::mpsc::Sender<tg::process::control::ClientMessage>),
+	Local(tokio::sync::mpsc::Sender<Box<tg::process::control::ClientMessage>>),
 	Remote(tg::process::control::Sender),
 }
 
 impl Local {
 	#[must_use]
-	pub fn new(capacity: usize) -> (Self, tokio::sync::mpsc::Receiver<Message>) {
+	pub fn new(capacity: usize) -> (Self, tokio::sync::mpsc::Receiver<Box<Message>>) {
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		(Self { sender }, receiver)
 	}
@@ -69,7 +69,7 @@ impl Local {
 			sender: Reply::Local(sender),
 		};
 		self.sender
-			.send(message)
+			.send(Box::new(message))
 			.await
 			.map_err(|_| tg::error!("the runner control channel closed"))?;
 		let future = async move {
@@ -77,7 +77,7 @@ impl Local {
 				.recv()
 				.await
 				.ok_or_else(|| tg::error!("the runner control response channel closed"))?;
-			let tg::process::control::ClientMessage::Response(response) = message else {
+			let tg::process::control::ClientMessage::Response(response) = *message else {
 				return Err(tg::error!("expected a runner control response"));
 			};
 			Ok(response.into_result())
@@ -94,7 +94,7 @@ impl Local {
 			sender: Reply::Local(sender),
 		};
 		self.sender
-			.send(message)
+			.send(Box::new(message))
 			.await
 			.map_err(|_| tg::error!("the runner control channel closed"))?;
 		Ok(())
@@ -107,7 +107,7 @@ impl Local {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let message = Message::Write { data, sender };
 		self.sender
-			.send(message)
+			.send(Box::new(message))
 			.await
 			.map_err(|_| tg::error!("the runner control channel closed"))?;
 		let future = async move {
@@ -136,7 +136,7 @@ impl Local {
 				while let Some(Ok(read::ClientMessage::Ack { position, .. })) = input.next().await {
 					let streams = streams.clone();
 					let message = Message::Ack { position, streams };
-					if control_sender.sender.send(message).await.is_err() {
+					if control_sender.sender.send(Box::new(message)).await.is_err() {
 						break;
 					}
 				}
@@ -150,7 +150,7 @@ impl Local {
 		futures::stream::once(async move {
 			control_sender
 				.sender
-				.send(message)
+				.send(Box::new(message))
 				.await
 				.map_err(|_| tg::error!("the runner control channel closed"))?;
 			let stream = futures::stream::try_unfold(
@@ -201,11 +201,11 @@ impl Reply {
 	}
 
 	fn send_local(
-		sender: &tokio::sync::mpsc::Sender<tg::process::control::ClientMessage>,
+		sender: &tokio::sync::mpsc::Sender<Box<tg::process::control::ClientMessage>>,
 		message: tg::process::control::ClientMessage,
 	) -> tg::Result<()> {
 		// Each request has a single response, and abandoned callers must not stop the runner.
-		match sender.try_send(message) {
+		match sender.try_send(Box::new(message)) {
 			Ok(()) | Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => (),
 			Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
 				return Err(tg::error!("the runner response window was exceeded"));

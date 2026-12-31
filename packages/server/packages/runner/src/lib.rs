@@ -1052,9 +1052,9 @@ impl Component {
 	> {
 		let capacity = session.server.config.runner.control_channel_capacity;
 		let (input, input_receiver) =
-			tokio::sync::mpsc::channel::<tg::runner::control::ClientMessage>(capacity);
+			tokio::sync::mpsc::channel::<Box<tg::runner::control::ClientMessage>>(capacity);
 		let input_stream = tokio_stream::wrappers::ReceiverStream::new(input_receiver)
-			.map(Ok)
+			.map(|message: Box<tg::runner::control::ClientMessage>| Ok(*message))
 			.boxed();
 		let heartbeat = Self::create_runner_heartbeat(session, 0, first);
 		let host = tg::host::current().to_owned();

@@ -13,12 +13,12 @@ pub(super) struct State {
 	attached: bool,
 	config: Config,
 	deliveries: VecDeque<tg::control::Event<ServerMessage>>,
-	events: mpsc::Sender<tg::Result<tg::control::Event<ServerMessage>>>,
-	high: Option<mpsc::Sender<ClientMessage>>,
+	events: mpsc::Sender<Box<tg::Result<tg::control::Event<ServerMessage>>>>,
+	high: Option<mpsc::Sender<Box<ClientMessage>>>,
 	inbox: BTreeMap<String, Option<Instant>>,
 	input: BoxStream<'static, tg::Result<tg::control::Event<ServerMessage>>>,
 	lease: Option<tg::process::Lease>,
-	low: Option<mpsc::Sender<ClientMessage>>,
+	low: Option<mpsc::Sender<Box<ClientMessage>>>,
 	pending: IndexMap<String, Pending>,
 	start: Option<ClientRequest>,
 	untracked: VecDeque<(ClientMessage, Priority)>,
@@ -40,8 +40,8 @@ pub(super) enum Update {
 		priority: Priority,
 	},
 	Attach {
-		high: mpsc::Sender<ClientMessage>,
-		low: mpsc::Sender<ClientMessage>,
+		high: mpsc::Sender<Box<ClientMessage>>,
+		low: mpsc::Sender<Box<ClientMessage>>,
 		sender: oneshot::Sender<Option<tg::process::Lease>>,
 	},
 	Remove(String),
@@ -58,9 +58,9 @@ struct Pending {
 impl State {
 	pub(super) fn new(
 		input: BoxStream<'static, tg::Result<tg::control::Event<ServerMessage>>>,
-		high: Option<mpsc::Sender<ClientMessage>>,
-		low: Option<mpsc::Sender<ClientMessage>>,
-		events: mpsc::Sender<tg::Result<tg::control::Event<ServerMessage>>>,
+		high: Option<mpsc::Sender<Box<ClientMessage>>>,
+		low: Option<mpsc::Sender<Box<ClientMessage>>>,
+		events: mpsc::Sender<Box<tg::Result<tg::control::Event<ServerMessage>>>>,
 		config: Config,
 	) -> Self {
 		Self {
@@ -82,18 +82,18 @@ impl State {
 
 	pub(super) async fn run(
 		mut self,
-		mut messages: mpsc::Receiver<Message>,
+		mut messages: mpsc::Receiver<Box<Message>>,
 		mut updates: mpsc::UnboundedReceiver<Update>,
 	) {
 		let result = self.run_inner(&mut messages, &mut updates).await;
 		if let Err(error) = result {
-			self.events.send(Err(error)).await.ok();
+			self.events.send(Box::new(Err(error))).await.ok();
 		}
 	}
 
 	async fn run_inner(
 		&mut self,
-		messages: &mut mpsc::Receiver<Message>,
+		messages: &mut mpsc::Receiver<Box<Message>>,
 		updates: &mut mpsc::UnboundedReceiver<Update>,
 	) -> tg::Result<()> {
 		// Resend unacknowledged messages one interval after they are sent, rather than at once.
@@ -121,7 +121,7 @@ impl State {
 				},
 				permit = self.events.clone().reserve_owned(), if !self.deliveries.is_empty() => {
 					permit.map_err(|_| tg::error!("the process control receiver closed"))?
-						.send(Ok(self.deliveries.pop_front().unwrap()));
+						.send(Box::new(Ok(self.deliveries.pop_front().unwrap())));
 				},
 				permit = async { high_sender.unwrap().reserve_owned().await }, if high => {
 					let Ok(permit) = permit else {
@@ -129,7 +129,7 @@ impl State {
 						self.low = None;
 						continue;
 					};
-					permit.send(self.take_message(Priority::High).unwrap());
+					permit.send(Box::new(self.take_message(Priority::High).unwrap()));
 				},
 				permit = async { low_sender.unwrap().reserve_owned().await }, if low => {
 					let Ok(permit) = permit else {
@@ -137,9 +137,9 @@ impl State {
 						self.low = None;
 						continue;
 					};
-					permit.send(self.take_message(Priority::Low).unwrap());
+					permit.send(Box::new(self.take_message(Priority::Low).unwrap()));
 				},
-				Some(message) = messages.recv(), if self.untracked.len() < self.config.max_untracked_messages => self.handle_message(message)?,
+				Some(message) = messages.recv(), if self.untracked.len() < self.config.max_untracked_messages => self.handle_message(*message)?,
 				_ = retry.tick() => {
 					for pending in self.pending.values_mut() {
 						if !pending.acknowledged { pending.sent = false; }

@@ -982,7 +982,7 @@ impl Component {
 		let capacity = session.server.config.runner.sandbox_channel_capacity;
 		let (input, input_receiver) = tokio::sync::mpsc::channel(capacity);
 		let input_stream = tokio_stream::wrappers::ReceiverStream::new(input_receiver)
-			.map(Ok)
+			.map(|message: Box<tg::sandbox::control::ClientMessage>| Ok(*message))
 			.boxed();
 
 		// Connect the control stream in a task, so that the connection proceeds while nothing polls it. The connection's write is the runner's first write of the boot.

@@ -9,11 +9,11 @@ use {
 pub(super) struct State {
 	config: tg::process::control::Config,
 	deliveries: VecDeque<tg::control::Event<ClientMessage>>,
-	events: mpsc::Sender<tg::Result<tg::control::Event<ClientMessage>>>,
-	high: mpsc::Sender<ServerMessage>,
+	events: mpsc::Sender<Box<tg::Result<tg::control::Event<ClientMessage>>>>,
+	high: mpsc::Sender<Box<ServerMessage>>,
 	inbox: BTreeMap<String, Option<Instant>>,
 	input: BoxStream<'static, tg::Result<tg::control::Event<ClientMessage>>>,
-	low: mpsc::Sender<ServerMessage>,
+	low: mpsc::Sender<Box<ServerMessage>>,
 	pending: IndexMap<String, Pending>,
 	untracked: VecDeque<(ServerMessage, Priority)>,
 }
@@ -41,9 +41,9 @@ struct Pending {
 impl State {
 	pub(super) fn new(
 		input: BoxStream<'static, tg::Result<tg::control::Event<ClientMessage>>>,
-		high: mpsc::Sender<ServerMessage>,
-		low: mpsc::Sender<ServerMessage>,
-		events: mpsc::Sender<tg::Result<tg::control::Event<ClientMessage>>>,
+		high: mpsc::Sender<Box<ServerMessage>>,
+		low: mpsc::Sender<Box<ServerMessage>>,
+		events: mpsc::Sender<Box<tg::Result<tg::control::Event<ClientMessage>>>>,
 		config: tg::process::control::Config,
 	) -> Self {
 		Self {
@@ -61,18 +61,18 @@ impl State {
 
 	pub(super) async fn run(
 		mut self,
-		mut messages: mpsc::Receiver<Message>,
+		mut messages: mpsc::Receiver<Box<Message>>,
 		mut updates: mpsc::UnboundedReceiver<Update>,
 	) {
 		let result = self.run_inner(&mut messages, &mut updates).await;
 		if let Err(error) = result {
-			self.events.send(Err(error)).await.ok();
+			self.events.send(Box::new(Err(error))).await.ok();
 		}
 	}
 
 	async fn run_inner(
 		&mut self,
-		messages: &mut mpsc::Receiver<Message>,
+		messages: &mut mpsc::Receiver<Box<Message>>,
 		updates: &mut mpsc::UnboundedReceiver<Update>,
 	) -> tg::Result<()> {
 		let mut retry = tokio::time::interval(self.config.resend_interval);
@@ -91,17 +91,17 @@ impl State {
 				},
 				permit = self.events.clone().reserve_owned(), if !self.deliveries.is_empty() => {
 					permit.map_err(|_| tg::error!("the process control receiver closed"))?
-						.send(Ok(self.deliveries.pop_front().unwrap()));
+						.send(Box::new(Ok(self.deliveries.pop_front().unwrap())));
 				},
 				permit = self.high.clone().reserve_owned(), if high => {
 					let permit = permit.map_err(|_| tg::error!("the process control stream closed"))?;
-					permit.send(self.take_message(Priority::High).unwrap());
+					permit.send(Box::new(self.take_message(Priority::High).unwrap()));
 				},
 				permit = self.low.clone().reserve_owned(), if low => {
 					let permit = permit.map_err(|_| tg::error!("the process control stream closed"))?;
-					permit.send(self.take_message(Priority::Low).unwrap());
+					permit.send(Box::new(self.take_message(Priority::Low).unwrap()));
 				},
-				Some(message) = messages.recv(), if self.untracked.len() < self.config.max_untracked_messages => self.handle_message(message)?,
+				Some(message) = messages.recv(), if self.untracked.len() < self.config.max_untracked_messages => self.handle_message(*message)?,
 				_ = retry.tick() => {
 					for pending in self.pending.values_mut() {
 						if !pending.acknowledged { pending.sent = false; }

@@ -54,7 +54,10 @@ async fn receipt_does_not_complete_and_reconnect_replays() {
 		.request(request.clone(), Priority::Low)
 		.await
 		.unwrap();
-	assert_eq!(received.recv().await, Some(request.clone()));
+	assert_eq!(
+		received.recv().await.map(|message| *message),
+		Some(request.clone())
+	);
 	input
 		.send(Ok(tg::control::Event::Message(Message::Ack(
 			"write".into(),
@@ -87,7 +90,7 @@ async fn receipt_does_not_complete_and_reconnect_replays() {
 		tokio::time::timeout(Duration::from_secs(1), received.recv())
 			.await
 			.unwrap(),
-		Some(request)
+		Some(Box::new(request))
 	);
 
 	let message = Message::Response {
@@ -105,7 +108,10 @@ async fn receipt_does_not_complete_and_reconnect_replays() {
 	control.recv_with_ack().await.unwrap();
 	assert_eq!(response.await.unwrap(), message);
 	assert!(sender.outbox.is_empty());
-	assert_eq!(received.recv().await, Some(Message::Ack("write".into())));
+	assert_eq!(
+		received.recv().await.map(|message| *message),
+		Some(Message::Ack("write".into()))
+	);
 }
 
 #[tokio::test]

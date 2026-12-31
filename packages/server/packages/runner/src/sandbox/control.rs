@@ -8,7 +8,7 @@ use {
 mod tests;
 
 pub(super) struct Control {
-	local: tokio::sync::mpsc::Receiver<Message>,
+	local: tokio::sync::mpsc::Receiver<Box<Message>>,
 	local_open: bool,
 	remote: BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
 	remote_open: bool,
@@ -22,7 +22,7 @@ impl Control {
 			tg::sandbox::control::ServerMessage,
 			tg::sandbox::control::ClientMessage,
 		>,
-		local: tokio::sync::mpsc::Receiver<Message>,
+		local: tokio::sync::mpsc::Receiver<Box<Message>>,
 	) -> Self {
 		let sender = control.sender();
 		// Retain the receive future across selections because acknowledging a remote request can yield.
@@ -48,7 +48,7 @@ impl Control {
 						self.local_open = false;
 						continue;
 					};
-					return Ok(Some(message));
+					return Ok(Some(*message));
 				},
 				message = self.remote.try_next(), if self.remote_open => {
 					let Some(message) = message? else {

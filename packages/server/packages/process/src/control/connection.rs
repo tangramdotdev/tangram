@@ -13,14 +13,14 @@ use {
 mod task;
 
 pub(crate) struct Connection {
-	receiver: mpsc::Receiver<tg::Result<tg::control::Event<ClientMessage>>>,
+	receiver: mpsc::Receiver<Box<tg::Result<tg::control::Event<ClientMessage>>>>,
 	sender: Sender,
 	task: Task<()>,
 }
 
 #[derive(Clone)]
 pub(crate) struct Sender {
-	sender: mpsc::Sender<task::Message>,
+	sender: mpsc::Sender<Box<task::Message>>,
 	updates: mpsc::UnboundedSender<task::Update>,
 }
 
@@ -28,8 +28,8 @@ impl Connection {
 	#[must_use]
 	pub(crate) fn new(
 		input: BoxStream<'static, tg::Result<ClientMessage>>,
-		high: mpsc::Sender<ServerMessage>,
-		low: mpsc::Sender<ServerMessage>,
+		high: mpsc::Sender<Box<ServerMessage>>,
+		low: mpsc::Sender<Box<ServerMessage>>,
 		config: tg::process::control::Config,
 	) -> Self {
 		Self::new_reconnecting(
@@ -45,8 +45,8 @@ impl Connection {
 	#[must_use]
 	pub(crate) fn new_reconnecting(
 		input: BoxStream<'static, tg::Result<tg::control::Event<ClientMessage>>>,
-		high: mpsc::Sender<ServerMessage>,
-		low: mpsc::Sender<ServerMessage>,
+		high: mpsc::Sender<Box<ServerMessage>>,
+		low: mpsc::Sender<Box<ServerMessage>>,
 		config: tg::process::control::Config,
 	) -> Self {
 		let (sender, messages) = mpsc::channel(config.message_capacity);
@@ -65,7 +65,7 @@ impl Connection {
 
 	pub(crate) async fn recv_without_ack(&mut self) -> tg::Result<Option<ClientMessage>> {
 		loop {
-			match self.receiver.recv().await.transpose()? {
+			match self.receiver.recv().await.map(|event| *event).transpose()? {
 				Some(tg::control::Event::Message(message)) => return Ok(Some(message)),
 				Some(tg::control::Event::Reconnect) => {},
 				None => return Ok(None),
@@ -108,11 +108,11 @@ impl Sender {
 		priority: Priority,
 	) -> tg::Result<()> {
 		self.sender
-			.send(task::Message::Send {
+			.send(Box::new(task::Message::Send {
 				message,
 				priority,
 				response: None,
-			})
+			}))
 			.await
 			.map_err(|_| tg::error!("the process control connection closed"))?;
 		Ok(())

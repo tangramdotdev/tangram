@@ -424,7 +424,7 @@ impl Component {
 			.attach(server_messages_task)
 			.attach(scheduler_acknowledgement_task)
 			.attach(control_task)
-			.map(|message| Ok(ControlFlow::Break(message)))
+			.map(|message| Ok(ControlFlow::Break(*message)))
 			.with_stopper(session.context.stopper.clone())
 			.boxed();
 

@@ -467,7 +467,7 @@ impl Component {
 			.attach(request_task)
 			.attach(response_task)
 			.attach(service)
-			.map(|message| Ok(ControlFlow::Break(message)))
+			.map(|message| Ok(ControlFlow::Break(*message)))
 			.with_stopper(process_session.context.stopper.clone())
 			.boxed();
 

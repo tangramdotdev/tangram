@@ -72,7 +72,7 @@ pub struct Cache<K: Kind>(Arc<RwLock<Vec<K::Id>>>);
 /// A subscription to a server's requests.
 pub struct Endpoint<K: Kind> {
 	control: crate::control::Stream<ServerMessage<K::Arg>, ClientMessage<K::Output>>,
-	receiver: tokio::sync::mpsc::Receiver<ClientMessage<K::Output>>,
+	receiver: tokio::sync::mpsc::Receiver<Box<ClientMessage<K::Output>>>,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
@@ -427,7 +427,7 @@ impl<K: Kind> Endpoint<K> {
 		// Publish the acks and responses that are already queued if handling failed.
 		if result.is_err() {
 			while let Ok(message) = receiver.try_recv() {
-				Self::publish_client_message(server, message).await;
+				Self::publish_client_message(server, *message).await;
 			}
 		}
 
@@ -481,12 +481,12 @@ impl<K: Kind> Endpoint<K> {
 
 	async fn publish_client_messages(
 		server: &Server,
-		receiver: &mut tokio::sync::mpsc::Receiver<ClientMessage<K::Output>>,
+		receiver: &mut tokio::sync::mpsc::Receiver<Box<ClientMessage<K::Output>>>,
 		concurrency: usize,
 	) {
 		futures::stream::poll_fn(|context| receiver.poll_recv(context))
 			.for_each_concurrent(concurrency, |message| {
-				Self::publish_client_message(server, message)
+				Self::publish_client_message(server, *message)
 			})
 			.await;
 	}

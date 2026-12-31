@@ -18,7 +18,10 @@ type ServerMessage = tangram_server_core::service::ServerMessage<RequestArg>;
 async fn full_reply_channel_does_not_block_reception() {
 	let (sender, _receiver) = tokio::sync::mpsc::channel(1);
 	let ack = Ack { id: "first".into() };
-	sender.send(ClientMessage::Ack(ack)).await.unwrap();
+	sender
+		.send(Box::new(ClientMessage::Ack(ack)))
+		.await
+		.unwrap();
 	let duplicate = Request {
 		arg: RequestArg::Wait,
 		id: "first".into(),

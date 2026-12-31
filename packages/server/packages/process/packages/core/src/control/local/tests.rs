@@ -15,7 +15,8 @@ fn chunk(position: u64) -> read::ServerMessage {
 async fn read_delivers_output_after_control_retires() {
 	let (local, mut receiver) = Local::new(256);
 	let task = tokio::spawn(async move {
-		let Some(Message::Read { sender, .. }) = receiver.recv().await else {
+		let Some(Message::Read { sender, .. }) = receiver.recv().await.map(|message| *message)
+		else {
 			panic!("expected a read");
 		};
 
@@ -57,7 +58,7 @@ async fn read_holds_back_the_runner_and_ends_when_dropped() {
 	};
 	let mut stream = local.read(arg, futures::stream::empty().boxed());
 	assert!(stream.next().now_or_never().is_none());
-	let Message::Read { sender, .. } = receiver.try_recv().unwrap() else {
+	let Message::Read { sender, .. } = *receiver.try_recv().unwrap() else {
 		panic!("expected a read");
 	};
 
@@ -83,7 +84,7 @@ async fn send_request_enqueues_before_waiting_and_preserves_response_errors() {
 	let arg =
 		tg::process::control::ServerRequestArg::Get(tg::process::control::GetServerRequestArg {});
 	let response = local.send_request(arg).await.unwrap();
-	let Message::Request { request, sender } = receiver.try_recv().unwrap() else {
+	let Message::Request { request, sender } = *receiver.try_recv().unwrap() else {
 		panic!("expected a get request");
 	};
 	let error = tg::error::Data {
@@ -108,7 +109,7 @@ async fn send_request_distinguishes_transport_errors_and_abandoned_callers() {
 	assert!(response.await.is_err());
 	let response = local.send_request(arg.clone()).await.unwrap();
 	drop(response);
-	let Message::Request { request, sender } = receiver.try_recv().unwrap() else {
+	let Message::Request { request, sender } = *receiver.try_recv().unwrap() else {
 		panic!("expected a get request");
 	};
 	let message = tg::process::control::ClientResponse {

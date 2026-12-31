@@ -57,8 +57,8 @@ pub struct Stream<I, O> {
 
 pub struct Sender<I, O> {
 	inbox: Arc<DashMap<String, ()>>,
-	inner_high: tokio::sync::mpsc::Sender<O>,
-	inner_low: tokio::sync::mpsc::Sender<O>,
+	inner_high: tokio::sync::mpsc::Sender<Box<O>>,
+	inner_low: tokio::sync::mpsc::Sender<Box<O>>,
 	notify: Arc<tokio::sync::Notify>,
 	outbox: Arc<DashMap<String, OutboxEntry<O>>>,
 	outbox_time_to_live: Option<Duration>,
@@ -168,7 +168,7 @@ where
 	#[must_use]
 	pub fn new(
 		stream: BoxStream<'static, tg::Result<I>>,
-		sender: tokio::sync::mpsc::Sender<O>,
+		sender: tokio::sync::mpsc::Sender<Box<O>>,
 		options: StreamOptions,
 	) -> Self {
 		Self::new_with_priorities(stream, sender.clone(), sender, options)
@@ -176,8 +176,8 @@ where
 
 	pub(crate) fn new_with_priorities(
 		stream: BoxStream<'static, tg::Result<I>>,
-		sender_high: tokio::sync::mpsc::Sender<O>,
-		sender_low: tokio::sync::mpsc::Sender<O>,
+		sender_high: tokio::sync::mpsc::Sender<Box<O>>,
+		sender_low: tokio::sync::mpsc::Sender<Box<O>>,
 		options: StreamOptions,
 	) -> Self {
 		let stream = stream.map_ok(tg::control::Event::Message).boxed();
@@ -187,7 +187,7 @@ where
 	#[must_use]
 	pub fn new_reconnecting(
 		stream: BoxStream<'static, tg::Result<tg::control::Event<I>>>,
-		sender: tokio::sync::mpsc::Sender<O>,
+		sender: tokio::sync::mpsc::Sender<Box<O>>,
 		options: StreamOptions,
 	) -> Self {
 		Self::new_reconnecting_with_priorities(stream, sender.clone(), sender, options)
@@ -195,8 +195,8 @@ where
 
 	pub(crate) fn new_reconnecting_with_priorities(
 		stream: BoxStream<'static, tg::Result<tg::control::Event<I>>>,
-		sender_high: tokio::sync::mpsc::Sender<O>,
-		sender_low: tokio::sync::mpsc::Sender<O>,
+		sender_high: tokio::sync::mpsc::Sender<Box<O>>,
+		sender_low: tokio::sync::mpsc::Sender<Box<O>>,
 		options: StreamOptions,
 	) -> Self {
 		let StreamOptions {
@@ -406,7 +406,7 @@ where
 			Priority::High => &self.inner_high,
 			Priority::Low => &self.inner_low,
 		};
-		sender.try_send(message).ok();
+		sender.try_send(Box::new(message)).ok();
 	}
 
 	pub fn send_now(&self, message: O) {
@@ -464,7 +464,7 @@ where
 			Priority::High => &self.inner_high,
 			Priority::Low => &self.inner_low,
 		};
-		sender.send(message).map_err(move |_| {
+		sender.send(Box::new(message)).map_err(move |_| {
 			if let Some(id) = id {
 				self.remove(&id);
 			}
