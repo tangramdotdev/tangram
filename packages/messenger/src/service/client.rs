@@ -7,7 +7,7 @@ use {
 	bytes::Bytes,
 	futures::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::BoxStream},
 	std::{
-		collections::{BTreeMap, BTreeSet},
+		collections::BTreeMap,
 		marker::PhantomData,
 		ops::ControlFlow,
 		sync::{Arc, Mutex},
@@ -68,7 +68,6 @@ enum Output {
 	Acknowledged,
 	Pending,
 	Ready(Result<Bytes, Error>),
-	Retry,
 }
 
 enum Command<Req> {
@@ -91,19 +90,14 @@ struct Task<Req, M> {
 }
 
 struct State<Req> {
-	attempt: Option<Attempt>,
+	owners: BTreeMap<String, Instant>,
 	client: String,
 	heartbeat_at: Instant,
 	heartbeats: BTreeMap<String, Heartbeat>,
 	idle_at: Option<Instant>,
-	last_heartbeat: Option<Instant>,
+
 	requests: BTreeMap<String, Pending<Req>>,
 	subject: String,
-}
-
-struct Attempt {
-	deadline: Instant,
-	id: String,
 }
 
 struct Heartbeat {
@@ -111,8 +105,7 @@ struct Heartbeat {
 }
 
 struct Pending<Req> {
-	acknowledged: bool,
-	attempts: BTreeSet<String>,
+	owner: Option<String>,
 	bytes: Bytes,
 	request: Arc<Req>,
 	response: Option<Bytes>,
@@ -120,9 +113,6 @@ struct Pending<Req> {
 
 	/// When the request was last sent, from which an attempt that it establishes is timed.
 	sent_at: Instant,
-
-	/// Whether the request was sent without an attempt, so that the server holds it under the attempt that it established.
-	sent_without_attempt: bool,
 }
 
 impl<Req, Res, M> Client<Req, Res, M>
@@ -170,13 +160,22 @@ where
 		request: Req,
 		ack: Option<&Notify>,
 	) -> Result<Res, Error> {
+		self.request_shared(subject, Arc::new(request), id(), ack)
+			.await
+	}
+	pub async fn request_shared(
+		&self,
+		subject: &str,
+		request: Arc<Req>,
+		id: String,
+		ack: Option<&Notify>,
+	) -> Result<Res, Error> {
 		let mut stopped = self.stopped.subscribe();
 		if *stopped.borrow() {
 			return Err(Error::Stopped);
 		}
 		let bytes = request.serialize().map_err(Error::messenger)?;
-		let id = id();
-		let request = Arc::new(request);
+
 		let cancel = Mutex::new(CancelGuard {
 			connection: None,
 			id: id.clone(),
@@ -204,9 +203,6 @@ where
 						Output::Ready(result) => {
 							let response = Res::deserialize(result?).map_err(Error::messenger)?;
 							return Ok(ControlFlow::Break(response));
-						},
-						Output::Retry => {
-							return Ok(ControlFlow::Continue(Error::Timeout));
 						},
 					}
 					tokio::select! {
@@ -288,12 +284,12 @@ where
 			sender,
 		});
 		let state = State {
-			attempt: None,
+			owners: BTreeMap::new(),
 			client: connection.id.clone(),
 			heartbeat_at: Instant::now(),
 			heartbeats: BTreeMap::new(),
 			idle_at: None,
-			last_heartbeat: None,
+
 			requests: BTreeMap::new(),
 			subject: subject.to_owned(),
 		};
@@ -438,105 +434,100 @@ where
 		let mut stopping = false;
 		loop {
 			tokio::select! {
-				stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
-					stopping = true;
-					if stopped {
-						closed_at = Some(Instant::now());
-						self.fail(&Error::Stopped);
-					}
-				},
-				command = commands.recv(), if closed_at.is_none() => {
-					match command {
-						Some(Command::Cancel(id)) => {
-							if let Some(request) = self.state.requests.remove(&id) {
-								self.cancel(&id, request.attempts, request.sent_without_attempt).await;
-							}
-						},
-						Some(Command::Request { bytes, id, request, sender }) => {
-							self.state.idle_at = None;
-							if let Some(existing) = self.state.requests.get_mut(&id) {
-								if let Some(response) = existing.response.take() {
-									let existing = self.state.requests.remove(&id).unwrap();
-									sender.send_replace(Output::Ready(Ok(response)));
-									self.cancel(&id, existing.attempts, false).await;
-									continue;
-								}
-								if existing.acknowledged {
-									existing.sender = Some(sender.clone());
-									sender.send_replace(Output::Acknowledged);
-									continue;
-								}
-								existing.sender = Some(sender);
-								self.send_request(&id).await;
+			stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
+				stopping = true;
+				if stopped {
+					closed_at = Some(Instant::now());
+					self.fail(&Error::Stopped);
+				}
+			},
+			command = commands.recv(), if closed_at.is_none() => {
+				match command {
+					Some(Command::Cancel(id)) => {
+						if let Some(request) = self.state.requests.remove(&id) {
+							self.cancel(&id, request.owner).await;
+						}
+					},
+					Some(Command::Request { bytes, id, request, sender }) => {
+						self.state.idle_at = None;
+						if let Some(existing) = self.state.requests.get_mut(&id) {
+							if let Some(response) = existing.response.take() {
+								self.state.requests.remove(&id).unwrap();
+								sender.send_replace(Output::Ready(Ok(response)));
 								continue;
 							}
-
-							// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
-							if self.state.requests.is_empty() {
-								self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
+							if existing.owner.is_some() {
+								existing.sender = Some(sender.clone());
+								sender.send_replace(Output::Acknowledged);
+								continue;
 							}
-							let pending = Pending {
-								acknowledged: false,
-								attempts: BTreeSet::new(),
-								bytes,
-								request,
-								response: None,
-								sender: Some(sender),
-								sent_at: Instant::now(),
-								sent_without_attempt: false,
-							};
-							self.state.requests.insert(id.clone(), pending);
+							existing.sender = Some(sender);
 							self.send_request(&id).await;
-						},
-						None => {
-							closed_at = Some(Instant::now());
-						},
-					}
-				},
-				message = messages.recv() => {
-					// Fail the pending requests with the pool subscription's error, so that they report its cause.
-					let error = match message {
-						Some(Ok(message)) => {
-							self.message(message).await;
 							continue;
-						},
-						Some(Err(error)) => error,
-						None => Error::Closed,
-					};
-					self.fail(&error);
-					return;
-				},
-				result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
-					subscribing = None;
-					match result {
-						Ok(stream) => {
-							announcements = Some(stream);
-						},
-						Err(error) => {
-							self.fail(&Error::messenger(error));
-							return;
-						},
-					}
-				},
-				message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
-					if message.is_none() {
-						self.fail(&Error::Closed);
-						return;
-					}
+						}
 
-					// Retry acknowledged requests and resend unacknowledged requests without an attempt to a server that has just started, so that they establish a new one.
-					if closed_at.is_none() && !self.state.requests.is_empty() {
-						self.state.attempt = None;
-						self.retry_acknowledged();
-						self.resend_unacknowledged().await;
-					}
-				},
-				_ = tick.tick() => {
-					if self.tick(closed_at.is_none(), &commands).await {
-						break;
-					}
-				},
-			}
+						// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
+						if self.state.requests.is_empty() {
+							self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
+						}
+						let pending = Pending {
+							owner: None,
+							bytes,
+							request,
+							response: None,
+							sender: Some(sender),
+							sent_at: Instant::now(),
+						};
+						self.state.requests.insert(id.clone(), pending);
+						self.send_request(&id).await;
+					},
+					None => {
+						closed_at = Some(Instant::now());
+					},
+				}
+			},
+			message = messages.recv() => {
+				// Fail the pending requests with the pool subscription's error, so that they report its cause.
+				let error = match message {
+					Some(Ok(message)) => {
+						self.message(message).await;
+						continue;
+					},
+					Some(Err(error)) => error,
+					None => Error::Closed,
+				};
+				self.fail(&error);
+				return;
+			},
+			result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
+				subscribing = None;
+				match result {
+					Ok(stream) => {
+						announcements = Some(stream);
+					},
+					Err(error) => {
+						self.fail(&Error::messenger(error));
+						return;
+					},
+				}
+			},
+			message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
+				if message.is_none() {
+					self.fail(&Error::Closed);
+					return;
+				}
+
+				// A new subscriber does not change the owner of an accepted request.
+				if closed_at.is_none() && !self.state.requests.is_empty() {
+					self.resend_unacknowledged().await;
+				}
+			},
+			_ = tick.tick() => {
+						   if self.tick(closed_at.is_none(), &commands).await {
+							   break;
+						   }
+					   },
+				   }
 			if closed_at
 				.is_some_and(|time| Instant::now() >= time + self.options.attempt_time_to_live)
 			{
@@ -562,17 +553,21 @@ where
 			return now >= idle_at + options.idle_timeout && self.remove_idle(commands);
 		}
 
-		// Retry acknowledged requests if the attempt expired.
-		if self
-			.state
-			.attempt
-			.as_ref()
-			.is_some_and(|attempt| now >= attempt.deadline)
-		{
-			self.state.attempt = None;
-			self.retry_acknowledged();
-		}
-
+		self.state.owners.retain(|_, deadline| now < *deadline);
+		self.state.requests.retain(|_, request| {
+			if request.response.is_none()
+				&& request
+					.owner
+					.as_ref()
+					.is_some_and(|id| !self.state.owners.contains_key(id))
+			{
+				if let Some(sender) = request.sender.take() {
+					sender.send_replace(Output::Ready(Err(Error::OwnerLost)));
+				}
+				return false;
+			}
+			true
+		});
 		// Send a heartbeat if one is due.
 		if now >= self.state.heartbeat_at {
 			let id = id();
@@ -602,38 +597,13 @@ where
 				id,
 				time_to_live,
 			} => {
-				if let Some(heartbeat) = self.state.heartbeats.remove(&id) {
-					let now = Instant::now();
-					if self
-						.state
-						.last_heartbeat
-						.is_none_or(|time| heartbeat.sent_at >= time)
-						&& let Some(deadline) = heartbeat.sent_at.checked_add(time_to_live)
-						&& now < deadline
-						&& now < heartbeat.sent_at + self.options.attempt_time_to_live
-					{
-						let changed = self
-							.state
-							.attempt
-							.as_ref()
-							.is_none_or(|current| current.id != attempt);
-						self.state.last_heartbeat = Some(heartbeat.sent_at);
-						self.state.attempt = Some(Attempt {
-							deadline,
-							id: attempt.clone(),
-						});
-						if changed {
-							self.retry_acknowledged();
-							let event = Event::Attempt {
-								attempt: &attempt,
-								client: &self.state.client,
-							};
-							self.observer.observe(event).await;
-							self.resend_unacknowledged().await;
-						}
-					}
+				if let Some(heartbeat) = self.state.heartbeats.get(&id)
+					&& let Some(deadline) = heartbeat.sent_at.checked_add(time_to_live)
+					&& let Some(current) = self.state.owners.get_mut(&attempt)
+					&& *current > Instant::now()
+				{
+					*current = (*current).max(deadline);
 				}
-
 				// Acknowledge the response so that the server stops resending it.
 				let message = Message::Ack { attempt, id };
 				self.publish(server_subject(&self.state.subject), message)
@@ -647,42 +617,26 @@ where
 				let Some(request) = self.state.requests.get(&id) else {
 					return;
 				};
-				if request.acknowledged {
+				if request.owner.is_some() {
 					return;
 				}
-				let (sent_at, sent_without_attempt) =
-					(request.sent_at, request.sent_without_attempt);
-
-				// Accept an acknowledgment under the current attempt, or adopt the attempt that a request sent without one established.
-				match self.state.attempt.as_ref() {
-					Some(current) if current.id == attempt => (),
-					None if sent_without_attempt => {
-						let now = Instant::now();
-						let Some(deadline) = sent_at
-							.checked_add(time_to_live)
-							.filter(|deadline| now < *deadline)
-						else {
-							return;
-						};
-						self.state.attempt = Some(Attempt {
-							deadline,
-							id: attempt.clone(),
-						});
-						let event = Event::Attempt {
-							attempt: &attempt,
-							client: &self.state.client,
-						};
-						self.observer.observe(event).await;
-					},
-					_ => {
-						return;
-					},
-				}
-
+				let Some(deadline) = request.sent_at.checked_add(time_to_live) else {
+					return;
+				};
+				self.state
+					.owners
+					.entry(attempt.clone())
+					.and_modify(|d| *d = (*d).max(deadline))
+					.or_insert(deadline);
+				self.observer
+					.observe(Event::Attempt {
+						attempt: &attempt,
+						client: &self.state.client,
+					})
+					.await;
 				// Mark the request acknowledged, so that the client stops retrying it and waits for the response.
 				if let Some(request) = self.state.requests.get_mut(&id) {
-					request.attempts.insert(attempt.clone());
-					request.acknowledged = true;
+					request.owner = Some(attempt.clone());
 					if let Some(sender) = &request.sender {
 						sender.send_replace(Output::Acknowledged);
 					}
@@ -699,16 +653,16 @@ where
 				id,
 				response,
 			} => {
-				// A response from any attempt satisfies the request.
+				// A response can arrive before the acceptance acknowledgment.
 				if let Some(request) = self.state.requests.get_mut(&id) {
+					if request.owner.as_ref().is_some_and(|id| id != &attempt) {
+						return;
+					}
 					let sender = request.sender.take().filter(|sender| !sender.is_closed());
 					if let Some(sender) = sender {
-						let mut request = self.state.requests.remove(&id).unwrap();
-						request.attempts.remove(&attempt);
+						self.state.requests.remove(&id);
 						sender.send_replace(Output::Ready(Ok(response)));
-						self.cancel(&id, request.attempts, false).await;
 					} else {
-						request.attempts.remove(&attempt);
 						request.response = Some(response);
 					}
 				}
@@ -731,19 +685,6 @@ where
 		}
 	}
 
-	/// Signal acknowledged requests to retry through their retry loops when the current attempt is lost or replaced.
-	fn retry_acknowledged(&mut self) {
-		for request in self.state.requests.values_mut() {
-			if !request.acknowledged {
-				continue;
-			}
-			request.acknowledged = false;
-			if let Some(sender) = request.sender.take() {
-				sender.send_replace(Output::Retry);
-			}
-		}
-	}
-
 	/// Resend active unacknowledged requests immediately after a server starts or a new attempt is established.
 	async fn resend_unacknowledged(&mut self) {
 		let ids = self
@@ -751,7 +692,7 @@ where
 			.requests
 			.iter()
 			.filter(|(_, request)| {
-				!request.acknowledged
+				request.owner.is_none()
 					&& request
 						.sender
 						.as_ref()
@@ -768,23 +709,11 @@ where
 		tokio::time::timeout(timeout, future).await.ok();
 	}
 
-	/// Send a request under the current attempt, or without one, so that the server establishes the attempt.
+	/// Only unaccepted requests are broadcast.
 	async fn send_request(&mut self, id: &str) {
-		let attempt = self
-			.state
-			.attempt
-			.as_ref()
-			.map(|attempt| attempt.id.clone());
+		let attempt: Option<String> = None;
 		let now = Instant::now();
 		let request = self.state.requests.get_mut(id).unwrap();
-		match &attempt {
-			Some(attempt) => {
-				request.attempts.insert(attempt.clone());
-			},
-			None => {
-				request.sent_without_attempt = true;
-			},
-		}
 		request.sent_at = now;
 		let message = Message::Request {
 			attempt: attempt.clone(),
@@ -803,23 +732,17 @@ where
 		self.observer.observe(event).await;
 	}
 
-	/// Cancel a request under each attempt it was sent under, and under the client's attempt at the server if it was sent without one.
-	async fn cancel(&self, id: &str, attempts: BTreeSet<String>, sent_without_attempt: bool) {
-		let attempts = attempts
-			.into_iter()
-			.map(Some)
-			.chain(sent_without_attempt.then_some(None));
-		for attempt in attempts {
-			let message = Message::Cancel {
+	async fn cancel(&self, id: &str, attempt: Option<String>) {
+		self.publish(
+			server_subject(&self.state.subject),
+			Message::Cancel {
 				attempt,
 				client: self.state.client.clone(),
 				id: id.to_owned(),
-			};
-			self.publish(server_subject(&self.state.subject), message)
-				.await;
-		}
+			},
+		)
+		.await;
 	}
-
 	fn fail(&mut self, error: &Error) {
 		for (_, request) in std::mem::take(&mut self.state.requests) {
 			if let Some(sender) = request.sender {

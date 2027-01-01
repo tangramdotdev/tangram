@@ -67,7 +67,7 @@ pub struct Ignore;
 
 #[derive(Clone, Debug)]
 pub struct Options {
-	/// How long an attempt lives without a heartbeat, and how long an acknowledged response is retained.
+	/// How long an attempt lives without a heartbeat, and how long a completed request ID is retained.
 	pub attempt_time_to_live: Duration,
 
 	/// How often a client with pending requests sends a heartbeat.
@@ -85,6 +85,8 @@ pub struct Options {
 
 #[derive(Clone, Debug)]
 pub enum Error {
+	/// The accepting server disappeared. The operation may have completed.
+	OwnerLost,
 	Closed,
 	Messenger(Arc<crate::Error>),
 	Options(&'static str),
@@ -325,6 +327,7 @@ impl Payload for Message {
 impl std::fmt::Display for Error {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
+			Self::OwnerLost => write!(f, "the accepting server disappeared"),
 			Self::Closed => write!(f, "the service closed"),
 			Self::Messenger(_) => write!(f, "the service messenger failed"),
 			Self::Options(message) => write!(f, "invalid service options: {message}"),
@@ -338,7 +341,9 @@ impl std::error::Error for Error {
 	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
 		match self {
 			Self::Messenger(error) => Some(error.as_ref()),
-			Self::Closed | Self::Options(_) | Self::Stopped | Self::Timeout => None,
+			Self::OwnerLost | Self::Closed | Self::Options(_) | Self::Stopped | Self::Timeout => {
+				None
+			},
 		}
 	}
 }
