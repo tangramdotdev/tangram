@@ -35,20 +35,20 @@ impl Component {
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
 		let retry = config.retry.clone().into();
-		discovery::retry(
-			&self.schedulers,
-			server,
-			&retry,
-			discovery::start(),
-			|scheduler, id| {
-				let arg = arg.clone();
-				async move {
-					self.send_scheduler_request_inner(server, &scheduler, &id, arg)
-						.await
-				}
-			},
-		)
-		.await
+		self.schedulers
+			.retry(
+				server,
+				&mut tangram_futures::retry::Retries::new(retry),
+				discovery::Target::Any(discovery::start()),
+				|scheduler, id| {
+					let arg = arg.clone();
+					async move {
+						self.send_scheduler_request_inner(server, &scheduler, &id, arg)
+							.await
+					}
+				},
+			)
+			.await
 	}
 
 	pub(crate) async fn select_scheduler(
@@ -80,14 +80,22 @@ impl Component {
 		arg: RequestArg,
 		retries: &mut tangram_futures::retry::Retries,
 	) -> tg::Result<tg::Result<ResponseOutput>> {
-		discovery::retry_to(retries, |id| {
-			let arg = arg.clone();
-			async move {
-				self.send_scheduler_request_inner(&session.server, scheduler, &id, arg)
-					.await
-			}
-		})
-		.await
+		let (_, output) = self
+			.schedulers
+			.retry(
+				&session.server,
+				retries,
+				discovery::Target::One(scheduler.clone()),
+				|scheduler, id| {
+					let arg = arg.clone();
+					async move {
+						self.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
+							.await
+					}
+				},
+			)
+			.await?;
+		Ok(output)
 	}
 
 	async fn send_scheduler_request_inner(

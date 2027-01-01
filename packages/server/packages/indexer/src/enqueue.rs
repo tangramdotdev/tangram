@@ -88,25 +88,26 @@ impl Component {
 		arg: EnqueueArg,
 	) -> tg::Result<()> {
 		let retry = server.config.indexer.enqueue.retry.clone().into();
-		let (_, output) = tangram_server_service::discovery::retry(
-			&self.indexers,
-			server,
-			&retry,
-			start,
-			|indexer, id| {
-				let arg = RequestArg::Enqueue(arg.clone());
-				async move {
-					let response = self
-						.send_indexer_request(server, &indexer, &id, arg)
-						.await
-						.map_err(|source| {
-							tg::error!(!source, "failed to send an indexer request")
-						})?;
-					Ok(response)
-				}
-			},
-		)
-		.await?;
+		let (_, output) = self
+			.indexers
+			.retry(
+				server,
+				&mut tangram_futures::retry::Retries::new(retry),
+				tangram_server_service::discovery::Target::Any(start),
+				|indexer, id| {
+					let arg = RequestArg::Enqueue(arg.clone());
+					async move {
+						let response = self
+							.send_indexer_request(server, &indexer, &id, arg)
+							.await
+							.map_err(|source| {
+								tg::error!(!source, "failed to send an indexer request")
+							})?;
+						Ok(response)
+					}
+				},
+			)
+			.await?;
 		output
 			.map_err(|source| {
 				tg::error!(

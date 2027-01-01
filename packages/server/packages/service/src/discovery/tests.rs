@@ -1,4 +1,4 @@
-use super::Response;
+use super::{Response, Target};
 use tangram_client::prelude::*;
 #[test]
 fn responses_carry_outputs_and_errors() {
@@ -26,12 +26,17 @@ async fn retry_keeps_the_operation_id_only_after_owner_loss() {
 		..Default::default()
 	});
 	let first = std::sync::OnceLock::new();
-	let second = super::retry_to(&mut retries, |id| {
-		std::future::ready(Ok(match first.set(id) {
-			Ok(()) => Delivery::OwnerLost,
-			Err(id) => Delivery::Answered(id),
-		}))
-	})
+	let (_, second) = super::retry(
+		&mut retries,
+		Target::One(1),
+		|_| std::future::ready(Ok(vec![])),
+		|_, id| {
+			std::future::ready(Ok(match first.set(id) {
+				Ok(()) => Delivery::OwnerLost,
+				Err(id) => Delivery::Answered(id),
+			}))
+		},
+	)
 	.await
 	.unwrap();
 	assert_eq!(first.get().unwrap(), &second);
@@ -42,10 +47,15 @@ async fn silence_does_not_restart_the_operation() {
 	let mut retries =
 		tangram_futures::retry::Retries::new(tangram_futures::retry::Options::default());
 	let calls = std::sync::OnceLock::new();
-	let result = super::retry_to::<(), _, _>(&mut retries, |id| {
-		calls.set(id).unwrap();
-		std::future::ready(Err(tg::error!("unavailable")))
-	})
+	let result = super::retry(
+		&mut retries,
+		Target::Any(0),
+		|_| std::future::ready(Ok(vec![1, 2])),
+		|_, id| {
+			calls.set(id).unwrap();
+			std::future::ready(Err::<super::Delivery<()>, _>(tg::error!("unavailable")))
+		},
+	)
 	.await;
 	assert!(result.is_err());
 }
@@ -63,9 +73,9 @@ fn options() -> tangram_futures::retry::Options {
 async fn only_explicit_unavailability_changes_servers() {
 	use super::Delivery;
 	let calls = std::cell::RefCell::new(Vec::new());
-	let result = super::retry_candidates(
-		&options(),
-		1,
+	let result = super::retry(
+		&mut tangram_futures::retry::Retries::new(options()),
+		Target::Any(1),
 		|_| std::future::ready(Ok(vec![1, 2, 3])),
 		|server, id| {
 			let mut calls = calls.borrow_mut();
@@ -91,9 +101,9 @@ async fn an_empty_or_unavailable_pool_exhausts_the_retry_budget() {
 	for servers in [vec![], vec![1, 2]] {
 		let calls = std::cell::Cell::new(0);
 		let refreshes = std::cell::Cell::new(0);
-		let result = super::retry_candidates(
-			&options(),
-			0,
+		let result = super::retry(
+			&mut tangram_futures::retry::Retries::new(options()),
+			Target::Any(0),
 			|refresh| {
 				if refresh {
 					refreshes.set(refreshes.get() + 1);
