@@ -318,7 +318,7 @@ impl SchedulerState {
 			return;
 		}
 
-		// Reply to an enqueue of a sandbox that the scheduler tracks without enqueueing it again. A recovered enqueue of a later boot replaces a sandbox that a runner accepted or that the scheduler ended, and a start of a later boot replaces it once its reservation applies.
+		// Respond to an enqueue of a sandbox that the scheduler tracks without enqueueing it again. A recovered enqueue of a later boot replaces a sandbox that a runner accepted or that the scheduler ended, and a start of a later boot replaces it once its reservation applies.
 		if let Some(entry) = self.sandboxes.entries.get(&request.sandbox) {
 			match entry.state {
 				State::Offered { .. } | State::Queued => {
@@ -337,13 +337,13 @@ impl SchedulerState {
 			}
 		}
 
-		// Decline a sandbox whose host this scheduler does not accept before replying that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
+		// Decline a sandbox whose host this scheduler does not accept before responseing that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
 		if !recovered && !accepts_host(scheduler, &request) {
 			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
 			return;
 		}
 
-		// Reply to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox with a parent anyway, because the parent may not continue until the spawn returns, and the sandboxes in the queue may wait for capacity that the parent or its other children hold.
+		// Respond to a request to a full queue without enqueueing the sandbox, so that the sender decides whether to ask again. Enqueue a sandbox with a parent anyway, because the parent may not continue until the spawn returns, and the sandboxes in the queue may wait for capacity that the parent or its other children hold.
 		if !recovered
 			&& request.parent.is_none()
 			&& self.queue.len() >= scheduler.config.queue_capacity
@@ -398,7 +398,7 @@ impl SchedulerState {
 		);
 	}
 
-	/// Hold the boot that the start's write reserved, whose record and queue entry the write recorded, or reply that the sandbox is no longer stopped at the boot before it. A write that failed did not apply, because the reservation reads the index after a failed write and reports a write that applied as reserved.
+	/// Hold the boot that the start's write reserved, whose record and queue entry the write recorded, or respond that the sandbox is no longer stopped at the boot before it. A write that failed did not apply, because the reservation reads the index after a failed write and reports a write that applied as reserved.
 	pub(super) fn handle_reserve_sandbox(
 		&mut self,
 		scheduler: &Scheduler,
@@ -904,7 +904,7 @@ impl SchedulerState {
 		Tracked::Inserted
 	}
 
-	/// Add a parent to a sandbox whose boot the scheduler holds, so that the sandbox can borrow the capacity of a sandbox whose process waits for its process after a cache hit, and offer a queued sandbox if the parent already lends its capacity. Reply with the sandbox's capacity, or with none if the scheduler does not hold the sandbox's boot.
+	/// Add a parent to a sandbox whose boot the scheduler holds, so that the sandbox can borrow the capacity of a sandbox whose process waits for its process after a cache hit, and offer a queued sandbox if the parent already lends its capacity. Respond with the sandbox's capacity, or with none if the scheduler does not hold the sandbox's boot.
 	pub(super) fn add_sandbox_parent(
 		&mut self,
 		scheduler: &Scheduler,
@@ -928,7 +928,7 @@ impl SchedulerState {
 		output
 	}
 
-	/// Add a parent to a sandbox whose boot the scheduler holds as queued or offered, unless the sandbox has it already. Reply with the sandbox's capacity, or with none if the scheduler does not hold the sandbox's boot.
+	/// Add a parent to a sandbox whose boot the scheduler holds as queued or offered, unless the sandbox has it already. Respond with the sandbox's capacity, or with none if the scheduler does not hold the sandbox's boot.
 	pub(super) fn add_sandbox_parent_inner(
 		&mut self,
 		request: &AddSandboxParentRequestArg,
@@ -1010,7 +1010,7 @@ impl SchedulerState {
 }
 
 impl Scheduler {
-	/// Reply to enqueue requests.
+	/// Respond to enqueue requests.
 	pub(super) fn send_enqueue_responses(&self, ids: Vec<String>, result: tg::Result<()>) {
 		let result =
 			result.map(|()| ResponseOutput::EnqueueSandbox(EnqueueSandboxResponseOutput::Enqueued));
@@ -1020,7 +1020,7 @@ impl Scheduler {
 		}
 	}
 
-	/// Reply to enqueue requests that the scheduler did not enqueue.
+	/// Respond to enqueue requests that the scheduler did not enqueue.
 	pub(super) fn send_enqueue_outputs(
 		&self,
 		ids: Vec<String>,
@@ -1033,7 +1033,7 @@ impl Scheduler {
 		}
 	}
 
-	/// Reply to dequeue requests.
+	/// Respond to dequeue requests.
 	pub(super) fn send_dequeue_responses(&self, requests: Vec<String>, dequeued: bool) {
 		for request in requests {
 			let output = DequeueSandboxResponseOutput { dequeued };

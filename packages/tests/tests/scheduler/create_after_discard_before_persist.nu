@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# A sandbox create that no runner accepts, because no runner can fit the sandbox, replies once its index write finishes, and does not hang.
+# A sandbox create that no runner accepts, because no runner can fit the sandbox, responds once its index write finishes, and does not hang.
 
 let server = server spawn --config {
 	checkpoints: true,
@@ -17,7 +17,7 @@ let create = job spawn {
 }
 checkpoint wait $persist | ignore
 
-# The create must not reply while the index write is held, although the scheduler discards the sandbox.
+# The create must not respond while the index write is held, although the scheduler discards the sandbox.
 let pending = try {
 	job recv --tag $create --timeout 1sec | ignore
 	false
@@ -26,10 +26,10 @@ let pending = try {
 }
 assert $pending 'the create should wait for the index write after the sandbox is discarded'
 
-# The create replies once the index write is released, and the sandbox records the failure.
+# The create responds once the index write is released, and the sandbox records the failure.
 checkpoint unwatch $persist
 let output = job recv --tag $create --timeout 30sec
-success $output 'the create should reply once the index write finishes'
+success $output 'the create should respond once the index write finishes'
 let sandbox = $output.stdout | str trim
 success (tg --url $url sandbox wait $sandbox | complete) 'the sandbox should end'
 let data = tg --url $url sandbox get $sandbox | from json

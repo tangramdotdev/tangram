@@ -13,7 +13,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_futures::task::{Stopper, Task},
 	tangram_server_core::Session,
-	tangram_server_process_core::control::local::{self, Reply},
+	tangram_server_process_core::control::local::{self, Responder},
 	tracing::Instrument as _,
 };
 
@@ -73,19 +73,22 @@ struct RunProcessControlHandlerTaskArg {
 	local: tokio::sync::mpsc::Receiver<Box<local::Message>>,
 	location: tg::Location,
 	sender: ProcessControlSender,
-	signal_sender:
-		tokio::sync::mpsc::Sender<(String, tg::process::control::SignalServerRequestArg, Reply)>,
+	signal_sender: tokio::sync::mpsc::Sender<(
+		String,
+		tg::process::control::SignalServerRequestArg,
+		Responder,
+	)>,
 	stdin_sender: tokio::sync::mpsc::Sender<stdin::Write>,
 	stdio_sender: tokio::sync::mpsc::Sender<stdio::Message>,
 	tty_sender:
-		tokio::sync::mpsc::Sender<(String, tg::process::control::TtyServerRequestArg, Reply)>,
+		tokio::sync::mpsc::Sender<(String, tg::process::control::TtyServerRequestArg, Responder)>,
 }
 
 struct OpenProcessStdinRelayArg<'a> {
 	id: String,
 	location: &'a tg::Location,
 	relays: &'a mut tokio::task::JoinSet<()>,
-	reply: Reply,
+	responder: Responder,
 	stdin_arg: tg::process::stdio::read::Arg,
 	stdin_sender: &'a tokio::sync::mpsc::Sender<stdin::Write>,
 }
@@ -94,7 +97,7 @@ struct OpenProcessStdioRelayArg<'a> {
 	id: String,
 	location: &'a tg::Location,
 	relays: &'a mut tokio::task::JoinSet<()>,
-	reply: Reply,
+	responder: Responder,
 	stdio_arg: tg::process::stdio::read::Arg,
 	stdio_sender: &'a tokio::sync::mpsc::Sender<stdio::Message>,
 }
@@ -168,7 +171,7 @@ impl Component {
 			.ok_or_else(|| tg::error!(%id, "failed to find the process"))
 	}
 
-	/// Create the reply of a runner that does not hold the process, which asks the request's sender to send the request again.
+	/// Create the response of a runner that does not hold the process, which asks the request's sender to send the request again.
 	#[must_use]
 	fn process_control_not_holder_response(id: String) -> tg::process::control::ClientMessage {
 		let response =
@@ -273,7 +276,7 @@ impl Component {
 		let (signal_sender, signal_receiver) = tokio::sync::mpsc::channel::<(
 			String,
 			tg::process::control::SignalServerRequestArg,
-			Reply,
+			Responder,
 		)>(capacity);
 		let signal_task = self.spawn_process_control_signal_task(RunProcessControlSignalTaskArg {
 			receiver: signal_receiver,
@@ -284,7 +287,7 @@ impl Component {
 		let (tty_sender, tty_receiver) = tokio::sync::mpsc::channel::<(
 			String,
 			tg::process::control::TtyServerRequestArg,
-			Reply,
+			Responder,
 		)>(capacity);
 		let tty_task = self.spawn_process_control_tty_task(RunProcessControlTtyTaskArg {
 			receiver: tty_receiver,
@@ -476,7 +479,7 @@ impl Component {
 				event = control.try_next() => {
 					let Some(event) = event.map_err(|source| tg::error!(!source, "failed to get the next control request"))? else { break; };
 					match event {
-						tg::control::Event::Message(message) => (message, Reply::Remote(sender.clone())),
+						tg::control::Event::Message(message) => (message, Responder::Remote(sender.clone())),
 						tg::control::Event::Reconnect => continue,
 					}
 				},
@@ -525,7 +528,7 @@ impl Component {
 				tg::process::control::ServerMessage::Request(message) => {
 					let request_id = message.id;
 
-					// Reply to every request that the runner does not hold the process once the runner has released it or abandoned its boot, including the opens of relays and the leases.
+					// Respond to every request that the runner does not hold the process once the runner has released it or abandoned its boot, including the opens of relays and the leases.
 					let held = match &session.context.principal {
 						tg::Principal::Process(process) => {
 							let state = session.server.components.runner.state();
@@ -554,7 +557,7 @@ impl Component {
 								id: request_id,
 								location: &location,
 								relays: &mut relays,
-								reply: sender,
+								responder: sender,
 								stdin_arg: open.arg,
 								stdin_sender: &stdin_sender,
 							};
@@ -566,7 +569,7 @@ impl Component {
 								id: request_id,
 								location: &location,
 								relays: &mut relays,
-								reply: sender,
+								responder: sender,
 								stdio_arg: open.arg,
 								stdio_sender: &stdio_sender,
 							};
@@ -597,7 +600,7 @@ impl Component {
 								sender.send(response).await?;
 							},
 							tg::process::control::ServerRequestArg::Finish(finish) => {
-								// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
+								// Respond that the runner does not hold the process if the runner has released it or abandoned its boot.
 								let result = match &session.context.principal {
 									tg::Principal::Process(process) => {
 										let finished = session
@@ -629,7 +632,7 @@ impl Component {
 								sender.send(response).await?;
 							},
 							tg::process::control::ServerRequestArg::Get(_) => {
-								// Reply with the process, or that the runner does not hold it if the runner has released it.
+								// Respond with the process, or that the runner does not hold it if the runner has released it.
 								let result = match &session.context.principal {
 									tg::Principal::Process(process) => {
 										let data = session
@@ -661,7 +664,7 @@ impl Component {
 								sender.send(response).await?;
 							},
 							tg::process::control::ServerRequestArg::GetChildren(arg) => {
-								// Reply that the runner does not hold the process if the runner has released it or abandoned its boot.
+								// Respond that the runner does not hold the process if the runner has released it or abandoned its boot.
 								let result = match &session.context.principal {
 									tg::Principal::Process(process) => {
 										let children = session
@@ -701,7 +704,7 @@ impl Component {
 							tg::process::control::ServerRequestArg::Signal(signal) => {
 								tangram_server_core::checkpoint!(session.server, "runner.process.control.signal.received", process = %session.context.principal).await;
 
-								// Reply that the runner does not hold the process if the runner has released it, and reject a signal to a cacheable process.
+								// Respond that the runner does not hold the process if the runner has released it, and reject a signal to a cacheable process.
 								let result = match &session.context.principal {
 									tg::Principal::Process(process) => {
 										let data = session
@@ -745,7 +748,7 @@ impl Component {
 							tg::process::control::ServerRequestArg::Tty(tty) => {
 								tangram_server_core::checkpoint!(session.server, "runner.process.control.tty.received", process = %session.context.principal).await;
 
-								// Reply that the runner does not hold the process if the runner has released it.
+								// Respond that the runner does not hold the process if the runner has released it.
 								let released = match &session.context.principal {
 									tg::Principal::Process(process) => session
 										.server
@@ -824,7 +827,7 @@ impl Component {
 			id,
 			location,
 			relays,
-			reply,
+			responder,
 			stdio_arg,
 			stdio_sender,
 		} = arg;
@@ -861,7 +864,7 @@ impl Component {
 						)
 					});
 				let response = Self::process_control_response(id, result);
-				reply.send_low(response).await.ok();
+				responder.send_low(response).await.ok();
 			}
 			.in_current_span(),
 		);
@@ -1004,7 +1007,7 @@ impl Component {
 			id,
 			location,
 			relays,
-			reply,
+			responder,
 			stdin_arg,
 			stdin_sender,
 		} = arg;
@@ -1031,7 +1034,7 @@ impl Component {
 					)
 				});
 				let response = Self::process_control_response(id, result);
-				reply.send_low(response).await.ok();
+				responder.send_low(response).await.ok();
 			}
 			.in_current_span(),
 		);

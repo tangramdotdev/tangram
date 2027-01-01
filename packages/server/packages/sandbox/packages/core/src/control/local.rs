@@ -13,13 +13,13 @@ pub struct Local {
 
 pub struct Message {
 	pub arg: tg::sandbox::control::ServerRequestArg,
-	pub sender: Reply,
+	pub sender: Responder,
 }
 
 /// A response to a request, which is the request's output or a reason to send the request again.
 pub type Response = ControlFlow<tg::sandbox::control::ClientResponseOutput, tg::control::Retry>;
 
-pub enum Reply {
+pub enum Responder {
 	Local(tokio::sync::oneshot::Sender<tg::Result<Response>>),
 	Remote {
 		id: String,
@@ -56,7 +56,7 @@ impl Local {
 		let (sender, receiver) = tokio::sync::oneshot::channel();
 		let message = Message {
 			arg,
-			sender: Reply::Local(sender),
+			sender: Responder::Local(sender),
 		};
 		self.sender
 			.send(Box::new(message))
@@ -72,7 +72,7 @@ impl Local {
 	}
 }
 
-impl Reply {
+impl Responder {
 	/// Send the output of a request, or an error.
 	pub async fn send(
 		self,

@@ -465,7 +465,7 @@ impl Component {
 									)
 									.boxed()
 									.await?;
-								// A reply can precede the new registration on reconnect.
+								// A response can precede the new registration on reconnect.
 								// Leave it in the runner's outbox until a caller takes it.
 								if !delivered {
 									return Ok(());

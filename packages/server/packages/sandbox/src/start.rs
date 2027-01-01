@@ -202,8 +202,8 @@ impl Component {
 				.as_ref()
 				.and_then(|sandbox| sandbox.data.as_ref())
 				.map(|data| data.data.status);
-			let mut status = match (output.reply, status) {
-				(Some(Ok(tg::sandbox::control::ClientResponseOutput::Start(reply))), _) => {
+			let mut status = match (output.response, status) {
+				(Some(Ok(tg::sandbox::control::ClientResponseOutput::Start(response))), _) => {
 					// Trust the index over a holder whose boot the index records as stopped, because the stop of a boot in the index is final, and the holder has not yet learned that its boot ended.
 					let indexed = match &output.indexed {
 						Some(indexed) => Some(indexed.clone()),
@@ -213,13 +213,14 @@ impl Component {
 						.as_ref()
 						.and_then(|sandbox| sandbox.data.as_ref())
 						.is_some_and(|data| {
-							data.data.status.is_stopped() && data.data.boot >= reply.data.data.boot
+							data.data.status.is_stopped()
+								&& data.data.boot >= response.data.data.boot
 						});
 					if stopped {
 						output.indexed = indexed;
 						tg::sandbox::Status::Stopped
 					} else {
-						reply.data.data.status
+						response.data.data.status
 					}
 				},
 				(Some(Ok(_)), _) => {

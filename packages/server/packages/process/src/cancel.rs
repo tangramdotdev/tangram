@@ -119,7 +119,7 @@ impl Component {
 		let request = tg::process::control::ServerRequestArg::ReleaseLease(
 			tg::process::control::ReleaseLeaseServerRequestArg { lease: arg.lease },
 		);
-		let reply = match control.control_sender.send_request(request).await {
+		let response = match control.control_sender.send_request(request).await {
 			Err(error) => Err(error),
 			Ok(response) => response.await,
 		};
@@ -127,7 +127,7 @@ impl Component {
 			Self::try_get_process_control_runner_inner(session, id, None)
 				.is_some_and(|control| control.data.status.is_finished())
 		};
-		let released = match reply {
+		let released = match response {
 			Ok(Ok(std::ops::ControlFlow::Break(
 				tg::process::control::ClientResponseOutput::ReleaseLease(output),
 			))) => output.released,
@@ -202,7 +202,7 @@ impl Component {
 		let finished = process
 			.and_then(|process| process.status)
 			.is_some_and(|status| status.is_finished());
-		let released = match output.reply {
+		let released = match output.response {
 			Some(Ok(tg::process::control::ClientResponseOutput::ReleaseLease(output))) => {
 				output.released
 			},

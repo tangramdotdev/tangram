@@ -1,7 +1,7 @@
 use {
 	futures::{StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	tangram_client::prelude::*,
-	tangram_server_sandbox_core::control::local::{Message, Reply},
+	tangram_server_sandbox_core::control::local::{Message, Responder},
 };
 
 #[cfg(test)]
@@ -62,7 +62,7 @@ impl Control {
 						tg::sandbox::control::ServerMessage::Ack(_) => unreachable!(),
 						tg::sandbox::control::ServerMessage::Notification(notification) => match notification {},
 						tg::sandbox::control::ServerMessage::Request(request) => {
-							let sender = Reply::Remote { id: request.id, sender: self.sender.clone() };
+							let sender = Responder::Remote { id: request.id, sender: self.sender.clone() };
 							let message = Message { arg: request.arg, sender };
 							return Ok(Some(message));
 						},

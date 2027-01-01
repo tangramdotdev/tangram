@@ -96,7 +96,7 @@ pub(crate) trait StreamMethod: Send {
 }
 
 impl Component {
-	/// Send a request to the holder of a process while reading the process from the index, and return the holder's reply or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
+	/// Send a request to the holder of a process while reading the process from the index, and return the holder's response or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
 	pub(crate) async fn request_process_holder(
 		&self,
 		session: &Session,
@@ -167,7 +167,7 @@ impl Component {
 		Ok(())
 	}
 
-	/// Serve the requests to the holder of a process by passing each message to the holder, which answers a request or replies that it does not hold the process.
+	/// Serve the requests to the holder of a process by passing each message to the holder, which answers a request or responds that it does not hold the process.
 	pub(crate) async fn serve_process_holder<F>(
 		&self,
 		_server: &Server,
@@ -279,7 +279,7 @@ impl Component {
 impl tangram_server_holder::Item for Item<'_> {
 	type Indexed = Indexed;
 
-	type Reply = tg::process::control::ClientResponseOutput;
+	type Response = tg::process::control::ClientResponseOutput;
 
 	type Request = tg::process::control::ServerRequestArg;
 
@@ -309,7 +309,7 @@ impl tangram_server_holder::Item for Item<'_> {
 		id: String,
 		options: tangram_server_core::control::Options,
 		resend: BoxStream<'static, ()>,
-	) -> BoxFuture<'_, tg::Result<Self::Reply>> {
+	) -> BoxFuture<'_, tg::Result<Self::Response>> {
 		let cancel = matches!(
 			request,
 			tg::process::control::ServerRequestArg::ReleaseLease(_)

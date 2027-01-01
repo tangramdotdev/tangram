@@ -94,9 +94,9 @@ mod tests {
 			next.send(()).unwrap();
 			Ok(())
 		});
-		let (reply, response) = oneshot::channel();
+		let (sender, response) = oneshot::channel();
 		handlers.spawn(async move {
-			reply.send(42).unwrap();
+			sender.send(42).unwrap();
 			Ok(())
 		});
 		let read = handlers.receive(async { Ok(response.await.unwrap()) });

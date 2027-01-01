@@ -1,12 +1,12 @@
 use {
 	crate::Component, futures::TryFutureExt as _, std::sync::Arc, tangram_client::prelude::*,
-	tangram_futures::task::Task, tangram_server_process_core::control::local::Reply,
+	tangram_futures::task::Task, tangram_server_process_core::control::local::Responder,
 	tracing::Instrument as _,
 };
 
 pub(super) struct RunProcessControlTtyTaskArg {
 	pub(super) receiver:
-		tokio::sync::mpsc::Receiver<(String, tg::process::control::TtyServerRequestArg, Reply)>,
+		tokio::sync::mpsc::Receiver<(String, tg::process::control::TtyServerRequestArg, Responder)>,
 	pub(super) sandbox: tangram_sandbox::Sandbox,
 	pub(super) sandbox_process: tokio::sync::watch::Receiver<Option<Arc<tangram_sandbox::Process>>>,
 }

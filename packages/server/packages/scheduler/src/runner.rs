@@ -494,7 +494,7 @@ impl SchedulerState {
 			}
 		}
 
-		// Decide the unanswered offers to a runner that restarted from the index, and send the unanswered offers again to a runner that reconnects, which is the same program and answers them from its memory of its replies.
+		// Decide the unanswered offers to a runner that restarted from the index, and send the unanswered offers again to a runner that reconnects, which is the same program and answers them from its memory of its responses.
 		if first {
 			self.handle_unanswered_offers(scheduler, &id, unanswered, &decided);
 		} else {
@@ -580,7 +580,7 @@ impl SchedulerState {
 		scheduler.send_response(response);
 	}
 
-	/// Carry out the removal of a destroying sandbox's directory, which this scheduler carries out until the runner confirms it or is declared dead, and reply at once.
+	/// Carry out the removal of a destroying sandbox's directory, which this scheduler carries out until the runner confirms it or is declared dead, and respond at once.
 	pub(super) fn handle_destroy_runner_sandbox_request(
 		&mut self,
 		scheduler: &Scheduler,
@@ -1125,7 +1125,7 @@ impl SchedulerState {
 		let write =
 			self.end_boot_with_write(scheduler, sandbox, status, Some(error.clone()), write);
 
-		// Reply to the waiting dequeues whether the write destroyed the sandbox, which a start that reserved the next boot first prevents, and tell the waiting callers of the end otherwise.
+		// Respond to the waiting dequeues whether the write destroyed the sandbox, which a start that reserved the next boot first prevents, and tell the waiting callers of the end otherwise.
 		if dequeue_requests.is_empty() {
 			let discarded = super::sandbox::DiscardedSandbox {
 				error,
@@ -1242,7 +1242,7 @@ impl SchedulerState {
 				continue;
 			}
 
-			// Forget a boot that the runner wrote or that ended, remove a boot that ended from the saved queue, and reply to the waiting dequeues that the sandbox was not dequeued.
+			// Forget a boot that the runner wrote or that ended, remove a boot that ended from the saved queue, and respond to the waiting dequeues that the sandbox was not dequeued.
 			let entry = self.sandboxes.entries.get_mut(&offer.sandbox).unwrap();
 			let dequeue_requests = std::mem::take(&mut entry.dequeue_requests);
 			let request = entry.request().clone();

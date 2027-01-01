@@ -51,7 +51,7 @@ mod tests {
 	use super::*;
 
 	#[tokio::test]
-	async fn reply_between_passes() {
+	async fn response_between_passes() {
 		let (send, response) = oneshot::channel();
 		let mut lookup = Lookup::new(|miss| async move {
 			miss.send(()).unwrap();

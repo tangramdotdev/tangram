@@ -188,7 +188,7 @@ impl Component {
 			.indexed
 			.and_then(|sandbox| sandbox.data)
 			.map(|data| data.data.status);
-		let stopped = match (output.reply, status) {
+		let stopped = match (output.response, status) {
 			(Some(Ok(tg::sandbox::control::ClientResponseOutput::Stop(output))), _) => {
 				output.stopped
 			},

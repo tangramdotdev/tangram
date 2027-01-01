@@ -1298,7 +1298,7 @@ mod tests {
 		let request =
 			|subject: &Subject, wire| handle.try_send((id.clone(), subject.clone()), wire);
 
-		// A reply without a subject satisfies both subjects exactly once.
+		// A respond without a subject satisfies both subjects exactly once.
 		assert!(request(&alice, None).is_some());
 		assert!(request(&bob, None).is_none());
 		assert_eq!(
@@ -1312,7 +1312,7 @@ mod tests {
 			std::slice::from_ref(&bob)
 		);
 
-		// A runner's reply satisfies just the named subject.
+		// A runner's response satisfies just the named subject.
 		assert!(request(&alice, Some(alice.clone())).is_some());
 		assert!(request(&bob, Some(bob.clone())).is_some());
 		assert_eq!(handle.receive(&id, Some(bob.clone())).unwrap(), [bob]);

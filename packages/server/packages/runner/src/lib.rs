@@ -1180,7 +1180,7 @@ impl Component {
 			let request = match message.arg {
 				tg::runner::control::ServerRequestArg::DestroySandbox(arg) => {
 					// Removing the directory and reporting destruction must outlive
-					// this stream. Only the reply belongs to this connection.
+					// this stream. Only the response belongs to this connection.
 					let mut task = self.sandbox_tasks.spawn(
 						tangram_server_core::control::id(),
 						move |_| async move {
@@ -1208,7 +1208,7 @@ impl Component {
 						let (result, checkpoint) = {
 							let mut answers = answers.lock().unwrap();
 							if let Some(answer) = answers.get(&request.offer) {
-								(Ok(answer), Some("runner.control.offer_boot.replied"))
+								(Ok(answer), Some("runner.control.offer_boot.responded"))
 							} else {
 								let offer = request.offer.clone();
 								let result = component.answer_boot_offer(

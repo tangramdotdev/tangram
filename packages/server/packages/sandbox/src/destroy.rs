@@ -218,7 +218,7 @@ impl Component {
 				.map(|data| &data.data);
 			let status = data.map(|data| data.status);
 			let destroying = data.is_some_and(crate::holder::is_destroying_stopped);
-			match (output.reply, status) {
+			match (output.response, status) {
 				(Some(Ok(tg::sandbox::control::ClientResponseOutput::Destroy(output))), _) => {
 					break output.destroyed;
 				},

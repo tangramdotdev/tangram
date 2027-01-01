@@ -33,7 +33,7 @@ let id = checkin push $gateway $path --token $root
 let command = tg --url $gateway.url --token $root build $'($id)#hello'
 let sandbox = tg --url $gateway.url --token $root sandbox create --wait | referent node
 
-# Hold the reply past the configured one-second timeout while the runner holds the accepted process.
+# Hold the response past the configured one-second timeout while the runner holds the accepted process.
 let accepted = checkpoint watch runner.process.accepted --params { sandbox: $sandbox } --url $runner.url
 let process = timeout 30s tg --url $gateway.url --token $root spawn --raw $'--sandbox=($sandbox)' $command | from json | get process
 checkpoint wait $accepted | ignore
@@ -41,5 +41,5 @@ checkpoint wait $accepted | ignore
 sleep 1500ms
 checkpoint unwatch $accepted
 let outcome = timeout 30s tg --url $gateway.url --token $root wait $process | from json
-assert equal $outcome.exit 0 'the slow reply must not fail the process'
+assert equal $outcome.exit 0 'the slow response must not fail the process'
 tg --url $gateway.url --token $root sandbox destroy $sandbox

@@ -129,13 +129,13 @@ pub struct Boot {
 
 /// Scheduled spawns can be offered again after the control inbox expires.
 #[derive(Clone)]
-pub enum SpawnReply {
+pub enum SpawnResponse {
 	Pending,
 	Answered(tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>),
 }
 
 struct BootInner {
-	spawns: BTreeMap<String, SpawnReply>,
+	spawns: BTreeMap<String, SpawnResponse>,
 
 	/// Whether the runner is closing the boot because it ends every process in the sandbox, after which the boot accepts no process.
 	closing: bool,
@@ -485,7 +485,7 @@ impl Boot {
 	}
 
 	#[must_use]
-	pub fn spawn_reply(&self, request: &str) -> Option<SpawnReply> {
+	pub fn spawn_response(&self, request: &str) -> Option<SpawnResponse> {
 		self.inner.lock().unwrap().spawns.get(request).cloned()
 	}
 
@@ -494,8 +494,8 @@ impl Boot {
 		request: &str,
 		output: tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>,
 	) {
-		if let Some(reply) = self.inner.lock().unwrap().spawns.get_mut(request) {
-			*reply = SpawnReply::Answered(output);
+		if let Some(response) = self.inner.lock().unwrap().spawns.get_mut(request) {
+			*response = SpawnResponse::Answered(output);
 		}
 	}
 
@@ -517,7 +517,9 @@ impl Boot {
 			return false;
 		}
 		if let Some(request) = request {
-			inner.spawns.insert(request.to_owned(), SpawnReply::Pending);
+			inner
+				.spawns
+				.insert(request.to_owned(), SpawnResponse::Pending);
 		}
 		let Some(id) = &process.id else {
 			return true;
@@ -695,8 +697,8 @@ mod tests {
 		let lease = process.lease;
 		assert!(boot.accept_spawn(process, false, Some("offer")));
 		assert!(matches!(
-			boot.spawn_reply("offer"),
-			Some(SpawnReply::Pending)
+			boot.spawn_response("offer"),
+			Some(SpawnResponse::Pending)
 		));
 		boot.answer_spawn(
 			"offer",
@@ -706,7 +708,7 @@ mod tests {
 			}),
 		);
 		boot.begin_finish(&id).answered();
-		let Some(SpawnReply::Answered(Ok(output))) = boot.spawn_reply("offer") else {
+		let Some(SpawnResponse::Answered(Ok(output))) = boot.spawn_response("offer") else {
 			panic!("expected the original answer");
 		};
 		assert_eq!(output.process, id);

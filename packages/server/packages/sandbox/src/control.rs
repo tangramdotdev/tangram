@@ -353,7 +353,7 @@ impl Component {
 			}
 		});
 
-		// Serve the requests to the sandbox's holder by passing them to the connection, and reply that the connection does not hold a boot that the index records as ended.
+		// Serve the requests to the sandbox's holder by passing them to the connection, and respond that the connection does not hold a boot that the index records as ended.
 		let handle = {
 			let component = self.clone();
 			let ended = ended.clone();
@@ -507,7 +507,7 @@ impl Component {
 										response,
 									)
 									.await?;
-								// A reply can precede the new registration on reconnect.
+								// A response can precede the new registration on reconnect.
 								// Leave it in the runner's outbox until a caller takes it.
 								if !delivered {
 									return Ok(());
@@ -820,7 +820,7 @@ impl Component {
 				let response = match response {
 					Ok(response) => response,
 					// A saved offer is bound to a particular boot. Re-register with
-					// its original ID after reconnect so a pending reply can reach us.
+					// its original ID after reconnect so a pending response can reach us.
 					Err(
 						tangram_server_service::Error::OwnerLost
 						| tangram_server_service::Error::Timeout,

@@ -37,13 +37,13 @@ checkpoint unwatch $end
 let connect = checkpoint watch sandbox.control.connect --params { sandbox: $sandbox } --token $root_token --url $url
 
 # Start the sandbox while the index still records the ended boot as starting, so that the start's request reaches the scheduler, which holds the ended boot, and let the scheduler answer the start before the index records the destruction.
-let reply = checkpoint watch sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
+let response = checkpoint watch sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
 let start = job spawn {
 	let id = job id
 	timeout 30s tg --url $url --token $root_token sandbox start $sandbox | complete | job send --tag $id 0
 }
-checkpoint pass $reply | ignore
-checkpoint unwatch $reply
+checkpoint pass $response | ignore
+checkpoint unwatch $response
 checkpoint unwatch $write
 success (job recv --tag $destroy --timeout 30sec) "the destroy should succeed"
 job recv --tag $start --timeout 30sec | ignore

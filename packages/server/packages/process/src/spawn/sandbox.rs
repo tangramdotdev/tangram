@@ -491,7 +491,7 @@ impl Component {
 				.indexed
 				.and_then(|sandbox| sandbox.data)
 				.map(|data| data.data.status);
-			match (output.reply, status) {
+			match (output.response, status) {
 				(Some(Ok(response)), _) => response,
 				(_, Some(tg::sandbox::Status::Destroyed | tg::sandbox::Status::Destroying)) => {
 					return Err(tg::error!(

@@ -51,7 +51,7 @@ let ready = timeout 30s tg --url $remote.url --token $root_token process stdio r
 success $ready "the stdio read should succeed"
 assert equal $ready.stdout "ready\n" "the child should print that it is ready"
 
-# Signal the child, and hold the holder's reply, so that the signal's read of the index finds no child, after which the signal is sent again once the index has the child.
+# Signal the child, and hold the holder's response, so that the signal's read of the index finds no child, after which the signal is sent again once the index has the child.
 let response = checkpoint watch process.control.response.publish --params { kind: signal, process: $child } --token $root_token --url $remote.url
 let index = checkpoint watch process.signal.index --params { process: $child } --token $root_token --url $remote.url
 let sent = checkpoint watch process.control.request.sent --params { kind: signal, process: $child } --token $root_token --url $remote.url
@@ -64,12 +64,12 @@ checkpoint pass $sent | ignore
 checkpoint wait $response | ignore
 checkpoint pass $index | ignore
 
-# Let the index have the child, and then let the holder reply.
+# Let the index have the child, and then let the holder respond.
 checkpoint unwatch $write
 checkpoint pass $index | ignore
 checkpoint unwatch $index
 
-# Wait for the signal to be sent again, which the holder answers with its reply instead of signaling the child again.
+# Wait for the signal to be sent again, which the holder answers with its response instead of signaling the child again.
 checkpoint pass $sent | ignore
 checkpoint unwatch $sent
 checkpoint unwatch $response

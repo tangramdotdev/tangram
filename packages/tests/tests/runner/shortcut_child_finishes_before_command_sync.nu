@@ -33,7 +33,7 @@ let runner = server spawn --name runner --config {
 
 let dir = tg --url $remote.url --token $root_token put -k directory 'tg.directory({})' | referent node
 
-# Hold command sync and the spawn reply so the child finishes before the guest client can wait for it.
+# Hold command sync and the spawn response so the child finishes before the guest client can wait for it.
 let sync_watch = (
 	tg --url $runner.url checkpoint watch runner.process.command.sync.started
 	| from json
@@ -57,16 +57,16 @@ let run = job spawn {
 	$output | job send --tag $job_id 0
 }
 
-# The child's command sync and spawn reply are held while it runs to completion.
+# The child's command sync and spawn response are held while it runs to completion.
 let output = tg --url $runner.url checkpoint wait --timeout 60s runner.process.command.sync.started $sync_watch | complete
 success $output "the child should reach its command sync"
 let output = tg --url $runner.url checkpoint wait --timeout 60s process.spawn.child.add $spawn_watch | complete
-success $output "the child spawn should reach its reply"
+success $output "the child spawn should reach its response"
 let output = tg --url $runner.url checkpoint wait --timeout 60s runner.process.finished $finished_watch | complete
-success $output "the child should finish while command sync and the spawn reply are held"
+success $output "the child should finish while command sync and the spawn response are held"
 tg --url $runner.url checkpoint continue runner.process.finished $finished_watch 0
 
-# Release the spawn reply so the guest client can wait for the finished child.
+# Release the spawn response so the guest client can wait for the finished child.
 tg --url $runner.url checkpoint continue process.spawn.child.add $spawn_watch 0
 tg --url $runner.url checkpoint unwatch process.spawn.child.add $spawn_watch
 

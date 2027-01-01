@@ -24,7 +24,7 @@ pub struct Service<K, Req, Res> {
 
 struct Endpoint<Req, Res> {
 	server: service::Server<Req, Res>,
-	// Only hold the ability to reply. Delivery owns the response after send.
+	// Only hold the ability to respond. Delivery owns the response after send.
 	pending: Mutex<HashMap<String, Responder<Res>>>,
 }
 
@@ -190,7 +190,7 @@ mod tests {
 	use {super::*, std::time::Duration};
 
 	#[tokio::test]
-	async fn a_replayed_reply_waits_for_the_caller_to_register_again() {
+	async fn a_replayed_response_waits_for_the_caller_to_register_again() {
 		let messenger = Messenger::memory(
 			&tangram_messenger_memory::Config {
 				subscription_capacity: 16,

@@ -23,7 +23,7 @@ struct Item<'a> {
 }
 
 impl Component {
-	/// Send a request to the holder of a sandbox's boot while reading the sandbox from the index, and return the holder's reply or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
+	/// Send a request to the holder of a sandbox's boot while reading the sandbox from the index, and return the holder's response or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
 	pub(crate) async fn request_sandbox_holder(
 		&self,
 		session: &Session,
@@ -63,7 +63,7 @@ impl Component {
 		tangram_server_holder::request(&item, miss, arg, checkpoint, index_required).await
 	}
 
-	/// Serve the requests to the holder of a sandbox's boot by passing each message to the holder, which answers a request or replies that it does not hold the sandbox's boot.
+	/// Serve the requests to the holder of a sandbox's boot by passing each message to the holder, which answers a request or responds that it does not hold the sandbox's boot.
 	pub(crate) async fn serve_sandbox_holder<F>(
 		&self,
 		_server: &Server,
@@ -171,7 +171,7 @@ impl Component {
 impl tangram_server_holder::Item for Item<'_> {
 	type Indexed = Indexed;
 
-	type Reply = tg::sandbox::control::ClientResponseOutput;
+	type Response = tg::sandbox::control::ClientResponseOutput;
 
 	type Request = tg::sandbox::control::ServerRequestArg;
 
@@ -212,7 +212,7 @@ impl tangram_server_holder::Item for Item<'_> {
 		id: String,
 		options: tangram_server_core::control::Options,
 		resend: BoxStream<'static, ()>,
-	) -> BoxFuture<'_, tg::Result<Self::Reply>> {
+	) -> BoxFuture<'_, tg::Result<Self::Response>> {
 		let destroy = matches!(request, tg::sandbox::control::ServerRequestArg::Destroy(_));
 		let get = matches!(request, tg::sandbox::control::ServerRequestArg::Get(_));
 		async move {

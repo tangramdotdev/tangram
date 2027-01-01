@@ -1,6 +1,6 @@
 use ../../util/test.nu *
 
-# An enqueue that the scheduler handed to a runner before it crashed and before it replied is sent again after the response timeout, and the restarted scheduler replies without placing the sandbox again.
+# An enqueue that the scheduler handed to a runner before it crashed and before it responded is sent again after the response timeout, and the restarted scheduler responds without placing the sandbox again.
 
 let root = random chars
 let instance = instance --cloud --config {
@@ -24,21 +24,21 @@ let runner = server spawn --name runner --config {
 }
 wait_for_log $runner 'the runner is ready to accept work'
 
-# Hold the scheduler's reply while the runner accepts the sandbox.
-let reply = checkpoint watch scheduler.response.publish --token $root --url $scheduler.url
+# Hold the scheduler's response while the runner accepts the sandbox.
+let response = checkpoint watch scheduler.response.publish --token $root --url $scheduler.url
 let started = checkpoint watch sandbox.control.index.submitted --token $root --url $scheduler.url
 let url = $api.url
 let create = job spawn {
 	let id = job id
 	tg --url $url --token $root sandbox create | complete | job send --tag $id 0
 }
-checkpoint wait $reply | ignore
+checkpoint wait $response | ignore
 
 # Wait for the runner to record the boot.
 checkpoint pass $started | ignore
 tg --url $api.url --token $root index
 
-# Crash the scheduler while the reply is held, and start it again.
+# Crash the scheduler while the response is held, and start it again.
 kill --signal 9 $scheduler.pid
 wait_for_exit $scheduler.pid
 let scheduler = server start $scheduler
