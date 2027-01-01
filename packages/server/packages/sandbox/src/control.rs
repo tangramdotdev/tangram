@@ -493,24 +493,30 @@ impl Component {
 								})?;
 								continue;
 							}
-							let response_id = response.id.clone();
-							let delivered = component
-								.publish_sandbox_holder_response(
-									&session.server,
-									&id,
-									tangram_server_core::sandbox::Holder::Runner,
-									response,
-								)
-								.await?;
-							// A reply can precede the new registration on reconnect.
-							// Leave it in the runner's outbox until a caller takes it.
-							if !delivered {
-								continue;
-							}
-							let ack = tg::sandbox::control::ServerMessage::Ack(
-								tg::sandbox::control::ServerAck { id: response_id },
-							);
-							control_sender.send(ack).await?;
+							let component = component.clone();
+							let server = session.server.clone();
+							let id = id.clone();
+							let control_sender = control_sender.clone();
+							requests.spawn(async move {
+								let response_id = response.id.clone();
+								let delivered = component
+									.publish_sandbox_holder_response(
+										&server,
+										&id,
+										tangram_server_core::sandbox::Holder::Runner,
+										response,
+									)
+									.await?;
+								// A reply can precede the new registration on reconnect.
+								// Leave it in the runner's outbox until a caller takes it.
+								if !delivered {
+									return Ok(());
+								}
+								let ack = tg::sandbox::control::ServerMessage::Ack(
+									tg::sandbox::control::ServerAck { id: response_id },
+								);
+								control_sender.send(ack).await
+							});
 						},
 					}
 				}

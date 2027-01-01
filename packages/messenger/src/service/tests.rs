@@ -523,3 +523,17 @@ async fn a_declined_request_can_be_accepted_after_handoff() {
 	responder.respond(&value).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("handoff"));
 }
+
+#[tokio::test]
+async fn a_relay_waits_for_the_response_ack() {
+	let messenger = TestMessenger::default();
+	let server = server(&messenger, options()).await;
+	let client = client(&messenger, options());
+	let request = spawn_request(&client, "relay");
+	let (_, responder) = server.next().await.unwrap();
+	let payload = Bytes::from("ok");
+	let mut delivery = std::pin::pin!(responder.respond_confirmed(&payload));
+	assert!(futures::poll!(&mut delivery).is_pending());
+	assert_eq!(request.await.unwrap().unwrap(), payload);
+	assert!(delivery.await.unwrap());
+}

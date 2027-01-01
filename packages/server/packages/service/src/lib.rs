@@ -474,6 +474,23 @@ where
 		self.try_respond(response);
 	}
 
+	/// Confirm local delivery or wait for the caller's response acknowledgement.
+	pub async fn respond_confirmed(self, response: Res) -> bool {
+		match self.inner {
+			Inner::Local {
+				sender,
+				acknowledged,
+			} => acknowledged.accept() && sender.send(response).is_ok(),
+			Inner::Messenger(responder) => match responder.respond_confirmed(&response).await {
+				Ok(delivered) => delivered,
+				Err(error) => {
+					tracing::error!(%error, "failed to send the service response");
+					false
+				},
+			},
+		}
+	}
+
 	/// Return whether the local receiver or the reliable delivery task took the response.
 	pub fn try_respond(self, response: Res) -> bool {
 		match self.inner {

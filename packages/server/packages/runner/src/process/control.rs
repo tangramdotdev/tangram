@@ -462,6 +462,7 @@ impl Component {
 		use tangram_server_core::control::handlers::{Handlers, Order};
 		let mut requests = Handlers::default();
 		let mut leases = Order::default();
+		let mut opens = Order::default();
 		let mut signals = Order::default();
 		let mut ttys = Order::default();
 		// Keep backpressure on the local stdio channel, while still polling
@@ -495,9 +496,13 @@ impl Component {
 						},
 						Some(local::Message::Read { arg, sender }) => {
 							let stdio_sender = stdio_sender.clone();
-							io = Some(async move {
+							let (done, wait) = tokio::sync::oneshot::channel();
+							requests.spawn_ordered(&mut opens, async move {
 								Self::open_process_stdio_read(&stdio_sender, arg, sender).await;
-							}.boxed());
+								done.send(()).ok();
+								Ok(())
+							});
+							io = Some(async move { wait.await.ok(); }.boxed());
 							continue;
 						},
 						Some(local::Message::Request { request, sender }) => (tg::process::control::ServerMessage::Request(request), sender),
@@ -565,7 +570,7 @@ impl Component {
 								stdio_arg: open.arg,
 								stdio_sender: &stdio_sender,
 							};
-							self.open_process_stdio_relay(session, arg);
+							self.open_process_stdio_relay(session, arg, &mut requests, &mut opens);
 							continue;
 						},
 
@@ -808,7 +813,13 @@ impl Component {
 		}
 	}
 
-	fn open_process_stdio_relay(&self, session: &Session, arg: OpenProcessStdioRelayArg<'_>) {
+	fn open_process_stdio_relay(
+		&self,
+		session: &Session,
+		arg: OpenProcessStdioRelayArg<'_>,
+		requests: &mut tangram_server_core::control::handlers::Handlers,
+		opens: &mut tangram_server_core::control::handlers::Order,
+	) {
 		let OpenProcessStdioRelayArg {
 			id,
 			location,
@@ -825,9 +836,15 @@ impl Component {
 		let session = session.clone();
 		let location = location.clone();
 		let stdio_sender = stdio_sender.clone();
+		// Register reads in receive order. A later open replaces the earlier
+		// reader, so only registration is ordered, never the relay itself.
+		let registration = stdio_sender.clone();
+		requests.spawn_ordered(opens, async move {
+			Self::open_process_stdio_read(&registration, stdio_arg, sender).await;
+			Ok(())
+		});
 		relays.spawn(
 			async move {
-				Self::open_process_stdio_read(&stdio_sender, stdio_arg, sender).await;
 				let result = component
 					.write_process_stdio_relay(
 						&session,

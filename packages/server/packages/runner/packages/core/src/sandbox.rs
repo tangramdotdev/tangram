@@ -127,7 +127,16 @@ pub struct Boot {
 	pub scheduled: bool,
 }
 
+/// Scheduled spawns can be offered again after the control inbox expires.
+#[derive(Clone)]
+pub enum SpawnReply {
+	Pending,
+	Answered(tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>),
+}
+
 struct BootInner {
+	spawns: BTreeMap<String, SpawnReply>,
+
 	/// Whether the runner is closing the boot because it ends every process in the sandbox, after which the boot accepts no process.
 	closing: bool,
 
@@ -352,6 +361,7 @@ impl Boot {
 			"a boot must be scheduled or have a proof"
 		);
 		let inner = BootInner {
+			spawns: BTreeMap::new(),
 			closing: false,
 			ending: false,
 			finishes: BTreeMap::new(),
@@ -474,12 +484,40 @@ impl Boot {
 		self.inner.lock().unwrap().closing = true;
 	}
 
+	#[must_use]
+	pub fn spawn_reply(&self, request: &str) -> Option<SpawnReply> {
+		self.inner.lock().unwrap().spawns.get(request).cloned()
+	}
+
+	pub fn answer_spawn(
+		&self,
+		request: &str,
+		output: tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>,
+	) {
+		if let Some(reply) = self.inner.lock().unwrap().spawns.get_mut(request) {
+			*reply = SpawnReply::Answered(output);
+		}
+	}
+
 	/// Accept a process into the boot, and remember it and whether this server spawned it, unless the runner closed the boot, the boot took the number of its end, or the runner gave it up, after which the boot is over and accepts no process. Return whether the boot accepted the process. A process without an ID is remembered once the runner derives its ID.
 	#[must_use]
 	pub fn accept(&self, process: tg::runner::control::Process, local: bool) -> bool {
+		self.accept_spawn(process, local, None)
+	}
+
+	#[must_use]
+	pub fn accept_spawn(
+		&self,
+		process: tg::runner::control::Process,
+		local: bool,
+		request: Option<&str>,
+	) -> bool {
 		let mut inner = self.inner.lock().unwrap();
 		if inner.closing || inner.ending || self.abandoned.borrow().is_some() {
 			return false;
+		}
+		if let Some(request) = request {
+			inner.spawns.insert(request.to_owned(), SpawnReply::Pending);
 		}
 		let Some(id) = &process.id else {
 			return true;
@@ -648,6 +686,32 @@ impl Drop for Unaccepted {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_boot_remembers_the_spawn_answer_after_the_process_finishes() {
+		let boot = boot(1);
+		let id = tg::process::Id::new();
+		let process = process(&id);
+		let lease = process.lease;
+		assert!(boot.accept_spawn(process, false, Some("offer")));
+		assert!(matches!(
+			boot.spawn_reply("offer"),
+			Some(SpawnReply::Pending)
+		));
+		boot.answer_spawn(
+			"offer",
+			Ok(tg::sandbox::control::SpawnProcessClientResponseOutput {
+				process: id.clone(),
+				lease,
+			}),
+		);
+		boot.begin_finish(&id).answered();
+		let Some(SpawnReply::Answered(Ok(output))) = boot.spawn_reply("offer") else {
+			panic!("expected the original answer");
+		};
+		assert_eq!(output.process, id);
+		assert_eq!(output.lease, lease);
+	}
 
 	#[test]
 	fn a_boot_numbers_its_writes_in_order_and_gives_no_number_once_abandoned() {

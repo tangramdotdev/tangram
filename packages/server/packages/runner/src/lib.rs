@@ -1176,15 +1176,31 @@ impl Component {
 			let sender = sender.clone();
 			let answers = answers.clone();
 			let stopper = stopper.clone();
+			let id = message.id;
+			let request = match message.arg {
+				tg::runner::control::ServerRequestArg::DestroySandbox(arg) => {
+					// Removing the directory and reporting destruction must outlive
+					// this stream. Only the reply belongs to this connection.
+					let mut task = self.sandbox_tasks.spawn(
+						tangram_server_core::control::id(),
+						move |_| async move {
+							let result = component
+								.destroy_stopped_sandbox(&session, arg)
+								.await
+								.map(tg::runner::control::ClientResponseOutput::DestroySandbox);
+							sender
+								.send(Self::create_runner_control_response(id, result))
+								.await
+								.ok();
+						},
+					);
+					task.detach();
+					continue;
+				},
+				tg::runner::control::ServerRequestArg::OfferBoot(request) => request,
+			};
 			requests.spawn(async move {
-				let id = message.id;
-				let result = match message.arg {
-					tg::runner::control::ServerRequestArg::DestroySandbox(arg) => component
-						.destroy_stopped_sandbox(&session, arg, &sender)
-						.await
-						.map(tg::runner::control::ClientResponseOutput::DestroySandbox),
-					tg::runner::control::ServerRequestArg::OfferBoot(request) => {
-						let sandbox = request.sandbox.clone();
+				let sandbox = request.sandbox.clone();
 						tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %sandbox).await;
 
 						// Check, reserve capacity and remember the decision together.
@@ -1214,12 +1230,10 @@ impl Component {
 						if let Some(checkpoint) = checkpoint {
 							tangram_server_core::checkpoint!(session.server, checkpoint, sandbox = %sandbox).await;
 						}
-						result.map(|answer| {
+						let result = result.map(|answer| {
 							let output = tg::runner::control::OfferBootClientResponseOutput { answer };
 							tg::runner::control::ClientResponseOutput::OfferBoot(output)
-						})
-					},
-				};
+						});
 				sender.send(Self::create_runner_control_response(id, result)).await
 			});
 		}

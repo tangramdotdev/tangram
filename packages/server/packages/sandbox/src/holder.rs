@@ -151,7 +151,18 @@ impl Component {
 		let response = (response.retry != Some(tg::control::Retry::NotHolder)).then_some(
 			ClientMessage(tg::sandbox::control::ClientMessage::Response(response)),
 		);
-		let delivered = self.0.holders.deliver(id, holder, &request, response) || read;
+		let delivered = self
+			.0
+			.holders
+			.deliver(
+				id,
+				holder,
+				&request,
+				response,
+				!read && holder == tangram_server_core::sandbox::Holder::Runner,
+			)
+			.await
+			|| read;
 
 		Ok(delivered)
 	}

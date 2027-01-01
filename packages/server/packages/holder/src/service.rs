@@ -114,14 +114,28 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 	/// caller may still be registering the same request after a reconnect.
 	/// A non-holder has no result and leaves other subscribers free to answer.
 	#[must_use]
-	pub fn deliver(&self, key: &K, holder: Holder, id: &str, response: Option<Res>) -> bool {
+	pub async fn deliver(
+		&self,
+		key: &K,
+		holder: Holder,
+		id: &str,
+		response: Option<Res>,
+		confirm: bool,
+	) -> bool {
 		let responder = self
 			.local(key, holder)
 			.and_then(|endpoint| endpoint.pending.lock().unwrap().remove(id));
 		let Some(response) = response else {
 			return true;
 		};
-		responder.is_some_and(|responder| responder.try_respond(response))
+		let Some(responder) = responder else {
+			return false;
+		};
+		if confirm {
+			responder.respond_confirmed(response).await
+		} else {
+			responder.try_respond(response)
+		}
 	}
 }
 
@@ -198,13 +212,13 @@ mod tests {
 		.unwrap();
 		let key = "sandbox".to_owned();
 		let registration = service.serve(&key, Holder::Runner).await.unwrap();
-		let replay = || service.deliver(&key, Holder::Runner, "spawn", Some(()));
-		assert!(!replay());
+		let replay = || service.deliver(&key, Holder::Runner, "spawn", Some(()), true);
+		assert!(!replay().await);
 		let request = service.request(&key, Arc::new(()), None);
 		let answer = async {
 			let (_, responder) = registration.next().await.unwrap();
 			assert!(registration.insert("spawn".to_owned(), responder));
-			assert!(replay());
+			assert!(replay().await);
 		};
 		let (result, ()) = tokio::join!(request, answer);
 		result.unwrap();

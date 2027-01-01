@@ -256,7 +256,12 @@ impl Component {
 		let response = (response.retry != Some(tg::control::Retry::NotHolder)).then_some(
 			ClientMessage(tg::process::control::ClientMessage::Response(response)),
 		);
-		let delivered = self.0.holders.deliver(id, holder, &request, response) || read;
+		let delivered = self
+			.0
+			.holders
+			.deliver(id, holder, &request, response, !read)
+			.await
+			|| read;
 
 		tangram_server_core::checkpoint!(
 			server,

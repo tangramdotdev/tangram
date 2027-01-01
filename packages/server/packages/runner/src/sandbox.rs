@@ -3074,6 +3074,22 @@ impl Component {
 
 		// Reply to a server's spawn without a boot, and to a spawn for a later boot.
 		let remote = matches!(reply, Reply::Remote { .. });
+		// This loop accepts spawns serially. A pending offer already has a
+		// handler that will reply on the same control stream.
+		let offer = match &reply {
+			Reply::Remote { id, .. } if request.boot == Some(boot.number) => Some(id.as_str()),
+			_ => None,
+		};
+		if let Some(previous) = offer.and_then(|id| boot.spawn_reply(id)) {
+			if let tangram_server_runner_core::sandbox::SpawnReply::Answered(output) = previous {
+				requests.spawn(async move {
+					reply
+						.send(output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess))
+						.await
+				});
+			}
+			return Handled::Done;
+		}
 		let mut answer = spawn_answer(phase, remote, request.boot, boot.number);
 		if answer == SpawnAnswer::Accept
 			&& let Some(shutdown) = *session.server.shutdown.borrow()
@@ -3105,7 +3121,7 @@ impl Component {
 					return Handled::Done;
 				},
 			};
-			if boot.accept(process.clone(), request.boot.is_none()) {
+			if boot.accept_spawn(process.clone(), request.boot.is_none(), offer) {
 				let spawn = Spawn {
 					process,
 					public: request.public,
@@ -3181,6 +3197,9 @@ impl Component {
 			},
 		};
 		if let Some(reply) = reply {
+			if let Reply::Remote { id, .. } = &reply {
+				boot.answer_spawn(id, output.clone());
+			}
 			let output = output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess);
 			requests.spawn(async move {
 				reply.send(output).await.map_err(|error| {
@@ -3397,7 +3416,6 @@ impl Component {
 		&self,
 		session: &Session,
 		arg: tg::runner::control::DestroySandboxServerRequestArg,
-		sender: &crate::RunnerSender,
 	) -> tg::Result<tg::runner::control::DestroySandboxClientResponseOutput> {
 		let tg::runner::control::DestroySandboxServerRequestArg { error, sandbox: id } = arg;
 
@@ -3455,14 +3473,14 @@ impl Component {
 		if let Some(data) = data
 			&& let Some(stopped_at) = data.data.stopped_at
 			&& let Err(error) = self
-				.report_stopped_sandbox_usage(session, &id, data.data.boot, stopped_at, sender)
+				.report_stopped_sandbox_usage(session, &id, data.data.boot, stopped_at, None)
 				.await
 		{
 			tracing::error!(error = %error.trace(), sandbox = %id, "failed to report the stopped sandbox's usage");
 		}
 
 		// Remove the directory and report the destruction, and record it in the state of a stopped boot that the runner retains.
-		self.remove_stopped_sandbox(session, &id, error, sender)
+		self.remove_stopped_sandbox(session, &id, error, None)
 			.await?;
 		Self::set_sandbox_status(session, &id, tg::sandbox::Status::Destroyed);
 		let output = tg::runner::control::DestroySandboxClientResponseOutput { destroyed: true };
@@ -3476,7 +3494,7 @@ impl Component {
 		session: &Session,
 		id: &tg::sandbox::Id,
 		error: Option<tg::error::Data>,
-		sender: &crate::RunnerSender,
+		sender: Option<&crate::RunnerSender>,
 	) -> tg::Result<()> {
 		self.remove_stopped_sandbox_directory(session, id).await?;
 		session.schedule_permission_eviction(tg::Principal::Sandbox(id.clone()));
@@ -3484,12 +3502,27 @@ impl Component {
 			error: error.map(tg::Either::Left),
 			sandbox: id.clone(),
 		};
-		if let std::ops::ControlFlow::Continue(error) =
-			Self::request_runner_sandbox_destroy(sender, arg).await?
-		{
-			return Err(tg::error!(!error, %id, "failed to report the sandbox's destruction"));
+		// Startup reconciliation has its own sender before control is
+		// registered. An independent destroy follows the current stream.
+		if let Some(sender) = sender {
+			if let std::ops::ControlFlow::Continue(error) =
+				Self::request_runner_sandbox_destroy(sender, arg).await?
+			{
+				return Err(tg::error!(!error, %id, "failed to report the sandbox's destruction"));
+			}
+		} else {
+			let output = self
+				.report_with_runner_control(tg::runner::control::ClientRequestArg::DestroySandbox(
+					arg,
+				))
+				.await?;
+			if !matches!(
+				output,
+				tg::runner::control::ServerResponseOutput::DestroySandbox(_)
+			) {
+				return Err(tg::error!("unexpected runner control response"));
+			}
 		}
-
 		Ok(())
 	}
 
@@ -3781,7 +3814,7 @@ impl Component {
 				let result = match removal {
 					tg::runner::control::StoppedSandboxRemoval::Destroyed
 					| tg::runner::control::StoppedSandboxRemoval::Destroying => {
-						self.remove_stopped_sandbox(session, &reply.sandbox, None, &sender)
+						self.remove_stopped_sandbox(session, &reply.sandbox, None, Some(&sender))
 							.await
 					},
 					tg::runner::control::StoppedSandboxRemoval::Unrecorded => {
@@ -3860,7 +3893,7 @@ impl Component {
 				return;
 			};
 			if let Err(error) = component
-				.report_stopped_sandbox_usage(&session, &id, boot, stopped_at, &sender)
+				.report_stopped_sandbox_usage(&session, &id, boot, stopped_at, Some(&sender))
 				.await
 			{
 				tracing::error!(error = %error.trace(), sandbox = %id, "failed to report the restarted sandbox's stopped usage");
@@ -3875,7 +3908,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		boot: u64,
 		stopped_at: i64,
-		sender: &crate::RunnerSender,
+		sender: Option<&crate::RunnerSender>,
 	) -> tg::Result<()> {
 		// Measure the directory.
 		let Some(usage) = self.stopped_sandbox_usage(session, id, stopped_at)? else {
@@ -3891,12 +3924,27 @@ impl Component {
 		let arg = tg::runner::control::ReportSandboxUsageClientRequestArg {
 			sandboxes: vec![report],
 		};
-		if let std::ops::ControlFlow::Continue(error) =
-			crate::Component::request_runner_sandbox_usage(sender, arg).await?
-		{
-			return Err(error);
+		// Startup reconciliation has its own sender before control is
+		// registered. An independent destroy follows the current stream.
+		if let Some(sender) = sender {
+			if let std::ops::ControlFlow::Continue(error) =
+				crate::Component::request_runner_sandbox_usage(sender, arg).await?
+			{
+				return Err(error);
+			}
+		} else {
+			let output = self
+				.report_with_runner_control(
+					tg::runner::control::ClientRequestArg::ReportSandboxUsage(arg),
+				)
+				.await?;
+			if !matches!(
+				output,
+				tg::runner::control::ServerResponseOutput::ReportSandboxUsage(_)
+			) {
+				return Err(tg::error!("unexpected runner control response"));
+			}
 		}
-
 		Ok(())
 	}
 

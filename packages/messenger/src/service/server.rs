@@ -22,7 +22,7 @@ pub struct Server<Req, Res> {
 /// The handle with which the server answers a request.
 pub struct Responder<Res> {
 	attempt: String,
-	cancelled: watch::Receiver<bool>,
+	delivery: watch::Receiver<Delivery>,
 	commands: mpsc::UnboundedSender<Command>,
 	id: String,
 	marker: PhantomData<fn(Res)>,
@@ -45,6 +45,13 @@ struct Shared<Req, Res> {
 	status: watch::Receiver<Status>,
 	stop: watch::Sender<bool>,
 	task: tokio::task::AbortHandle,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Delivery {
+	Pending,
+	Acknowledged,
+	Cancelled,
 }
 
 enum Command {
@@ -92,7 +99,7 @@ struct Entry {
 	/// When the client acknowledged the response.
 	response_acknowledged_at: Option<Instant>,
 
-	cancelled: watch::Sender<bool>,
+	delivery: watch::Sender<Delivery>,
 
 	/// Whether the server acknowledged the request.
 	request_acknowledged: bool,
@@ -207,7 +214,15 @@ impl<Res: Payload> Responder<Res> {
 	/// Check whether the client has cancelled the request or its attempt has expired.
 	#[must_use]
 	pub fn is_cancelled(&self) -> bool {
-		*self.cancelled.borrow() || self.cancelled.has_changed().is_err()
+		*self.delivery.borrow() == Delivery::Cancelled || self.delivery.has_changed().is_err()
+	}
+
+	/// A relay must keep the upstream response outstanding until the caller acknowledges it.
+	pub async fn respond_confirmed(self, response: &Res) -> Result<bool, Error> {
+		let mut delivery = self.delivery.clone();
+		self.respond(response)?;
+		let result = delivery.wait_for(|value| *value != Delivery::Pending).await;
+		Ok(result.is_ok_and(|value| *value == Delivery::Acknowledged))
 	}
 
 	/// Send the response. The server resends it until the client acknowledges it. Fail if the response cannot be serialized.
@@ -296,7 +311,7 @@ where
 		// Cancel the pending requests when the server stops.
 		for attempt in std::mem::take(&mut self.state.attempts).into_values() {
 			for entry in attempt.entries.into_values() {
-				entry.cancelled.send_replace(true);
+				entry.delivery.send_replace(Delivery::Cancelled);
 			}
 		}
 	}
@@ -312,6 +327,7 @@ where
 					&& entry.response.is_some()
 				{
 					entry.response_acknowledged_at = Some(Instant::now());
+					entry.delivery.send_replace(Delivery::Acknowledged);
 					entry.response = None;
 					if let Some(time) = entry.retry_at {
 						self.state
@@ -346,7 +362,7 @@ where
 							.retries
 							.remove(&(time, attempt.clone(), id.clone()));
 					}
-					entry.cancelled.send_replace(true);
+					entry.delivery.send_replace(Delivery::Cancelled);
 				}
 				let event = Event::Cancelled {
 					attempt: &attempt,
@@ -416,10 +432,10 @@ where
 		let Ok(request) = Req::deserialize(request) else {
 			return;
 		};
-		let (cancelled_sender, cancelled) = watch::channel(false);
+		let (sender, delivery) = watch::channel(Delivery::Pending);
 		let entry = Entry {
 			response_acknowledged_at: None,
-			cancelled: cancelled_sender,
+			delivery: sender,
 			request_acknowledged: false,
 			response: None,
 			retry_attempt: 0,
@@ -433,7 +449,7 @@ where
 			.insert(id.clone(), entry);
 		let responder = Responder {
 			attempt,
-			cancelled,
+			delivery,
 			commands: self.commands.clone(),
 			id,
 			marker: PhantomData,
@@ -536,7 +552,7 @@ where
 					if let Some(at) = entry.retry_at {
 						self.state.retries.remove(&(at, owner.clone(), id.clone()));
 					}
-					entry.cancelled.send_replace(true);
+					entry.delivery.send_replace(Delivery::Cancelled);
 				}
 			}
 			alive
