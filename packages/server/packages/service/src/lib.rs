@@ -1,6 +1,13 @@
 use {
 	futures::{FutureExt as _, future::BoxFuture},
-	std::{fmt::Display, marker::PhantomData, sync::Arc},
+	std::{
+		fmt::Display,
+		marker::PhantomData,
+		sync::{
+			Arc,
+			atomic::{AtomicU8, Ordering},
+		},
+	},
 	tangram_client::prelude::*,
 	tangram_messenger::{Messenger, Payload, service},
 	tokio::sync::{Notify, mpsc, oneshot, watch},
@@ -59,15 +66,45 @@ enum Startup<Req, Res> {
 }
 
 /// A request from this server to a local server.
+// Stopping a local server and accepting a request race. Only the winner may
+// transfer ownership of the operation.
+#[derive(Default)]
+struct Acceptance {
+	state: AtomicU8,
+	changed: Notify,
+}
+impl Acceptance {
+	fn accept(&self) -> bool {
+		match self
+			.state
+			.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+		{
+			Ok(_) => {
+				self.changed.notify_one();
+				true
+			},
+			Err(state) => state == 1,
+		}
+	}
+	fn decline(&self) -> Result<(), Error> {
+		match self
+			.state
+			.compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire)
+		{
+			Ok(_) => Ok(()),
+			Err(_) => Err(Error::OwnerLost),
+		}
+	}
+}
 struct Local<Req, Res> {
-	acknowledged: Arc<Notify>,
-	request: Req,
+	acknowledged: Arc<Acceptance>,
+	request: Arc<Req>,
 	sender: oneshot::Sender<Res>,
 }
 
 enum Inner<Res> {
 	Local {
-		acknowledged: Arc<Notify>,
+		acknowledged: Arc<Acceptance>,
 		sender: oneshot::Sender<Res>,
 	},
 	Messenger(service::Reply<Res>),
@@ -76,7 +113,7 @@ enum Inner<Res> {
 impl<K, Req, Res, M> Client<K, Req, Res, M>
 where
 	K: Display,
-	Req: Payload + Clone,
+	Req: Payload,
 	Res: Payload,
 	M: Messenger + Clone + Send + Sync + 'static,
 {
@@ -121,9 +158,11 @@ where
 		request: Req,
 		ack: Option<&Notify>,
 	) -> Result<Res, Error> {
+		let request = Arc::new(request);
+		let id = uuid::Uuid::now_v7().simple().to_string();
 		// Ask the local server.
 		if let Some(server) = server
-			&& let Some(response) = self.request_local(server, &request, ack).await
+			&& let Some(response) = self.request_local(server, &id, &request, ack).await?
 		{
 			return Ok(response);
 		}
@@ -132,7 +171,7 @@ where
 		let subject = key_subject(&self.subject, key);
 		let response = self
 			.messenger
-			.request_with_ack(&subject, request, ack)
+			.request_shared(&subject, request, id, ack)
 			.await?;
 
 		Ok(response)
@@ -147,28 +186,30 @@ where
 	async fn request_local(
 		&self,
 		server: &Server<Req, Res>,
-		request: &Req,
+		id: &str,
+		request: &Arc<Req>,
 		ack: Option<&Notify>,
-	) -> Option<Res> {
+	) -> Result<Option<Res>, Error> {
 		// Send the request.
 		if server.is_stopped() {
-			return None;
+			return Ok(None);
 		}
-		let id = uuid::Uuid::now_v7().to_string();
 		let event = Event::RequestSent {
 			attempt: None,
-			id: &id,
+			id,
 			request,
 		};
 		self.observer.observe(event).await;
-		let acknowledged = Arc::new(Notify::new());
+		let acknowledged = Arc::new(Acceptance::default());
 		let (sender, mut receiver) = oneshot::channel();
 		let local = Local {
 			acknowledged: acknowledged.clone(),
 			request: request.clone(),
 			sender,
 		};
-		server.shared.sender.send(local).ok()?;
+		if server.shared.sender.send(local).is_err() {
+			return Ok(None);
+		}
 
 		// Wait for the response, observing the acknowledgment, until the server stops.
 		let mut stopped = server.shared.stopped.subscribe();
@@ -177,28 +218,29 @@ where
 			tokio::select! {
 				biased;
 				response = &mut receiver => break response.ok(),
-				() = acknowledged.notified(), if !is_acknowledged => {
+				() = acknowledged.changed.notified(), if !is_acknowledged => {
 					is_acknowledged = true;
 					if let Some(ack) = ack {
 						ack.notify_one();
 					}
 					let event = Event::Acknowledged {
 						attempt: LOCAL,
-						id: &id,
+						id,
 						request,
 					};
 					self.observer.observe(event).await;
 				},
 				() = async { stopped.wait_for(|stopped| *stopped).await.ok(); } => break None,
 			}
-		}?;
-		let event = Event::Responded {
-			attempt: LOCAL,
-			id: &id,
 		};
+		let Some(response) = response else {
+			acknowledged.decline()?;
+			return Ok(None);
+		};
+		let event = Event::Responded { attempt: LOCAL, id };
 		self.observer.observe(event).await;
 
-		Some(response)
+		Ok(Some(response))
 	}
 }
 
@@ -264,7 +306,7 @@ where
 	}
 
 	/// Get the next request from this server or the messenger, or `None` once the server stops.
-	pub async fn next(&self) -> Option<(Req, Reply<Res>)> {
+	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
 		let mut receiver = self.shared.receiver.lock().await;
 		let mut startup = self.shared.startup.clone();
 		loop {
@@ -295,7 +337,7 @@ where
 				incoming = server.next() => {
 					let (request, reply) = incoming?;
 					let inner = Inner::Messenger(reply);
-					return Some((request, Reply { inner }));
+					return Some((Arc::new(request), Reply { inner }));
 				},
 			}
 		}
@@ -338,7 +380,7 @@ where
 		server.wait().await;
 	}
 
-	fn local(local: Local<Req, Res>) -> (Req, Reply<Res>) {
+	fn local(local: Local<Req, Res>) -> (Arc<Req>, Reply<Res>) {
 		let Local {
 			acknowledged,
 			request,
@@ -354,16 +396,15 @@ where
 
 impl<Res> Reply<Res>
 where
-	Res: Payload + Clone,
+	Res: Payload,
 {
 	/// Acknowledge the request without responding, so that the client stops resending it and waits for the response.
-	pub fn acknowledge(&self) {
+	pub fn acknowledge(&self) -> bool {
 		match &self.inner {
-			Inner::Local { acknowledged, .. } => {
-				acknowledged.notify_one();
-			},
+			Inner::Local { acknowledged, .. } => acknowledged.accept(),
 			Inner::Messenger(reply) => {
 				reply.acknowledge();
+				!reply.is_cancelled()
 			},
 		}
 	}
@@ -378,13 +419,18 @@ where
 	}
 
 	/// Send the response, logging a response that cannot be serialized.
-	pub fn send(self, response: &Res) {
+	pub fn send(self, response: Res) {
 		match self.inner {
-			Inner::Local { sender, .. } => {
-				sender.send(response.clone()).ok();
+			Inner::Local {
+				sender,
+				acknowledged,
+			} => {
+				if acknowledged.accept() {
+					sender.send(response).ok();
+				}
 			},
 			Inner::Messenger(reply) => {
-				if let Err(error) = reply.send(response) {
+				if let Err(error) = reply.send(&response) {
 					tracing::error!(%error, "failed to send the service response");
 				}
 			},
