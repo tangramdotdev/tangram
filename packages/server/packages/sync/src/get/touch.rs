@@ -219,7 +219,7 @@ impl Component {
 		let (id, subject) = &node.key;
 		let object_id = tg::object::Id::try_from(id.clone())?;
 		let now = session.server.clock.unix_timestamp();
-		let (available, has_children) = {
+		let (available, complete, has_children) = {
 			let mut graph = state.graph.lock().unwrap();
 			let arg = UpdateObjectLocalArg {
 				metadata: Some(object.metadata),
@@ -228,11 +228,13 @@ impl Component {
 			};
 			graph.update_object_local(&object_id, arg);
 			let available = graph.available(id, subject, node.descendants, now);
+			let complete = graph.available(id, subject, true, now);
 
-			(available, graph.has_children(id))
+			(available, complete, graph.has_children(id))
 		};
 		if available {
-			if state.checkout_pointers {
+			// Check out an object from the cache only with its whole subtree, because the sync can still be getting its descendants.
+			if complete && state.checkout_pointers {
 				self.sync_get_queue_checkout_object(session, state, checkout_sender, object_id)
 					.await?;
 			}
