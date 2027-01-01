@@ -21,6 +21,9 @@ pub struct Runner {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub control_channel_capacity: Option<usize>,
 
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub control_service: Option<super::Service>,
+
 	/// Whether to pin sandboxes with a CPU maximum to that many hardware threads. Enabled by default.
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub cpu_affinity: Option<bool>,

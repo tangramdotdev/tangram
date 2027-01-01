@@ -1,6 +1,5 @@
 use {
 	crate::Component,
-	dashmap::DashSet,
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, future, stream::BoxStream},
 	std::{
 		collections::HashSet,
@@ -98,18 +97,11 @@ impl Component {
 		let id = arg.id.clone();
 		let scheduler_time_to_live = arg.scheduler_time_to_live;
 
-		let server_messages = session
-			.server
-			.messenger
-			.subscribe::<ServerMessage>(format!("runners.{id}.control.server"))
-			.await
-			.map_err(|source| {
-				tg::error!(
-					!source,
-					"failed to subscribe to the runner server message stream"
-				)
-			})?;
-
+		let registration = Arc::new(
+			self.requests
+				.serve(&id, tangram_server_core::sandbox::Holder::Runner)
+				.await?,
+		);
 		tangram_server_core::checkpoint!(session.server, "runner.connection.start", runner = %id)
 			.await;
 		let request = tangram_server_scheduler_core::RequestArg::AddRunner(
@@ -191,7 +183,6 @@ impl Component {
 				)
 			})?;
 
-		let forwarded_requests = Arc::new(DashSet::new());
 		let capacity = session.server.config.runner.control_channel_capacity;
 		let (sender, receiver) = tokio::sync::mpsc::channel(capacity);
 		let control = tangram_server_core::control::Stream::new(
@@ -200,30 +191,23 @@ impl Component {
 			tangram_server_core::control::stream_options(&session.server.config.control),
 		);
 		let control_sender = control.sender();
-		let mut server_messages = server_messages;
 		let server_messages_task = Task::spawn({
-			let forwarded_requests = forwarded_requests.clone();
+			let registration = registration.clone();
 			let scheduler = scheduler.clone();
+			let control_sender = control_sender.clone();
 			move |_| async move {
-				while let Some(message) = server_messages.try_next().await.map_err(|source| {
-					tg::error!(!source, "failed to get a runner server message")
-				})? {
-					if message.payload.scheduler != scheduler
-						|| message.payload.connection != connection
-					{
+				while let Some((message, reply)) = registration.next().await {
+					if message.scheduler != scheduler || message.connection != connection {
 						continue;
 					}
-					let message = message.payload.message;
-					let acknowledged_request = match &message {
-						tg::runner::control::ServerMessage::Ack(ack) => Some(ack.id.clone()),
-						_ => None,
+					let tg::runner::control::ServerMessage::Request(request) = &message.message
+					else {
+						continue;
 					};
-					if let tg::runner::control::ServerMessage::Request(request) = &message {
-						forwarded_requests.insert(request.id.clone());
-					}
-					control_sender.send(message).await?;
-					if let Some(id) = acknowledged_request {
-						forwarded_requests.remove(&id);
+					if reply.acknowledge() && registration.insert(request.id.clone(), reply) {
+						control_sender
+							.send(Arc::unwrap_or_clone(message).message)
+							.await?;
 					}
 				}
 				Ok::<_, tg::Error>(())
@@ -248,64 +232,66 @@ impl Component {
 				loop {
 					let deadline = unacknowledged_at.map(|time| time + timeout);
 					tokio::select! {
-						heartbeat = heartbeat_receiver.recv() => {
-							let Some(heartbeat) = heartbeat else {
-								break;
-							};
-							tracing::debug!(connection, index = heartbeat.heartbeat_index, "forwarding the runner heartbeat");
-							outstanding.insert(heartbeat.heartbeat_index);
-							unacknowledged_at.get_or_insert_with(|| server.clock.instant());
-							if heartbeat_acks_ended {
-								break;
-							}
-							let notification =
-								tangram_server_scheduler_core::Notification::Heartbeat(heartbeat);
-							server
-								.messenger
-								.publish(
-									tangram_server_scheduler_core::scheduler_notification_subject(&scheduler),
-									notification,
-								)
-								.await
-								.inspect_err(|error| {
-									tracing::error!(
-										%error,
-										"failed to publish the runner heartbeat notification"
-									);
-								})
-								.ok();
-						},
-						result = heartbeat_acks.try_next(), if !heartbeat_acks_ended => {
-							match result {
-								Ok(Some(message)) => {
-									let acknowledgement = message.payload;
-									tracing::debug!(connection, index = acknowledgement.heartbeat_index, "received the scheduler heartbeat acknowledgement");
-									if acknowledgement.connection == connection
-										&& outstanding.contains(&acknowledgement.heartbeat_index)
-									{
-										outstanding.clear();
-										unacknowledged_at = None;
-									}
-								},
-								Ok(None) => {
-									heartbeat_acks_ended = true;
-								},
-								Err(error) => {
-									tracing::error!(
-										%error,
-										"failed to receive a scheduler heartbeat acknowledgement"
-									);
-									heartbeat_acks_ended = true;
-								},
-							}
-						},
-						() = async {
-							match deadline {
-								Some(deadline) => server.clock.sleep_until(deadline).await,
-								None => future::pending().await,
-							}
-						} => break,
-					}
+										   heartbeat = heartbeat_receiver.recv() => {
+											   let Some(heartbeat) = heartbeat else {
+												   break;
+											   };
+											   tracing::debug!(connection, index = heartbeat.heartbeat_index, "forwarding the runner heartbeat");
+											   outstanding.insert(heartbeat.heartbeat_index);
+											   unacknowledged_at.get_or_insert_with(|| server.clock.instant());
+											   if heartbeat_acks_ended {
+												   break;
+											   }
+											   let notification =
+												   tangram_server_scheduler_core::Notification::Heartbeat(heartbeat);
+											   server
+												   .messenger
+												   .publish(
+													   tangram_server_scheduler_core::scheduler_notification_subject(&scheduler),
+													   notification,
+												   )
+												   .await
+												   .inspect_err(|error| {
+													   tracing::error!(
+														   %error,
+														   "failed to publish the runner heartbeat notification"
+													   );
+												   })
+												   .ok();
+										   },
+										   result = heartbeat_acks.try_next(), if !heartbeat_acks_ended => {
+											   match result {
+												   Ok(Some(message)) => {
+													   let acknowledgement = message.payload;
+													   tracing::debug!(connection, index = acknowledgement.heartbeat_index, "received the scheduler heartbeat acknowledgement");
+													   if acknowledgement.connection == connection
+														   && outstanding.contains(&acknowledgement.heartbeat_index)
+													   {
+														   outstanding.clear();
+					// A dropped notification is superseded by the next heartbeat.
+					control_sender.try_send_untracked(tg::runner::control::ServerMessage::Heartbeat(tg::runner::control::HeartbeatServerNotification{index:acknowledgement.heartbeat_index,offers:acknowledgement.offers}));
+														   unacknowledged_at = None;
+													   }
+												   },
+												   Ok(None) => {
+													   heartbeat_acks_ended = true;
+												   },
+												   Err(error) => {
+													   tracing::error!(
+														   %error,
+														   "failed to receive a scheduler heartbeat acknowledgement"
+													   );
+													   heartbeat_acks_ended = true;
+												   },
+											   }
+										   },
+										   () = async {
+											   match deadline {
+												   Some(deadline) => server.clock.sleep_until(deadline).await,
+												   None => future::pending().await,
+											   }
+										   } => break,
+									   }
 				}
 				if heartbeat_receiver.is_closed() {
 					return;
@@ -322,7 +308,7 @@ impl Component {
 
 		let control_task = Task::spawn({
 			let component = self.clone();
-			let forwarded_requests = forwarded_requests.clone();
+
 			let session = session.clone();
 			let runner = id.clone();
 			let scheduler = scheduler.clone();
@@ -341,13 +327,7 @@ impl Component {
 					};
 					let Some(message) = message else { break };
 					match message {
-						tg::runner::control::ClientMessage::Ack(ack) => {
-							if forwarded_requests.contains(&ack.id) {
-								component
-									.publish_runner_control_ack(&session, &runner, ack)
-									.await?;
-							}
-						},
+						tg::runner::control::ClientMessage::Ack(_) => (),
 						tg::runner::control::ClientMessage::Notification(
 							tg::runner::control::ClientNotification::End,
 						) => {
@@ -389,8 +369,17 @@ impl Component {
 							});
 						},
 						tg::runner::control::ClientMessage::Response(response) => {
-							component
-								.publish_runner_control_response(&session, &runner, response)
+							let id = response.id.clone();
+							if let Some(reply) = registration.take(&id) {
+								reply.send(ClientMessage(
+									tg::runner::control::ClientMessage::Response(response),
+								));
+							}
+							control
+								.sender()
+								.send(tg::runner::control::ServerMessage::Ack(
+									tg::runner::control::ServerAck { id },
+								))
 								.await?;
 						},
 					}
@@ -789,47 +778,6 @@ impl Component {
 		Ok(output)
 	}
 
-	async fn publish_runner_control_ack(
-		&self,
-		session: &Session,
-		runner: &tg::runner::Id,
-		ack: tg::runner::control::ClientAck,
-	) -> tg::Result<()> {
-		let subject = format!("runners.{runner}.control.client.{}", ack.id);
-		let payload = ClientMessage(tg::runner::control::ClientMessage::Ack(ack));
-		session
-			.server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| {
-				tg::error!(
-					!source,
-					"failed to publish the runner control acknowledgement"
-				)
-			})?;
-
-		Ok(())
-	}
-
-	async fn publish_runner_control_response(
-		&self,
-		session: &Session,
-		runner: &tg::runner::Id,
-		response: tg::runner::control::ClientResponse,
-	) -> tg::Result<()> {
-		let subject = format!("runners.{runner}.control.client.{}", response.id);
-		let payload = ClientMessage(tg::runner::control::ClientMessage::Response(response));
-		session
-			.server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| tg::error!(!source, "failed to publish the runner client message"))?;
-
-		Ok(())
-	}
-
 	async fn get_runner_control_stream_region(
 		&self,
 		session: &Session,
@@ -1026,7 +974,7 @@ impl Component {
 	#[expect(clippy::too_many_arguments)]
 	pub async fn send_runner_control_request(
 		&self,
-		session: &Session,
+		_session: &Session,
 		runner: &tg::runner::Id,
 		scheduler: &tg::scheduler::Id,
 		connection: u64,
@@ -1044,48 +992,32 @@ impl Component {
 			message: request,
 			scheduler: scheduler.clone(),
 		};
-		let scheduler = scheduler.clone();
-		session
-			.server
-			.request_control(tangram_server_core::control::SendControlRequestArg {
-				ack: move |id| {
-					let message =
-						tg::runner::control::ServerMessage::Ack(tg::runner::control::ServerAck {
-							id,
-						});
-					ServerMessage {
-						connection,
-						message,
-						scheduler: scheduler.clone(),
-					}
-				},
-				client_subject: format!("runners.{runner}.control.client.{id}"),
-				is_ack: |message: &ClientMessage| {
-					matches!(&message.0, tg::runner::control::ClientMessage::Ack(_))
-				},
-				marker: std::marker::PhantomData,
-				options,
-				request,
-				resend: None,
-				response: |message: ClientMessage| {
-					let tg::runner::control::ClientMessage::Response(message) = message.0 else {
-						return Ok(None);
-					};
-					if let Some(error) = message.error {
-						let error = tg::Error::try_from(error).map_err(|source| {
-							tg::error!(!source, "failed to deserialize the error")
-						})?;
-						return Ok(Some((message.id, ControlFlow::Break(Err(error)))));
-					}
-					let Some(output) = message.output else {
-						return Err(tg::error!("missing runner control response output"));
-					};
-					Ok(Some((message.id, ControlFlow::Break(Ok(output)))))
-				},
-				server_subject: format!("runners.{runner}.control.server"),
-			})
-			.boxed()
+		let mut wakeups = futures::stream::pending().boxed();
+		let response = self
+			.requests
+			.request(
+				runner,
+				Arc::new(request),
+				Some(tangram_server_service::RequestOptions {
+					retry: &options.retry,
+					timeout: options.timeout,
+					wakeups: &mut wakeups,
+				}),
+			)
 			.await
+			.map_err(|source| tg::error!(!source, "failed to contact the runner"))?;
+		let tg::runner::control::ClientMessage::Response(message) = response.0 else {
+			return Err(tg::error!("invalid runner control response"));
+		};
+		if let Some(error) = message.error {
+			let error = tg::Error::try_from(error)
+				.map_err(|source| tg::error!(!source, "failed to deserialize the error"))?;
+			return Ok(Err(error));
+		}
+		let output = message
+			.output
+			.ok_or_else(|| tg::error!("missing runner control response output"))?;
+		Ok(Ok(output))
 	}
 }
 

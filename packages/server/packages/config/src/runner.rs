@@ -10,6 +10,7 @@ pub struct Runner {
 	pub capacity: RunnerCapacity,
 
 	pub control_channel_capacity: usize,
+	pub control_service: tangram_messenger::service::Options,
 
 	/// Whether to pin each sandbox with a CPU maximum to that many hardware threads.
 	pub cpu_affinity: bool,
@@ -506,6 +507,7 @@ impl Default for Runner {
 			backend: RunnerBackend::default(),
 			capacity: RunnerCapacity::default(),
 			control_channel_capacity: 256,
+			control_service: crate::service_default(),
 			cpu_affinity: true,
 			heartbeat_interval: Duration::from_secs(1),
 			id: None,

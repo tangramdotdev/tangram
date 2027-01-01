@@ -1257,7 +1257,21 @@ impl Scheduler {
 		notification: &HeartbeatNotification,
 	) {
 		let subject = runner_heartbeat_subject(&self.id, &notification.runner);
+		// Only an answer processed by the scheduler releases the reservation.
+		// The relay receiving the answer is insufficient if it disappears before delivery.
+		let offers = state.runners.entries[&notification.runner]
+			.reservations
+			.keys()
+			.filter_map(|id| {
+				let sandbox::State::Offered { offer, .. } = &state.sandboxes.entries.get(id)?.state
+				else {
+					return None;
+				};
+				Some(offer.clone())
+			})
+			.collect();
 		let acknowledgement = HeartbeatAcknowledgement {
+			offers,
 			connection: notification.connection,
 			heartbeat_index: notification.heartbeat_index,
 		};

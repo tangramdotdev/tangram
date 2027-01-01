@@ -263,6 +263,7 @@ merge! {
 		backend,
 		capacity: section,
 		control_channel_capacity,
+		control_service: section,
 		cpu_affinity,
 		heartbeat_interval,
 		id,

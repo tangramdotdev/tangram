@@ -46,6 +46,9 @@ pub enum ClientMessage {
 )]
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ServerMessage {
+	#[tangram_serialize(id = 3)]
+	Heartbeat(HeartbeatServerNotification),
+
 	#[tangram_serialize(id = 0)]
 	Ack(ServerAck),
 
@@ -270,6 +273,22 @@ pub enum ServerResponseOutput {
 	SandboxCreated(SandboxCreatedServerResponseOutput),
 }
 
+/// The offers still awaiting a decision at the time the scheduler processed this heartbeat.
+#[derive(
+	Clone,
+	Debug,
+	deser::Deserialize,
+	deser::Serialize,
+	tangram_serialize::Deserialize,
+	tangram_serialize::Serialize,
+)]
+pub struct HeartbeatServerNotification {
+	#[tangram_serialize(id = 0)]
+	pub index: u64,
+	#[tangram_serialize(id = 1)]
+	pub offers: BTreeSet<String>,
+}
+
 #[derive(
 	Clone,
 	Debug,
@@ -436,6 +455,10 @@ pub struct Process {
 	tangram_serialize::Serialize,
 )]
 pub struct OfferBootServerRequestArg {
+	/// The scheduler's logical offer, unchanged when it retries on a new connection.
+	#[tangram_serialize(id = 13)]
+	pub offer: String,
+
 	#[tangram_serialize(id = 0)]
 	pub arg: tg::sandbox::create::Arg,
 
@@ -1118,6 +1141,7 @@ impl TryFrom<ServerMessage> for tangram_http::sse::Event {
 
 	fn try_from(value: ServerMessage) -> Result<Self, Self::Error> {
 		let event = match value {
+			ServerMessage::Heartbeat(heartbeat) => Self::with_json(Some("heartbeat"), &heartbeat)?,
 			ServerMessage::Request(request) => Self::with_json(Some("request"), &request)?,
 			ServerMessage::Ack(ack) => Self::with_json(Some("ack"), &ack)?,
 			ServerMessage::Response(response) => Self::with_json(Some("response"), &response)?,
@@ -1131,6 +1155,7 @@ impl TryFrom<tangram_http::sse::Event> for ServerMessage {
 
 	fn try_from(value: tangram_http::sse::Event) -> tg::Result<Self> {
 		match value.name() {
+			Some("heartbeat") => Ok(Self::Heartbeat(value.json()?)),
 			Some("ack") => Ok(Self::Ack(value.json()?)),
 			Some("request") => Ok(Self::Request(value.json()?)),
 			Some("response") => Ok(Self::Response(value.json()?)),

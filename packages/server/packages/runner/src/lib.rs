@@ -54,8 +54,11 @@ pub struct State {
 
 	pub control: tokio::sync::watch::Sender<Option<RunnerSender>>,
 
-	/// The replies to recent offers of boots, by request ID, so that an offer that the scheduler sends again is answered with its reply, even after the boot that it created ended. The replies outlast the scheduler's ttl of the runner, after which the scheduler no longer sends an offer again.
-	pub offers: tangram_server_core::holder::Replies<tg::runner::control::ClientMessage>,
+	pub(crate) requests: tangram_server_holder::Service<
+		tg::runner::Id,
+		control::ServerMessage,
+		control::ClientMessage,
+	>,
 
 	#[cfg(target_os = "linux")]
 	pub ip_pool: tangram_sandbox::network::ip::Pool,
@@ -113,11 +116,11 @@ impl Component {
 		let (control, _) = tokio::sync::watch::channel(None);
 
 		// Create the state.
-		let offers = tangram_server_core::holder::Replies::new(
-			arg.config.control.reply_capacity,
-			arg.config.scheduler.runner_time_to_live,
-			arg.config.control.request_timeout,
-		);
+		let requests = tangram_server_holder::Service::new(
+			arg.messenger,
+			"runner.control",
+			arg.config.runner.control_service.clone(),
+		)?;
 		let state = State {
 			#[cfg(target_os = "linux")]
 			detach_timeout: Mutex::new(arg.config.scheduler.runner_time_to_live),
@@ -127,7 +130,7 @@ impl Component {
 			pending: Mutex::default(),
 
 			control,
-			offers,
+			requests,
 
 			#[cfg(target_os = "linux")]
 			ip_pool,
@@ -519,11 +522,18 @@ impl Component {
 		}
 		.boxed();
 		let mut first = true;
+		let mut answers = tangram_server_core::control::runner::Answers::default();
 		let mut retries = None::<BoxStream<'static, ()>>;
 		loop {
 			let started = tokio::time::Instant::now();
-			let run_future =
-				self.runner_task_inner(session, &id, &previous, &mut first, stopper.clone());
+			let run_future = self.runner_task_inner(
+				session,
+				&id,
+				&previous,
+				&mut first,
+				&mut answers,
+				stopper.clone(),
+			);
 			tokio::pin!(run_future);
 			let result = tokio::select! {
 				biased;
@@ -643,6 +653,7 @@ impl Component {
 		id: &tg::runner::Id,
 		previous: &[tg::sandbox::Id],
 		first: &mut bool,
+		answers: &mut tangram_server_core::control::runner::Answers,
 		stopper: Stopper,
 	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Get the location.
@@ -673,10 +684,7 @@ impl Component {
 
 		self.push_queue.set_sync(header.sync);
 
-		// Remember the replies to offers for longer than the scheduler keeps the runner, so that the scheduler never sends an offer again after its reply is forgotten.
-		self.offers
-			.set_time_to_live(header.runner_time_to_live.saturating_mul(2));
-
+		answers.reconnect(header.runner_time_to_live);
 		// Keep the previous run's directories on the first connection before accepting work, and abandon the reported boots that the scheduler ended.
 		let index = 1;
 		if *first {
@@ -699,7 +707,7 @@ impl Component {
 			.set_scheduler(Some(header.scheduler));
 
 		// Handle new sandbox requests.
-		self.run_handle_runner_control_stream(session, location, control, index, stopper)
+		self.run_handle_runner_control_stream(session, location, control, index, answers, stopper)
 			.boxed()
 			.await?;
 
@@ -1121,6 +1129,7 @@ impl Component {
 			tg::runner::control::ClientMessage,
 		>,
 		mut index: u64,
+		answers: &mut tangram_server_core::control::runner::Answers,
 		stopper: Stopper,
 	) -> tg::Result<()> {
 		let sender = control.sender();
@@ -1160,6 +1169,10 @@ impl Component {
 
 			let message = match message {
 				tg::runner::control::ServerMessage::Ack(_) => unreachable!(),
+				tg::runner::control::ServerMessage::Heartbeat(heartbeat) => {
+					answers.heartbeat(&heartbeat);
+					continue;
+				},
 
 				tg::runner::control::ServerMessage::Request(message) => message,
 
@@ -1177,7 +1190,12 @@ impl Component {
 			tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %request.sandbox).await;
 
 			// Answer an offer that the scheduler sent again with the reply to the offer, without acting on it again, so that a boot that ended is not created again.
-			if let tangram_server_core::holder::Begin::Replied(message) = self.offers.begin(&id) {
+			if let Some(answer) = answers.get(&request.offer) {
+				let output = tg::runner::control::OfferBootClientResponseOutput { answer };
+				let message = Self::create_runner_control_response(
+					id,
+					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
+				);
 				tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot.replied", sandbox = %request.sandbox).await;
 				sender.send(message).await?;
 				continue;
@@ -1219,11 +1237,12 @@ impl Component {
 					state.handoffs().remove(&request.sandbox, request.boot);
 				}
 				let output = tg::runner::control::OfferBootClientResponseOutput { answer };
+				answers.record(request.offer, index, output.answer);
 				let message = Self::create_runner_control_response(
 					id.clone(),
 					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
 				);
-				self.offers.finish(&id, message.clone());
+
 				sender.send(message).await?;
 				continue;
 			}
@@ -1233,11 +1252,12 @@ impl Component {
 				let output = tg::runner::control::OfferBootClientResponseOutput {
 					answer: tg::runner::control::Answer::No,
 				};
+				answers.record(request.offer, index, output.answer);
 				let message = Self::create_runner_control_response(
 					id.clone(),
 					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
 				);
-				self.offers.finish(&id, message.clone());
+
 				sender.send(message).await?;
 				continue;
 			}
@@ -1249,7 +1269,7 @@ impl Component {
 					id.clone(),
 					Err(tg::error!(%sandbox, "missing the sandbox token string")),
 				);
-				self.offers.finish(&id, message.clone());
+
 				sender.send(message).await?;
 				continue;
 			};
@@ -1287,11 +1307,12 @@ impl Component {
 				let output = tg::runner::control::OfferBootClientResponseOutput {
 					answer: tg::runner::control::Answer::No,
 				};
+				answers.record(request.offer, index, output.answer);
 				let message = Self::create_runner_control_response(
 					id.clone(),
 					Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
 				);
-				self.offers.finish(&id, message.clone());
+
 				sender.send(message).await?;
 				continue;
 			};
@@ -1317,17 +1338,18 @@ impl Component {
 					token: Some(token),
 				},
 			);
-			tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot.accepted", sandbox = %sandbox).await;
 
 			// Send the response.
 			let output = tg::runner::control::OfferBootClientResponseOutput {
 				answer: tg::runner::control::Answer::Yes,
 			};
+			answers.record(request.offer, index, output.answer);
+			tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot.accepted", sandbox = %sandbox).await;
 			let message = Self::create_runner_control_response(
 				id.clone(),
 				Ok(tg::runner::control::ClientResponseOutput::OfferBoot(output)),
 			);
-			self.offers.finish(&id, message.clone());
+
 			sender.send(message).await?;
 		}
 

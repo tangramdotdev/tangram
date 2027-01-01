@@ -11721,6 +11721,7 @@ dependencies = [
  "tangram_server_sandbox_common",
  "tangram_server_sandbox_core",
  "tangram_server_scheduler_core",
+ "tangram_server_service",
  "tangram_server_vfs_core",
  "tangram_uri",
  "tangram_util",

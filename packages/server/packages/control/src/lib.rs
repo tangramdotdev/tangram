@@ -14,7 +14,7 @@ use {
 	tangram_client::prelude::*,
 };
 
-mod runner;
+pub mod runner;
 mod sandbox;
 #[cfg(test)]
 mod tests;
