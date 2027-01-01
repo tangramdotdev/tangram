@@ -25,19 +25,22 @@ mod get;
 mod priority;
 mod progress;
 mod put;
-mod queue;
 mod root;
 
-type Submissions = (
-	tg::Location,
-	tokio::sync::mpsc::Receiver<tangram_server_core::sync::Submission>,
-);
-type Key = (tg::object::Id, tg::authorization::Subject);
+/// A node and a subject that needs it.
+type Key = (tg::Id, tg::authorization::Subject);
+
+/// The order in which to get or put a node. A lower value is more urgent.
 type Order = (tg::sync::Priority, Option<tg::sync::PushKind>);
 
 pub(crate) mod service;
 
 pub(crate) use self::graph::Graph;
+
+/// Whether the messages for a node name the subject that it is for.
+pub(crate) fn names_subject(id: &tg::Id) -> bool {
+	id.kind().is_object() || id.kind() == tg::id::Kind::Process
+}
 
 /// The component.
 #[derive(Clone)]
@@ -179,9 +182,31 @@ impl Component {
 			}
 		}
 
-		// Only object requests can carry a subject or be added after the transfer starts.
-		if individual(arg) && !accepts_roots(arg) {
-			return Err(tg::error!("expected lazy object roots"));
+		// A runner only sends nodes for its processes and sandboxes.
+		if arg.runner.is_some() {
+			let valid = !arg.eager
+				&& arg.put.is_empty()
+				&& arg.get.iter().all(
+					|root| matches!(&root.node.node, tg::Selector::Id(id) if names_subject(id)),
+				);
+			if !valid {
+				return Err(tg::error!(
+					"expected lazy object roots or lazy process roots"
+				));
+			}
+		}
+
+		// Each subject requests its nodes individually, so the peer cannot send them eagerly.
+		for root in &arg.get {
+			if root.principal.is_none() || arg.runner.is_some() {
+				continue;
+			}
+			let valid = matches!(&root.node.node, tg::Selector::Id(id) if names_subject(id));
+			if arg.eager || !valid {
+				return Err(tg::error!(
+					"expected a lazy object root or a lazy process root"
+				));
+			}
 		}
 
 		// Check the put principals before starting any transfers.
@@ -193,11 +218,11 @@ impl Component {
 			if other && !session.context.principal.is_root() {
 				return Err(tg::error!(unauthorized, "invalid put principal"));
 			}
-			if !root.node.node.kind().is_object() && other {
-				return Err(tg::error!("expected an object root"));
-			}
-			if arg.eager && other {
-				return Err(tg::error!("expected a lazy object root"));
+
+			if other && (arg.eager || !names_subject(&root.node.node)) {
+				return Err(tg::error!(
+					"expected a lazy object root or a lazy process root"
+				));
 			}
 		}
 
@@ -468,29 +493,32 @@ impl Component {
 		} = arg;
 
 		// Route local submissions to the side responsible for announcing the roots.
-		let (get_roots, put_roots) = match roots {
+		let (get_submissions, put_submissions) = match roots {
 			Some(Roots {
 				direction: Direction::Pull,
-				location,
 				submissions,
-			}) => (Some((location, submissions)), None),
+				..
+			}) => (Some(submissions), None),
 			Some(Roots {
 				direction: Direction::Push(..),
-				location,
 				submissions,
-			}) => (None, Some((location, submissions))),
+				..
+			}) => (None, Some(submissions)),
 			None => (None, None),
 		};
-		let sending = put_roots.is_some();
+		let sending = put_submissions.is_some();
 		let receiving = !sending && arg.runner.is_some();
 
 		// Create the graph.
 		// Checkout pointers require the completed graph when the checkout input ends.
-		let checkout_pointers = !individual(&arg)
-			&& get_roots.is_none()
-			&& Self::sync_get_checkout_pointers_enabled(session);
-		let mut graph = Graph::new(&arg, checkout_pointers);
-		graph.set_get_open(true);
+		let complete = arg.runner.is_none()
+			&& get_submissions.is_none()
+			&& arg.get.iter().all(
+				|root| !matches!(&root.availability, tg::Availability::Object(goal) if !goal.subtree),
+			);
+		let checkout_pointers = complete && Self::sync_get_checkout_pointers_enabled(session);
+		let principal = session.context.principal.to_subject();
+		let graph = Graph::new(&arg, checkout_pointers, principal);
 		let graph = Arc::new(Mutex::new(graph));
 
 		// Spawn the input task to receive the input.
@@ -577,11 +605,11 @@ impl Component {
 				}
 				let arg = self::get::SyncGetArg {
 					id: key,
-					roots: get_roots,
 					graph,
 					sender: get_output_sender,
 					source_remote,
 					stream,
+					submissions: get_submissions,
 					sync_arg: arg,
 					trust,
 				};
@@ -612,7 +640,14 @@ impl Component {
 				}
 				let result = Box::pin(
 					component
-						.sync_put(&session, arg, graph, stream, put_output_sender, put_roots)
+						.sync_put(
+							&session,
+							arg,
+							graph,
+							stream,
+							put_output_sender,
+							put_submissions,
+						)
 						.instrument(tracing::debug_span!("put")),
 				)
 				.await;
@@ -834,21 +869,4 @@ impl tangram_server_core::sync::Component for Component {
 	) -> BoxFuture<'a, tg::Result<http::Response<BoxBody>>> {
 		self.request(session, request).boxed()
 	}
-}
-
-fn individual(arg: &tg::sync::Arg) -> bool {
-	arg.runner.is_some()
-		|| arg.get.iter().any(|root| {
-			root.principal.is_some()
-				|| matches!(&root.availability, tg::Availability::Object(goal) if !goal.subtree)
-		})
-}
-
-fn accepts_roots(arg: &tg::sync::Arg) -> bool {
-	!arg.eager
-		&& arg.put.is_empty()
-		&& arg
-			.get
-			.iter()
-			.all(|root| matches!(&root.node.node, tg::Selector::Id(id) if id.kind().is_object()))
 }

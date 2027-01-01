@@ -1,19 +1,15 @@
 use tangram_client::prelude::*;
 
-// Normalize the session defaults before registering an object root.
+// Normalize the session defaults before adding a root.
 pub(super) fn initial<T>(
 	arg: &tg::sync::Arg,
 	root: &tg::sync::Root<T>,
-	id: tg::object::Id,
+	id: tg::Id,
 	principal: &tg::Principal,
 	sequence: u64,
 ) -> tg::sync::PutRootMessage {
-	let tg::Availability::Object(availability) = &root.availability else {
-		unreachable!();
-	};
-
 	tg::sync::PutRootMessage {
-		availability: availability.clone(),
+		availability: root.availability.clone(),
 		id,
 		kind: root.kind,
 		principal: root.principal.clone().unwrap_or_else(|| principal.clone()),

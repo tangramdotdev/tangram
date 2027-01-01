@@ -1,6 +1,6 @@
 use {
 	super::{
-		Graph, Node, Parent,
+		Graph, Inner, Node, Parent,
 		state::{Aspects, Facts, Published},
 	},
 	tangram_client::prelude::*,
@@ -8,8 +8,8 @@ use {
 
 impl Graph {
 	pub(super) fn insert_local_edge(&mut self, parent: Parent, child: usize) {
-		let node = self.nodes.get_index_mut(child).unwrap().1;
-		if !node.parents_mut().insert(parent) {
+		let node = &mut self.nodes[child];
+		if !node.parents.insert(parent) {
 			return;
 		}
 		if matches!(parent, Parent::Node(_)) {
@@ -21,12 +21,7 @@ impl Graph {
 		let facts = Self::published_local_facts(node);
 		self.queue_local(child);
 		self.update_local_dependency(parent, None, &facts);
-		let permissions = self
-			.nodes
-			.get_index(parent.index())
-			.unwrap()
-			.1
-			.local_permissions();
+		let permissions = self.nodes[parent.index()].local_permissions;
 		if let Some(permissions) = permissions {
 			self.inherit_local_permissions(parent, child, permissions);
 		}
@@ -34,14 +29,14 @@ impl Graph {
 
 	#[must_use]
 	fn published_local_facts(node: &Node) -> Published {
-		match node {
-			Node::Object(node) => Published {
-				node: node.state.propagated.clone(),
+		match &node.inner {
+			Inner::Object(inner) => Published {
+				descendants_transferred: inner.state.descendants_transferred,
+				node: inner.state.propagated.clone(),
 				objects: Aspects::default(),
-				proven: node.state.proven,
 			},
-			Node::Process(node) => node.state.propagated.clone(),
-			_ => unreachable!(),
+			Inner::Process(inner) => inner.state.propagated.clone(),
+			Inner::Database(_) => Published::default(),
 		}
 	}
 
@@ -51,7 +46,7 @@ impl Graph {
 		old: Option<&Published>,
 		new: &Published,
 	) {
-		let node = self.nodes.get_index_mut(parent.index()).unwrap().1;
+		let node = &mut self.nodes[parent.index()];
 		let update =
 			|dependencies: &mut super::state::Dependencies, old: Option<&Facts>, new: &Facts| {
 				if let Some(old) = old {
@@ -63,19 +58,21 @@ impl Graph {
 		match parent {
 			Parent::Node(_) => return,
 			Parent::Object(_) => {
-				let state = &mut node.unwrap_object_mut().state;
+				let state = &mut node.inner.unwrap_object_mut().state;
 				update(
 					&mut state.dependencies,
 					old.map(|facts| &facts.node),
 					&new.node,
 				);
-				// Count each proof once, including children proven before this edge was inserted.
-				if new.proven && !old.is_some_and(|facts| facts.proven) {
-					state.proven_children += 1;
+				// Count each child once, including one that was transferred before this edge was inserted.
+				if new.descendants_transferred
+					&& !old.is_some_and(|facts| facts.descendants_transferred)
+				{
+					state.transferred_children += 1;
 				}
 			},
 			Parent::Process(_) => {
-				let state = &mut node.unwrap_process_mut().state;
+				let state = &mut node.inner.unwrap_process_mut().state;
 				update(&mut state.children, old.map(|facts| &facts.node), &new.node);
 				update(
 					&mut state.subtree_objects.command_objects,
@@ -99,7 +96,7 @@ impl Graph {
 				);
 			},
 			Parent::ProcessObject { kind, .. } => {
-				let state = &mut node.unwrap_process_mut().state;
+				let state = &mut node.inner.unwrap_process_mut().state;
 				update(
 					state.objects.aspect_mut(kind),
 					old.map(|facts| &facts.node),
@@ -116,6 +113,10 @@ impl Graph {
 	}
 
 	pub(super) fn queue_local(&mut self, index: usize) {
+		// The local facts exist only for objects and processes.
+		if matches!(self.nodes[index].inner, Inner::Database(_)) {
+			return;
+		}
 		if self.local_queued.insert(index) {
 			self.local_queue.push_back(index);
 		}
@@ -150,12 +151,8 @@ impl Graph {
 		if inherited.is_empty() {
 			return;
 		}
-		let node = self.nodes.get_index_mut(child).unwrap().1;
-		let permissions = match node {
-			Node::Object(node) => &mut node.local_permissions,
-			Node::Process(node) => &mut node.local_permissions,
-			_ => unreachable!(),
-		};
+		let node = &mut self.nodes[child];
+		let permissions = &mut node.local_permissions;
 		let previous = *permissions;
 		Self::merge_local_permissions(permissions, inherited);
 		if *permissions != previous {
@@ -167,28 +164,16 @@ impl Graph {
 		let mut changed = std::collections::BTreeSet::new();
 		while let Some(index) = self.local_queue.pop_front() {
 			self.local_queued.remove(&index);
-			let available = self.roots.available.is_some() && self.object_local_available(index);
 			if self.changed.is_some() {
 				changed.insert(self.nodes.get_index(index).unwrap().0.clone());
 			}
-			let node = self.nodes.get_index_mut(index).unwrap().1;
+			let node = &mut self.nodes[index];
 			let old = Self::published_local_facts(node);
 			Self::compute_local_state(node);
 			Self::publish_local_facts(node);
 			let new = Self::published_local_facts(node);
-			let permissions = node.local_permissions();
-			let (children, propagated_permissions) = match node {
-				Node::Object(node) => (
-					&node.remote_children,
-					&mut node.state.propagated_permissions,
-				),
-				Node::Process(node) => (
-					&node.remote_children,
-					&mut node.state.propagated_permissions,
-				),
-				_ => unreachable!(),
-			};
-			let permissions = permissions.and_then(|permissions| {
+			let propagated_permissions = &mut node.propagated_permissions;
+			let permissions = node.local_permissions.and_then(|permissions| {
 				let mut change = permissions;
 				if let Some(previous) = *propagated_permissions {
 					change.remove(previous);
@@ -196,15 +181,16 @@ impl Graph {
 				*propagated_permissions = Some(permissions);
 				(!change.is_empty()).then_some(change)
 			});
-			let children = permissions.map(|_| children.iter().copied().collect::<Vec<_>>());
-			let parents = (old != new).then(|| node.parents().iter().copied().collect::<Vec<_>>());
+			let children =
+				permissions.map(|_| node.remote_children.iter().copied().collect::<Vec<_>>());
+			let parents = (old != new).then(|| node.parents.iter().copied().collect::<Vec<_>>());
 
 			// Send each new permission down and each newly established aggregate fact up.
 			if let Some(permissions) = permissions {
-				let parent = match self.nodes.get_index(index).unwrap().1 {
-					Node::Object(_) => Parent::Object(index),
-					Node::Process(_) => Parent::Process(index),
-					_ => unreachable!(),
+				let parent = match self.nodes[index].inner {
+					Inner::Object(_) => Parent::Object(index),
+					Inner::Process(_) => Parent::Process(index),
+					Inner::Database(_) => Parent::Node(index),
 				};
 				for child in children.unwrap() {
 					self.inherit_local_permissions(parent, child, permissions);
@@ -214,14 +200,6 @@ impl Graph {
 				for parent in parents {
 					self.update_local_dependency(parent, Some(&old), &new);
 				}
-			}
-			self.update_local_end(index);
-			if let Some(sender) = &self.roots.available
-				&& !available
-				&& self.object_local_available(index)
-			{
-				let id = self.nodes.get_index(index).unwrap().0.clone();
-				sender.send(id.try_into().unwrap()).ok();
 			}
 		}
 		if let Some(sender) = self
@@ -235,14 +213,16 @@ impl Graph {
 	}
 
 	fn compute_local_state(node: &mut Node) {
-		match node {
-			Node::Object(node) => {
-				let children = node.state.dependencies.facts();
+		match &mut node.inner {
+			Inner::Object(inner) => {
+				let children = inner.state.dependencies.facts();
 				if node.children.is_some() {
-					if node.local_storage.contains(tg::object::storage::Set::NODE)
+					if inner.local_storage.contains(tg::object::storage::Set::NODE)
 						&& children.storage
 					{
-						node.local_storage.insert(tg::object::storage::Set::SUBTREE);
+						inner
+							.local_storage
+							.insert(tg::object::storage::Set::SUBTREE);
 					}
 					if children.permissions
 						&& node.local_permissions.is_some_and(|permissions| {
@@ -257,7 +237,7 @@ impl Graph {
 							),
 						);
 					}
-					if let Some(metadata) = &mut node.metadata {
+					if let Some(metadata) = &mut inner.metadata {
 						let subtree = tg::object::metadata::Subtree {
 							count: children.metadata.count.map(|count| count + 1),
 							depth: children.metadata.depth.map(|depth| depth + 1),
@@ -275,15 +255,15 @@ impl Graph {
 					}
 				}
 				let availability =
-					Self::compute_object_availability(node.local_storage, node.local_permissions);
-				node.local_availability.get_or_insert_default().subtree |= availability;
+					Self::compute_object_availability(inner.local_storage, node.local_permissions);
+				inner.local_availability.get_or_insert_default().subtree |= availability;
 			},
-			Node::Process(node) => {
-				if node.objects.is_some() {
+			Inner::Process(inner) => {
+				if inner.objects.is_some() {
 					let children_known = node.children.is_some();
-					let children = node.state.children.facts();
-					let objects = node.state.objects.map(super::state::Dependencies::facts);
-					let subtree_objects = node
+					let children = inner.state.children.facts();
+					let objects = inner.state.objects.map(super::state::Dependencies::facts);
+					let subtree_objects = inner
 						.state
 						.subtree_objects
 						.map(super::state::Dependencies::facts);
@@ -335,8 +315,11 @@ impl Graph {
 							storage
 						},
 					);
-					if node.local_storage.contains(tg::process::storage::Set::NODE) {
-						node.local_storage.insert(storage);
+					if inner
+						.local_storage
+						.contains(tg::process::storage::Set::NODE)
+					{
+						inner.local_storage.insert(storage);
 					}
 					if Self::contains_process_permission(
 						node.local_permissions,
@@ -407,25 +390,26 @@ impl Graph {
 							tg::process::metadata::Subtree::default()
 						},
 					};
-					node.metadata.get_or_insert_default().merge(&metadata);
+					inner.metadata.get_or_insert_default().merge(&metadata);
 				}
 				let availability = Self::compute_process_availability_from_permissions(
-					node.local_storage,
+					inner.local_storage,
 					node.local_permissions,
 				);
-				node.local_availability
+				inner
+					.local_availability
 					.get_or_insert_default()
 					.merge(&availability);
 			},
-			_ => unreachable!(),
+			Inner::Database(_) => (),
 		}
 	}
 
 	fn publish_local_facts(node: &mut Node) {
-		match node {
-			Node::Object(node) => {
+		match &mut node.inner {
+			Inner::Object(inner) => {
 				let facts = Facts {
-					metadata: node
+					metadata: inner
 						.metadata
 						.as_ref()
 						.map_or_default(|metadata| metadata.subtree.clone()),
@@ -434,21 +418,21 @@ impl Graph {
 							tg::authorization::permission::object::Set::SUBTREE,
 						))
 					}),
-					storage: node
+					storage: inner
 						.local_storage
 						.contains(tg::object::storage::Set::SUBTREE),
 				};
-				node.state.propagated = facts;
-				// Only a payload stored on this connection can establish an independent proof.
-				node.state.proven = node.put.is_some()
+				inner.state.propagated = facts;
+				// Only the nodes that this connection transferred count.
+				inner.state.descendants_transferred = node.transferred
 					&& node
 						.children
 						.as_ref()
-						.is_some_and(|children| node.state.proven_children == children.len());
+						.is_some_and(|children| inner.state.transferred_children == children.len());
 			},
-			Node::Process(node) => {
-				let storage = node.local_storage;
-				let metadata = node.metadata.clone().unwrap_or_default();
+			Inner::Process(inner) => {
+				let storage = inner.local_storage;
+				let metadata = inner.metadata.clone().unwrap_or_default();
 				let core = Facts {
 					metadata: tg::object::metadata::Subtree {
 						count: metadata.subtree.count,
@@ -494,13 +478,13 @@ impl Graph {
 						storage: storage.contains(tg::process::storage::Set::SUBTREE_OUTPUT_OBJECTS),
 					},
 				};
-				node.state.propagated = Published {
+				inner.state.propagated = Published {
+					descendants_transferred: false,
 					node: core,
 					objects,
-					proven: false,
 				};
 			},
-			_ => unreachable!(),
+			Inner::Database(_) => (),
 		}
 	}
 }

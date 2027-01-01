@@ -3,7 +3,7 @@ use {
 		Component,
 		{
 			get::State,
-			graph::{Graph, Node},
+			graph::{Graph, Inner},
 		},
 	},
 	tangram_client::prelude::*,
@@ -11,25 +11,28 @@ use {
 };
 
 impl Component {
-	pub(super) async fn sync_get_output(
-		&self,
-		session: &Session,
-		state: &State,
-		get: &[tg::sync::Root<tg::node::Arg<tg::Selector<tg::Id>>>],
-	) -> tg::Result<()> {
-		if get.is_empty() {
+	pub(super) async fn sync_get_output(&self, session: &Session, state: &State) -> tg::Result<()> {
+		// The roots of the other principals do not give the caller any permissions.
+		let roots = state
+			.arg
+			.get
+			.iter()
+			.filter(|root| root.principal.is_none())
+			.collect::<Vec<_>>();
+		if roots.is_empty() {
 			return Ok(());
 		}
 
 		let outputs = {
 			let graph = state.graph.lock().unwrap();
-			get.iter()
-				.filter_map(|node| match &node.node.node {
+			roots
+				.iter()
+				.filter_map(|root| match &root.node.node {
 					tg::Selector::Id(id) => Some(id),
 					tg::Selector::Specifier(_) => None,
 				})
 				.map(|id| Self::sync_get_output_node(&graph, id))
-				.collect::<tg::Result<Vec<_>>>()?
+				.collect::<Vec<_>>()
 		};
 
 		// Cache the graph permissions after releasing the lock.
@@ -55,35 +58,26 @@ impl Component {
 	fn sync_get_output_node(
 		graph: &Graph,
 		id: &tg::Id,
-	) -> tg::Result<(tg::Id, Vec<tg::authorization::Permission>)> {
-		let permissions = match graph.nodes().get(id) {
-			Some(Node::Object(node)) => {
-				let proven = graph.object_local_permissions(&id.clone().try_into()?);
+	) -> (tg::Id, Vec<tg::authorization::Permission>) {
+		let permissions = match graph.nodes().get(id).map(crate::graph::Node::inner) {
+			Some(Inner::Object(inner)) => {
+				let permissions = graph.local_permissions(id);
 				let permission = tg::authorization::Permission::Object(
 					tg::authorization::permission::object::Permission::Node,
 				);
-				if node.marked() || proven.contains(permission) {
-					let subtree = node
+				if permissions.contains(permission) {
+					let subtree = inner
 						.local_availability()
 						.is_some_and(|availability| availability.subtree);
 					tg::authorization::permission::Set::Object(Graph::object_permissions(subtree))
 				} else {
-					proven
+					permissions
 				}
 			},
-			Some(Node::Process(_)) => graph.process_local_permissions(&id.clone().try_into()?),
-			Some(
-				Node::Group(_)
-				| Node::Organization(_)
-				| Node::Sandbox(_)
-				| Node::Secret(_)
-				| Node::Tag(_)
-				| Node::User(_),
-			)
-			| None => return Ok((id.clone(), Vec::new())),
+			Some(Inner::Process(_)) => graph.local_permissions(id),
+			Some(Inner::Database(_)) | None => return (id.clone(), Vec::new()),
 		};
-		let node = id.clone();
 
-		Ok((node, permissions.iter().collect()))
+		(id.clone(), permissions.iter().collect())
 	}
 }

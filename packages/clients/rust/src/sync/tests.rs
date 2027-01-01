@@ -15,6 +15,8 @@ fn json_preserves_binary_node_data() {
 		children: None,
 		id: tg::process::Id::new(),
 		metadata: None,
+		permissions: None,
+		subject: None,
 	};
 	let messages = [
 		Message::Put(PutMessage::Node(PutNodeMessage::Object(object))),
@@ -44,6 +46,8 @@ fn process_children_distinguish_unknown_from_empty() {
 			children,
 			id: tg::process::Id::new(),
 			metadata: None,
+			permissions: None,
+			subject: None,
 		};
 		let json = deser_value::to_value(&message).unwrap();
 		assert_eq!(json.get("children").is_some(), message.children.is_some());

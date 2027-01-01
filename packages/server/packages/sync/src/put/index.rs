@@ -7,22 +7,14 @@ use {
 	tokio_stream::wrappers::ReceiverStream,
 };
 
-pub struct ObjectNode {
-	pub id: tg::object::Id,
-}
-
-pub struct ProcessNode {
-	pub id: tg::process::Id,
-}
-
 impl Component {
 	#[tracing::instrument(err, level = "trace", name = "index", ret, skip_all)]
 	pub(super) async fn sync_put_index(
 		&self,
 		session: &Session,
 		state: Arc<State>,
-		object_receiver: tokio::sync::mpsc::Receiver<ObjectNode>,
-		process_receiver: tokio::sync::mpsc::Receiver<ProcessNode>,
+		object_receiver: tokio::sync::mpsc::Receiver<tg::object::Id>,
+		process_receiver: tokio::sync::mpsc::Receiver<tg::process::Id>,
 	) -> tg::Result<()> {
 		// Create the objects future.
 		let object_batch_size = session.server.config.sync.put.index.object_batch_size;
@@ -76,9 +68,8 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		nodes: Vec<ObjectNode>,
+		ids: Vec<tg::object::Id>,
 	) -> tg::Result<()> {
-		let ids = nodes.into_iter().map(|node| node.id).collect::<Vec<_>>();
 		let outputs = session
 			.server
 			.index
@@ -105,9 +96,8 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		nodes: Vec<ProcessNode>,
+		ids: Vec<tg::process::Id>,
 	) -> tg::Result<()> {
-		let ids = nodes.into_iter().map(|node| node.id).collect::<Vec<_>>();
 		let outputs = session
 			.server
 			.index
@@ -120,7 +110,11 @@ impl Component {
 			let Some(process) = output else {
 				continue;
 			};
-			let goal = state.graph.lock().unwrap().remote_process_goal(&id.into());
+			let goal = state
+				.graph
+				.lock()
+				.unwrap()
+				.remote_process_goal(&id.into(), &state.subject);
 			let (processes, objects, bytes) = Progress::process_amounts(&goal, &process.metadata);
 			state.progress.increment_skipped(processes, objects, bytes);
 		}

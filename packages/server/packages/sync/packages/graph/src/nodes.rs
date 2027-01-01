@@ -9,7 +9,9 @@ pub struct Nodes {
 }
 
 impl Nodes {
-	pub(super) fn bound(&self) -> usize {
+	/// Get the number of indices, including the free ones.
+	#[must_use]
+	pub fn bound(&self) -> usize {
 		self.slots.len()
 	}
 
@@ -70,12 +72,6 @@ impl Nodes {
 			.map(|(_, node)| node)
 	}
 
-	pub(super) fn get_full_mut(&mut self, id: &tg::Id) -> Option<(usize, &tg::Id, &mut Node)> {
-		let index = self.get_index_of(id)?;
-		let (id, node) = self.get_index_mut(index)?;
-		Some((index, id, node))
-	}
-
 	#[must_use]
 	pub fn get_index(&self, index: usize) -> Option<(&tg::Id, &Node)> {
 		let (id, node) = self.slots.get(index)?.as_ref()?;
@@ -96,5 +92,18 @@ impl std::ops::Index<&tg::Id> for Nodes {
 	type Output = Node;
 	fn index(&self, id: &tg::Id) -> &Node {
 		self.get(id).unwrap()
+	}
+}
+
+impl std::ops::Index<usize> for Nodes {
+	type Output = Node;
+	fn index(&self, index: usize) -> &Node {
+		self.get_index(index).unwrap().1
+	}
+}
+
+impl std::ops::IndexMut<usize> for Nodes {
+	fn index_mut(&mut self, index: usize) -> &mut Node {
+		self.get_index_mut(index).unwrap().1
 	}
 }

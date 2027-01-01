@@ -780,7 +780,7 @@ impl Component {
 					let aspects = vec![tg::authorization::Permission::Object(
 						tg::authorization::permission::object::Permission::Node,
 					)];
-					let permissions = graph.object_local_permissions(&id);
+					let permissions = graph.local_permissions(&id.clone().into());
 					(aspects, permissions)
 				} else if let Ok(id) = tg::process::Id::try_from(message.target.clone()) {
 					let aspects = [
@@ -793,7 +793,7 @@ impl Component {
 					.into_iter()
 					.map(tg::authorization::Permission::Process)
 					.collect::<Vec<_>>();
-					let permissions = graph.process_local_permissions(&id);
+					let permissions = graph.local_permissions(&id.clone().into());
 					(aspects, permissions)
 				} else {
 					return Err(tg::error!("invalid tag target"));
@@ -1527,9 +1527,10 @@ impl Component {
 			if !created.contains(&id) {
 				continue;
 			}
-			let permissions = Self::sync_get_create_permission(session, &id)?
-				.into_iter()
-				.collect();
+			let permissions =
+				Self::sync_get_create_permission(session, &id, &session.context.principal)?
+					.into_iter()
+					.collect();
 			let arg = tangram_index::group::put::Arg {
 				groups: Vec::new(),
 				id: message.id.clone(),
@@ -1545,7 +1546,7 @@ impl Component {
 		for node in nodes {
 			let id = Self::sync_get_database_node_id(node)?;
 			let permission = if created.contains(&id) {
-				Self::sync_get_create_permission(session, &id)?
+				Self::sync_get_create_permission(session, &id, &session.context.principal)?
 			} else {
 				None
 			};

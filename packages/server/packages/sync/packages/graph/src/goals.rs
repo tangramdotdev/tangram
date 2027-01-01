@@ -1,74 +1,119 @@
-use {super::Graph, tangram_client::prelude::*};
+use {
+	super::Graph, std::collections::BTreeMap, tangram_client::prelude::*,
+	tg::authorization::Subject,
+};
+
+/// The parts of a node and its descendants to get.
+#[derive(Default)]
+pub(super) struct Goals {
+	/// The parts that each subject needs.
+	subjects: BTreeMap<Subject, tg::process::Availability>,
+
+	/// The parts that any subject needs, which the peer sends once.
+	union: tg::process::Availability,
+}
+
+impl Goals {
+	/// Merge a subject's requirements, and return whether they increased.
+	fn require(&mut self, subject: &Subject, goal: &tg::process::Availability) -> bool {
+		if !self.subjects.contains_key(subject) {
+			let goal = tg::process::Availability::default();
+			self.subjects.insert(subject.clone(), goal);
+		}
+		let current = self.subjects.get_mut(subject).unwrap();
+		if Graph::process_available(current, goal) {
+			return false;
+		}
+		for current in [current, &mut self.union] {
+			current.merge(goal);
+			Graph::normalize_process_availability(current);
+		}
+
+		true
+	}
+
+	/// Forget the requirements of a subject that no longer needs the node.
+	pub(super) fn remove(&mut self, subject: &Subject) {
+		self.subjects.remove(subject);
+	}
+
+	fn get(&self, subject: &Subject) -> tg::process::Availability {
+		self.subjects.get(subject).cloned().unwrap_or_default()
+	}
+}
 
 impl Graph {
-	/// Merge a get's requirements and return any container already received whose children need the stronger goal.
+	/// Merge a subject's requirements into the node, and return whether they increased.
 	pub fn require_local_process(
 		&mut self,
 		id: &tg::Id,
-		goal: &tg::process::Availability,
-	) -> Option<&tg::sync::PutNodeMessage> {
-		if id.kind().is_object() || !Self::process_any_available(goal) {
-			return None;
-		}
-		let current = self.local_process_goals.entry(id.clone()).or_default();
-		if Self::process_available(current, goal) {
-			return None;
-		}
-		current.merge(goal);
-		Self::normalize_process_availability(current);
-		let index = self.nodes.get_index_of(id)?;
-		self.update_local_end(index);
-		let node = self.nodes.get_mut(id).unwrap();
-		if let super::Node::Process(node) = node {
-			node.requested = None;
-			return None;
-		}
-		let node = node.unwrap_database_mut();
-		node.local_requested = false;
-
-		node.local_message.as_ref()
-	}
-
-	/// Merge a put's requirements and return whether the node's descendants were already requested and must be traversed again for the stronger goal.
-	pub fn require_remote_process(
-		&mut self,
-		id: &tg::Id,
+		subject: &Subject,
 		goal: &tg::process::Availability,
 	) -> bool {
 		if id.kind().is_object() || !Self::process_any_available(goal) {
 			return false;
 		}
-		let current = self.remote_process_goals.entry(id.clone()).or_default();
-		if Self::process_available(current, goal) {
-			return false;
-		}
-		current.merge(goal);
-		Self::normalize_process_availability(current);
-		let Some(node) = self.nodes.get_mut(id) else {
-			return false;
-		};
-		let descendants = match node {
-			super::Node::Process(node) => &mut node.remote_descendants,
-			_ => &mut node.unwrap_database_mut().remote_descendants,
-		};
-
-		std::mem::replace(&mut descendants.requested, false)
+		let goals = self.local_process_goals.entry(id.clone()).or_default();
+		goals.require(subject, goal)
 	}
 
+	/// Whether a root needs the descendants of its node.
+	#[must_use]
+	pub fn root_descendants(root: &tg::sync::PutRootMessage) -> bool {
+		match &root.availability {
+			tg::Availability::Object(goal) => goal.subtree,
+			tg::Availability::Process(goal) => {
+				root.id.kind() != tg::id::Kind::Process || Self::process_any_available(goal)
+			},
+		}
+	}
+
+	/// Merge a put's requirements for a subject, and return whether the node's descendants were already requested and must be traversed again for the stronger goal. The peer asks again for the nodes of any subject other than the caller.
+	pub fn require_remote_process(
+		&mut self,
+		id: &tg::Id,
+		subject: &Subject,
+		goal: &tg::process::Availability,
+	) -> bool {
+		if id.kind().is_object() || !Self::process_any_available(goal) {
+			return false;
+		}
+		let goals = self.remote_process_goals.entry(id.clone()).or_default();
+		if !goals.require(subject, goal) || *subject != self.principal {
+			return false;
+		}
+
+		self.nodes
+			.get_mut(id)
+			.is_some_and(|node| std::mem::replace(&mut node.remote_descendants.requested, false))
+	}
+
+	/// Get the parts of the node that any subject needs.
 	#[must_use]
 	pub fn local_process_goal(&self, id: &tg::Id) -> tg::process::Availability {
 		self.local_process_goals
 			.get(id)
-			.cloned()
-			.unwrap_or_default()
+			.map_or_default(|goals| goals.union.clone())
 	}
 
+	/// Get the parts of the node that a subject needs.
 	#[must_use]
-	pub fn remote_process_goal(&self, id: &tg::Id) -> tg::process::Availability {
+	pub fn subject_process_goal(
+		&self,
+		id: &tg::Id,
+		subject: &Subject,
+	) -> tg::process::Availability {
+		self.local_process_goals
+			.get(id)
+			.map_or_default(|goals| goals.get(subject))
+	}
+
+	/// Get the parts of the node to put for a subject.
+	#[must_use]
+	pub fn remote_process_goal(&self, id: &tg::Id, subject: &Subject) -> tg::process::Availability {
 		self.remote_process_goals
 			.get(id)
-			.cloned()
-			.unwrap_or_default()
+			.map_or_default(|goals| goals.get(subject))
 	}
 
 	#[must_use]

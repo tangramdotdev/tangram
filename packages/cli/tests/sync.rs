@@ -395,8 +395,8 @@ async fn a_later_root_shares_a_missing_object_after_a_grant() -> tg::Result<()> 
 		.await?;
 	server.tg(root, ["index", "--database"]).await?;
 	let message = tg::sync::PutRootMessage {
-		availability: tg::object::Availability { subtree: true },
-		id: blob.node,
+		availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
+		id: blob.node.into(),
 		kind: None,
 		principal: tg::Principal::User(bob.user.id),
 		priority: tg::sync::Priority::Normal,

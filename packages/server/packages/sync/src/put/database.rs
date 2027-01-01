@@ -1,5 +1,8 @@
 use {
-	crate::{Component, put::State},
+	crate::{
+		Component,
+		put::{State, queue::Node},
+	},
 	futures::FutureExt as _,
 	indoc::formatdoc,
 	std::{ops::ControlFlow, sync::Arc},
@@ -10,11 +13,11 @@ use {
 };
 
 #[derive(Clone)]
-pub struct Node {
-	pub descendants: bool,
-	pub eager: bool,
-	pub id: tg::Id,
-	pub send: bool,
+struct ReadArg {
+	children: bool,
+	id: tg::Id,
+	permissions: tg::authorization::permission::Set,
+	send: bool,
 }
 
 struct Output {
@@ -68,53 +71,42 @@ impl Component {
 				.pop()
 				.unwrap();
 		if !authorized && !visible {
-			if node.send {
-				self.sync_put_database_missing(state, &node.id).await;
-			}
-			if node.descendants {
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.finish_node_remote_descendants(&node.id, &[]);
-			}
-			state.queue.finish_node();
+			state.finish_missing(session, node).await;
 			return Ok(());
 		}
 
 		// Read the node.
-		let output = self
-			.sync_put_database_read(session, state, &node, authorization.permissions)
-			.await?;
+		let children = node.descendants
+			&& match node.id.kind() {
+				tg::id::Kind::Group => state.arg.group_children,
+				tg::id::Kind::Organization => state.arg.organization_children,
+				tg::id::Kind::Tag => state.arg.tag_targets,
+				tg::id::Kind::User => state.arg.user_children,
+				_ => false,
+			};
+		let arg = ReadArg {
+			children,
+			id: node.id.clone(),
+			permissions: authorization.permissions,
+			send: node.send,
+		};
+		let output = self.sync_put_database_read(session, arg).await?;
 		let Some(output) = output else {
-			if node.send {
-				self.sync_put_database_missing(state, &node.id).await;
-			}
-			if node.descendants {
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.finish_node_remote_descendants(&node.id, &[]);
-			}
-			state.queue.finish_node();
+			state.finish_missing(session, node).await;
 			return Ok(());
 		};
 
 		if node.descendants {
-			state.include_children(&node.id, output.children.iter())?;
-		}
-
-		// Complete the node in the graph.
-		if node.send {
-			state
+			let goal = state
 				.graph
 				.lock()
 				.unwrap()
-				.finish_database_node_remote_found(&node.id);
+				.remote_process_goal(&node.id, &state.subject);
+			state.extend_scope(&node, &output.children, &goal)?;
 		}
-		// Send the node.
-		if let Some(message) = output.message {
+
+		// Send the node and enqueue its children.
+		if output.message.is_some() {
 			tangram_server_core::checkpoint!(
 				session.server,
 				"sync.put.database.node.send",
@@ -122,13 +114,8 @@ impl Component {
 				id = %node.id,
 			)
 			.await;
-			let message = tg::sync::PutMessage::Node(message);
-			state
-				.sender
-				.send(Ok(message))
-				.await
-				.map_err(|error| tg::error!(!error, "failed to send the node"))?;
 		}
+		state.send_node(&node, output.message).await?;
 		tangram_server_core::checkpoint!(
 			session.server,
 			"sync.put.database.node",
@@ -136,25 +123,8 @@ impl Component {
 			id = %node.id,
 		)
 		.await;
-
-		// Update the graph and enqueue the children eagerly when requested.
-		if node.descendants {
-			if node.eager {
-				let children = output.children;
-				for child in &children {
-					state.queue.enqueue(node.eager, child.clone())?;
-				}
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.finish_node_remote_descendants(&node.id, &children);
-			} else {
-				let mut graph = state.graph.lock().unwrap();
-				graph.finish_node_remote_descendants(&node.id, &[]);
-			}
-		}
-		state.queue.finish_node();
+		let children = output.children.into_iter().map(|child| (child, None));
+		state.finish_node(&node, children)?;
 
 		Ok(())
 	}
@@ -162,36 +132,20 @@ impl Component {
 	async fn sync_put_database_read(
 		&self,
 		session: &Session,
-		state: &State,
-		node: &Node,
-		permissions: tg::authorization::permission::Set,
+		arg: ReadArg,
 	) -> tg::Result<Option<Output>> {
-		let children_enabled = match node.id.kind() {
-			tg::id::Kind::Group => state.arg.group_children,
-			tg::id::Kind::Organization => state.arg.organization_children,
-			tg::id::Kind::Tag => state.arg.tag_targets,
-			tg::id::Kind::User => state.arg.user_children,
-			_ => false,
-		};
-		let node = node.clone();
 		let component = self.clone();
 		let session = session.clone();
 		session
 			.server
 			.database
 			.run_with_options(db::ConnectionOptions::default(), |transaction| {
-				let node = node.clone();
+				let arg = arg.clone();
 				let component = component.clone();
 				let session = session.clone();
 				async move {
 					component
-						.sync_put_database_read_with_transaction(
-							&session,
-							transaction,
-							&node,
-							children_enabled,
-							permissions,
-						)
+						.sync_put_database_read_with_transaction(&session, transaction, &arg)
 						.await
 				}
 				.boxed()
@@ -203,14 +157,12 @@ impl Component {
 		&self,
 		session: &Session,
 		transaction: &tangram_server_core::database::Transaction<'_>,
-		node: &Node,
-		children_enabled: bool,
-		permissions: tg::authorization::permission::Set,
+		arg: &ReadArg,
 	) -> tg::Result<ControlFlow<Option<Output>, tangram_server_core::database::Error>> {
 		let specifier =
 			match tangram_server_node_common::specifier::try_get_specifier_for_id_with_transaction(
 				transaction,
-				&node.id,
+				&arg.id,
 			)
 			.await?
 			{
@@ -220,14 +172,13 @@ impl Component {
 		let Some(specifier) = specifier else {
 			return Ok(ControlFlow::Break(None));
 		};
-		let children = if node.descendants {
+		let children = if arg.children {
 			match self
 				.sync_put_database_read_children_with_transaction(
 					session,
 					transaction,
-					&node.id,
-					children_enabled,
-					permissions,
+					&arg.id,
+					arg.permissions,
 				)
 				.await?
 			{
@@ -237,10 +188,10 @@ impl Component {
 		} else {
 			Vec::new()
 		};
-		let message = if node.send {
-			Some(match node.id.kind() {
+		let message = if arg.send {
+			Some(match arg.id.kind() {
 				tg::id::Kind::Group => {
-					let id = node.id.clone().try_into()?;
+					let id = arg.id.clone().try_into()?;
 					let group = match session
 						.server
 						.components
@@ -264,7 +215,7 @@ impl Component {
 					})
 				},
 				tg::id::Kind::Organization => {
-					let id = node.id.clone().try_into()?;
+					let id = arg.id.clone().try_into()?;
 					let organization = match session
 						.server
 						.components
@@ -287,7 +238,7 @@ impl Component {
 					})
 				},
 				tg::id::Kind::Secret => {
-					let id = node.id.clone().try_into()?;
+					let id = arg.id.clone().try_into()?;
 					let (secret, value) = match session
 						.server
 						.components
@@ -310,7 +261,7 @@ impl Component {
 					})
 				},
 				tg::id::Kind::Tag => {
-					let id = node.id.clone().try_into()?;
+					let id = arg.id.clone().try_into()?;
 					let data = match session
 						.server
 						.components
@@ -337,7 +288,7 @@ impl Component {
 					})
 				},
 				tg::id::Kind::User => {
-					let id = node.id.clone().try_into()?;
+					let id = arg.id.clone().try_into()?;
 					let user = match session
 						.server
 						.components
@@ -358,7 +309,7 @@ impl Component {
 						specifier,
 					})
 				},
-				_ => return Err(tg::error!(id = %node.id, "invalid database node kind")),
+				_ => return Err(tg::error!(id = %arg.id, "invalid database node kind")),
 			})
 		} else {
 			None
@@ -373,12 +324,8 @@ impl Component {
 		session: &Session,
 		transaction: &tangram_server_core::database::Transaction<'_>,
 		id: &tg::Id,
-		enabled: bool,
 		permissions: tg::authorization::permission::Set,
 	) -> tg::Result<ControlFlow<Vec<tg::Id>, tangram_server_core::database::Error>> {
-		if !enabled {
-			return Ok(ControlFlow::Break(Vec::new()));
-		}
 		if id.kind() == tg::id::Kind::Tag {
 			let permission = tg::authorization::Permission::Tag(
 				tg::authorization::permission::tag::Permission::Read,
@@ -427,23 +374,6 @@ impl Component {
 		let children = rows.into_iter().map(|row| row.id).collect();
 
 		Ok(ControlFlow::Break(children))
-	}
-
-	async fn sync_put_database_missing(&self, state: &State, id: &tg::Id) {
-		let selectors = state
-			.graph
-			.lock()
-			.unwrap()
-			.finish_database_node_remote_missing(id);
-		for selector in selectors {
-			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
-				ancestors: Vec::new(),
-				subject: None,
-				selector,
-			});
-			state.sender.send(Ok(message)).await.ok();
-		}
-		state.queue.close_if_end();
 	}
 
 	fn sync_put_database_read_permission(id: &tg::Id) -> tg::Result<tg::authorization::Permission> {
