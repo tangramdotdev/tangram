@@ -20,8 +20,8 @@ use {
 	tangram_server_runner_core::{
 		process::ConnectedEvent,
 		sandbox::{
-			Boot, Event, ReadyEvent, SpawnSandboxTaskArg, SpawnSandboxTaskOutput, Teardown,
-			directory,
+			Boot, Event, ReadyEvent, SpawnResponse, SpawnSandboxTaskArg, SpawnSandboxTaskOutput,
+			Teardown, directory,
 		},
 	},
 	tangram_server_sandbox_core::control::local::{Message, Responder},
@@ -3074,22 +3074,33 @@ impl Component {
 
 		// Respond to a server's spawn without a boot, and to a spawn for a later boot.
 		let remote = matches!(responder, Responder::Remote { .. });
-		// This loop accepts spawns serially. A pending offer already has a
-		// handler that will respond on the same control stream.
+
+		// Respond to an offer that the boot already accepted, rather than start its process again. This loop accepts spawns serially. A pending offer already has a handler that will respond on the same control stream, unless the offer has another request ID, which nothing else responds to.
 		let offer = match &responder {
 			Responder::Remote { id, .. } if request.boot == Some(boot.number) => Some(id.as_str()),
 			_ => None,
 		};
-		if let Some(previous) = offer.and_then(|id| boot.spawn_response(id)) {
-			if let tangram_server_runner_core::sandbox::SpawnResponse::Answered(output) = previous {
-				let server = session.server.clone();
-				let id = id.clone();
-				requests.spawn(async move {
-					tangram_server_core::checkpoint!(server, "runner.process.answered", sandbox = %id).await;
-					responder
-						.send(output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess))
-						.await
-				});
+		if let Some(previous) =
+			offer.and_then(|offer| boot.spawn_response(offer, request.process.id.as_ref()))
+		{
+			match previous {
+				SpawnResponse::Answered(output) => {
+					let server = session.server.clone();
+					let id = id.clone();
+					requests.spawn(async move {
+						tangram_server_core::checkpoint!(server, "runner.process.answered", sandbox = %id).await;
+						responder
+							.send(
+								output
+									.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess),
+							)
+							.await
+					});
+				},
+				SpawnResponse::NotReady => {
+					requests.spawn(responder.send_retry(tg::control::Retry::NotReady));
+				},
+				SpawnResponse::Pending => (),
 			}
 			return Handled::Done;
 		}
