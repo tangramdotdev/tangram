@@ -8,7 +8,7 @@ let local = server spawn --name local --config {
 	remotes: { entries: { default: { url: $remote.url } } },
 }
 
-def during_search [name: string, params: record, reads: int, command: list<string>, --hold-attach] {
+def during_search [name: string, params: record, command: list<string>, --hold-attach, --skip-read] {
 	let watch = checkpoint watch $name --params $params --url $local.url
 	let attach = if $hold_attach { checkpoint watch process.attach.start --url $remote.url }
 	let url = $local.url
@@ -17,16 +17,13 @@ def during_search [name: string, params: record, reads: int, command: list<strin
 		timeout 20s tg --url $url ...$command | complete | job send --tag $id 0
 	}
 
-	# Let the quick local lookup miss and leave the search paused.
-	if $reads > 0 {
+	# Let the quick local lookup miss and leave the search paused. The remote can answer before the search reaches its read, so do not wait for that read.
+	if not $skip_read {
 		checkpoint pass $watch | ignore
-		for hit in 0..<($reads - 1) {
-			checkpoint pass $watch --after $hit | ignore
-		}
 	}
 	if $hold_attach {
 		# Keep the remote from finishing before the local search reaches the checkpoint.
-		checkpoint wait $watch --after ($reads - 1) | ignore
+		checkpoint wait $watch --after 0 | ignore
 		checkpoint unwatch $attach
 	}
 	let output = job recv --tag $operation --timeout 30sec
@@ -48,16 +45,16 @@ let attach = artifact {
 		};
 	'
 }
-let output = during_search --hold-attach process.get.index { process: $process } 1 [run --network=true --arg-string $process $attach]
+let output = during_search --hold-attach process.get.index { process: $process } [run --network=true --arg-string $process $attach]
 assert equal ($output | from json) 0
 
 # Find the cache hit without waiting for the local cache lookup.
-let output = during_search process.spawn.cached.local {} 0 [build --cached $path]
+let output = during_search --skip-read process.spawn.cached.local {} [build --cached $path]
 assert equal ($output | from json) remote
 
 # Spawn exactly one process in the existing sandbox.
 let sandbox = tg --url $remote.url sandbox create --wait | referent node
-let output = during_search sandbox.get.index { sandbox: $sandbox } 2 [run $'--sandbox=($sandbox)' --no-tty --stdin 'null' --executable /bin/sh -- -c 'echo hello']
+let output = during_search sandbox.get.index { sandbox: $sandbox } [run $'--sandbox=($sandbox)' --no-tty --stdin 'null' --executable /bin/sh -- -c 'echo hello']
 assert equal $output "hello\n"
 tg --url $remote.url index
 let processes = tg --url $remote.url sandbox processes --json $sandbox | from json
