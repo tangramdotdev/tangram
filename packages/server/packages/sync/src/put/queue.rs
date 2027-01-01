@@ -1,51 +1,51 @@
 use {
 	crate::{
 		Component,
-		{
-			graph::{Graph, ObjectKind, UpdateNodeRemoteArg},
-			put::State,
+		graph::{
+			Graph,
+			put::{Actions, Node},
 		},
+		put::State,
 	},
 	futures::{StreamExt as _, TryStreamExt as _},
-	std::sync::{
-		Arc, Mutex,
-		atomic::{AtomicUsize, Ordering},
-	},
-	tangram_client::prelude::*,
+	std::sync::{Arc, Mutex},
+	tangram_client::{authorization::Subject, prelude::*},
 	tangram_server_core::Session,
 };
 
+#[cfg(test)]
+mod tests;
+
+/// The work that each change to the graph gives to the stages.
 pub(super) struct Queue {
+	/// Notifies the stages that wait for a node that the peer has more nodes.
+	available: tokio::sync::Notify,
+
 	database: async_channel::Sender<Node>,
 	graph: Arc<Mutex<Graph>>,
-	object: crate::priority::Queue<Node>,
-	pending_nodes: AtomicUsize,
-	process: crate::priority::Queue<Node>,
-	sandbox: async_channel::Sender<Node>,
-	pub store_object: crate::priority::Queue<Node>,
-	pub store_process: crate::priority::Queue<Node>,
+	lookups: async_channel::Sender<Option<Subject>>,
+	objects: crate::priority::Queue<Node>,
+	processes: crate::priority::Queue<Node>,
+	sandboxes: async_channel::Sender<Node>,
+	specifiers: async_channel::Sender<tg::Specifier>,
+
+	/// The objects that the store stage reads.
+	pub store_objects: crate::priority::Queue<Node>,
+
+	/// The processes that the store stage reads.
+	pub store_processes: crate::priority::Queue<Node>,
 }
 
-/// A node of any kind to put.
-pub(super) struct Node {
-	/// Whether the peer already has everything that it needs from the node.
-	pub available: bool,
+pub(super) struct Receivers {
+	pub database: async_channel::Receiver<Node>,
 
-	/// The peer has the node, so this side only finds its children. The sender is dropped once they are found.
-	pub completion: Option<tokio::sync::oneshot::Sender<()>>,
+	/// The subjects whose lookups finished, or none for the caller.
+	pub lookups: async_channel::Receiver<Option<Subject>>,
 
-	pub descendants: bool,
-	pub eager: bool,
-	pub id: tg::Id,
-	pub kind: Option<ObjectKind>,
-	pub parent: Option<tg::Id>,
-	pub permissions: tg::authorization::permission::Set,
-	pub push_kind: Option<tg::sync::PushKind>,
-	pub selector: Option<tg::Selector<tg::Id>>,
-	pub send: bool,
+	pub sandboxes: async_channel::Receiver<Node>,
 
-	/// The subject to put the node for, or none for the caller. The peer asks for each node of another subject individually.
-	pub subject: Option<tg::authorization::Subject>,
+	/// The specifiers to resolve.
+	pub specifiers: async_channel::Receiver<tg::Specifier>,
 }
 
 pub(super) struct SyncPutQueueArg {
@@ -58,195 +58,134 @@ pub(super) struct SyncPutQueueArg {
 	pub state: Arc<State>,
 }
 
-impl Node {
-	pub fn new(id: tg::Id, eager: bool) -> Self {
-		let permissions = Queue::node_permissions(&id);
-		Self {
-			available: false,
-			completion: None,
-			descendants: true,
-			eager,
-			id,
-			kind: None,
-			parent: None,
-			permissions,
-			push_kind: None,
-			selector: None,
-			send: true,
-			subject: None,
-		}
-	}
-}
-
 impl Queue {
-	pub fn new(
-		capacity: usize,
-		database: async_channel::Sender<Node>,
-		graph: Arc<Mutex<Graph>>,
-		sandbox: async_channel::Sender<Node>,
-	) -> Self {
-		Self {
-			database,
+	pub fn new(capacity: usize, graph: Arc<Mutex<Graph>>) -> (Self, Receivers) {
+		let (database_sender, database) = async_channel::unbounded();
+		let (lookups_sender, lookups) = async_channel::unbounded();
+		let (sandboxes_sender, sandboxes) = async_channel::unbounded();
+		let (specifiers_sender, specifiers) = async_channel::unbounded();
+		let queue = Self {
+			available: tokio::sync::Notify::new(),
+			database: database_sender,
 			graph,
-			object: crate::priority::Queue::new(usize::MAX),
-			pending_nodes: AtomicUsize::new(0),
-			process: crate::priority::Queue::new(usize::MAX),
-			sandbox,
-			store_object: crate::priority::Queue::new(capacity),
-			store_process: crate::priority::Queue::new(capacity),
-		}
-	}
-
-	pub fn promote(&self, id: &tg::Id, order: crate::Order) {
-		match id.kind() {
-			tg::id::Kind::Process => {
-				self.process.promote(id, order);
-				self.store_process.promote(id, order);
-			},
-			kind if kind.is_object() => {
-				self.object.promote(id, order);
-				self.store_object.promote(id, order);
-			},
-			_ => {},
-		}
-	}
-
-	pub fn forget(&self, id: &tg::Id) {
-		self.object.forget(id);
-		self.process.forget(id);
-		self.store_object.forget(id);
-		self.store_process.forget(id);
-	}
-
-	pub fn resolve(&self, specifier: &tg::Specifier, id: Option<tg::Id>) -> tg::Result<()> {
-		let mut graph = self.graph.lock().unwrap();
-		let request = graph
-			.resolve_remote_selector(specifier, id.as_ref())
-			.ok_or_else(|| tg::error!(%specifier, "missing the selector request"))?;
-		let Some(id) = id else {
-			return Ok(());
+			lookups: lookups_sender,
+			objects: crate::priority::Queue::default(),
+			processes: crate::priority::Queue::default(),
+			sandboxes: sandboxes_sender,
+			specifiers: specifiers_sender,
+			store_objects: crate::priority::Queue::new(capacity),
+			store_processes: crate::priority::Queue::new(capacity),
 		};
-		let subject = graph.principal().clone();
-		graph.require_remote_process(&id, &subject, &request.process);
-		let node = Node {
-			descendants: request.descendants,
-			selector: Some(tg::Selector::Specifier(specifier.clone())),
-			..Node::new(id, request.eager)
+		let receivers = Receivers {
+			database,
+			lookups,
+			sandboxes,
+			specifiers,
 		};
-		self.enqueue_root_with_graph(&mut graph, node)
+
+		(queue, receivers)
 	}
 
-	/// Enqueue a root, or a node that the peer asked for.
-	pub fn enqueue_root(&self, node: Node) -> tg::Result<()> {
+	/// Update the graph, and give the stages the work that follows from the change. Every change to what the sync puts goes through here.
+	pub fn update<T>(&self, f: impl FnOnce(&mut Graph) -> T) -> T {
 		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_root_with_graph(&mut graph, node)
-	}
+		let output = f(&mut graph);
 
-	pub fn enqueue_root_with_graph(&self, graph: &mut Graph, node: Node) -> tg::Result<()> {
-		if node.subject.is_none() {
-			graph.insert_remote_root(node.id.clone());
-
-			// A lazy peer asks again only if another subject needs the node.
-			if !node.eager {
-				graph.reset_node_remote(&node.id);
+		// Keep the graph locked, so that the stages get the work in the order of the changes.
+		let Actions {
+			available,
+			lookups,
+			nodes,
+			promotions,
+			specifiers,
+		} = graph.take_remote_actions();
+		for subject in lookups {
+			self.lookups.try_send(subject).ok();
+		}
+		for node in nodes {
+			let id = node.id.clone();
+			match id.kind() {
+				tg::id::Kind::Process => {
+					let order = graph.remote_order(&node);
+					self.processes.push(id, node, order).ok();
+				},
+				tg::id::Kind::Sandbox => {
+					self.sandboxes.try_send(node).ok();
+				},
+				kind if kind.is_object() => {
+					let order = graph.remote_order(&node);
+					self.objects.push(id, node, order).ok();
+				},
+				_ => {
+					self.database.try_send(node).ok();
+				},
 			}
 		}
-		self.enqueue_with_graph(graph, node)
-	}
-
-	pub fn enqueue(&self, node: Node) -> tg::Result<()> {
-		let mut graph = self.graph.lock().unwrap();
-		self.enqueue_with_graph(&mut graph, node)
-	}
-
-	pub fn enqueue_with_graph(&self, graph: &mut Graph, mut node: Node) -> tg::Result<()> {
-		if node.subject.is_some() {
-			node.descendants = false;
-		} else if node.completion.is_none() {
-			// Skip what this side already sent, and what the peer already has.
-			let selector = node
-				.selector
-				.take()
-				.unwrap_or_else(|| tg::Selector::Id(node.id.clone()));
-			let arg = UpdateNodeRemoteArg {
-				descendants: node.descendants,
-				eager: node.eager,
-				kind: node.kind,
-				parent: node.parent.take(),
-				selector: Some(selector.clone()),
+		for (id, order) in promotions {
+			let queues = match id.kind() {
+				tg::id::Kind::Process => [&self.processes, &self.store_processes],
+				kind if kind.is_object() => [&self.objects, &self.store_objects],
+				_ => continue,
 			};
-			let action = graph.update_node_remote(&node.id, arg);
-			node.available = graph.node_remote_available(&node.id);
-			node.descendants = action.descendants;
-			node.selector = Some(selector);
-			node.send = action.send;
-			if !node.available && !node.descendants && !node.send {
-				return Ok(());
+			for queue in queues {
+				queue.promote(&id, order);
 			}
 		}
-		self.push(node)
-	}
-
-	fn push(&self, node: Node) -> tg::Result<()> {
-		self.pending_nodes.fetch_add(1, Ordering::Relaxed);
-		let id = node.id.clone();
-		let order = (tg::sync::Priority::Normal, node.push_kind);
-		let pushed = match id.kind() {
-			tg::id::Kind::Group
-			| tg::id::Kind::Organization
-			| tg::id::Kind::Secret
-			| tg::id::Kind::Tag
-			| tg::id::Kind::User => self.database.force_send(node).is_ok(),
-			tg::id::Kind::Process => self.process.push(id.clone(), node, order).is_ok(),
-			tg::id::Kind::Sandbox => self.sandbox.force_send(node).is_ok(),
-			kind if kind.is_object() => self.object.push(id.clone(), node, order).is_ok(),
-			_ => false,
-		};
-		if !pushed {
-			self.decrement_pending_nodes();
-			return Err(tg::error!(%id, "failed to enqueue the node"));
+		for specifier in specifiers {
+			self.specifiers.try_send(specifier).ok();
 		}
-
-		Ok(())
-	}
-
-	/// Get the permissions that a node needs to be sent.
-	fn node_permissions(id: &tg::Id) -> tg::authorization::permission::Set {
-		use tg::authorization::permission::{Set, object, process};
-		match id.kind() {
-			tg::id::Kind::Process => Set::Process(process::Set::NODE),
-			_ => Set::Object(object::Set::NODE),
-		}
-	}
-
-	pub fn finish_node(&self) {
-		let graph = self.graph.lock().unwrap();
-		self.decrement_pending_nodes();
-		self.close_if_end_with_graph(&graph);
-	}
-
-	fn decrement_pending_nodes(&self) {
-		let pending_nodes = self.pending_nodes.fetch_sub(1, Ordering::Relaxed);
-		assert!(pending_nodes > 0, "the pending node count must be positive");
-	}
-
-	pub fn close_if_end(&self) -> bool {
-		let graph = self.graph.lock().unwrap();
-		self.close_if_end_with_graph(&graph)
-	}
-
-	fn close_if_end_with_graph(&self, graph: &Graph) -> bool {
-		let end = graph.end_remote() && self.pending_nodes.load(Ordering::Relaxed) == 0;
-		if end {
+		if graph.end_remote() {
 			self.database.close();
-			self.object.close();
-			self.process.close();
-			self.sandbox.close();
-			self.store_object.close();
-			self.store_process.close();
+			self.lookups.close();
+			self.objects.close();
+			self.processes.close();
+			self.sandboxes.close();
+			self.specifiers.close();
+			self.store_objects.close();
+			self.store_processes.close();
+		}
+		if available {
+			self.available.notify_waiters();
 		}
 
-		end
+		output
+	}
+
+	/// Give a node to the store stage once the stage has space for it, or immediately if the node is urgent.
+	async fn store(&self, node: Node) -> tg::Result<()> {
+		let queue = match node.id.kind() {
+			tg::id::Kind::Process => &self.store_processes,
+			_ => &self.store_objects,
+		};
+		loop {
+			let space = queue.space();
+			{
+				// Keep the graph locked, so that a promotion finds the node in the queue.
+				let graph = self.graph.lock().unwrap();
+				let order = graph.remote_order(&node);
+				if order.0.is_high() || !queue.full() {
+					return queue.push(node.id.clone(), node, order);
+				}
+			}
+			space.await;
+		}
+	}
+
+	/// Wait until the peer has one of the nodes.
+	pub async fn wait_available(&self, ids: &[tg::Id]) {
+		loop {
+			// Register before checking the graph, so that an update cannot be missed.
+			let notified = self.available.notified();
+			tokio::pin!(notified);
+			notified.as_mut().enable();
+			{
+				let graph = self.graph.lock().unwrap();
+				if ids.iter().any(|id| graph.node_remote_available(id)) {
+					return;
+				}
+			}
+			notified.await;
+		}
 	}
 }
 
@@ -295,14 +234,13 @@ impl Component {
 		let object_concurrency = session.server.config.sync.put.queue.object_concurrency;
 		let objects_future = state
 			.queue
-			.object
+			.objects
 			.batches(object_batch_size, object_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(object_concurrency, |nodes| {
 				let component = self.clone();
 				let session = session.clone();
 				let state = state.clone();
-				let index_object_sender = index_object_sender.clone();
 				let index_object_sender = index_object_sender.clone();
 				let index_process_sender = index_process_sender.clone();
 				async move {
@@ -324,7 +262,7 @@ impl Component {
 		let process_concurrency = session.server.config.sync.put.queue.process_concurrency;
 		let processes_future = state
 			.queue
-			.process
+			.processes
 			.batches(process_batch_size, process_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(process_concurrency, |nodes| {
@@ -403,39 +341,36 @@ impl Component {
 					if let Ok(id) = tg::process::Id::try_from(node.id.clone()) {
 						index_process_sender.send(id).await.ok();
 					} else {
-						let id = node.id.try_into()?;
+						let id = node.id.clone().try_into()?;
 						index_object_sender.send(id).await.ok();
 					}
 				}
-				state.queue.finish_node();
+				state.finish_node(&node, []);
 				continue;
 			}
-			if !node.permissions.contains(Queue::node_permissions(&node.id)) {
+			if !node
+				.permissions
+				.contains(Graph::goal_permissions(&node.id, false))
+			{
 				tracing::trace!(
 					id = %node.id,
 					subject = ?node.subject.clone().unwrap_or_else(|| session.context.principal.to_subject()),
 					permissions = ?node.permissions,
 					"authorization denied"
 				);
-				state.finish_missing(session, node).await;
+				state.finish_missing(session, &node).await;
 				continue;
 			}
-			if !node.descendants && !node.send && node.completion.is_none() {
-				state.queue.finish_node();
+			if !node.descendants && !node.send && !node.lookup {
+				state.finish_node(&node, []);
 				continue;
 			}
-			let queue = match node.id.kind() {
-				tg::id::Kind::Process => &state.queue.store_process,
-				_ => &state.queue.store_object,
-			};
-			let order = (tg::sync::Priority::Normal, node.push_kind);
-			queue
-				.send(node.id.clone(), node, order)
+			state
+				.queue
+				.store(node)
 				.await
 				.map_err(|_| tg::error!("failed to send the node to the store task"))?;
 		}
-
-		state.queue.close_if_end();
 
 		Ok(())
 	}
@@ -450,7 +385,7 @@ impl Component {
 		// Collect the nodes whose permissions the graph does not know.
 		let mut args = Vec::new();
 		for (position, node) in nodes.iter_mut().enumerate() {
-			let required = Queue::node_permissions(&node.id);
+			let required = Graph::goal_permissions(&node.id, false);
 			let graph = state.graph.lock().unwrap();
 			if let Some(subject) = &node.subject {
 				node.permissions = required.empty_like();
@@ -458,7 +393,7 @@ impl Component {
 					continue;
 				};
 				let goal = graph.remote_process_goal(&node.id, subject);
-				let requested = Self::sync_put_goal_permissions(&node.id, &goal);
+				let requested = Graph::permissions_for_goal(&node.id, &goal);
 				if subtree {
 					node.permissions = requested;
 					continue;
@@ -468,9 +403,9 @@ impl Component {
 				args.push((position, subject.clone(), resource, requested));
 				continue;
 			}
-			let requested = if node.descendants || node.completion.is_some() {
+			let requested = if node.descendants || node.lookup {
 				let goal = graph.remote_process_goal(&node.id, &state.subject);
-				Self::sync_put_goal_permissions(&node.id, &goal)
+				Graph::permissions_for_goal(&node.id, &goal)
 			} else {
 				required
 			};
@@ -503,7 +438,7 @@ impl Component {
 				.iter()
 				.map(|(_, subject, resource, requested)| {
 					let arg = tangram_server_core::verify::Arg::new(resource.clone())
-						.required(Queue::node_permissions(&resource.node))
+						.required(Graph::goal_permissions(&resource.node, false))
 						.optional(*requested)
 						.current_sync(Some(&state.current_sync));
 					(subject.clone(), arg)
@@ -519,9 +454,9 @@ impl Component {
 				.iter()
 				.filter(|(position, ..)| {
 					let node = &nodes[*position];
-					node.subject.is_none() && node.completion.is_none()
+					node.subject.is_none() && !node.lookup
 				})
-				.map(|(_, _, resource, _)| &resource.node)
+				.map(|(_, _, resource, _)| resource.node.clone())
 				.collect::<Vec<_>>();
 			let outputs = if pending.is_empty() {
 				verification.await
@@ -530,14 +465,12 @@ impl Component {
 			{
 				outputs
 			} else {
-				for &id in &pending {
-					self.sync_put_pending(state, id.clone()).await?;
+				for id in &pending {
+					state.send_pending(id).await?;
 				}
-				let available = state
-					.wait_remote(|graph| pending.iter().any(|id| graph.node_remote_available(id)));
 				tokio::select! {
 					biased;
-					() = available => continue,
+					() = state.queue.wait_available(&pending) => continue,
 					outputs = &mut verification => outputs,
 				}
 			}
@@ -549,11 +482,11 @@ impl Component {
 					node.permissions = output.permissions;
 					continue;
 				}
-				let mut graph = state.graph.lock().unwrap();
-				if graph.node_remote_available(&resource.node) {
-					continue;
-				}
-				graph.update_local_permissions(&resource.node, output.permissions);
+				state.queue.update(|graph| {
+					if !graph.node_remote_available(&resource.node) {
+						graph.update_local_permissions(&resource.node, output.permissions);
+					}
+				});
 			}
 
 			// The permissions on one node can give permissions on another.
@@ -563,16 +496,5 @@ impl Component {
 
 			return Ok(());
 		}
-	}
-
-	/// Get the permissions that cover a node and its descendants within the goal.
-	pub(super) fn sync_put_goal_permissions(
-		id: &tg::Id,
-		goal: &tg::process::Availability,
-	) -> tg::authorization::permission::Set {
-		if id.kind() == tg::id::Kind::Process {
-			return Graph::process_goal_permissions(goal);
-		}
-		Graph::goal_permissions(id, true)
 	}
 }

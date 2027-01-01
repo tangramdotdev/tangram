@@ -1,5 +1,5 @@
 use {
-	super::{State, nodes::Event},
+	super::State,
 	crate::{
 		Component,
 		graph::{UpdateObjectLocalArg, UpdateProcessLocalArg},
@@ -186,9 +186,9 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "failed to put objects"))?;
 
-		// Update the graph.
-		{
-			let mut graph = state.graph.lock().unwrap();
+		// Update the graph, and continue for the subjects that waited for the objects.
+		let now = session.server.clock.unix_timestamp();
+		state.queue.update(|graph| {
 			for (node, data) in nodes.iter().zip(&datas) {
 				// Get the metadata.
 				let metadata = node.metadata.clone().unwrap_or_else(|| {
@@ -223,16 +223,13 @@ impl Component {
 				};
 				graph.update_object_local(&node.id, arg);
 			}
-		}
-
-		for node in &nodes {
-			if node.transferred {
+			for node in nodes.iter().filter(|node| node.transferred) {
 				let name = (node.id.clone().into(), node.subject.clone());
-				state
-					.events
-					.send(Event::Stored(name, node.permissions))
-					.ok();
+				graph.update_node_local_stored(&name, node.permissions, now)?;
 			}
+			Ok::<_, tg::Error>(())
+		})?;
+		for node in &nodes {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.object.stored", id = %node.id).await;
 		}
 
@@ -307,7 +304,9 @@ impl Component {
 						let id = &node.data.id;
 						tracing::debug!(%id, error = %error.trace(), "the index rejected the process");
 						let name = (id.clone().into(), node.subject.clone());
-						state.events.send(Event::Missing(name, Vec::new())).ok();
+						state
+							.queue
+							.update(|graph| graph.update_node_local_missing(&name, &[], now));
 					}
 				},
 				Err(error) => {
@@ -341,16 +340,15 @@ impl Component {
 			.await?;
 
 		// Publish the accepted processes before getting their descendants.
-		let accepted = {
-			let lifetime = Self::sync_get_permission_lifetime(session);
+		let lifetime = Self::sync_get_permission_lifetime(session);
+		let accepted = state.queue.update(|graph| {
 			let mut accepted = Vec::with_capacity(nodes.len());
-			let mut graph = state.graph.lock().unwrap();
 			for (node, authorization) in std::iter::zip(nodes, authorizations) {
 				let id = &node.data.id;
 				let permissions = authorization.permissions;
 				if runner && !permissions.contains(permission) {
 					let name = (id.clone().into(), node.subject.clone());
-					state.events.send(Event::Missing(name, Vec::new())).ok();
+					graph.update_node_local_missing(&name, &[], now);
 					continue;
 				}
 				let arg = UpdateProcessLocalArg {
@@ -370,7 +368,7 @@ impl Component {
 				accepted.push(node);
 			}
 			accepted
-		};
+		});
 
 		// Update the progress.
 		let processes = accepted.len().to_u64().unwrap();
@@ -380,8 +378,10 @@ impl Component {
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process", id = %id)
 				.await;
 			let name = (id.clone().into(), node.subject.clone());
-			let event = Event::Stored(name, node.permissions);
-			state.events.send(event).ok();
+			let now = session.server.clock.unix_timestamp();
+			state
+				.queue
+				.update(|graph| graph.update_node_local_stored(&name, node.permissions, now))?;
 			tangram_server_core::checkpoint!(session.server, "sync.get.store.process.end", id = %id)
 				.await;
 		}

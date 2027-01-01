@@ -105,7 +105,6 @@ fn shared_edges_do_not_share_a_subjects_subtree_permission() {
 	extend(&mut graph, &file, &bob, &data, false);
 	graph.release_scope(&file, &alice, true);
 	while graph.clean(0, 0, 1) {}
-	assert_eq!(graph.take_released_scopes(), Vec::<tg::Id>::new());
 	assert_eq!(graph.scope_permissions(&file, &alice), Some(false));
 	assert!(graph.scope_permissions(&blob, &alice).is_none());
 	assert_eq!(graph.scope_permissions(&blob, &bob), Some(false));
@@ -130,7 +129,8 @@ fn cleaning_a_wide_scope_releases_one_edge_at_a_time() {
 	graph.release_scope(&id, &subject, true);
 	assert!(graph.clean(0, 0, 1));
 	assert!(graph.releasing_scopes());
-	assert_eq!(graph.take_released_scopes().len(), 2);
+	let in_scope = children.iter().filter(|id| graph.in_scope(id, &subject));
+	assert_eq!(in_scope.count(), 99);
 	while graph.clean(0, 0, 5) {}
 	assert_eq!(graph.nodes.len(), 0);
 }

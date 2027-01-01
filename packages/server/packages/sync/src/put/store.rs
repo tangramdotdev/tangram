@@ -1,8 +1,8 @@
 use {
 	crate::{
 		Component, Graph,
-		graph::ObjectKind,
-		put::{State, queue::Node},
+		graph::{ObjectKind, UpdateObjectLocalArg, UpdateProcessLocalArg, put::Node},
+		put::State,
 	},
 	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _, stream::FuturesOrdered},
 	std::{collections::BTreeSet, sync::Arc},
@@ -25,7 +25,7 @@ impl Component {
 		let object_concurrency = session.server.config.sync.put.store.object_concurrency;
 		let objects_future = state
 			.queue
-			.store_object
+			.store_objects
 			.batches(object_batch_size, object_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(object_concurrency, |nodes| {
@@ -45,7 +45,7 @@ impl Component {
 		let process_concurrency = session.server.config.sync.put.store.process_concurrency;
 		let processes_future = state
 			.queue
-			.store_process
+			.store_processes
 			.batches(process_batch_size, process_batch_timeout)
 			.map(Ok)
 			.try_for_each_concurrent(process_concurrency, |nodes| {
@@ -122,11 +122,11 @@ impl Component {
 			let verification = node.subject.is_none().then(|| verified.next().unwrap());
 			if node.subject.is_none() && state.graph.lock().unwrap().node_remote_available(&node.id)
 			{
-				state.queue.finish_node();
+				state.finish_node(&node, []);
 				continue;
 			}
 			let Some(mut output) = output else {
-				state.finish_missing(session, node).await;
+				state.finish_missing(session, &node).await;
 				continue;
 			};
 			let id = tg::object::Id::try_from(node.id.clone())?;
@@ -147,14 +147,17 @@ impl Component {
 					.await;
 			}
 			let children = children.into_iter().map(tg::Id::from).collect::<Vec<_>>();
-			if state.restricted || node.descendants || node.completion.is_some() {
-				let update = crate::graph::UpdateObjectLocalArg {
-					data: Some(&data),
-					..Default::default()
-				};
-				state.graph.lock().unwrap().update_object_local(&id, update);
-			}
-			state.extend_scope(&node, &children, &tg::process::Availability::default())?;
+			state.queue.update(|graph| {
+				if state.restricted || node.descendants || node.lookup {
+					let update = UpdateObjectLocalArg {
+						data: Some(&data),
+						..Default::default()
+					};
+					graph.update_object_local(&id, update);
+				}
+				let goal = tg::process::Availability::default();
+				graph.update_node_remote_children(&node, &children, &goal);
+			});
 
 			// Mask the metadata with the permissions already proven by the graph.
 			if node.subject.is_none()
@@ -184,10 +187,8 @@ impl Component {
 			});
 			let children = children.into_iter().map(|child| (child, None));
 			state.send_node(&node, message).await?;
-			state.finish_node(&node, children)?;
+			state.finish_node(&node, children);
 		}
-
-		state.queue.close_if_end();
 
 		Ok(())
 	}
@@ -216,13 +217,12 @@ impl Component {
 			.map(|(((object, permissions), output), node)| {
 				async move {
 					// A skipped ancestor can exist only at the destination.
-					if output.is_some() || node.completion.is_some() {
+					if output.is_some() || node.lookup {
 						return Ok(output);
 					}
 
 					// Wait for an incoming sync to supply the missing node.
-					self.sync_put_pending(state, object.node.clone().into())
-						.await?;
+					state.send_pending(&node.id).await?;
 					let local_future = async {
 						let required = tg::authorization::permission::Set::Object(
 							tg::authorization::permission::object::Set::NODE,
@@ -241,18 +241,21 @@ impl Component {
 						{
 							return Ok(None);
 						}
-						{
-							let mut graph = state.graph.lock().unwrap();
-							if graph.node_remote_available(&object.node.clone().into()) {
-								return Ok(None);
+						let available = state.queue.update(|graph| {
+							let available = graph.node_remote_available(&node.id);
+							if !available {
+								graph.update_verified(
+									&node.id,
+									&state.subject,
+									*permissions,
+									output.storage,
+									i64::MAX,
+								);
 							}
-							graph.update_verified(
-								&object.node.clone().into(),
-								&session.context.principal.to_subject(),
-								*permissions,
-								output.storage,
-								i64::MAX,
-							);
+							available
+						});
+						if available {
+							return Ok(None);
 						}
 						let mut outputs = session
 							.server
@@ -316,12 +319,9 @@ impl Component {
 						regions_future,
 						remotes_future,
 					);
-					let available = state.wait_remote(|graph| {
-						graph.node_remote_available(&object.node.clone().into())
-					});
 					let output = tokio::select! {
 						biased;
-						() = available => None,
+						() = state.queue.wait_available(std::slice::from_ref(&node.id)) => None,
 						result = future => result?,
 					};
 
@@ -363,11 +363,11 @@ impl Component {
 		for (node, output) in std::iter::zip(nodes, outputs) {
 			if node.subject.is_none() && state.graph.lock().unwrap().node_remote_available(&node.id)
 			{
-				state.queue.finish_node();
+				state.finish_node(&node, []);
 				continue;
 			}
 			let Some(mut output) = output else {
-				state.finish_missing(session, node).await;
+				state.finish_missing(session, &node).await;
 				continue;
 			};
 			let id = tg::process::Id::try_from(node.id.clone())?;
@@ -465,23 +465,21 @@ impl Component {
 						.map(|id| (id.into(), Some(ObjectKind::Output))),
 				);
 			}
-			if state.restricted || node.descendants || node.completion.is_some() {
-				let update = crate::graph::UpdateProcessLocalArg {
-					children: Some(&all_children),
-					data: Some(&output.data),
-					..Default::default()
-				};
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.update_process_local(&id, update);
-			}
 			let ids = children
 				.iter()
 				.map(|(id, _)| id.clone())
 				.collect::<Vec<_>>();
-			state.extend_scope(&node, &ids, &goal)?;
+			state.queue.update(|graph| {
+				if state.restricted || node.descendants || node.lookup {
+					let update = UpdateProcessLocalArg {
+						children: Some(&all_children),
+						data: Some(&output.data),
+						..Default::default()
+					};
+					graph.update_process_local(&id, update);
+				}
+				graph.update_node_remote_children(&node, &ids, &goal);
+			});
 
 			// Mask the metadata with the permissions already proven by the graph.
 			if node.subject.is_none()
@@ -516,10 +514,8 @@ impl Component {
 				None
 			};
 			state.send_node(&node, message).await?;
-			state.finish_node(&node, children)?;
+			state.finish_node(&node, children);
 		}
-
-		state.queue.close_if_end();
 
 		Ok(())
 	}
@@ -552,11 +548,11 @@ impl Component {
 					}
 
 					// A skipped ancestor can exist only at the destination, and a runner only sends what it has.
-					if node.completion.is_some() || state.arg.runner.is_some() {
+					if node.lookup || state.arg.runner.is_some() {
 						return Ok(None);
 					}
 
-					self.sync_put_pending(state, process.clone().into()).await?;
+					state.send_pending(&node.id).await?;
 					let local_future = async {
 						let required = tg::authorization::permission::Set::Process(
 							tg::authorization::permission::process::Set::NODE,
@@ -576,18 +572,21 @@ impl Component {
 						{
 							return Ok(None);
 						}
-						{
-							let mut graph = state.graph.lock().unwrap();
-							if graph.node_remote_available(&process.clone().into()) {
-								return Ok(None);
+						let available = state.queue.update(|graph| {
+							let available = graph.node_remote_available(&node.id);
+							if !available {
+								graph.update_verified(
+									&node.id,
+									&state.subject,
+									*permissions,
+									output.storage,
+									i64::MAX,
+								);
 							}
-							graph.update_verified(
-								&process.clone().into(),
-								&session.context.principal.to_subject(),
-								*permissions,
-								output.storage,
-								i64::MAX,
-							);
+							available
+						});
+						if available {
+							return Ok(None);
 						}
 						session
 							.server
@@ -648,11 +647,9 @@ impl Component {
 						regions_future,
 						remotes_future,
 					);
-					let available = state
-						.wait_remote(|graph| graph.node_remote_available(&process.clone().into()));
 					let output = tokio::select! {
 						biased;
-						() = available => None,
+						() = state.queue.wait_available(std::slice::from_ref(&node.id)) => None,
 						result = future => result?,
 					};
 

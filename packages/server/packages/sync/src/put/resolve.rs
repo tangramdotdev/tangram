@@ -6,24 +6,23 @@ use {
 	tangram_server_core::Session,
 };
 
-pub struct Node {
-	pub specifier: tg::Specifier,
-}
-
 impl Component {
 	pub(super) async fn sync_put_resolve(
 		&self,
 		session: &Session,
 		state: Arc<State>,
-		receiver: async_channel::Receiver<Node>,
+		receiver: async_channel::Receiver<tg::Specifier>,
 	) -> tg::Result<()> {
 		let batch_size = session.server.config.sync.put.resolve.batch_size;
 		let batch_timeout = session.server.config.sync.put.resolve.batch_timeout;
 		tokio_stream::StreamExt::chunks_timeout(receiver, batch_size, batch_timeout)
 			.map(Ok)
-			.try_for_each(|nodes| {
+			.try_for_each(|specifiers| {
 				let state = state.clone();
-				async move { self.sync_put_resolve_batch(session, &state, nodes).await }
+				async move {
+					self.sync_put_resolve_batch(session, &state, specifiers)
+						.await
+				}
 			})
 			.await?;
 
@@ -34,13 +33,9 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		nodes: Vec<Node>,
+		specifiers: Vec<tg::Specifier>,
 	) -> tg::Result<()> {
 		// Resolve the specifiers through the index.
-		let specifiers = nodes
-			.iter()
-			.map(|node| node.specifier.clone())
-			.collect::<Vec<_>>();
 		let outputs = session
 			.server
 			.components
@@ -49,11 +44,13 @@ impl Component {
 			.await?;
 
 		// Route resolved specifiers and report missing specifiers.
-		for (node, output) in std::iter::zip(nodes, outputs) {
+		for (specifier, output) in std::iter::zip(specifiers, outputs) {
 			let missing = output.is_none();
-			state.queue.resolve(&node.specifier, output)?;
+			state
+				.queue
+				.update(|graph| graph.resolve_remote_selector(&specifier, output))?;
 			if missing {
-				let selector = tg::Selector::Specifier(node.specifier);
+				let selector = tg::Selector::Specifier(specifier);
 				let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
 					ancestors: Vec::new(),
 					subject: None,
@@ -62,7 +59,6 @@ impl Component {
 				state.sender.send(Ok(message)).await.ok();
 			}
 		}
-		state.queue.close_if_end();
 
 		Ok(())
 	}

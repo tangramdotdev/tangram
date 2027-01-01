@@ -44,7 +44,7 @@ impl Goals {
 
 impl Graph {
 	/// Merge a subject's requirements into the node, and return whether they increased.
-	pub fn require_local_process(
+	pub(super) fn require_local_process(
 		&mut self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -69,7 +69,7 @@ impl Graph {
 	}
 
 	/// Merge a put's requirements for a subject, and return whether the node's descendants were already requested and must be traversed again for the stronger goal. The peer asks again for the nodes of any subject other than the caller.
-	pub fn require_remote_process(
+	pub(super) fn require_remote_process(
 		&mut self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -89,8 +89,7 @@ impl Graph {
 	}
 
 	/// Get the parts of the node that any subject needs.
-	#[must_use]
-	pub fn local_process_goal(&self, id: &tg::Id) -> tg::process::Availability {
+	pub(super) fn local_process_goal(&self, id: &tg::Id) -> tg::process::Availability {
 		self.local_process_goals
 			.get(id)
 			.map_or_default(|goals| goals.union.clone())
@@ -116,8 +115,7 @@ impl Graph {
 			.map_or_default(|goals| goals.get(subject))
 	}
 
-	#[must_use]
-	pub fn process_available(
+	pub(super) fn process_available(
 		availability: &tg::process::Availability,
 		goal: &tg::process::Availability,
 	) -> bool {
@@ -132,8 +130,9 @@ impl Graph {
 		Self::process_any_available(&Self::process_availability_for_child(&goal))
 	}
 
-	#[must_use]
-	pub fn process_goal_storage(goal: &tg::process::Availability) -> tg::process::storage::Set {
+	pub(super) fn process_goal_storage(
+		goal: &tg::process::Availability,
+	) -> tg::process::storage::Set {
 		use tg::process::storage::Set;
 		let mut storage = Set::NODE;
 		for (requested, flag) in [
@@ -165,5 +164,40 @@ impl Graph {
 			permissions.insert(required);
 		}
 		permissions
+	}
+
+	#[must_use]
+	pub fn process_availability_for_child(
+		availability: &tg::process::Availability,
+	) -> tg::process::Availability {
+		tg::process::Availability {
+			node_command_objects: availability.subtree_command_objects,
+			node_error_objects: availability.subtree_error_objects,
+			node_log_objects: availability.subtree_log_objects,
+			node_output_objects: availability.subtree_output_objects,
+			subtree: availability.subtree,
+			subtree_command_objects: availability.subtree_command_objects,
+			subtree_error_objects: availability.subtree_error_objects,
+			subtree_log_objects: availability.subtree_log_objects,
+			subtree_output_objects: availability.subtree_output_objects,
+		}
+	}
+
+	pub(super) fn normalize_process_availability(availability: &mut tg::process::Availability) {
+		availability.node_command_objects |= availability.subtree_command_objects;
+		availability.node_error_objects |= availability.subtree_error_objects;
+		availability.node_log_objects |= availability.subtree_log_objects;
+		availability.node_output_objects |= availability.subtree_output_objects;
+	}
+
+	pub(super) fn merge_process_availability(
+		old: Option<&tg::process::Availability>,
+		mut availability: tg::process::Availability,
+	) -> tg::process::Availability {
+		if let Some(old) = old {
+			availability.merge(old);
+		}
+
+		availability
 	}
 }

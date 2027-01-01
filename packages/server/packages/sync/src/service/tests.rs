@@ -156,16 +156,21 @@ fn graph_notifies_ancestors_and_inherited_children_without_retaining_control() {
 			.contains(permissions)
 	);
 	let descendant: tg::object::Id = tg::blob::Id::new(b"descendant").into();
-	graph.update_node_remote(
-		&descendant.clone().into(),
-		crate::graph::UpdateNodeRemoteArg {
-			descendants: false,
-			eager: false,
-			kind: None,
-			parent: Some(parent.into()),
-			selector: None,
-		},
-	);
+	let message = tg::sync::GetNodeMessage {
+		descendants: true,
+		eager: true,
+		kind: None,
+		priority: tg::sync::Priority::Normal,
+		process: tg::process::Availability::default(),
+		selector: tg::Selector::Id(parent.clone().into()),
+		subject: None,
+	};
+	graph
+		.update_node_remote_requested(parent.into(), message)
+		.unwrap();
+	let node = graph.take_remote_actions().nodes.pop().unwrap();
+	while receiver.try_recv().is_ok() {}
+	graph.finish_node_remote(&node, [(descendant.clone().into(), None)]);
 	let nodes = receiver.try_recv().unwrap();
 	assert!(nodes.contains(&descendant.clone().into()));
 	assert!(

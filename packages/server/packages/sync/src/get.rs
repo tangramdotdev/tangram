@@ -4,7 +4,9 @@ use {
 	futures::{FutureExt as _, stream::BoxStream},
 	std::{
 		collections::BTreeSet,
+		convert::Infallible,
 		sync::{Arc, Mutex},
+		time::Duration,
 	},
 	tangram_client::{authorization::Subject, prelude::*},
 	tangram_futures::task::Task,
@@ -16,11 +18,13 @@ mod checkout;
 mod database;
 mod index;
 mod input;
-pub(super) mod nodes;
 mod output;
-mod queue;
+pub(super) mod queue;
 mod store;
 mod touch;
+
+/// The number of nodes to drop from the graph before the other futures run.
+const CLEAN_BATCH_SIZE: usize = 512;
 
 pub(super) struct SyncGetArg {
 	pub(super) id: tg::sync::Key,
@@ -36,7 +40,6 @@ pub(super) struct SyncGetArg {
 pub(super) struct State {
 	arg: tg::sync::Arg,
 	checkout_pointers: bool,
-	events: nodes::Sender,
 	graph: Arc<Mutex<Graph>>,
 	id: tg::sync::Key,
 	progress: Progress,
@@ -45,7 +48,11 @@ pub(super) struct State {
 	service: service::Handle,
 }
 
-struct Completion {
+/// The sender that completes a submitted root.
+type Completion = tokio::sync::oneshot::Sender<tg::Result<()>>;
+
+/// The result of a sync, and whether its index writes are enqueued.
+struct Finish {
 	enqueued: bool,
 	result: tg::Result<()>,
 }
@@ -68,19 +75,28 @@ impl Component {
 			trust,
 		} = arg;
 
+		// The peer can add roots only if this side chooses none of them.
+		let accepts_roots = !sync_arg.eager && submissions.is_none() && sync_arg.put.is_empty();
+
 		// Create the progress.
 		let progress = Progress::new();
 
+		// Prepare the graph. Both the peer and this side can add roots until each one ends.
+		let lifetime = Self::sync_get_permission_lifetime(session);
+		let sources = 1 + usize::from(submissions.is_some());
+		graph.lock().unwrap().start_local(lifetime, sources);
+
 		// Create the state.
-		let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
+		let (queue, receivers) = queue::Queue::new(graph.clone());
+		let queue = Arc::new(queue);
 		let service_arg = service::SpawnArg {
-			events: events.clone(),
 			graph: graph.clone(),
 			id: id.clone(),
 			principal: sync_arg
 				.runner
 				.is_none()
 				.then(|| session.context.principal.clone()),
+			queue: queue.clone(),
 			subjects: Self::sync_get_subjects(session, &sync_arg, submissions.is_some()),
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
@@ -88,32 +104,31 @@ impl Component {
 		let state = Arc::new(State {
 			arg: sync_arg,
 			checkout_pointers,
-			events,
 			graph,
 			id,
 			progress,
-			queue: Arc::default(),
+			queue,
 			sender,
 			service,
 		});
 
 		// Keep the service alive until the permissions are queued, including when the transfer is cancelled.
-		let completion = Completion {
+		let finish = Finish {
 			enqueued: false,
 			result: Err(tg::error!(
 				code = tg::error::Code::Cancellation,
 				"the sync was cancelled"
 			)),
 		};
-		let mut completion = std::mem::DropGuard::new(completion, {
+		let mut finish = std::mem::DropGuard::new(finish, {
 			let component = self.clone();
 			let session = session.clone();
 			let state = state.clone();
-			move |completion| {
-				if completion.enqueued {
-					state.service.finish(completion.result);
+			move |finish| {
+				if finish.enqueued {
+					state.service.finish(finish.result);
 				} else {
-					component.spawn_sync_get_index_partial_task(&session, state, completion.result);
+					component.spawn_sync_get_index_partial_task(&session, state, finish.result);
 				}
 			}
 		});
@@ -133,15 +148,14 @@ impl Component {
 			let (index_process_sender, index_process_receiver) =
 				tokio::sync::mpsc::channel::<tg::Id>(config.channel_capacity);
 
-			// Create the nodes future.
-			let nodes_future = self
-				.sync_get_nodes(
-					session,
-					&state,
-					checkout_sender.clone(),
-					submissions,
-					receiver,
-				)
+			// Create the roots future.
+			let roots_arg = self::input::SyncGetInputRootsArg {
+				checks: receivers.checks,
+				completions: receivers.completions,
+				state: &state,
+				submissions,
+			};
+			let roots_future = Self::sync_get_input_roots(session, roots_arg)
 				.instrument(tracing::Span::current())
 				.boxed();
 
@@ -150,6 +164,7 @@ impl Component {
 				let component = self.clone();
 				let session = session.clone();
 				let arg = self::input::SyncGetInputArg {
+					accepts_roots,
 					checkout_sender: checkout_sender.clone(),
 					index_object_sender,
 					index_process_sender,
@@ -186,10 +201,27 @@ impl Component {
 				.sync_get_index(
 					session,
 					&state,
-					checkout_sender,
+					checkout_sender.clone(),
 					index_object_receiver,
 					index_process_receiver,
 				)
+				.instrument(tracing::Span::current())
+				.boxed();
+
+			// Create the lookups future.
+			let lookups_future = self
+				.sync_get_index_lookups(session, &state, checkout_sender, receivers.lookups)
+				.instrument(tracing::Span::current())
+				.boxed();
+
+			// Create the index roots future.
+			let index_roots_future =
+				Self::sync_get_index_roots(session, &state, receivers.roots, receivers.indexing)
+					.instrument(tracing::Span::current())
+					.boxed();
+
+			// Create the output future.
+			let output_future = Self::sync_get_output(&state)
 				.instrument(tracing::Span::current())
 				.boxed();
 
@@ -227,20 +259,29 @@ impl Component {
 				}
 			});
 
-			// Await the futures.
-			let (completions, ..) = futures::try_join!(
-				nodes_future,
-				checkout_future,
-				index_future,
-				input_future,
-				queue_future,
-				store_future
-			)?;
+			// Await the futures, and update the graph as time passes.
+			let futures = async {
+				futures::try_join!(
+					roots_future,
+					checkout_future,
+					index_future,
+					index_roots_future,
+					input_future,
+					lookups_future,
+					output_future,
+					queue_future,
+					store_future
+				)
+			};
+			let (completions, ..) = tokio::select! {
+				result = futures => result?,
+				never = Self::sync_get_tick(session, &state) => match never {},
+			};
 
 			// Finish the output and index the nodes that the roots did not.
-			self.sync_get_output(session, &state).await?;
+			self.sync_get_output_nodes(session, &state).await?;
 			self.sync_get_index_put(session, &state).await?;
-			completion.enqueued = true;
+			finish.enqueued = true;
 
 			// Stop and await the progress task.
 			progress_task.stop();
@@ -254,7 +295,7 @@ impl Component {
 				.await?;
 
 			// Complete the submitted roots that waited for these writes.
-			for completion in completions {
+			for completion in completions.into_values() {
 				completion.send(Ok(())).ok();
 			}
 
@@ -262,8 +303,39 @@ impl Component {
 		}
 		.boxed()
 		.await;
-		completion.result = result.clone();
+		finish.result = result.clone();
 		result
+	}
+
+	/// Check the permissions that may have expired, and drop the nodes that lingered for long enough.
+	async fn sync_get_tick(session: &Session, state: &State) -> Infallible {
+		let clock = &session.server.clock;
+		let mut interval = clock.interval(Duration::from_secs(1));
+		loop {
+			interval.tick().await;
+			let now = clock.unix_timestamp();
+			state
+				.queue
+				.update(|graph| graph.update_local_delegations(now));
+			Self::sync_get_clean(session, state).await;
+		}
+	}
+
+	/// Drop the nodes that no root needs any more, a few at a time.
+	async fn sync_get_clean(session: &Session, state: &State) {
+		let capacity = session.server.config.sync.get.root_linger.capacity;
+		loop {
+			let now = session.server.clock.unix_timestamp();
+			if !state
+				.graph
+				.lock()
+				.unwrap()
+				.clean(now, capacity, CLEAN_BATCH_SIZE)
+			{
+				break;
+			}
+			tokio::task::yield_now().await;
+		}
 	}
 
 	/// Get the subjects that a sync gets nodes for, or `None` if it can receive roots for any subject.

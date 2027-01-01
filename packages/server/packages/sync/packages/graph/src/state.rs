@@ -43,7 +43,7 @@ pub(super) struct Facts {
 	pub storage: bool,
 }
 
-/// The dependencies contribute once per edge and newly known fact; known metadata is immutable, proofs only accumulate, and callers must know the complete dependency set before publishing derived metadata.
+/// The dependencies contribute once per edge and newly known fact; known metadata is immutable, permissions and storage only accumulate, and callers must know the complete dependency set before publishing derived metadata.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Dependencies {
 	count: Field,
@@ -78,8 +78,7 @@ impl<T> Aspects<T> {
 		}
 	}
 
-	#[must_use]
-	pub fn aspect_mut(&mut self, kind: crate::ObjectKind) -> &mut T {
+	pub(super) fn aspect_mut(&mut self, kind: crate::ObjectKind) -> &mut T {
 		match kind {
 			crate::ObjectKind::Command => &mut self.command_objects,
 			crate::ObjectKind::Error => &mut self.error_objects,

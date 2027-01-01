@@ -1,8 +1,5 @@
 use {
-	crate::{
-		Component,
-		put::{State, queue::Node},
-	},
+	crate::{Component, graph::put::Node, put::State},
 	futures::TryStreamExt as _,
 	std::sync::Arc,
 	tangram_client::prelude::*,
@@ -47,7 +44,7 @@ impl Component {
 			.permissions
 			.contains(permission);
 		if !authorized {
-			state.finish_missing(session, node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		}
 
@@ -59,7 +56,7 @@ impl Component {
 			.try_get_sandbox_from_index(session, &id)
 			.await?
 		else {
-			state.finish_missing(session, node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		};
 		let data = sandbox
@@ -93,12 +90,10 @@ impl Component {
 		} else {
 			Vec::new()
 		};
-		let goal = state
-			.graph
-			.lock()
-			.unwrap()
-			.remote_process_goal(&node.id, &state.subject);
-		state.extend_scope(&node, &children, &goal)?;
+		state.queue.update(|graph| {
+			let goal = graph.remote_process_goal(&node.id, &state.subject);
+			graph.update_node_remote_children(&node, &children, &goal);
+		});
 
 		// Send the sandbox and enqueue its processes.
 		let message = node.send.then(|| {
@@ -111,7 +106,7 @@ impl Component {
 		});
 		let children = children.into_iter().map(|child| (child, None));
 		state.send_node(&node, message).await?;
-		state.finish_node(&node, children)?;
+		state.finish_node(&node, children);
 
 		Ok(())
 	}

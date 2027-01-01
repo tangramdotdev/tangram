@@ -1,5 +1,5 @@
 use {
-	super::nodes::{Event, Sender},
+	super::queue::Queue,
 	crate::Component,
 	bytes::Bytes,
 	indexmap::IndexMap,
@@ -17,11 +17,11 @@ use {
 struct State {
 	blobs: HashMap<tg::blob::Id, Blob>,
 	config: tangram_server_core::config::SyncGetCheckout,
-	events: Sender,
 	files: HashMap<tg::file::Id, File>,
 	graph: Arc<Mutex<super::super::graph::Graph>>,
 	loads: VecDeque<tg::blob::Id>,
 	paths: HashSet<Arc<PathBuf>>,
+	queue: Arc<Queue>,
 	queued_loads: HashMap<tg::blob::Id, bool>,
 	read_handles: IndexMap<Arc<PathBuf>, Handle>,
 	ready: VecDeque<(tg::blob::Id, Pointer)>,
@@ -102,11 +102,11 @@ impl Component {
 		let mut state = State {
 			blobs: HashMap::new(),
 			config,
-			events: sync_state.events.clone(),
 			files: HashMap::new(),
 			graph: sync_state.graph.clone(),
 			loads: VecDeque::new(),
 			paths: HashSet::new(),
+			queue: sync_state.queue.clone(),
 			queued_loads: HashMap::new(),
 			read_handles: IndexMap::new(),
 			ready: VecDeque::new(),
@@ -221,7 +221,14 @@ impl Component {
 
 		match node.bytes {
 			Some(bytes) => {
-				Self::sync_get_checkout_insert_transferred(state, &node.id, bytes, node.metadata)?;
+				let now = session.server.clock.unix_timestamp();
+				Self::sync_get_checkout_insert_transferred(
+					state,
+					&node.id,
+					bytes,
+					node.metadata,
+					now,
+				)?;
 			},
 			None => Self::sync_get_checkout_queue_load(state, node.id, true),
 		}
@@ -308,6 +315,7 @@ impl Component {
 		id: &tg::blob::Id,
 		bytes: Bytes,
 		metadata: Option<tg::object::Metadata>,
+		now: i64,
 	) -> tg::Result<()> {
 		if let Some(blob) = state.blobs.get_mut(id) {
 			blob.registered = true;
@@ -319,10 +327,11 @@ impl Component {
 					transferred: true,
 					..Default::default()
 				};
-				state.graph.lock().unwrap().update_object_local(&id, arg);
 				let permissions = crate::Graph::empty_permissions(&id.clone().into());
-				let event = Event::Stored((id.into(), None), permissions);
-				state.events.send(event).ok();
+				state.queue.update(|graph| {
+					graph.update_object_local(&id, arg);
+					graph.update_node_local_stored(&(id.into(), None), permissions, now)
+				})?;
 			}
 
 			return Ok(());

@@ -1,5 +1,5 @@
 use {
-	super::{Graph, Inner, ObjectKind, Parent, scope},
+	super::{Graph, Inner, ObjectKind, Parent, get, scope},
 	std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
 	tangram_client::{
 		self as tg,
@@ -18,7 +18,7 @@ pub(super) struct Cleaner {
 	linger: VecDeque<(i64, tg::Id)>,
 	released: VecDeque<(usize, u64)>,
 	pub(super) retiring: Option<usize>,
-	pub(super) scopes: scope::Releases,
+	pub(super) scopes: Vec<scope::Release>,
 }
 
 /// The state of a node for each subject that needs it.
@@ -27,17 +27,28 @@ pub(super) struct Subjects {
 	dirty: bool,
 	finished: BTreeMap<Subject, tg::process::Availability>,
 	generation: u64,
+
+	/// What the subjects that do not have the node yet need from it.
+	pub(super) gets: BTreeMap<Subject, get::Get>,
+
 	pending_children: BTreeMap<Subject, BTreeSet<usize>>,
 	pending_parents: BTreeMap<Subject, BTreeSet<usize>>,
 	permissions: BTreeMap<Subject, (Set, i64)>,
 	reads: usize,
-	references: usize,
+	pub(super) references: usize,
+
+	/// What the peer still has to answer. Only the messages of a runner name a subject.
+	pub(super) requested: BTreeMap<Option<Subject>, get::Requested>,
+
 	pub(super) scopes: BTreeMap<Subject, scope::Scope>,
+
+	/// The subject that is transferring the node, and the ones that wait for it.
+	pub(super) transfer: Option<get::Transfer>,
 }
 
 /// A child that a subject still needs.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Child {
+pub(super) struct Child {
 	pub id: tg::Id,
 	pub increased: bool,
 
@@ -47,7 +58,7 @@ pub struct Child {
 
 /// The nodes to revisit after a subject finished with a node.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Finished {
+pub(super) struct Finished {
 	/// The children that the subject no longer needs through any parent.
 	pub orphans: Vec<tg::Id>,
 
@@ -56,7 +67,7 @@ pub struct Finished {
 }
 
 impl Graph {
-	pub fn retain(&mut self, id: &tg::Id) {
+	pub(super) fn retain(&mut self, id: &tg::Id) {
 		let index = self.nodes.ensure(id.clone());
 		let subjects = self.nodes[index].subjects.get_or_insert_default();
 		if subjects.references == 0 {
@@ -66,7 +77,7 @@ impl Graph {
 		subjects.references += 1;
 	}
 
-	pub fn release(&mut self, id: &tg::Id) {
+	pub(super) fn release(&mut self, id: &tg::Id) {
 		let index = self.nodes.get_index_of(id).unwrap();
 		self.subjects_mut(index).references -= 1;
 		self.release_if_unused(index);
@@ -96,8 +107,7 @@ impl Graph {
 	}
 
 	/// Whether a read waits for the node.
-	#[must_use]
-	pub fn has_reads(&self, id: &tg::Id) -> bool {
+	pub(super) fn has_reads(&self, id: &tg::Id) -> bool {
 		self.subjects(id).is_some_and(|subjects| subjects.reads > 0)
 	}
 
@@ -110,7 +120,7 @@ impl Graph {
 			.is_some_and(|subjects| subjects.references > 0)
 	}
 
-	pub fn linger(&mut self, id: tg::Id, until: i64) {
+	pub(super) fn linger(&mut self, id: tg::Id, until: i64) {
 		self.cleaner.linger.push_back((until, id));
 	}
 
@@ -138,12 +148,12 @@ impl Graph {
 					&& node.parents.is_empty()
 					&& !node.remote_descendants.requested
 					&& !node.remote_sent
-					&& !self.remote_roots.contains(id)
-					&& node
-						.subjects
-						.as_ref()
-						.is_some_and(|s| s.references == 0 && s.generation == generation)
-				{
+					&& !node.remote_root
+					&& node.subjects.as_ref().is_some_and(|subjects| {
+						subjects.generation == generation
+							&& subjects.references == 0
+							&& subjects.requested.is_empty()
+					}) {
 					let id = id.clone();
 					self.local_process_goals.remove(&id);
 					self.remote_process_goals.remove(&id);
@@ -173,7 +183,7 @@ impl Graph {
 	}
 
 	/// Record the children that the subject still needs, and return them. A permitted subject can read everything below the node, so it does not need the descendants that were already transferred.
-	pub fn enqueue_children(
+	pub(super) fn require_children(
 		&mut self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -212,7 +222,7 @@ impl Graph {
 				.or_default()
 				.insert(child);
 			let permissions = if permitted {
-				Self::child_permissions(&id, &goal)
+				Self::permissions_for_goal(&id, &goal)
 			} else {
 				Self::empty_permissions(&id)
 			};
@@ -266,33 +276,30 @@ impl Graph {
 		(needed, child_goal)
 	}
 
-	fn subjects_mut(&mut self, index: usize) -> &mut Subjects {
+	pub(super) fn subjects_mut(&mut self, index: usize) -> &mut Subjects {
 		self.nodes[index].subjects.get_or_insert_default()
 	}
 
-	#[must_use]
-	pub fn pending_children(&self, id: &tg::Id, subject: &Subject) -> Vec<tg::Id> {
+	pub(super) fn pending_children(&self, id: &tg::Id, subject: &Subject) -> Vec<tg::Id> {
 		let children = self
 			.subjects(id)
 			.and_then(|subjects| subjects.pending_children.get(subject));
 		self.ids(children)
 	}
 
-	#[must_use]
-	pub fn has_pending_children(&self, id: &tg::Id, subject: &Subject) -> bool {
+	pub(super) fn has_pending_children(&self, id: &tg::Id, subject: &Subject) -> bool {
 		self.subjects(id)
 			.is_some_and(|subjects| subjects.pending_children.contains_key(subject))
 	}
 
-	#[must_use]
-	pub fn pending_parents(&self, id: &tg::Id, subject: &Subject) -> Vec<tg::Id> {
+	pub(super) fn pending_parents(&self, id: &tg::Id, subject: &Subject) -> Vec<tg::Id> {
 		let parents = self
 			.subjects(id)
 			.and_then(|subjects| subjects.pending_parents.get(subject));
 		self.ids(parents)
 	}
 
-	fn subjects(&self, id: &tg::Id) -> Option<&Subjects> {
+	pub(super) fn subjects(&self, id: &tg::Id) -> Option<&Subjects> {
 		self.nodes.get(id)?.subjects.as_deref()
 	}
 
@@ -304,8 +311,13 @@ impl Graph {
 			.collect()
 	}
 
-	/// Only visit parents that wait for this subject, even when many subjects share the node.
-	pub fn finish_node(&mut self, id: &tg::Id, subject: &Subject, success: bool) -> Finished {
+	/// Remove the edges to the children and the parents through which a subject waits, and get the nodes to revisit. Only visit parents that wait for this subject, even when many subjects share the node.
+	pub(super) fn finish_children(
+		&mut self,
+		id: &tg::Id,
+		subject: &Subject,
+		success: bool,
+	) -> Finished {
 		let index = self.nodes.get_index_of(id).unwrap();
 		let mut output = Finished::default();
 
@@ -354,8 +366,7 @@ impl Graph {
 	}
 
 	/// Whether this connection transferred the node and everything below it. This does not give any subject permission on it.
-	#[must_use]
-	pub fn descendants_transferred(&self, id: &tg::Id) -> bool {
+	pub(super) fn descendants_transferred(&self, id: &tg::Id) -> bool {
 		self.nodes.get(id).is_some_and(|node| match &node.inner {
 			Inner::Object(inner) => inner.state.descendants_transferred,
 			Inner::Database(_) | Inner::Process(_) => false,
@@ -409,8 +420,7 @@ impl Graph {
 	}
 
 	/// Whether the condition of an entry holds, so that the subject has what it needs from the node.
-	#[must_use]
-	pub fn delegated(
+	pub(super) fn delegated(
 		&self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -464,8 +474,9 @@ impl Graph {
 		Set::Object(set)
 	}
 
-	/// Get the permissions that cover a child and the parts of it that the goal needs.
-	fn child_permissions(id: &tg::Id, goal: &tg::process::Availability) -> Set {
+	/// Get the permissions that cover a node and the parts of it that the goal needs.
+	#[must_use]
+	pub fn permissions_for_goal(id: &tg::Id, goal: &tg::process::Availability) -> Set {
 		if id.kind() == tg::id::Kind::Process {
 			return Self::process_goal_permissions(goal);
 		}
@@ -476,7 +487,7 @@ impl Graph {
 	#[must_use]
 	pub fn required_permissions(&self, id: &tg::Id, subject: &Subject, descendants: bool) -> Set {
 		if descendants {
-			return Self::child_permissions(id, &self.subject_process_goal(id, subject));
+			return Self::permissions_for_goal(id, &self.subject_process_goal(id, subject));
 		}
 		Self::goal_permissions(id, false)
 	}
@@ -600,7 +611,13 @@ impl Graph {
 	}
 
 	/// Record that the subject has the node, along with its descendants if it needs them.
-	pub fn complete(&mut self, id: &tg::Id, subject: &Subject, descendants: bool, expires: i64) {
+	pub(super) fn complete(
+		&mut self,
+		id: &tg::Id,
+		subject: &Subject,
+		descendants: bool,
+		expires: i64,
+	) {
 		if !id.kind().is_object() && id.kind() != tg::id::Kind::Process {
 			if descendants {
 				let goal = self.subject_process_goal(id, subject);
@@ -847,17 +864,17 @@ mod tests {
 		for parent in [&left, &right] {
 			graph.retain(parent);
 			store(&mut graph, parent, &children);
-			graph.enqueue_children(parent, &Subject::Root, false, 0);
+			graph.require_children(parent, &Subject::Root, false, 0);
 		}
 		graph.retain(&first);
 		graph.retain(&second);
-		let finished = graph.finish_node(&first, &Subject::Root, false);
+		let finished = graph.finish_children(&first, &Subject::Root, false);
 		assert_eq!(finished.parents.len(), 2);
 
 		// A sibling has no parents left only after both of them finish.
-		let finished = graph.finish_node(&left, &Subject::Root, false);
+		let finished = graph.finish_children(&left, &Subject::Root, false);
 		assert_eq!(finished.orphans, []);
-		let finished = graph.finish_node(&right, &Subject::Root, false);
+		let finished = graph.finish_children(&right, &Subject::Root, false);
 		assert_eq!(finished.orphans, [second]);
 	}
 }

@@ -22,14 +22,8 @@ pub(super) struct Scope {
 	subtrees: usize,
 }
 
-#[derive(Default)]
-pub(super) struct Releases {
-	finished: Vec<tg::Id>,
-	stack: Vec<Release>,
-}
-
 /// A node whose children no longer get a subtree reference from a subject.
-struct Release {
+pub(super) struct Release {
 	/// The children in scope of a node that is not an object.
 	children: Vec<usize>,
 
@@ -51,7 +45,7 @@ enum Change<'a> {
 
 impl Graph {
 	/// Bring a root into scope for the subject, and return the nodes that were not in scope before.
-	pub fn insert_scope(
+	pub(super) fn insert_scope(
 		&mut self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -97,8 +91,7 @@ impl Graph {
 	}
 
 	/// Whether the descendants of a node are in scope, or none if the node is not in scope.
-	#[must_use]
-	pub fn scope_descendants(&self, id: &tg::Id, subject: &Subject) -> Option<bool> {
+	pub(super) fn scope_descendants(&self, id: &tg::Id, subject: &Subject) -> Option<bool> {
 		self.try_scope(id, subject).map(|scope| scope.subtrees > 0)
 	}
 
@@ -113,7 +106,7 @@ impl Graph {
 	}
 
 	/// Bring the children of a node that was read into scope, and return the nodes that were not in scope before. The permissions of the subject must cover every child to give it permission on them. The edges of an object must be in the graph already.
-	pub fn extend_scope(
+	pub(super) fn extend_scope(
 		&mut self,
 		id: &tg::Id,
 		subject: &Subject,
@@ -216,7 +209,7 @@ impl Graph {
 		added
 	}
 
-	pub fn release_scope(&mut self, id: &tg::Id, subject: &Subject, descendants: bool) {
+	pub(super) fn release_scope(&mut self, id: &tg::Id, subject: &Subject, descendants: bool) {
 		let index = self.nodes.get_index_of(id).unwrap();
 		self.release_scope_reference(index, subject, descendants);
 		self.release(id);
@@ -239,7 +232,7 @@ impl Graph {
 						next: 0,
 						subject: subject.clone(),
 					};
-					self.cleaner.scopes.stack.push(release);
+					self.cleaner.scopes.push(release);
 				}
 			}
 		}
@@ -249,14 +242,14 @@ impl Graph {
 				goals.remove(subject);
 			}
 			if scopes.is_empty() {
-				self.cleaner.scopes.finished.push(id.clone());
+				node.remote_order = None;
 			}
 		}
 	}
 
 	// Drop one subject edge before the cleaner recycles either endpoint.
 	pub(super) fn release_scope_child(&mut self) -> bool {
-		let Some(release) = self.cleaner.scopes.stack.last_mut() else {
+		let Some(release) = self.cleaner.scopes.last_mut() else {
 			return false;
 		};
 		let (id, node) = self.nodes.get_index(release.index).unwrap();
@@ -270,18 +263,14 @@ impl Graph {
 			let subject = release.subject.clone();
 			self.release_scope_reference(child, &subject, true);
 		} else {
-			self.cleaner.scopes.stack.pop();
+			self.cleaner.scopes.pop();
 		}
 
 		true
 	}
 
-	pub fn take_released_scopes(&mut self) -> Vec<tg::Id> {
-		std::mem::take(&mut self.cleaner.scopes.finished)
-	}
-
 	#[must_use]
 	pub fn releasing_scopes(&self) -> bool {
-		!self.cleaner.scopes.stack.is_empty()
+		!self.cleaner.scopes.is_empty()
 	}
 }

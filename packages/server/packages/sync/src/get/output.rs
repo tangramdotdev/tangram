@@ -11,7 +11,50 @@ use {
 };
 
 impl Component {
-	pub(super) async fn sync_get_output(&self, session: &Session, state: &State) -> tg::Result<()> {
+	/// Send the messages of the graph to the peer, with the most urgent first, and then tell the peer that this side needs nothing else.
+	pub(super) async fn sync_get_output(state: &State) -> tg::Result<()> {
+		loop {
+			let (end, messages) = {
+				let graph = state.graph.lock().unwrap();
+				(graph.local_ended(), graph.has_local_messages())
+			};
+			if end {
+				break;
+			}
+			if !messages {
+				state.queue.messages.notified().await;
+				continue;
+			}
+
+			// Wait for space before choosing a message, so that an urgent one does not wait behind the others.
+			let mut permit = state
+				.sender
+				.reserve()
+				.await
+				.map_err(|_| tg::error!("the sync closed"))?;
+			while let Some(message) = state.queue.update(Graph::next_local_message) {
+				permit.send(Ok(message));
+				let Ok(next) = state.sender.try_reserve() else {
+					break;
+				};
+				permit = next;
+			}
+		}
+		state
+			.sender
+			.send(Ok(tg::sync::GetMessage::End))
+			.await
+			.map_err(|error| tg::error!(!error, "failed to send the get end message"))?;
+
+		Ok(())
+	}
+
+	/// Send the nodes of the initial roots, and cache the permissions that the caller has on them.
+	pub(super) async fn sync_get_output_nodes(
+		&self,
+		session: &Session,
+		state: &State,
+	) -> tg::Result<()> {
 		// The roots of the other principals do not give the caller any permissions.
 		let roots = state
 			.arg

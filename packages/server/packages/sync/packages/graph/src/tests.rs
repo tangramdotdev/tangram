@@ -1,5 +1,9 @@
 use {
-	super::{Child, Graph, Node, UpdateNodeRemoteArg, UpdateObjectLocalArg, UpdateProcessLocalArg},
+	super::{
+		Graph, Node, UpdateObjectLocalArg, UpdateProcessLocalArg,
+		put::{self, Request},
+		subjects::Child,
+	},
 	tangram_client::{authorization::Subject, prelude::*},
 };
 
@@ -57,17 +61,18 @@ fn only_a_missing_object_can_be_retried() {
 	let id = tg::object::Id::from(tg::blob::Id::new(b"output"));
 	let path = vec![tg::process::Id::new().into()];
 	let request = tg::node::Arg::new(id.clone(), path.clone());
-	graph.insert_remote_root(id.clone().into());
-	graph.update_node_remote(&id.clone().into(), eager());
+	let node = put::Node::new(id.clone().into(), true);
+	graph.update_node_remote(&node.id, eager());
 	assert!(graph.retry_object(request.clone()).is_err());
 
 	// Reopen the original eager subtree request with a new path.
-	graph.update_node_remote_missing(&id.clone().into());
-	assert_eq!(graph.retry_object(request.clone()).unwrap(), (true, true));
-	assert_eq!(graph.ancestors(&id.clone().into()), path);
-	let action = graph.update_node_remote(&id.clone().into(), eager());
-	assert!(action.send && action.descendants);
-	graph.update_node_remote_sent(&id.clone().into());
+	graph.update_node_remote_missing(&node);
+	graph.retry_object(request.clone()).unwrap();
+	assert_eq!(graph.ancestors(&node.id), path);
+	let nodes = graph.take_remote_actions().nodes;
+	assert_eq!(nodes.len(), 1);
+	assert!(nodes[0].descendants && nodes[0].eager && nodes[0].send);
+	graph.update_node_remote_sent(&nodes[0]);
 	assert!(graph.retry_object(request).is_err());
 }
 
@@ -214,7 +219,7 @@ fn process_facts_match_recomputation_in_every_arrival_order() {
 				);
 				assert_eq!(node.local_storage(), storage);
 				assert_eq!(
-					deser_value::to_value(&graph.get_process_local_availability(id)).unwrap(),
+					deser_value::to_value(&process_local_availability(&graph, id)).unwrap(),
 					deser_value::to_value(&Graph::compute_process_availability_from_permissions(
 						storage,
 						Some(tg::authorization::permission::Set::Process(
@@ -286,7 +291,7 @@ fn remote_edges_inherit_existing_permissions_without_local_data() {
 		tg::authorization::permission::object::Set::SUBTREE,
 	);
 	graph.update_local_permissions(&parent.clone().into(), permissions);
-	let arg = UpdateNodeRemoteArg {
+	let arg = Request {
 		parent: Some(parent.clone().into()),
 		..Default::default()
 	};
@@ -357,13 +362,13 @@ fn process_permissions_preserve_edge_and_aspect_boundaries() {
 		tg::authorization::permission::process::Set::SUBTREE_LOG_OBJECTS,
 	);
 	graph.update_local_permissions(&parent.clone().into(), permissions);
-	let arg = UpdateNodeRemoteArg {
+	let arg = Request {
 		parent: Some(parent.clone().into()),
 		..Default::default()
 	};
 	graph.update_node_remote(&child.clone().into(), arg);
 	let command_object = tg::object::Id::from(command.clone());
-	let arg = UpdateNodeRemoteArg {
+	let arg = Request {
 		kind: Some(crate::ObjectKind::Command),
 		parent: Some(parent.clone().into()),
 		..Default::default()
@@ -431,7 +436,7 @@ fn process_metadata_and_availability_settle_without_finalization() {
 		deser_value::from_value(&deser_value::value!({"executable": {}, "host": "test"})).unwrap(),
 	);
 	update_object_data(&mut graph, &command.clone().into(), &command_data);
-	let availability = graph.get_process_local_availability(&child);
+	let availability = process_local_availability(&graph, &child);
 	assert!(availability.node_command_objects);
 	assert!(!availability.subtree_command_objects);
 	let child_data = process_data(&child, &command);
@@ -551,7 +556,7 @@ fn process_control_updates_merge_individual_fields() {
 			| tg::process::storage::Set::NODE_OUTPUT_OBJECTS,
 	});
 	update_verified(&mut graph, &id.clone().into(), &output);
-	let availability = graph.get_process_local_availability(&id);
+	let availability = process_local_availability(&graph, &id);
 	assert!(availability.node_log_objects);
 	assert!(!availability.node_output_objects);
 
@@ -561,7 +566,7 @@ fn process_control_updates_merge_individual_fields() {
 		storage: tg::process::storage::Set::NODE | tg::process::storage::Set::NODE_ERROR_OBJECTS,
 	});
 	update_verified(&mut graph, &id.clone().into(), &output);
-	let availability = graph.get_process_local_availability(&id);
+	let availability = process_local_availability(&graph, &id);
 	assert!(availability.node_error_objects);
 	assert!(availability.node_log_objects);
 	assert!(!availability.node_output_objects);
@@ -1210,7 +1215,7 @@ fn stored_process_data_does_not_grant_permissions() {
 	};
 	graph.update_process_local(&id, update);
 	assert!(graph.local_permissions(&id.clone().into()).is_empty());
-	assert!(!graph.get_process_local_availability(&id).subtree);
+	assert!(!process_local_availability(&graph, &id).subtree);
 }
 
 #[test]
@@ -1260,12 +1265,12 @@ fn a_graph_leaf_received_before_its_branch_is_an_error() {
 fn repeated_requests_only_schedule_one_send() {
 	let mut graph = Graph::new(&tg::sync::Arg::default(), false, Subject::Root);
 	let id = tg::blob::Id::new(b"object").into();
-	let arg = UpdateNodeRemoteArg::default();
+	let arg = Request::default();
 	assert!(graph.update_node_remote(&id, arg).send);
 	let upgrade = graph.update_node_remote(&id, eager());
 	assert!(!upgrade.send);
 	assert!(upgrade.descendants);
-	graph.update_node_remote_sent(&id);
+	graph.update_node_remote_sent(&put::Node::new(id.clone(), true));
 	assert!(!graph.update_node_remote(&id, lazy()).send);
 }
 
@@ -1425,19 +1430,19 @@ fn a_shared_process_can_gain_new_requirements_after_its_node_arrives() {
 		permissions: Graph::goal_permissions(&command, true),
 	};
 	assert_eq!(
-		graph.enqueue_children(&node, &Subject::Root, true, 0),
+		graph.require_children(&node, &Subject::Root, true, 0),
 		[child]
 	);
 	graph.retain(&command);
 	graph.complete(&command, &Subject::Root, true, 1);
-	let finished = graph.finish_node(&command, &Subject::Root, true);
+	let finished = graph.finish_children(&command, &Subject::Root, true);
 	assert_eq!(finished.parents, std::slice::from_ref(&node));
 	graph.complete(&node, &Subject::Root, true, 1);
 	assert!(graph.available(&node, &Subject::Root, true, 0));
 
 	// A stronger put traverses the new edges without sending the node again.
 	graph.update_node_remote(&node, lazy());
-	graph.update_node_remote_sent(&node);
+	graph.update_node_remote_sent(&put::Node::new(node.clone(), false));
 	graph.require_remote_process(&node, &Subject::Root, &goal);
 	let action = graph.update_node_remote(&node, lazy());
 	assert!(!action.send);
@@ -1479,7 +1484,7 @@ fn a_shared_tag_forwards_new_goals_to_its_target_once() {
 			permissions: Graph::process_goal_permissions(&goal),
 		};
 		assert_eq!(
-			graph.enqueue_children(&node, &Subject::Root, true, 0),
+			graph.require_children(&node, &Subject::Root, true, 0),
 			[child]
 		);
 		assert_eq!(graph.local_process_goal(&target), goal);
@@ -1518,28 +1523,40 @@ fn specifier_hints_follow_the_resolved_id() {
 	};
 	let mut graph = Graph::new(&arg, false, Subject::Root);
 	let id = tg::Id::from(tg::group::Id::new());
-	assert!(graph.insert_remote_selector(
-		false,
-		false,
-		tg::process::Availability::default(),
-		specifier.clone()
-	));
+	let message = tg::sync::GetNodeMessage {
+		descendants: false,
+		eager: false,
+		kind: None,
+		priority: tg::sync::Priority::Normal,
+		process: tg::process::Availability::default(),
+		selector: tg::Selector::Specifier(specifier.clone()),
+		subject: None,
+	};
+	graph.insert_remote_selector(specifier.clone(), &message);
 	graph
-		.resolve_remote_selector(&specifier, Some(&id))
+		.resolve_remote_selector(&specifier, Some(id.clone()))
 		.unwrap();
 	assert_eq!(graph.ancestors(&id), [parent]);
 }
 
-fn eager() -> UpdateNodeRemoteArg {
-	UpdateNodeRemoteArg {
+fn process_local_availability(graph: &Graph, id: &tg::process::Id) -> tg::process::Availability {
+	graph
+		.nodes
+		.get(&id.clone().into())
+		.and_then(|node| node.inner.unwrap_process_ref().local_availability.clone())
+		.unwrap_or_default()
+}
+
+fn eager() -> Request {
+	Request {
 		descendants: true,
 		eager: true,
 		..Default::default()
 	}
 }
 
-fn lazy() -> UpdateNodeRemoteArg {
-	UpdateNodeRemoteArg {
+fn lazy() -> Request {
+	Request {
 		descendants: true,
 		..Default::default()
 	}

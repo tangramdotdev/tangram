@@ -8,9 +8,12 @@ use {
 	tg::process::data::CommandExt as _,
 };
 
+mod checkout;
+pub mod get;
 mod goals;
 mod local;
 mod nodes;
+pub mod put;
 mod scope;
 mod state;
 mod subjects;
@@ -18,25 +21,20 @@ mod subjects;
 mod tests;
 
 pub use {
+	checkout::{Checkout, CheckoutFile},
+	get::{Key, Name, Order, Permissions, names_subject},
 	nodes::Nodes,
-	subjects::{Child, Finished},
 	tangram_index::process::object::Kind as ObjectKind,
 };
 
-/// The graph settles local proofs and derived metadata before each update returns; it publishes derived metadata only after the complete dependency set and the required facts are known.
+/// The graph settles the permissions, the storage and the derived metadata before each update returns. It publishes derived metadata only after the complete dependency set and the required facts are known.
 pub struct Graph {
 	ancestors: BTreeMap<tg::Id, Vec<tg::Id>>,
 	changed: Option<tokio::sync::mpsc::WeakUnboundedSender<Vec<tg::Id>>>,
-	checkout_contained_blobs: HashSet<tg::blob::Id, tg::id::BuildHasher>,
-	checkout_files: BTreeMap<tg::blob::Id, Vec<CheckoutFile>>,
-	checkout_graph_offsets: HashMap<tg::graph::Id, (tg::graph::Id, usize), tg::id::BuildHasher>,
-	checkout_graph_roots: HashSet<tg::graph::Id, tg::id::BuildHasher>,
-	checkout_objects: BTreeMap<tg::object::Id, tg::artifact::Id>,
-	checkout_pointers: bool,
-	checkout_queued_objects: HashSet<tg::object::Id, tg::id::BuildHasher>,
-	checkouts: BTreeMap<tg::artifact::Id, Checkout>,
+	checkout: checkout::State,
 	cleaner: subjects::Cleaner,
-	get_end_received: bool,
+	eager: bool,
+	get: get::State,
 	local_process_goals: HashMap<tg::Id, goals::Goals, fnv::FnvBuildHasher>,
 	local_queue: VecDeque<usize>,
 	local_queued: HashSet<usize, fnv::FnvBuildHasher>,
@@ -44,26 +42,10 @@ pub struct Graph {
 	local_specifiers: HashSet<tg::Specifier, fnv::FnvBuildHasher>,
 	nodes: Nodes,
 	principal: tg::authorization::Subject,
+	put: put::State,
 	remote_process_goals: HashMap<tg::Id, goals::Goals, fnv::FnvBuildHasher>,
-	remote_roots: HashSet<tg::Id, fnv::FnvBuildHasher>,
-	remote_selectors: HashMap<tg::Specifier, RemoteSelector, fnv::FnvBuildHasher>,
 	runner: bool,
 	selector_ancestors: BTreeMap<tg::Specifier, Vec<tg::Id>>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Checkout {
-	pub dependencies: Vec<tg::Id>,
-	pub pointer: Option<tg::graph::data::Pointer>,
-	pub put: [u8; 16],
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CheckoutFile {
-	pub dependencies: Vec<tg::Id>,
-	pub executable: bool,
-	pub id: tg::file::Id,
-	pub pointer: Option<tg::graph::data::Pointer>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -84,9 +66,20 @@ pub struct Node {
 	parents: IndexSet<Parent, fnv::FnvBuildHasher>,
 	propagated_permissions: Option<tg::authorization::permission::Set>,
 	remote_children: HashSet<usize, fnv::FnvBuildHasher>,
-	remote_descendants: Descendants,
+	remote_descendants: put::Descendants,
 	remote_missing: bool,
+
+	/// The order in which the other side needs the node, if it is more urgent than the others.
+	remote_order: Option<Order>,
+
+	/// Whether this side told the other side that it is looking for the node.
+	remote_pending: bool,
+
 	remote_requested: bool,
+
+	/// Whether the other side asked for the node itself, or a root names it.
+	remote_root: bool,
+
 	remote_sent: bool,
 	subjects: Option<Box<subjects::Subjects>>,
 	transferred: bool,
@@ -133,25 +126,6 @@ pub struct ProcessNode {
 	state: Box<state::Process>,
 }
 
-#[derive(Clone, Debug, Default)]
-struct Descendants {
-	eager: bool,
-	requested: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RemoteAction {
-	pub descendants: bool,
-	pub send: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct RemoteSelector {
-	pub descendants: bool,
-	pub eager: bool,
-	pub process: tg::process::Availability,
-}
-
 #[derive(Default)]
 pub struct UpdateObjectLocalArg<'a> {
 	pub data: Option<&'a tg::object::Data>,
@@ -184,16 +158,6 @@ pub struct UpdateProcessLocalArg<'a> {
 	pub transferred: bool,
 }
 
-/// A request for a node to be sent to the other side.
-#[derive(Default)]
-pub struct UpdateNodeRemoteArg {
-	pub descendants: bool,
-	pub eager: bool,
-	pub kind: Option<ObjectKind>,
-	pub parent: Option<tg::Id>,
-	pub selector: Option<tg::Selector<tg::Id>>,
-}
-
 impl Graph {
 	#[must_use]
 	pub fn new(
@@ -205,16 +169,10 @@ impl Graph {
 		let mut graph = Self {
 			ancestors: BTreeMap::new(),
 			changed: None,
-			checkout_contained_blobs: HashSet::default(),
-			checkout_files: BTreeMap::new(),
-			checkout_graph_offsets: HashMap::default(),
-			checkout_graph_roots: HashSet::default(),
-			checkout_objects: BTreeMap::new(),
-			checkout_pointers,
-			checkout_queued_objects: HashSet::default(),
-			checkouts: BTreeMap::new(),
+			checkout: checkout::State::default(),
 			cleaner: subjects::Cleaner::default(),
-			get_end_received: false,
+			eager: arg.eager,
+			get: get::State::default(),
 			local_process_goals: HashMap::default(),
 			local_queue: VecDeque::new(),
 			local_queued: HashSet::default(),
@@ -222,14 +180,25 @@ impl Graph {
 			local_specifiers: HashSet::default(),
 			nodes: Nodes::default(),
 			principal,
+			put: put::State::default(),
 			remote_process_goals: HashMap::default(),
-			remote_roots: HashSet::default(),
-			remote_selectors: HashMap::default(),
 			runner: arg.runner.is_some(),
 			selector_ancestors: BTreeMap::new(),
 		};
 
-		// Retain verification paths independently of the graph's proven edges.
+		graph.checkout.pointers = checkout_pointers;
+		graph.get.initial = arg.get.len().to_u64().unwrap();
+		graph.get.sequence = graph.get.initial;
+		graph.get.initial_nodes = arg
+			.get
+			.iter()
+			.filter_map(|root| match &root.node.node {
+				tg::Selector::Id(id) => Some(id.clone()),
+				tg::Selector::Specifier(_) => None,
+			})
+			.collect();
+
+		// Retain verification paths independently of the graph's edges.
 		for root in arg.get.iter().map(|root| &root.node).chain(&arg.roots) {
 			if root.ancestors.is_empty() {
 				continue;
@@ -287,140 +256,8 @@ impl Graph {
 	}
 
 	#[must_use]
-	pub fn checkout_pointers(&self) -> bool {
-		self.checkout_pointers
-	}
-
-	#[must_use]
-	pub fn checkout_files(&self) -> &BTreeMap<tg::blob::Id, Vec<CheckoutFile>> {
-		&self.checkout_files
-	}
-
-	#[must_use]
-	pub fn checkouts(&self) -> &BTreeMap<tg::artifact::Id, Checkout> {
-		&self.checkouts
-	}
-
-	#[must_use]
 	pub fn nodes(&self) -> &Nodes {
 		&self.nodes
-	}
-
-	#[must_use]
-	pub fn remote_roots(&self) -> &HashSet<tg::Id, fnv::FnvBuildHasher> {
-		&self.remote_roots
-	}
-
-	pub fn insert_checkout(&mut self, artifact: tg::artifact::Id, checkout: Checkout) {
-		self.checkouts
-			.entry(artifact)
-			.and_modify(|existing| existing.put = existing.put.max(checkout.put))
-			.or_insert(checkout);
-	}
-
-	#[must_use]
-	pub fn checkout_object(&self, object: &tg::object::Id) -> Option<&tg::artifact::Id> {
-		self.checkout_objects.get(object)
-	}
-
-	pub fn insert_checkout_object(&mut self, object: tg::object::Id, artifact: tg::artifact::Id) {
-		self.checkout_objects.insert(object, artifact);
-	}
-
-	pub fn finish_checkout(&mut self) {
-		self.checkout_contained_blobs = HashSet::default();
-	}
-
-	pub fn finish_checkout_input(&mut self) -> BTreeMap<tg::blob::Id, Vec<CheckoutFile>> {
-		self.checkout_queued_objects = HashSet::default();
-		std::mem::take(&mut self.checkout_files)
-	}
-
-	pub fn queue_checkout_object(&mut self, id: &tg::object::Id) -> bool {
-		self.checkout_queued_objects.insert(id.clone())
-	}
-
-	pub fn unqueue_checkout_object(&mut self, id: &tg::object::Id) {
-		self.checkout_queued_objects.remove(id);
-	}
-
-	pub fn mark_get_end_received(&mut self) {
-		self.get_end_received = true;
-	}
-
-	/// Record a specifier to get, and return whether the peer must be asked for it.
-	pub fn insert_local_selector(&mut self, specifier: tg::Specifier) -> bool {
-		!self.local_specifiers.contains(&specifier) && self.local_selectors.insert(specifier)
-	}
-
-	pub fn insert_remote_root(&mut self, id: tg::Id) {
-		self.remote_roots.insert(id);
-	}
-
-	/// Forget that the other side had the node or that this side could not send it, because another subject asked for it.
-	pub fn reset_node_remote(&mut self, id: &tg::Id) {
-		let Some(node) = self.nodes.get_mut(id) else {
-			return;
-		};
-		node.remote_descendants = Descendants::default();
-		node.remote_missing = false;
-		match &mut node.inner {
-			Inner::Database(_) => (),
-			Inner::Object(inner) => inner.remote_availability = None,
-			Inner::Process(inner) => inner.remote_availability = None,
-		}
-	}
-
-	pub fn insert_remote_selector(
-		&mut self,
-		descendants: bool,
-		eager: bool,
-		process: tg::process::Availability,
-		specifier: tg::Specifier,
-	) -> bool {
-		let Some(request) = self.remote_selectors.get_mut(&specifier) else {
-			let request = RemoteSelector {
-				descendants,
-				eager,
-				process,
-			};
-			self.remote_selectors.insert(specifier, request);
-
-			return true;
-		};
-		request.descendants |= descendants;
-		request.eager |= eager;
-		request.process.merge(&process);
-
-		false
-	}
-
-	/// Record the peer's answer to a specifier, and return whether this side asked for it.
-	pub fn resolve_local_selector(
-		&mut self,
-		specifier: &tg::Specifier,
-		id: Option<&tg::Id>,
-	) -> bool {
-		if !self.local_selectors.remove(specifier) {
-			return false;
-		}
-		if let Some(id) = id {
-			self.retain_selector_ancestors(specifier, id);
-		}
-
-		true
-	}
-
-	pub fn resolve_remote_selector(
-		&mut self,
-		specifier: &tg::Specifier,
-		id: Option<&tg::Id>,
-	) -> Option<RemoteSelector> {
-		let request = self.remote_selectors.remove(specifier)?;
-		if let Some(id) = id {
-			self.retain_selector_ancestors(specifier, id);
-		}
-		Some(request)
 	}
 
 	fn retain_selector_ancestors(&mut self, specifier: &tg::Specifier, id: &tg::Id) {
@@ -437,8 +274,7 @@ impl Graph {
 		self.retained(id) || self.stored(id)
 	}
 
-	#[must_use]
-	pub fn has_local_selectors(&self) -> bool {
+	fn has_local_selectors(&self) -> bool {
 		!self.local_selectors.is_empty()
 	}
 
@@ -506,175 +342,6 @@ impl Graph {
 		self.propagate_local();
 
 		Ok(())
-	}
-
-	/// Record a request from the other side for the node, and get what this side must do for it.
-	pub fn update_node_remote(&mut self, id: &tg::Id, arg: UpdateNodeRemoteArg) -> RemoteAction {
-		let UpdateNodeRemoteArg {
-			descendants,
-			eager,
-			kind,
-			parent,
-			selector,
-		} = arg;
-		let index = self.nodes.ensure(id.clone());
-		let available = self.node_remote_available(id);
-
-		// Update the remote state.
-		let node = &mut self.nodes[index];
-		if let Inner::Database(inner) = &mut node.inner {
-			if node.remote_missing {
-				// Another selector can request a missing node again.
-				node.remote_descendants = Descendants::default();
-				node.remote_missing = false;
-			}
-			if !node.remote_sent {
-				inner.remote_selectors.extend(selector);
-			}
-		}
-		let descendants = node
-			.remote_descendants
-			.request(descendants, eager, available);
-		let send =
-			!available && !node.remote_missing && !node.remote_requested && !node.remote_sent;
-		node.remote_requested |= send;
-		let action = RemoteAction { descendants, send };
-		self.queue_local(index);
-		if !action.descendants && !action.send && parent.is_none() {
-			self.propagate_local();
-			return action;
-		}
-
-		// Add the parent edge.
-		let mut available = vec![index];
-		if let Some(parent) = parent {
-			let index_ = self.nodes.get_index_of(&parent).unwrap();
-			let parent = match (&self.nodes[index_].inner, kind) {
-				(Inner::Database(_), _) => Parent::Node(index_),
-				(Inner::Object(_), _) => Parent::Object(index_),
-				(Inner::Process(_), None) => Parent::Process(index_),
-				(Inner::Process(_), Some(kind)) => Parent::ProcessObject {
-					index: index_,
-					kind,
-				},
-			};
-			if self.insert_remote_edge(parent, index) && matches!(parent, Parent::Process(_)) {
-				available.extend(self.inherit_process_remote_availability(index_, &[index]));
-			}
-			self.insert_local_edge(parent, index);
-		}
-		self.propagate_local();
-
-		self.propagate_process_remote_availability(available);
-
-		action
-	}
-
-	/// Record an edge that was found by sending the parent. Return false if the edge was already recorded.
-	fn insert_remote_edge(&mut self, parent: Parent, child: usize) -> bool {
-		let node = &mut self.nodes[parent.index()];
-		if let Parent::ProcessObject { kind, .. } = parent {
-			let inner = node.inner.unwrap_process_mut();
-			if !inner.remote_objects.insert((child, kind)) {
-				return false;
-			}
-			if let Some(objects) = &mut inner.objects {
-				objects.push((child, kind));
-			}
-		} else {
-			if !node.remote_children.insert(child) {
-				return false;
-			}
-			if let Some(children) = &mut node.children {
-				children.push(child);
-			}
-		}
-
-		true
-	}
-
-	/// Record what the other side already has.
-	pub fn update_node_remote_available(&mut self, id: &tg::Id, availability: &tg::Availability) {
-		let index = self.nodes.ensure(id.clone());
-		match (&mut self.nodes[index].inner, availability) {
-			(Inner::Object(inner), tg::Availability::Object(availability)) => {
-				inner.remote_availability = Some(availability.clone());
-			},
-			(Inner::Process(inner), tg::Availability::Process(availability)) => {
-				let mut availability = availability.clone();
-				Self::normalize_process_availability(&mut availability);
-				inner.remote_availability = Some(Self::merge_process_availability(
-					inner.remote_availability.as_ref(),
-					availability,
-				));
-			},
-			_ => return,
-		}
-		self.propagate_local();
-		self.propagate_process_remote_availability([index]);
-	}
-
-	/// Get whether the other side already has everything that it needs from the node.
-	#[must_use]
-	pub fn node_remote_available(&self, id: &tg::Id) -> bool {
-		match self.nodes.get(id).map(|node| &node.inner) {
-			Some(Inner::Object(inner)) => inner
-				.remote_availability
-				.as_ref()
-				.is_some_and(|availability| availability.subtree),
-			Some(Inner::Process(inner)) => {
-				inner
-					.remote_availability
-					.as_ref()
-					.is_some_and(|availability| {
-						let goal = self.remote_process_goal(id, &self.principal);
-						Self::process_available(availability, &goal)
-					})
-			},
-			Some(Inner::Database(_)) | None => false,
-		}
-	}
-
-	#[must_use]
-	pub fn node_remote_missing(&self, id: &tg::Id) -> bool {
-		self.nodes.get(id).is_some_and(|node| node.remote_missing)
-	}
-
-	#[must_use]
-	pub fn node_remote_sent(&self, id: &tg::Id) -> bool {
-		self.nodes.get(id).is_some_and(|node| node.remote_sent)
-	}
-
-	pub fn update_node_remote_sent(&mut self, id: &tg::Id) {
-		let index = self.nodes.ensure(id.clone());
-		let node = &mut self.nodes[index];
-		node.remote_missing = false;
-		node.remote_requested = false;
-		node.remote_sent = true;
-		match &mut node.inner {
-			Inner::Database(inner) => inner.remote_selectors.clear(),
-			Inner::Object(_) => (),
-			Inner::Process(inner) => {
-				inner.remote_availability.get_or_insert_default();
-			},
-		}
-	}
-
-	/// Record that this side cannot send the node, and get the selectors that requested it.
-	pub fn update_node_remote_missing(&mut self, id: &tg::Id) -> BTreeSet<tg::Selector<tg::Id>> {
-		let index = self.nodes.ensure(id.clone());
-		let node = &mut self.nodes[index];
-		node.remote_missing = true;
-		node.remote_requested = false;
-		let mut selectors = match &mut node.inner {
-			Inner::Database(inner) => std::mem::take(&mut inner.remote_selectors),
-			Inner::Object(_) | Inner::Process(_) => BTreeSet::new(),
-		};
-		if selectors.is_empty() {
-			selectors.insert(tg::Selector::Id(id.clone()));
-		}
-
-		selectors
 	}
 
 	pub fn update_object_local(&mut self, id: &tg::object::Id, arg: UpdateObjectLocalArg) {
@@ -754,177 +421,6 @@ impl Graph {
 		// Settle the consequences of the new facts and edges.
 		self.queue_local(index);
 		self.propagate_local();
-	}
-
-	#[must_use]
-	pub fn checkout_blob_contained(&self, id: &tg::blob::Id) -> bool {
-		self.checkout_contained_blobs.contains(id)
-	}
-
-	pub fn update_checkout_object(
-		&mut self,
-		id: &tg::object::Id,
-		data: &tg::object::Data,
-	) -> tg::Result<()> {
-		if !self.checkout_pointers {
-			return Ok(());
-		}
-		match data {
-			tg::object::Data::Blob(tg::blob::Data::Branch(branch)) => {
-				self.checkout_contained_blobs
-					.extend(branch.children.iter().map(|child| child.blob.clone()));
-			},
-			tg::object::Data::File(tg::file::Data::Node(file)) => {
-				let Some(contents) = &file.contents else {
-					return Ok(());
-				};
-				let Ok(id) = tg::file::Id::try_from(id.clone()) else {
-					return Ok(());
-				};
-				let dependencies = Self::checkout_file_dependencies(file, None);
-				self.insert_checkout_file(
-					contents.clone(),
-					dependencies,
-					id,
-					file.executable,
-					None,
-				);
-			},
-			tg::object::Data::Graph(graph) => {
-				let Ok(graph_id) = tg::graph::Id::try_from(id.clone()) else {
-					return Ok(());
-				};
-
-				// Get the root graph and the offset of this graph's first node within it, recording a graph with no parent branch as a root.
-				let (root, offset) =
-					if let Some((root, offset)) = self.checkout_graph_offsets.get(&graph_id) {
-						(root.clone(), *offset)
-					} else {
-						self.checkout_graph_roots.insert(graph_id.clone());
-						(graph_id, 0)
-					};
-
-				match graph {
-					// Record the root and offset of each child of a branch, which must not have been received before the branch.
-					tg::graph::Data::Branch(branch) => {
-						let mut child_offset = offset;
-						for child in &branch.children {
-							if self.checkout_graph_roots.contains(&child.graph) {
-								return Err(tg::error!(
-									branch = %id,
-									child = %child.graph,
-									"received a child of a graph branch before the branch"
-								));
-							}
-							self.checkout_graph_offsets
-								.insert(child.graph.clone(), (root.clone(), child_offset));
-							child_offset += child.count.to_usize().unwrap();
-						}
-					},
-
-					// Insert a checkout file for each file node of a leaf.
-					tg::graph::Data::Leaf(leaf) => {
-						for (local, node) in leaf.nodes.iter().enumerate() {
-							let tg::graph::data::Node::File(file) = node else {
-								continue;
-							};
-							let Some(contents) = &file.contents else {
-								continue;
-							};
-							let pointer = tg::graph::data::Pointer {
-								graph: root.clone(),
-								index: offset + local,
-								kind: tg::artifact::Kind::File,
-							};
-							let data = tg::file::Data::Pointer(pointer.clone());
-							let Ok(bytes) = data.serialize() else {
-								continue;
-							};
-							let id = tg::file::Id::new(&bytes);
-							let dependencies =
-								Self::checkout_file_dependencies(file, Some((&root, leaf, offset)));
-							self.insert_checkout_file(
-								contents.clone(),
-								dependencies,
-								id,
-								file.executable,
-								Some(pointer),
-							);
-						}
-					},
-				}
-			},
-			_ => {},
-		}
-
-		Ok(())
-	}
-
-	fn checkout_file_dependencies(
-		file: &tg::graph::data::File,
-		graph: Option<(&tg::graph::Id, &tg::graph::data::Leaf, usize)>,
-	) -> Vec<tg::Id> {
-		file.dependencies
-			.values()
-			.flatten()
-			.filter_map(|dependency| dependency.node.as_ref())
-			.filter_map(|edge| {
-				let edge = match (graph, edge) {
-					(Some((root, leaf, offset)), tg::graph::data::Edge::Index(index)) => {
-						let node = leaf.nodes.get(index.checked_sub(offset)?)?;
-						let pointer = tg::graph::data::Pointer {
-							graph: root.clone(),
-							index: *index,
-							kind: node.kind(),
-						};
-						tg::graph::data::Edge::Pointer(pointer)
-					},
-					_ => edge.clone(),
-				};
-				match edge {
-					tg::graph::data::Edge::Index(_) => None,
-					tg::graph::data::Edge::Object(id) => {
-						tg::artifact::Id::try_from(id.clone()).ok().map(Into::into)
-					},
-					tg::graph::data::Edge::Pointer(pointer) => {
-						let pointer = pointer.clone();
-						let kind = pointer.kind;
-						let bytes = match kind {
-							tg::artifact::Kind::Directory => {
-								tg::directory::Data::Pointer(pointer).serialize().ok()?
-							},
-							tg::artifact::Kind::File => {
-								tg::file::Data::Pointer(pointer).serialize().ok()?
-							},
-							tg::artifact::Kind::Symlink => {
-								tg::symlink::Data::Pointer(pointer).serialize().ok()?
-							},
-						};
-						Some(tg::Id::from(tg::artifact::Id::new(kind, &bytes)))
-					},
-				}
-			})
-			.collect()
-	}
-
-	fn insert_checkout_file(
-		&mut self,
-		contents: tg::blob::Id,
-		dependencies: Vec<tg::Id>,
-		id: tg::file::Id,
-		executable: bool,
-		pointer: Option<tg::graph::data::Pointer>,
-	) {
-		let files = self.checkout_files.entry(contents).or_default();
-		let file = CheckoutFile {
-			dependencies,
-			executable,
-			id,
-			pointer,
-		};
-		if !files.contains(&file) {
-			files.push(file);
-		}
 	}
 
 	pub fn update_process_local(&mut self, id: &tg::process::Id, arg: UpdateProcessLocalArg) {
@@ -1054,35 +550,8 @@ impl Graph {
 		self.propagate_process_remote_availability(available);
 	}
 
-	#[must_use]
-	pub fn contains_node(&self, id: &tg::Id) -> bool {
+	fn contains_node(&self, id: &tg::Id) -> bool {
 		self.nodes.contains_key(id)
-	}
-
-	/// Reopen a missing object with the same goal and a new verification path.
-	pub fn retry_object(&mut self, arg: tg::node::Arg<tg::object::Id>) -> tg::Result<(bool, bool)> {
-		let id = tg::Id::from(arg.node);
-		let Some(node) = self.nodes.get_mut(&id) else {
-			return Err(tg::error!(%id, "unexpected object retry"));
-		};
-		if !node.remote_missing {
-			return Err(tg::error!(%id, "the object is not missing"));
-		}
-		let goal = std::mem::take(&mut node.remote_descendants);
-		node.remote_missing = false;
-		self.ancestors.insert(id, arg.ancestors);
-
-		Ok((goal.requested, goal.eager))
-	}
-
-	#[must_use]
-	pub fn get_process_local_availability(
-		&self,
-		id: &tg::process::Id,
-	) -> tg::process::Availability {
-		self.nodes
-			.get_index_of(&tg::Id::from(id.clone()))
-			.map_or_default(|index| self.process_local_availability(index))
 	}
 
 	#[must_use]
@@ -1106,9 +575,8 @@ impl Graph {
 		self.changed = Some(changed);
 	}
 
-	/// Return whether `node` is reachable from `root` through edges authorized by `root_permissions` and proven in this graph.
-	#[must_use]
-	pub fn is_descendant(
+	/// Return whether `node` is reachable from `root` through nodes that the caller can read and edges that `root_permissions` cover.
+	fn is_descendant(
 		&self,
 		root: &tg::Id,
 		node: &tg::Id,
@@ -1120,7 +588,7 @@ impl Graph {
 		else {
 			return false;
 		};
-		if !self.nodes[end].has_local_proof() {
+		if !self.nodes[end].readable() {
 			return false;
 		}
 		if start == end {
@@ -1186,7 +654,7 @@ impl Graph {
 				if parent == end {
 					return true;
 				}
-				if self.nodes[parent].has_local_proof() {
+				if self.nodes[parent].readable() {
 					stack.push(parent);
 				}
 			}
@@ -1343,7 +811,7 @@ impl Graph {
 		}
 	}
 
-	pub fn set_subtree_enqueued(&mut self, id: &tg::Id) {
+	fn set_subtree_enqueued(&mut self, id: &tg::Id) {
 		self.nodes
 			.get_mut(id)
 			.unwrap()
@@ -1363,12 +831,6 @@ impl Graph {
 		self.propagate_local();
 	}
 
-	/// Whether the other side can ask for anything else.
-	#[must_use]
-	pub fn end_remote(&self) -> bool {
-		self.get_end_received && self.remote_selectors.is_empty()
-	}
-
 	/// Get the permissions that the caller has been proven to have on the node.
 	#[must_use]
 	pub fn local_permissions(&self, id: &tg::Id) -> tg::authorization::permission::Set {
@@ -1386,8 +848,7 @@ impl Graph {
 	}
 
 	/// Add the permissions that the others imply.
-	#[must_use]
-	pub fn normalize_permissions(
+	fn normalize_permissions(
 		mut permissions: tg::authorization::permission::Set,
 	) -> tg::authorization::permission::Set {
 		if permissions.contains(tg::authorization::Permission::Process(
@@ -1457,21 +918,7 @@ impl Graph {
 			.is_some_and(|availability| availability.subtree)
 	}
 
-	fn process_local_availability(&self, index: usize) -> tg::process::Availability {
-		self.nodes
-			.get_index(index)
-			.and_then(|(_, node)| {
-				node.inner
-					.try_unwrap_process_ref()
-					.ok()?
-					.local_availability
-					.clone()
-			})
-			.unwrap_or_default()
-	}
-
-	#[must_use]
-	pub fn compute_object_availability(
+	fn compute_object_availability(
 		storage: tg::object::storage::Set,
 		permissions: Option<tg::authorization::permission::Set>,
 	) -> bool {
@@ -1558,8 +1005,7 @@ impl Graph {
 		tg::authorization::permission::object::Set::from_permission(permission)
 	}
 
-	#[must_use]
-	pub fn process_permissions_for_storage(
+	fn process_permissions_for_storage(
 		storage: tg::process::storage::Set,
 	) -> Option<tg::authorization::permission::Set> {
 		let mut permissions = tg::authorization::permission::Set::Process(
@@ -1626,155 +1072,6 @@ impl Graph {
 			Some(_) | None => *existing = Some(permissions),
 		}
 	}
-
-	fn inherit_process_remote_availability(
-		&mut self,
-		parent: usize,
-		children: &[usize],
-	) -> Vec<usize> {
-		let Some(availability) = self.nodes.get_index(parent).and_then(|(_, node)| {
-			let node = node.inner.try_unwrap_process_ref().ok()?;
-			let availability = node.remote_availability.as_ref()?;
-			let availability = Self::process_availability_for_child(availability);
-			Self::process_any_available(&availability).then_some(availability)
-		}) else {
-			return Vec::new();
-		};
-		children
-			.iter()
-			.copied()
-			.filter(|&child| self.merge_process_remote_availability_at(child, &availability))
-			.collect()
-	}
-
-	fn propagate_process_remote_availability(&mut self, indices: impl IntoIterator<Item = usize>) {
-		// Seed the queue.
-		let mut queue = VecDeque::new();
-		let mut queued = HashSet::<usize, fnv::FnvBuildHasher>::default();
-		for index in indices {
-			if queued.insert(index) {
-				queue.push_back(index);
-			}
-		}
-
-		// Propagate each newly available field.
-		while let Some(index) = queue.pop_front() {
-			queued.remove(&index);
-			let Some(availability) = self.take_process_remote_availability_delta(index) else {
-				continue;
-			};
-			let children = self.nodes[index]
-				.remote_children
-				.iter()
-				.copied()
-				.collect::<Vec<_>>();
-			for child in children {
-				if !self.merge_process_remote_availability_at(child, &availability) {
-					continue;
-				}
-				if queued.insert(child) {
-					queue.push_back(child);
-				}
-			}
-		}
-	}
-
-	fn merge_process_remote_availability_at(
-		&mut self,
-		index: usize,
-		availability: &tg::process::Availability,
-	) -> bool {
-		let Some((_, node)) = self.nodes.get_index_mut(index) else {
-			return false;
-		};
-		let Ok(node) = node.inner.try_unwrap_process_mut() else {
-			return false;
-		};
-		let merged = Self::merge_process_availability(
-			node.remote_availability.as_ref(),
-			availability.clone(),
-		);
-		if node.remote_availability.as_ref() == Some(&merged) {
-			return false;
-		}
-		node.remote_availability = Some(merged);
-
-		true
-	}
-
-	fn take_process_remote_availability_delta(
-		&mut self,
-		index: usize,
-	) -> Option<tg::process::Availability> {
-		let (_, node) = self.nodes.get_index_mut(index)?;
-		let node = node.inner.try_unwrap_process_mut().ok()?;
-		let availability = node.remote_availability.as_ref()?;
-		let propagated = &mut node.remote_propagated_availability;
-
-		// Compute the fields that have not been propagated.
-		let delta = tg::process::Availability {
-			node_command_objects: false,
-			node_error_objects: false,
-			node_log_objects: false,
-			node_output_objects: false,
-			subtree: availability.subtree && !propagated.subtree,
-			subtree_command_objects: availability.subtree_command_objects
-				&& !propagated.subtree_command_objects,
-			subtree_error_objects: availability.subtree_error_objects
-				&& !propagated.subtree_error_objects,
-			subtree_log_objects: availability.subtree_log_objects
-				&& !propagated.subtree_log_objects,
-			subtree_output_objects: availability.subtree_output_objects
-				&& !propagated.subtree_output_objects,
-		};
-
-		// Record the delta before walking the children so each available field crosses each edge once.
-		propagated.subtree |= delta.subtree;
-		propagated.subtree_command_objects |= delta.subtree_command_objects;
-		propagated.subtree_error_objects |= delta.subtree_error_objects;
-		propagated.subtree_log_objects |= delta.subtree_log_objects;
-		propagated.subtree_output_objects |= delta.subtree_output_objects;
-
-		// Derive the availability for the children.
-		let availability = Self::process_availability_for_child(&delta);
-
-		Self::process_any_available(&availability).then_some(availability)
-	}
-
-	#[must_use]
-	pub fn process_availability_for_child(
-		availability: &tg::process::Availability,
-	) -> tg::process::Availability {
-		tg::process::Availability {
-			node_command_objects: availability.subtree_command_objects,
-			node_error_objects: availability.subtree_error_objects,
-			node_log_objects: availability.subtree_log_objects,
-			node_output_objects: availability.subtree_output_objects,
-			subtree: availability.subtree,
-			subtree_command_objects: availability.subtree_command_objects,
-			subtree_error_objects: availability.subtree_error_objects,
-			subtree_log_objects: availability.subtree_log_objects,
-			subtree_output_objects: availability.subtree_output_objects,
-		}
-	}
-
-	fn normalize_process_availability(availability: &mut tg::process::Availability) {
-		availability.node_command_objects |= availability.subtree_command_objects;
-		availability.node_error_objects |= availability.subtree_error_objects;
-		availability.node_log_objects |= availability.subtree_log_objects;
-		availability.node_output_objects |= availability.subtree_output_objects;
-	}
-
-	fn merge_process_availability(
-		old: Option<&tg::process::Availability>,
-		mut availability: tg::process::Availability,
-	) -> tg::process::Availability {
-		if let Some(old) = old {
-			availability.merge(old);
-		}
-
-		availability
-	}
 }
 
 impl Parent {
@@ -1811,9 +1108,12 @@ impl Node {
 			parents: IndexSet::default(),
 			propagated_permissions: None,
 			remote_children: HashSet::default(),
-			remote_descendants: Descendants::default(),
+			remote_descendants: put::Descendants::default(),
 			remote_missing: false,
+			remote_order: None,
+			remote_pending: false,
 			remote_requested: false,
+			remote_root: false,
 			remote_sent: false,
 			subjects: None,
 			transferred: false,
@@ -1831,6 +1131,11 @@ impl Node {
 	}
 
 	#[must_use]
+	pub fn remote_root(&self) -> bool {
+		self.remote_root
+	}
+
+	#[must_use]
 	pub fn marked(&self) -> bool {
 		self.marked
 	}
@@ -1840,7 +1145,8 @@ impl Node {
 		&self.parents
 	}
 
-	fn has_local_proof(&self) -> bool {
+	/// Whether the caller can read the node, either because the peer sent it or because the caller has permissions on it.
+	fn readable(&self) -> bool {
 		self.transferred
 			|| self
 				.local_permissions
@@ -1904,17 +1210,6 @@ impl ProcessNode {
 	#[must_use]
 	pub fn objects(&self) -> Option<&Vec<(usize, ObjectKind)>> {
 		self.objects.as_ref()
-	}
-}
-
-impl Descendants {
-	fn request(&mut self, enabled: bool, eager: bool, complete: bool) -> bool {
-		let upgrade = enabled && eager && !self.eager;
-		let enqueue = enabled && (!self.requested || upgrade) && !complete;
-		self.requested |= enabled;
-		self.eager |= enabled && eager;
-
-		enqueue
 	}
 }
 

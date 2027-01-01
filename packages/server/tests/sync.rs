@@ -433,11 +433,13 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 	}
 	send(PutMessage::EndRoots);
 
-	// Wait for all requests before replying so each pair shares an outstanding request.
-	// Root checks complete concurrently, even with one object queue worker.
-	let mut expected =
-		[&shared, &first, &second, &last].map(|id| tg::Selector::Id(id.clone().into()));
-	let mut requests = Vec::new();
+	// Hold the responses until every node is requested, so that the roots of a node can share one.
+	// A root whose check completes after the response requests the node again.
+	let expected: std::collections::BTreeSet<_> = [&shared, &first, &second, &last]
+		.map(|id| tg::Selector::Id(id.clone().into()))
+		.into();
+	let mut held = Vec::new();
+	let mut requests = std::collections::BTreeSet::new();
 	let mut results = Vec::new();
 	while let Some(message) = stream.next().await {
 		match message? {
@@ -445,12 +447,13 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 			Message::Get(GetMessage::End) => send(PutMessage::End),
 			Message::Get(GetMessage::Node(request)) => {
 				assert!(request.subject.is_none());
-				requests.push(request.selector);
+				requests.insert(request.selector.clone());
+				held.push(request.selector);
 				if requests.len() == expected.len() {
-					for selector in &requests {
+					for selector in held.drain(..) {
 						let missing = tg::sync::PutMissingMessage {
 							ancestors: Vec::new(),
-							selector: selector.clone(),
+							selector,
 							subject: None,
 						};
 						send(PutMessage::Missing(missing));
@@ -464,8 +467,6 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 			_ => {},
 		}
 	}
-	requests.sort_unstable();
-	expected.sort_unstable();
 	assert_eq!(requests, expected);
 	results.sort_unstable();
 	assert_eq!(results, [0, 1, 2, 3, 4, 5, 6]);

@@ -57,8 +57,7 @@ impl Nodes {
 		self.indices.contains_key(id)
 	}
 
-	#[must_use]
-	pub fn get_index_of(&self, id: &tg::Id) -> Option<usize> {
+	pub(super) fn get_index_of(&self, id: &tg::Id) -> Option<usize> {
 		self.indices.get(id).copied()
 	}
 

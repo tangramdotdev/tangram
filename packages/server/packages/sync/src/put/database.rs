@@ -1,8 +1,5 @@
 use {
-	crate::{
-		Component,
-		put::{State, queue::Node},
-	},
+	crate::{Component, graph::put::Node, put::State},
 	futures::FutureExt as _,
 	indoc::formatdoc,
 	std::{ops::ControlFlow, sync::Arc},
@@ -71,7 +68,7 @@ impl Component {
 				.pop()
 				.unwrap();
 		if !authorized && !visible {
-			state.finish_missing(session, node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		}
 
@@ -92,17 +89,15 @@ impl Component {
 		};
 		let output = self.sync_put_database_read(session, arg).await?;
 		let Some(output) = output else {
-			state.finish_missing(session, node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		};
 
 		if node.descendants {
-			let goal = state
-				.graph
-				.lock()
-				.unwrap()
-				.remote_process_goal(&node.id, &state.subject);
-			state.extend_scope(&node, &output.children, &goal)?;
+			state.queue.update(|graph| {
+				let goal = graph.remote_process_goal(&node.id, &state.subject);
+				graph.update_node_remote_children(&node, &output.children, &goal);
+			});
 		}
 
 		// Send the node and enqueue its children.
@@ -124,7 +119,7 @@ impl Component {
 		)
 		.await;
 		let children = output.children.into_iter().map(|child| (child, None));
-		state.finish_node(&node, children)?;
+		state.finish_node(&node, children);
 
 		Ok(())
 	}

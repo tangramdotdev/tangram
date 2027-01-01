@@ -1,9 +1,5 @@
 use {
-	crate::{
-		Component,
-		get::nodes::{Event, Sender},
-		graph::Graph,
-	},
+	crate::{Component, get::queue::Queue, graph::Graph},
 	futures::FutureExt as _,
 	std::{
 		collections::{BTreeMap, BTreeSet},
@@ -35,24 +31,25 @@ pub(super) struct Handle {
 }
 
 pub(super) struct SpawnArg {
-	pub(super) events: Sender,
 	pub(super) graph: Arc<Mutex<Graph>>,
 	pub(super) id: tg::sync::Key,
 
 	/// The principal of the requests that do not name one, or `None` for a runner, which only sends nodes for its processes and sandboxes.
 	pub(super) principal: Option<tg::Principal>,
 
+	pub(super) queue: Arc<Queue>,
+
 	/// The subjects that the sync gets nodes for, or `None` if the peer can add more.
 	pub(super) subjects: Option<BTreeSet<Subject>>,
 }
 
 struct TaskArg {
-	events: Sender,
 	finish: tokio::sync::mpsc::UnboundedReceiver<tg::Result<()>>,
 	graph: Arc<Mutex<Graph>>,
 	id: tg::sync::Key,
 	nodes: tokio::sync::mpsc::UnboundedReceiver<Vec<tg::Id>>,
 	principal: Option<tg::Principal>,
+	queue: Arc<Queue>,
 	server: Server,
 	stopper: Stopper,
 	subjects: Option<BTreeSet<Subject>>,
@@ -168,10 +165,10 @@ impl Retained {
 impl Component {
 	pub(super) fn spawn_sync_service_task(&self, session: &Session, arg: SpawnArg) -> Handle {
 		let SpawnArg {
-			events,
 			graph,
 			id,
 			principal,
+			queue,
 			subjects,
 		} = arg;
 		let (sender, finish) = tokio::sync::mpsc::unbounded_channel();
@@ -184,12 +181,12 @@ impl Component {
 				let server = session.server.clone();
 				move |stopper| async move {
 					let arg = TaskArg {
-						events,
 						finish,
 						graph,
 						id,
 						nodes,
 						principal,
+						queue,
 						server,
 						stopper,
 						subjects,
@@ -256,12 +253,12 @@ impl Component {
 
 	async fn sync_service_task(&self, arg: TaskArg) -> tg::Result<()> {
 		let TaskArg {
-			events,
 			mut finish,
 			graph,
 			id,
 			mut nodes,
 			principal,
+			queue,
 			server,
 			stopper,
 			subjects,
@@ -362,10 +359,12 @@ impl Component {
 						.chain(&arg.root)
 						.map(|id| (id.clone(), subject.clone()))
 						.collect::<Vec<_>>();
-					retained.insert(&mut graph.lock().unwrap(), arg, responder);
-					for key in keys {
-						events.send(Event::Prioritize(key)).ok();
-					}
+					queue.update(|graph| {
+						retained.insert(graph, arg, responder);
+						for key in keys {
+							graph.prioritize_local(&key);
+						}
+					});
 				},
 				_ = prune.tick() => {
 					// Drop the retained requests whose clients cancelled them or stopped, and check whether to stop.

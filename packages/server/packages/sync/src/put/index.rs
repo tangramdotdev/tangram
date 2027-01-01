@@ -87,8 +87,6 @@ impl Component {
 			state.progress.increment_skipped(processes, objects, bytes);
 		}
 
-		state.queue.close_if_end();
-
 		Ok(())
 	}
 
@@ -118,8 +116,6 @@ impl Component {
 			let (processes, objects, bytes) = Progress::process_amounts(&goal, &process.metadata);
 			state.progress.increment_skipped(processes, objects, bytes);
 		}
-
-		state.queue.close_if_end();
 
 		Ok(())
 	}

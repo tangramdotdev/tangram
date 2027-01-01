@@ -27,20 +27,9 @@ mod progress;
 mod put;
 mod root;
 
-/// A node and a subject that needs it.
-type Key = (tg::Id, tg::authorization::Subject);
-
-/// The order in which to get or put a node. A lower value is more urgent.
-type Order = (tg::sync::Priority, Option<tg::sync::PushKind>);
-
 pub(crate) mod service;
 
-pub(crate) use self::graph::Graph;
-
-/// Whether the messages for a node name the subject that it is for.
-pub(crate) fn names_subject(id: &tg::Id) -> bool {
-	id.kind().is_object() || id.kind() == tg::id::Kind::Process
-}
+pub(crate) use self::graph::{Graph, Key, Order, names_subject};
 
 /// The component.
 #[derive(Clone)]

@@ -1,13 +1,29 @@
 use {
-	super::{State, nodes::Event},
-	crate::{Component, graph::UpdateObjectLocalArg},
-	futures::{StreamExt as _, stream::BoxStream},
+	super::{Completion, State},
+	crate::{
+		Component, Graph,
+		graph::{Permissions, UpdateObjectLocalArg},
+	},
+	futures::{
+		StreamExt as _,
+		stream::{BoxStream, FuturesUnordered},
+	},
 	std::collections::BTreeMap,
-	tangram_client::prelude::*,
-	tangram_server_core::{Session, ancestors::Paths},
+	tangram_client::{prelude::*, sync::PutRootMessage},
+	tangram_index::prelude::*,
+	tangram_server_core::{Session, ancestors::Paths, sync::Submission},
 };
 
+/// The initial roots that name their nodes with each specifier, and their sequence numbers.
+type Selectors<'a> = BTreeMap<
+	&'a tg::Specifier,
+	Vec<(u64, &'a tg::sync::Root<tg::node::Arg<tg::Selector<tg::Id>>>)>,
+>;
+
 pub(super) struct SyncGetInputArg {
+	/// Whether the peer can add roots.
+	pub accepts_roots: bool,
+
 	pub checkout_sender: tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
 	pub index_object_sender: tokio::sync::mpsc::Sender<tg::Id>,
 	pub index_process_sender: tokio::sync::mpsc::Sender<tg::Id>,
@@ -19,6 +35,13 @@ pub(super) struct SyncGetInputArg {
 	pub trust: bool,
 }
 
+pub(super) struct SyncGetInputRootsArg<'a> {
+	pub checks: async_channel::Receiver<PutRootMessage>,
+	pub completions: async_channel::Receiver<(u64, tg::Result<()>)>,
+	pub state: &'a State,
+	pub submissions: Option<tokio::sync::mpsc::Receiver<Submission>>,
+}
+
 impl Component {
 	#[tracing::instrument(level = "trace", name = "input", skip_all)]
 	pub(super) async fn sync_get_input(
@@ -27,6 +50,7 @@ impl Component {
 		arg: SyncGetInputArg,
 	) -> tg::Result<()> {
 		let SyncGetInputArg {
+			accepts_roots,
 			checkout_sender,
 			index_object_sender,
 			index_process_sender,
@@ -37,10 +61,13 @@ impl Component {
 			mut stream,
 			trust,
 		} = arg;
-		let accepts_roots = !state.arg.eager && state.arg.put.is_empty();
+		let clock = &session.server.clock;
 		let mut ended = false;
 		let mut retries = BTreeMap::new();
 		let state = &state;
+
+		// Add the initial roots before reading any messages.
+		let selectors = Self::sync_get_input_initial_roots(session, state);
 		while let Some(mut message) = stream.next().await {
 			if let tg::sync::PutMessage::Missing(missing) = &mut message
 				&& missing.ancestors.len()
@@ -61,7 +88,8 @@ impl Component {
 					| tg::sync::PutNodeMessage::Tag(_)
 					| tg::sync::PutNodeMessage::User(_)),
 				) => {
-					self.sync_get_input_node(session, state, message).await?;
+					self.sync_get_input_node(session, state, &selectors, message)
+						.await?;
 				},
 
 				tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Object(mut message)) => {
@@ -116,16 +144,15 @@ impl Component {
 						metadata,
 						..Default::default()
 					};
-					{
-						let mut graph = state.graph.lock().unwrap();
+					let name = (tg::Id::from(message.id.clone()), subject.clone());
+					let now = clock.unix_timestamp();
+					state.queue.update(|graph| {
 						graph.update_object_local(&message.id, arg);
 						graph.update_checkout_object(&message.id, &data)?;
-					}
 
-					// Enqueue the children before the object is stored.
-					let name = (tg::Id::from(message.id.clone()), subject.clone());
-					let event = Event::Input(name.clone(), permissions);
-					state.events.send(event).ok();
+						// Enqueue the children before the object is stored.
+						graph.update_node_local_input(&name, permissions, now)
+					})?;
 
 					if state.arg.eager {
 						// Send to the index task.
@@ -192,13 +219,15 @@ impl Component {
 							.map(tg::process::data::Child::without_location)
 							.collect()
 					});
-					let id = tg::Id::from(message.id);
-					let event = Event::Input((id.clone(), message.subject.clone()), permissions);
-					state.events.send(event).ok();
+					let name = (tg::Id::from(message.id), message.subject.clone());
+					let now = clock.unix_timestamp();
+					state
+						.queue
+						.update(|graph| graph.update_node_local_input(&name, permissions, now))?;
 
 					if state.arg.eager {
 						// Send to the index task.
-						index_process_sender.send(id).await.map_err(|_| {
+						index_process_sender.send(name.0).await.map_err(|_| {
 							tg::error!("failed to send the process to the index task")
 						})?;
 					}
@@ -233,12 +262,15 @@ impl Component {
 						Some(tg::Location::Local(tg::location::Local::default()));
 
 					let message = tg::sync::PutNodeMessage::Sandbox(message);
-					self.sync_get_input_node(session, state, message).await?;
+					self.sync_get_input_node(session, state, &selectors, message)
+						.await?;
 				},
 
 				tg::sync::PutMessage::Missing(message) => match message.selector {
 					tg::Selector::Specifier(specifier) => {
-						state.events.send(Event::Resolved(specifier, None)).ok();
+						state
+							.queue
+							.update(|graph| graph.resolve_local_selector(&specifier, None));
 					},
 					tg::Selector::Id(id) => {
 						if let Some(remote) = &source_remote
@@ -256,13 +288,18 @@ impl Component {
 							continue;
 						}
 						let name = (id, message.subject);
-						let event = Event::Missing(name, message.ancestors);
-						state.events.send(event).ok();
+						let now = clock.unix_timestamp();
+						state.queue.update(|graph| {
+							graph.update_node_local_missing(&name, &message.ancestors, now);
+						});
 					},
 				},
 
 				tg::sync::PutMessage::Pending(id) => {
-					state.events.send(Event::Pending(id)).ok();
+					let now = clock.unix_timestamp();
+					state
+						.queue
+						.update(|graph| graph.update_node_local_pending(&id, now));
 				},
 
 				tg::sync::PutMessage::Progress(_) => (),
@@ -271,27 +308,28 @@ impl Component {
 					if ended || !accepts_roots {
 						return Err(tg::error!("unexpected sync root"));
 					}
-					state
-						.events
-						.send(Event::AddRoot(root))
-						.map_err(|_| tg::error!("the roots closed"))?;
+					state.queue.update(|graph| {
+						if root.sequence != graph.next_local_root() {
+							return Err(tg::error!("unexpected sync root"));
+						}
+						graph.insert_local_root(root, false);
+						Ok(())
+					})?;
 				},
 				tg::sync::PutMessage::EndRoots => {
 					if ended {
 						return Err(tg::error!("unexpected end of roots"));
 					}
 					ended = true;
-					state
-						.events
-						.send(Event::EndRoots)
-						.map_err(|_| tg::error!("the roots closed"))?;
+					state.queue.update(Graph::end_local_roots);
 				},
 				tg::sync::PutMessage::End => {
 					if !ended {
 						return Err(tg::error!("expected the end of roots"));
 					}
 					tracing::trace!("received end");
-					state.events.send(Event::End).ok();
+					let now = clock.unix_timestamp();
+					state.queue.update(|graph| graph.end_local_input(now))?;
 					return Ok(());
 				},
 			}
@@ -300,6 +338,162 @@ impl Component {
 			code = tg::error::Code::Cancellation,
 			"failed to receive the put end message"
 		))
+	}
+
+	/// Add the initial roots whose nodes are known, and ask the peer for the nodes of the others.
+	fn sync_get_input_initial_roots<'a>(session: &Session, state: &'a State) -> Selectors<'a> {
+		let arg = &state.arg;
+		let principal = &session.context.principal;
+		let mut goals = BTreeMap::<_, tg::process::Availability>::new();
+		let mut selectors = Selectors::new();
+		state.queue.update(|graph| {
+			for (sequence, root) in (0..).zip(&arg.get) {
+				match &root.node.node {
+					tg::Selector::Id(id) => {
+						let id = id.clone();
+						let root = crate::root::initial(arg, root, id, principal, sequence);
+						graph.insert_local_root(root, false);
+					},
+					tg::Selector::Specifier(specifier) => {
+						let goal = goals.entry(specifier).or_default();
+						if let tg::Availability::Process(availability) = &root.availability {
+							goal.merge(availability);
+						}
+						let roots = selectors.entry(specifier).or_default();
+						roots.push((sequence, root));
+					},
+				}
+			}
+			for (specifier, goal) in goals {
+				graph.insert_local_selector(specifier.clone(), true, goal);
+			}
+		});
+
+		selectors
+	}
+
+	/// Add the submitted roots, check the principals of every root, and complete the submitted ones. Return the ones that complete once the rest of the sync is indexed.
+	pub(super) async fn sync_get_input_roots(
+		session: &Session,
+		arg: SyncGetInputRootsArg<'_>,
+	) -> tg::Result<BTreeMap<u64, Completion>> {
+		let SyncGetInputRootsArg {
+			checks,
+			completions: results,
+			state,
+			mut submissions,
+		} = arg;
+		let clock = &session.server.clock;
+		let mut completions = BTreeMap::<u64, Completion>::new();
+
+		// Keep polling every check, because a pending check can hold the next slot in the read channel of LMDB.
+		let mut checking = FuturesUnordered::new();
+		loop {
+			tokio::select! {
+				Ok(root) = checks.recv() => {
+					checking.push(async move {
+						let result = Self::sync_get_input_check_root(session, state, &root).await;
+						(root.sequence, result)
+					});
+				},
+				Some((sequence, result)) = checking.next() => {
+					let now = clock.unix_timestamp();
+					state
+						.queue
+						.update(|graph| graph.update_local_root_checked(sequence, result, now));
+				},
+				result = results.recv() => {
+					let Ok((sequence, result)) = result else {
+						break;
+					};
+					if let Some(completion) = completions.remove(&sequence) {
+						completion.send(result).ok();
+					}
+				},
+				submission = async { submissions.as_mut().unwrap().recv().await }, if submissions.is_some() => {
+					let Some(Submission { completion, root }) = submission else {
+						submissions = None;
+						state.queue.update(Graph::end_local_roots);
+						continue;
+					};
+					let sequence = state.queue.update(|graph| {
+						let sequence = graph.next_local_root();
+						graph.insert_local_root(crate::root::submitted(root, sequence), true);
+						sequence
+					});
+					completions.insert(sequence, completion);
+				},
+			}
+		}
+
+		Ok(completions)
+	}
+
+	/// Check that the sync can get the root for its principal. Return the permissions that the principal has on the root once other nodes of this sync arrive.
+	async fn sync_get_input_check_root(
+		session: &Session,
+		state: &State,
+		root: &PutRootMessage,
+	) -> tg::Result<Permissions> {
+		let server = &session.server;
+		let object = root.id.kind().is_object();
+		if object != matches!(root.availability, tg::Availability::Object(_)) {
+			return Err(tg::error!("the availability does not match the root"));
+		}
+		if let Some(runner) = &state.arg.runner {
+			if root.public {
+				return Err(tg::error!(unauthorized, "unexpected public root"));
+			}
+			let principal = tg::Principal::Runner(runner.clone());
+			match &root.principal {
+				tg::Principal::Process(id) => {
+					let mut matched = false;
+					if let Some(entry) = server.index.try_get_process(id).await?
+						&& let Some(sandbox) = entry.sandbox
+						&& let Some(sandbox) = server.index.try_get_sandbox(&sandbox).await?
+						&& let Some(holder) = sandbox.runner
+					{
+						if &holder != runner {
+							return Err(tg::error!(unauthorized, "invalid process runner"));
+						}
+						matched = true;
+					}
+					if !matched {
+						server
+							.components
+							.process
+							.authorize_with_process_control_service(session, id, &principal)
+							.await?;
+					}
+				},
+				tg::Principal::Sandbox(id) => {
+					server
+						.components
+						.sandbox
+						.authorize_with_sandbox_control_service(session, id, &principal)
+						.await?;
+				},
+				_ => return Err(tg::error!(unauthorized, "unexpected root principal")),
+			}
+		}
+		if session.context.principal == root.principal {
+			return Ok(Vec::new());
+		}
+		if state.arg.runner.is_none() && !session.context.principal.is_root() {
+			return Err(tg::error!(unauthorized, "invalid pull principal"));
+		}
+		if !crate::names_subject(&root.id) {
+			return Err(tg::error!("expected an object root or a process root"));
+		}
+		let permissions = match &root.availability {
+			tg::Availability::Object(goal) => Graph::goal_permissions(&root.id, goal.subtree),
+			tg::Availability::Process(goal) => Graph::process_goal_permissions(goal),
+		};
+		let subject = root.principal.to_subject();
+		let permissions =
+			Self::sync_get_index_permissions(session, state, &subject, &root.id, permissions).await;
+
+		Ok(permissions)
 	}
 
 	/// Retry an outstanding object request on the same stream with the next eligible path.
@@ -346,6 +540,7 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
+		selectors: &Selectors<'_>,
 		message: tg::sync::PutNodeMessage,
 	) -> tg::Result<()> {
 		let (ancestor, id): (Option<(Option<tg::Id>, tg::Specifier)>, tg::Id) = match &message {
@@ -412,21 +607,23 @@ impl Component {
 			},
 			tg::sync::PutNodeMessage::User(message) => message.children.clone(),
 		};
-		state
-			.graph
-			.lock()
-			.unwrap()
-			.update_node_local_message(message, &children)?;
+		let now = session.server.clock.unix_timestamp();
+		let permissions = Graph::empty_permissions(&id);
 		state.progress.increment_transferred_node(&id);
-		if let Some((_, specifier)) = ancestor {
-			let event = Event::Resolved(specifier, Some(id.clone()));
-			state.events.send(event).ok();
-		}
-		let permissions = crate::Graph::empty_permissions(&id);
-		state
-			.events
-			.send(Event::Stored((id, None), permissions))
-			.ok();
+		state.queue.update(|graph| {
+			graph.update_node_local_message(message, &children)?;
+			if let Some((_, specifier)) = &ancestor
+				&& graph.resolve_local_selector(specifier, Some(&id))
+			{
+				let principal = &session.context.principal;
+				for (sequence, root) in selectors.get(specifier).into_iter().flatten() {
+					let id = id.clone();
+					let root = crate::root::initial(&state.arg, root, id, principal, *sequence);
+					graph.insert_local_root(root, false);
+				}
+			}
+			graph.update_node_local_stored(&(id, None), permissions, now)
+		})?;
 
 		Ok(())
 	}
@@ -498,14 +695,10 @@ impl Component {
 
 		// Request all ancestors together through the existing sync stream.
 		for specifier in ancestor_specifiers {
-			let inserted = state
-				.graph
-				.lock()
-				.unwrap()
-				.insert_local_selector(specifier.clone());
-			if inserted {
-				state.events.send(Event::Selector(specifier)).ok();
-			}
+			let goal = tg::process::Availability::default();
+			state
+				.queue
+				.update(|graph| graph.insert_local_selector(specifier, false, goal));
 		}
 
 		Ok(())

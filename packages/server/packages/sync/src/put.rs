@@ -1,11 +1,11 @@
 use {
-	super::{graph::Graph, progress::Progress},
+	super::{
+		graph::{Graph, ObjectKind, put::Node},
+		progress::Progress,
+	},
 	crate::Component,
 	futures::stream::BoxStream,
-	std::{
-		collections::BTreeSet,
-		sync::{Arc, Mutex},
-	},
+	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
 	tangram_server_core::Session,
@@ -17,7 +17,6 @@ mod index;
 mod input;
 mod queue;
 mod resolve;
-mod roots;
 mod sandbox;
 mod store;
 
@@ -25,25 +24,37 @@ struct State {
 	arg: tg::sync::Arg,
 	current_sync: tg::sync::Key,
 	graph: Arc<Mutex<Graph>>,
-	pending: Mutex<BTreeSet<tg::Id>>,
 	progress: Progress,
 	queue: self::queue::Queue,
-	remote_notify: tokio::sync::Notify,
-	resolve_sender: async_channel::Sender<self::resolve::Node>,
 
 	/// Whether the sync puts only the roots and their descendants, rather than every node that the peer asks for.
 	restricted: bool,
 
-	roots: Mutex<roots::Roots>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::PutMessage>>,
 	sources: tokio::sync::OnceCell<(Vec<String>, Vec<tangram_server_core::location::Remote>)>,
 	subject: tg::authorization::Subject,
 }
 
 impl State {
+	/// Tell the peer once that this side is looking for a node.
+	async fn send_pending(&self, id: &tg::Id) -> tg::Result<()> {
+		let send = self
+			.queue
+			.update(|graph| graph.update_node_remote_pending(id));
+		if !send {
+			return Ok(());
+		}
+		self.sender
+			.send(Ok(tg::sync::PutMessage::Pending(id.clone())))
+			.await
+			.map_err(|error| tg::error!(!error, "failed to send the pending message"))?;
+
+		Ok(())
+	}
+
 	async fn send_node(
 		&self,
-		node: &self::queue::Node,
+		node: &Node,
 		message: Option<tg::sync::PutNodeMessage>,
 	) -> tg::Result<()> {
 		let Some(message) = message else {
@@ -53,52 +64,27 @@ impl State {
 			.send(Ok(tg::sync::PutMessage::Node(message)))
 			.await
 			.map_err(|error| tg::error!(!error, "failed to send the node"))?;
-		if node.subject.is_none() {
-			self.graph.lock().unwrap().update_node_remote_sent(&node.id);
-			self.remote_notify.notify_waiters();
-		}
+		self.queue
+			.update(|graph| graph.update_node_remote_sent(node));
 
 		Ok(())
 	}
 
-	/// Enqueue the children of a node that was sent, then finish the node.
+	/// Finish a node whose children this side found.
 	fn finish_node(
 		&self,
-		node: &self::queue::Node,
-		children: impl IntoIterator<Item = (tg::Id, Option<crate::graph::ObjectKind>)>,
-	) -> tg::Result<()> {
-		if node.descendants && node.eager {
-			for (id, kind) in children {
-				let child = self::queue::Node {
-					kind: kind.or(node.kind),
-					parent: Some(node.id.clone()),
-					..self::queue::Node::new(id, true)
-				};
-				self.queue.enqueue(child)?;
-			}
-		}
-		self.queue.finish_node();
-
-		Ok(())
+		node: &Node,
+		children: impl IntoIterator<Item = (tg::Id, Option<ObjectKind>)>,
+	) {
+		self.queue
+			.update(|graph| graph.finish_node_remote(node, children));
 	}
 
 	/// Finish a node that this side cannot send, and tell the peer once.
-	async fn finish_missing(&self, session: &Session, node: self::queue::Node) {
-		let selectors = {
-			let mut graph = self.graph.lock().unwrap();
-			if !node.send {
-				BTreeSet::new()
-			} else if node.subject.is_some() {
-				std::iter::once(tg::Selector::Id(node.id.clone())).collect()
-			} else if graph.node_remote_missing(&node.id) {
-				BTreeSet::new()
-			} else {
-				graph.update_node_remote_missing(&node.id)
-			}
-		};
-		if node.subject.is_none() && !selectors.is_empty() {
-			self.remote_notify.notify_waiters();
-		}
+	async fn finish_missing(&self, session: &Session, node: &Node) {
+		let selectors = self
+			.queue
+			.update(|graph| graph.update_node_remote_missing(node));
 		let subject = node.subject.as_ref().unwrap_or(&self.subject);
 		for selector in selectors {
 			let message = tg::sync::PutMissingMessage {
@@ -109,7 +95,7 @@ impl State {
 			let message = tg::sync::PutMessage::Missing(message);
 			self.sender.send(Ok(message)).await.ok();
 		}
-		self.queue.finish_node();
+		self.finish_node(node, []);
 	}
 
 	/// Get the ancestors through which the peer may be able to read a node that this side cannot send. Follow the scope back to the nearest known path, because a sync can read a directory without caching the ancestors of its children.
@@ -155,19 +141,6 @@ impl State {
 		path.reverse();
 		path
 	}
-
-	async fn wait_remote(&self, available: impl Fn(&Graph) -> bool) {
-		loop {
-			// Register before checking the graph so an availability update cannot be missed.
-			let notified = self.remote_notify.notified();
-			tokio::pin!(notified);
-			notified.as_mut().enable();
-			if available(&self.graph.lock().unwrap()) {
-				return;
-			}
-			notified.await;
-		}
-	}
 }
 
 impl Component {
@@ -192,17 +165,10 @@ impl Component {
 		let progress = Progress::new();
 
 		// Create the queue.
-		let (queue_database_sender, queue_database_receiver) =
-			async_channel::unbounded::<self::queue::Node>();
-		let (queue_sandbox_sender, queue_sandbox_receiver) =
-			async_channel::unbounded::<self::queue::Node>();
-		let queue = self::queue::Queue::new(
+		let (queue, receivers) = self::queue::Queue::new(
 			session.server.config.sync.put.channel_capacity,
-			queue_database_sender,
 			graph.clone(),
-			queue_sandbox_sender,
 		);
-		let (resolve_sender, resolve_receiver) = async_channel::unbounded();
 
 		// Create the state.
 		let current_sync = tg::sync::Key {
@@ -214,52 +180,48 @@ impl Component {
 			arg,
 			current_sync,
 			graph,
-			pending: Mutex::default(),
 			progress,
 			queue,
-			remote_notify: tokio::sync::Notify::new(),
-			resolve_sender,
 			restricted,
-			roots: Mutex::default(),
 			sender,
 			sources: tokio::sync::OnceCell::new(),
 			subject: session.context.principal.to_subject(),
 		});
 
 		// Add the initial roots.
-		for root in &state.arg.put {
-			let id = root.node.node.clone();
-			let sequence = state.roots.lock().unwrap().next_sequence();
-			let principal = &session.context.principal;
-			let message = crate::root::initial(&state.arg, root, id, principal, sequence);
-			state.add_root(&message, &root.node.ancestors)?;
-		}
+		state.queue.update(|graph| {
+			graph.start_remote(restricted);
+			for root in &state.arg.put {
+				let id = root.node.node.clone();
+				let principal = &session.context.principal;
+				let mut message = crate::root::initial(&state.arg, root, id, principal, 0);
+				graph.insert_remote_root(&mut message, &root.node.ancestors, false);
+			}
+		});
 
 		// Create the channels.
 		let capacity = session.server.config.sync.put.channel_capacity;
-		let (database_sender, database_receiver) =
-			tokio::sync::mpsc::channel::<self::queue::Node>(capacity);
+		let (database_sender, database_receiver) = tokio::sync::mpsc::channel::<Node>(capacity);
 		let (index_object_sender, index_object_receiver) =
 			tokio::sync::mpsc::channel::<tg::object::Id>(capacity);
 		let (index_process_sender, index_process_receiver) =
 			tokio::sync::mpsc::channel::<tg::process::Id>(capacity);
-		let (sandbox_sender, sandbox_receiver) =
-			tokio::sync::mpsc::channel::<self::queue::Node>(capacity);
+		let (sandbox_sender, sandbox_receiver) = tokio::sync::mpsc::channel::<Node>(capacity);
 
 		// Create the input future.
 		let input_future = self
-			.sync_put_input_task(session, &state, submissions, stream)
+			.sync_put_input_task(session, &state, receivers.lookups, submissions, stream)
 			.instrument(tracing::Span::current());
 
 		// Create the queue future.
 		let queue_arg = self::queue::SyncPutQueueArg {
 			database_sender,
-			state: state.clone(),
-			queue_database_receiver,
-			queue_sandbox_receiver,
 			index_object_sender,
 			index_process_sender,
+			queue_database_receiver: receivers.database,
+			queue_sandbox_receiver: receivers.sandboxes,
 			sandbox_sender,
+			state: state.clone(),
 		};
 		let queue_future = self
 			.sync_put_queue(session, queue_arg)
@@ -292,7 +254,7 @@ impl Component {
 
 		// Create the resolve future.
 		let resolve_future = self
-			.sync_put_resolve(session, state.clone(), resolve_receiver)
+			.sync_put_resolve(session, state.clone(), receivers.specifiers)
 			.instrument(tracing::Span::current());
 
 		// Spawn the progress task.
@@ -336,18 +298,6 @@ impl Component {
 			.await
 			.map_err(|error| tg::error!(!error, "the progress task panicked"))?;
 
-		Ok(())
-	}
-
-	async fn sync_put_pending(&self, state: &State, id: tg::Id) -> tg::Result<()> {
-		if !state.pending.lock().unwrap().insert(id.clone()) {
-			return Ok(());
-		}
-		state
-			.sender
-			.send(Ok(tg::sync::PutMessage::Pending(id)))
-			.await
-			.map_err(|error| tg::error!(!error, "failed to send the pending message"))?;
 		Ok(())
 	}
 }

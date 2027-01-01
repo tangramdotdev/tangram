@@ -1,10 +1,16 @@
 use {
-	super::{State, nodes::Event},
+	super::State,
 	crate::{
 		Component, Key,
-		graph::{Graph, Inner},
+		graph::{
+			Graph, Inner, Permissions,
+			get::{Lookup, LookupArg, Step},
+		},
 	},
-	futures::{FutureExt as _, StreamExt as _, TryStreamExt as _},
+	futures::{
+		FutureExt as _, StreamExt as _, TryStreamExt as _,
+		stream::{AbortHandle, FuturesUnordered},
+	},
 	num::ToPrimitive as _,
 	std::{
 		collections::{BTreeMap, BTreeSet},
@@ -120,7 +126,9 @@ impl Component {
 				self.sync_get_queue_checkout_object(session, state, checkout_sender, id)
 					.await?;
 			}
-			state.events.send(Event::Available(node.key)).ok();
+			state
+				.queue
+				.update(|graph| graph.update_node_local_available(&node.key, now));
 		}
 		if nodes.is_empty() {
 			return Ok(());
@@ -139,13 +147,143 @@ impl Component {
 			.sync_get_touch(session, state, checkout_sender, &nodes, true)
 			.await
 			.map_err(|error| tg::error!(!error, "failed to touch the nodes"))?;
-		for (node, found) in std::iter::zip(nodes, found) {
-			if found {
-				state.events.send(Event::Available(node.key)).ok();
+		let now = server.clock.unix_timestamp();
+		state.queue.update(|graph| {
+			for (node, found) in std::iter::zip(nodes, found) {
+				if found {
+					graph.update_node_local_available(&node.key, now);
+				}
+			}
+		});
+
+		Ok(())
+	}
+
+	/// Look for the nodes that the peer may not be able to send.
+	pub(super) async fn sync_get_index_lookups(
+		&self,
+		session: &Session,
+		state: &State,
+		checkout_sender: tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
+		lookups: async_channel::Receiver<Lookup>,
+	) -> tg::Result<()> {
+		let mut handles = BTreeMap::<u64, AbortHandle>::new();
+
+		// Keep polling every lookup, because a pending lookup can hold the next slot in the read channel of LMDB.
+		let mut futures = FuturesUnordered::new();
+		loop {
+			tokio::select! {
+				lookup = lookups.recv() => match lookup {
+					Ok(Lookup::Start(arg)) => {
+						let sequence = arg.sequence;
+						let future = self
+							.sync_get_index_lookup(session, state, &checkout_sender, arg)
+							.map(move |()| sequence);
+						let (future, handle) = futures::future::abortable(future);
+						futures.push(future);
+						handles.insert(sequence, handle);
+					},
+					Ok(Lookup::Stop(sequence)) => {
+						if let Some(handle) = handles.remove(&sequence) {
+							handle.abort();
+						}
+					},
+					Err(_) => break,
+				},
+				Some(result) = futures.next() => {
+					if let Ok(sequence) = result {
+						handles.remove(&sequence);
+					}
+				},
 			}
 		}
 
 		Ok(())
+	}
+
+	async fn sync_get_index_lookup(
+		&self,
+		session: &Session,
+		state: &State,
+		checkout_sender: &tokio::sync::mpsc::Sender<super::checkout::ObjectNode>,
+		arg: LookupArg,
+	) {
+		let LookupArg {
+			ancestors,
+			key,
+			sequence,
+			step,
+		} = arg;
+		let clock = &session.server.clock;
+		let (id, subject) = &key;
+		if matches!(step, Step::Delegation | Step::Recheck) {
+			let permissions = {
+				let graph = state.graph.lock().unwrap();
+				graph.required_permissions(id, subject, true)
+			};
+			let permissions =
+				Self::sync_get_index_permissions(session, state, subject, id, permissions).await;
+			let now = clock.unix_timestamp();
+			state.queue.update(|graph| {
+				graph.update_node_local_delegated(&key, sequence, step, permissions, now);
+			});
+			return;
+		}
+		let descendants = step == Step::Descendants;
+		let result = self
+			.sync_get_index_verify(
+				session,
+				state,
+				checkout_sender,
+				&key,
+				ancestors,
+				descendants,
+			)
+			.await;
+		if let Err(error) = &result {
+			tracing::debug!(%id, error = %error.trace(), "failed to verify the missing node");
+		}
+		let found = result.unwrap_or(false);
+		let now = clock.unix_timestamp();
+		state
+			.queue
+			.update(|graph| graph.update_node_local_found(&key, sequence, step, found, now));
+	}
+
+	/// Get the permissions that the subject has on the node once other nodes of this sync arrive.
+	pub(super) async fn sync_get_index_permissions(
+		session: &Session,
+		state: &State,
+		subject: &tg::authorization::Subject,
+		id: &tg::Id,
+		permissions: tg::authorization::permission::Set,
+	) -> Permissions {
+		let arg = tangram_server_core::verify::Arg::new(id.clone())
+			.optional(permissions)
+			.search(false)
+			.resolve_syncs(false);
+		let output = match session
+			.server
+			.verify(session.context.origin, subject.clone(), arg)
+			.await
+		{
+			Ok(output) => output,
+			Err(error) => {
+				tracing::warn!(error = %error.trace(), "failed to verify the sync permissions");
+				return Vec::new();
+			},
+		};
+		let now = session.server.clock.unix_timestamp();
+		output
+			.conditions
+			.into_iter()
+			.filter(|entry| entry.sync.as_ref() == Some(&state.id) && entry.expires_at > now)
+			.map(|entry| tangram_cache::permission::Entry {
+				condition: Some(entry.to_cache()),
+				expires_at: entry.expires_at,
+				permissions: entry.permissions.iter().collect(),
+			})
+			.collect()
 	}
 
 	/// Find a node that the peer may not be able to send. Wait for the index and for the other syncs that may supply it.
@@ -349,7 +487,12 @@ impl Component {
 					touched_at,
 				})
 				.collect::<Vec<_>>();
-			let storage_roots = graph.remote_roots().iter().cloned().collect::<Vec<_>>();
+			let storage_roots = graph
+				.nodes()
+				.iter()
+				.filter(|(_, node)| node.remote_root())
+				.map(|(id, _)| id.clone())
+				.collect::<Vec<_>>();
 			(
 				capture_writes,
 				put_checkout_args,
@@ -389,7 +532,44 @@ impl Component {
 		}
 	}
 
+	/// Index each root once it has every node that it needs, and keep the nodes for later roots after the index has them.
 	pub(super) async fn sync_get_index_roots(
+		session: &Session,
+		state: &State,
+		roots: async_channel::Receiver<tg::sync::PutRootMessage>,
+		indexing: async_channel::Receiver<tg::Id>,
+	) -> tg::Result<()> {
+		let roots_future = async {
+			while let Some(roots) = super::queue::batch(&roots).await {
+				Self::sync_get_index_root_batch(session, state, &roots).await?;
+				state.queue.update(|graph| {
+					graph.update_local_roots_enqueued(roots.iter().map(|root| root.sequence));
+				});
+			}
+			Ok::<_, tg::Error>(())
+		};
+		let indexing_future = async {
+			let linger = session.server.config.sync.get.root_linger;
+			let duration = i64::try_from(linger.duration.as_secs()).unwrap_or(i64::MAX);
+			while let Some(ids) = super::queue::batch(&indexing).await {
+				Self::sync_service_await_indexing(session).await?;
+				let until = (linger.capacity > 0 && duration > 0).then(|| {
+					let now = session.server.clock.unix_timestamp();
+					now.saturating_add(duration)
+				});
+				state
+					.queue
+					.update(|graph| graph.update_local_roots_indexed(ids, until));
+				Self::sync_get_clean(session, state).await;
+			}
+			Ok::<_, tg::Error>(())
+		};
+		futures::try_join!(roots_future, indexing_future)?;
+
+		Ok(())
+	}
+
+	async fn sync_get_index_root_batch(
 		session: &Session,
 		state: &State,
 		roots: &[tg::sync::PutRootMessage],
@@ -870,8 +1050,7 @@ impl Component {
 					let mut subtree = inner.subtree_enqueued();
 					if !subtree
 						&& proven.contains(node_permission)
-						&& (!object_covered[index]
-							|| graph.remote_roots().contains(&tg::Id::from(id.clone())))
+						&& (!object_covered[index] || node.remote_root())
 					{
 						let permissions = Graph::object_permissions(availability);
 						let permissions = tg::authorization::permission::Set::Object(permissions);
