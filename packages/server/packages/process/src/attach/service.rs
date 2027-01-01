@@ -362,7 +362,7 @@ impl Component {
 			.await;
 		let response = match result {
 			Ok(response) => response,
-			Err(service::Error::Timeout) => return Ok(None),
+			Err(service::Error::Timeout | service::Error::OwnerLost) => return Ok(None),
 			Err(service::Error::Stopped) => {
 				return Err(tg::error!(
 					code = tg::error::Code::Cancellation,

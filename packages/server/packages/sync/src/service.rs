@@ -210,25 +210,33 @@ impl Component {
 		arg: tangram_server_core::sync::service::VerifyArg,
 		ack: &tokio::sync::Notify,
 	) -> tg::Result<Option<tangram_server_core::sync::service::Output>> {
-		let server = self.servers.get(sync).map(|server| server.value().clone());
-		let result = self
-			.client
-			.request_with_ack(sync, server.as_ref(), Request::Verify(arg), Some(ack))
-			.await;
-		let Response(response) = match result {
-			Ok(response) => response,
+		let Response(response) = loop {
+			let server = self.servers.get(sync).map(|server| server.value().clone());
+			let result = self
+				.client
+				.request_with_ack(
+					sync,
+					server.as_ref(),
+					Request::Verify(arg.clone()),
+					Some(ack),
+				)
+				.await;
+			match result {
+				Ok(response) => break response,
 
-			Err(service::Error::Stopped) => {
-				return Err(tg::error!(
-					code = tg::error::Code::Cancellation,
-					"the server is stopping"
-				));
-			},
+				Err(service::Error::Stopped) => {
+					return Err(tg::error!(
+						code = tg::error::Code::Cancellation,
+						"the server is stopping"
+					));
+				},
 
-			// Recheck the index when the sync ended before answering, even if it accepted this read.
-			Err(service::Error::Timeout | service::Error::OwnerLost) => return Ok(None),
+				// Recheck the index when the sync ended before answering, even if it accepted this read.
+				Err(service::Error::OwnerLost) => ack.notify_one(),
+				Err(service::Error::Timeout) => return Ok(None),
 
-			Err(error) => return Err(tg::error!(!error, "the sync request failed")),
+				Err(error) => return Err(tg::error!(!error, "the sync request failed")),
+			}
 		};
 		if let Some(error) = response.error {
 			let error = tg::Error::try_from(error).unwrap_or_else(|source| {
