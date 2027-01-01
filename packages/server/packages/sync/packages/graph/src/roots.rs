@@ -26,11 +26,11 @@ pub(super) struct Roots {
 pub(super) struct Subjects {
 	dirty: bool,
 	generation: u64,
-	waiting: BTreeMap<Subject, BTreeSet<usize>>,
 	pending: BTreeMap<Subject, BTreeSet<usize>>,
 	permissions: BTreeMap<Subject, (Set, i64)>,
 	pub(super) pushes: BTreeMap<Subject, push::Scope>,
 	references: usize,
+	waiting: BTreeMap<Subject, BTreeSet<usize>>,
 }
 
 impl Graph {
@@ -154,16 +154,20 @@ impl Graph {
 		true
 	}
 
-	// Record only the dependencies this subject still needs on the existing object edges.
+	// Record only the dependencies this subject still needs on the existing object edges. An attested subject has permission on the subtree, so it does not need the proven children.
 	pub fn request_children(
 		&mut self,
 		id: &Id,
 		subject: &Subject,
 		now: i64,
-		runner: bool,
+		attested: bool,
 	) -> Vec<Id> {
 		let index = self.nodes.get_index_of(&id.clone().into()).unwrap();
 		let node = self.nodes.get_index(index).unwrap().1.unwrap_object_ref();
+		let dirty = node
+			.children
+			.as_ref()
+			.is_some_and(|children| !children.is_empty());
 		let mut pending = BTreeSet::new();
 		let mut ids = Vec::new();
 		for &child in node.children.iter().flatten() {
@@ -172,7 +176,7 @@ impl Graph {
 			if node
 				.local_storage
 				.contains(tg::object::storage::Set::SUBTREE)
-				&& ((runner && node.state.proven)
+				&& ((attested && node.state.proven)
 					|| node
 						.subjects
 						.as_ref()
@@ -185,6 +189,12 @@ impl Graph {
 			pending.insert(child);
 			ids.push(id.clone().try_into().unwrap());
 		}
+
+		// Visit the children when this node is indexed, because a skipped child may still need its write.
+		if dirty {
+			self.subjects_mut(index).dirty = true;
+		}
+
 		if !pending.is_empty() {
 			for &child in &pending {
 				self.subjects_mut(child)
@@ -193,10 +203,11 @@ impl Graph {
 					.or_default()
 					.insert(index);
 			}
-			let subjects = self.subjects_mut(index);
-			subjects.dirty = true;
-			subjects.pending.insert(subject.clone(), pending);
+			self.subjects_mut(index)
+				.pending
+				.insert(subject.clone(), pending);
 		}
+
 		ids
 	}
 
@@ -212,13 +223,27 @@ impl Graph {
 
 	#[must_use]
 	pub fn pending_children(&self, id: &Id, subject: &Subject) -> Vec<Id> {
-		self.object(id)
-			.and_then(|node| node.subjects.as_ref()?.pending.get(subject))
+		let children = self
+			.object(id)
+			.and_then(|node| node.subjects.as_ref()?.pending.get(subject));
+		self.object_ids(children)
+	}
+
+	#[must_use]
+	pub fn waiting_parents(&self, id: &Id, subject: &Subject) -> Vec<Id> {
+		let parents = self
+			.object(id)
+			.and_then(|node| node.subjects.as_ref()?.waiting.get(subject));
+		self.object_ids(parents)
+	}
+
+	fn object_ids(&self, indices: Option<&BTreeSet<usize>>) -> Vec<Id> {
+		indices
 			.into_iter()
 			.flatten()
-			.map(|&child| {
+			.map(|&index| {
 				self.nodes
-					.get_index(child)
+					.get_index(index)
 					.unwrap()
 					.0
 					.clone()
@@ -289,16 +314,10 @@ impl Graph {
 			.collect()
 	}
 
-	/// Evidence from this connection, independent of indexed permissions.
+	/// Whether this connection stored the whole subtree. This does not give any subject permission on it.
 	#[must_use]
-	pub fn proven(&self, id: &Id, subtree: bool) -> bool {
-		self.object(id).is_some_and(|node| {
-			if subtree {
-				node.state.proven
-			} else {
-				node.put.is_some()
-			}
-		})
+	pub fn proven(&self, id: &Id) -> bool {
+		self.object(id).is_some_and(|node| node.state.proven)
 	}
 
 	pub fn record(&mut self, id: &Id, subject: Subject, permissions: Set, expires: i64) {
@@ -569,9 +588,7 @@ mod tests {
 		graph.update_object_local(update);
 		graph.store_subtree(&blob);
 		graph.record(&blob, Subject::Root, Set::SUBTREE, 10);
-
-		assert!(graph.proven(&file, false));
-		assert!(!graph.proven(&file, true));
+		assert!(!graph.proven(&file));
 		let data = directory(&[]);
 		let update = crate::UpdateObjectLocalArg {
 			data: Some(&data),
@@ -584,9 +601,7 @@ mod tests {
 			storage: Some(tg::object::storage::Set::NODE),
 		};
 		graph.update_object_local(update);
-
-		assert!(graph.proven(&file, true));
-		assert!(graph.proven(&file, false));
+		assert!(graph.proven(&file));
 		assert_eq!(graph.permissions(&blob, &Subject::Root, 9), Set::SUBTREE);
 		assert!(graph.permissions(&blob, &Subject::Root, 10).is_empty());
 		assert!(graph.permissions(&blob, &Subject::Root, 11).is_empty());

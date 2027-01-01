@@ -3,10 +3,10 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Object {
 	pub dependencies: Dependencies,
-	pub proven_children: usize,
-	pub proven: bool,
 	pub propagated: Facts,
 	pub propagated_permissions: Option<tg::authorization::permission::Set>,
+	pub proven: bool,
+	pub proven_children: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -20,9 +20,9 @@ pub(super) struct Process {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Published {
-	pub proven: bool,
 	pub node: Facts,
 	pub objects: Aspects<Facts>,
+	pub proven: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

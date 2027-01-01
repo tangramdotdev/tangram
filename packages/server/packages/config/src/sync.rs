@@ -65,6 +65,12 @@ pub struct SyncGetQueue {
 	pub process_concurrency: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct SyncGetRootLinger {
+	pub capacity: usize,
+	pub duration: Duration,
+}
+
 #[derive(Clone, Debug)]
 pub struct SyncGetStore {
 	pub fjall: SyncGetStoreObject,
@@ -147,20 +153,6 @@ impl Default for Sync {
 	}
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct SyncGetRootLinger {
-	pub capacity: usize,
-	pub duration: Duration,
-}
-impl Default for SyncGetRootLinger {
-	fn default() -> Self {
-		Self {
-			capacity: 1024,
-			duration: Duration::from_secs(60),
-		}
-	}
-}
-
 impl Default for SyncGet {
 	fn default() -> Self {
 		Self {
@@ -216,6 +208,15 @@ impl Default for SyncGetQueue {
 			process_batch_size: 16,
 			process_batch_timeout: Duration::ZERO,
 			process_concurrency: 8,
+		}
+	}
+}
+
+impl Default for SyncGetRootLinger {
+	fn default() -> Self {
+		Self {
+			capacity: 1024,
+			duration: Duration::from_secs(60),
 		}
 	}
 }

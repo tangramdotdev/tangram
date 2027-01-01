@@ -37,8 +37,8 @@ impl Graph {
 		match node {
 			Node::Object(node) => Published {
 				node: node.state.propagated.clone(),
-				proven: node.state.proven,
 				objects: Aspects::default(),
+				proven: node.state.proven,
 			},
 			Node::Process(node) => node.state.propagated.clone(),
 			_ => unreachable!(),
@@ -496,8 +496,8 @@ impl Graph {
 				};
 				node.state.propagated = Published {
 					node: core,
-					proven: false,
 					objects,
+					proven: false,
 				};
 			},
 			_ => unreachable!(),
