@@ -153,6 +153,7 @@ pub enum Priority {
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Affinity {
 	Parent(tg::process::Id),
+	Process(tg::process::Id),
 	Sandbox(tg::sandbox::Id),
 }
 
@@ -284,29 +285,56 @@ impl Write {
 		)
 	}
 
-	/// Route sibling appends to the same indexer by listing the parent first.
-	/// The writer uses all affinities, which include the sandbox of a parent that the write puts, to avoid concurrent changes to any list.
+	/// Route sibling appends by parent, then other sandbox writes by sandbox. The writer uses every affinity to keep concurrent transactions from changing the same records or lists.
 	pub fn affinities(&self) -> impl Iterator<Item = Affinity> {
-		let process = self.process();
-		let parent = process
+		// Route a child by the parent whose list it appends to.
+		let parent = self
+			.process()
 			.and_then(|process| process.parent.clone())
 			.map(Affinity::Parent);
+
+		// Include the sandbox and the sandboxes of the processes the write carries.
 		let sandbox = match self {
+			Self::DeleteSandbox(arg) => Some(&arg.id),
 			Self::DeleteSchedulerProcess(arg) => Some(&arg.sandbox),
+			Self::DeleteSchedulerSandbox(arg) => Some(&arg.sandbox),
 			Self::PutProcess(arg) => arg.sandbox(),
 			Self::PutSandbox(arg) => Some(&arg.id),
+			Self::PutSchedulerSandbox(arg) => Some(&arg.sandbox),
 			_ => None,
 		};
-		let parent_sandbox = process
-			.and_then(|process| process.parent_process.as_deref())
-			.and_then(crate::process::put::Arg::sandbox)
-			.filter(|parent_sandbox| Some(*parent_sandbox) != sandbox);
+		let others = self
+			.processes()
+			.filter_map(crate::process::put::Arg::sandbox)
+			.filter(move |id| Some(*id) != sandbox);
 		let sandboxes = sandbox
 			.into_iter()
-			.chain(parent_sandbox)
+			.chain(others)
 			.cloned()
 			.map(Affinity::Sandbox);
-		parent.into_iter().chain(sandboxes)
+
+		// Include each process put and any child list it replaces.
+		let processes = self.processes().flat_map(|process| {
+			let id = Affinity::Process(process.id.clone());
+			let children = process
+				.children
+				.is_some()
+				.then(|| Affinity::Parent(process.id.clone()));
+			std::iter::once(id).chain(children)
+		});
+
+		// Include writes that also change the process, its scheduler request, or its account entry.
+		let ids: &[_] = match self {
+			Self::DeleteSchedulerProcess(arg) => std::slice::from_ref(&arg.process),
+			Self::PutAccountProcess(arg) => std::slice::from_ref(&arg.process),
+			Self::TouchProcesses(arg) => &arg.ids,
+			_ => &[],
+		};
+		parent
+			.into_iter()
+			.chain(sandboxes)
+			.chain(processes)
+			.chain(ids.iter().cloned().map(Affinity::Process))
 	}
 }
 
@@ -407,7 +435,7 @@ impl Affinity {
 	#[must_use]
 	pub fn stable_hash(&self) -> u64 {
 		let id = match self {
-			Self::Parent(id) => id.to_string(),
+			Self::Parent(id) | Self::Process(id) => id.to_string(),
 			Self::Sandbox(id) => id.to_string(),
 		};
 		let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -422,6 +450,57 @@ impl Affinity {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn process_touches_and_account_entries_share_process_affinity() {
+		let first = tg::process::Id::new();
+		let second = tg::process::Id::new();
+		let touch = crate::process::touch::Arg {
+			account: None,
+			data: false,
+			ids: vec![first.clone(), second.clone()],
+			permissions: None,
+			put_account: false,
+			time_to_touch: std::time::Duration::ZERO,
+			touched_at: 0,
+		};
+		let account = crate::usage::storage::put::ProcessArg {
+			account: crate::usage::Account::User(tg::user::Id::new()),
+			process: second.clone(),
+			touched_at: 0,
+		};
+		let touch = Write::TouchProcesses(Box::new(touch));
+		let account = Write::PutAccountProcess(Box::new(account));
+		assert!(
+			touch
+				.affinities()
+				.eq([Affinity::Process(first), Affinity::Process(second.clone())])
+		);
+		assert!(account.affinities().eq([Affinity::Process(second)]));
+	}
+
+	#[test]
+	fn scheduler_writes_and_sandbox_deletes_share_sandbox_affinity() {
+		let id = tg::sandbox::Id::new();
+		let put = crate::scheduler::sandbox::put::Arg {
+			boot: 0,
+			request: Vec::new(),
+			sandbox: id.clone(),
+			scheduler: tg::scheduler::Id::new(),
+		};
+		let delete = crate::scheduler::sandbox::delete::Arg {
+			boot: 0,
+			sandbox: id.clone(),
+		};
+		let sandbox = crate::sandbox::delete::Arg { id: id.clone() };
+		for write in [
+			Write::PutSchedulerSandbox(Box::new(put)),
+			Write::DeleteSchedulerSandbox(Box::new(delete)),
+			Write::DeleteSandbox(Box::new(sandbox)),
+		] {
+			assert!(write.affinities().eq([Affinity::Sandbox(id.clone())]));
+		}
+	}
 
 	#[test]
 	fn touches_and_registry_writes_roundtrip() {

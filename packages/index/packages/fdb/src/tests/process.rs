@@ -745,6 +745,50 @@ async fn a_spawn_request_is_queued_only_if_its_process_is_accepted() {
 	.await;
 }
 
+#[tokio::test]
+async fn linking_a_child_waits_for_a_write_of_the_same_process_in_another_transaction() {
+	// Take the write of a process in a sandbox.
+	let queue =
+		crate::write::queue::Queue::new(usize::MAX, tangram_index::write::Batches::uniform(1));
+	let id = tg::process::Id::new();
+	let sandbox = tg::sandbox::Id::new();
+	let process = queued_process_arg(&id, &sandbox);
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process))],
+	};
+	let _receiver = queue.push(arg).await.unwrap();
+	let first = queue.take().unwrap();
+
+	// Enqueue a link that names the parent and child without the sandbox.
+	let parent = tg::process::Id::new();
+	let mut link = child_arg(&id, &parent);
+	link.parent_process = None;
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutProcess(Box::new(link))],
+	};
+	let _receiver = queue.push(arg).await.unwrap();
+	assert!(queue.take().is_none());
+
+	// A different process in another sandbox can proceed while the link waits.
+	let other = tg::process::Id::new();
+	let process = queued_process_arg(&other, &tg::sandbox::Id::new());
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process))],
+	};
+	let _receiver = queue.push(arg).await.unwrap();
+	let next = queue.take().unwrap();
+	assert!(
+		next.affinities
+			.contains(&tangram_index::Affinity::Process(other))
+	);
+	queue.release(&first.affinities);
+	let link = queue.take().unwrap();
+	assert!(
+		link.affinities
+			.contains(&tangram_index::Affinity::Parent(parent))
+	);
+}
+
 /// Create the arg that links a child to a started parent, whose put the arg carries.
 fn child_arg(id: &tg::process::Id, parent: &tg::process::Id) -> tangram_index::process::put::Arg {
 	let data = process_data(parent, tg::process::Status::Started, String::new());
