@@ -50,6 +50,7 @@ pub struct Runner {
 
 	pub sandbox_state_time_to_live: Duration,
 
+	/// How long the runner waits for its scheduler to answer a heartbeat before it connects again. This must be well below the scheduler's `runner_time_to_live`, which is how long a scheduler that restarted waits for the runner to connect before it ends the runner's boots.
 	pub scheduler_time_to_live: Duration,
 
 	pub stdio: RunnerStdio,
@@ -525,7 +526,7 @@ impl Default for Runner {
 			sandbox_channel_capacity: 256,
 			sandbox_pool_size: None,
 			sandbox_state_time_to_live: Duration::from_mins(1),
-			scheduler_time_to_live: Duration::from_secs(10),
+			scheduler_time_to_live: Duration::from_secs(5),
 			stdio: RunnerStdio::default(),
 			stopped_sandbox_interval: Duration::from_mins(1),
 			stopped_sandbox_report_batch_size: 256,
