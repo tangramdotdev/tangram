@@ -36,9 +36,9 @@ pub use {
 	},
 	scheduler::{Scheduler, SchedulerCache, SchedulerDefaults, SchedulerOffers, SchedulerRequest},
 	sync::{
-		SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-		SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve,
-		SyncPutStore,
+		SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetRootLinger,
+		SyncGetStore, SyncGetStoreObject, SyncOptions, SyncPut, SyncPutIndex, SyncPutQueue,
+		SyncPutResolve, SyncPutStore,
 	},
 };
 

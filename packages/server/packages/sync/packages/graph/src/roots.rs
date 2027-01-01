@@ -26,11 +26,11 @@ pub(super) struct Roots {
 pub(super) struct Subjects {
 	dirty: bool,
 	generation: u64,
-	independent: Set,
 	pending: BTreeMap<Subject, BTreeSet<usize>>,
 	permissions: BTreeMap<Subject, (Set, i64)>,
 	pub(super) pushes: BTreeMap<Subject, push::Scope>,
 	references: usize,
+	waiting: BTreeMap<Subject, BTreeSet<usize>>,
 }
 
 impl Graph {
@@ -154,10 +154,20 @@ impl Graph {
 		true
 	}
 
-	// Record only the dependencies this subject still needs on the existing object edges.
-	pub fn request_children(&mut self, id: &Id, subject: &Subject, now: i64) -> Vec<Id> {
+	// Record only the dependencies this subject still needs on the existing object edges. An attested subject has permission on the subtree, so it does not need the proven children.
+	pub fn request_children(
+		&mut self,
+		id: &Id,
+		subject: &Subject,
+		now: i64,
+		attested: bool,
+	) -> Vec<Id> {
 		let index = self.nodes.get_index_of(&id.clone().into()).unwrap();
 		let node = self.nodes.get_index(index).unwrap().1.unwrap_object_ref();
+		let dirty = node
+			.children
+			.as_ref()
+			.is_some_and(|children| !children.is_empty());
 		let mut pending = BTreeSet::new();
 		let mut ids = Vec::new();
 		for &child in node.children.iter().flatten() {
@@ -166,72 +176,113 @@ impl Graph {
 			if node
 				.local_storage
 				.contains(tg::object::storage::Set::SUBTREE)
-				&& node
-					.subjects
-					.as_ref()
-					.and_then(|s| s.permissions.get(subject))
-					.is_some_and(|(permissions, expires)| {
-						now < *expires && permissions.contains(Set::SUBTREE)
-					}) {
+				&& ((attested && node.state.proven)
+					|| node
+						.subjects
+						.as_ref()
+						.and_then(|s| s.permissions.get(subject))
+						.is_some_and(|(permissions, expires)| {
+							now < *expires && permissions.contains(Set::SUBTREE)
+						})) {
 				continue;
 			}
 			pending.insert(child);
 			ids.push(id.clone().try_into().unwrap());
 		}
+
+		// Visit the children when this node is indexed, because a skipped child may still need its write.
+		if dirty {
+			self.subjects_mut(index).dirty = true;
+		}
+
 		if !pending.is_empty() {
-			self.nodes
-				.get_index_mut(index)
-				.unwrap()
-				.1
-				.unwrap_object_mut()
-				.subjects
-				.as_mut()
-				.unwrap()
-				.dirty = true;
-			self.nodes
-				.get_index_mut(index)
-				.unwrap()
-				.1
-				.unwrap_object_mut()
-				.subjects
-				.as_mut()
-				.unwrap()
+			for &child in &pending {
+				self.subjects_mut(child)
+					.waiting
+					.entry(subject.clone())
+					.or_default()
+					.insert(index);
+			}
+			self.subjects_mut(index)
 				.pending
 				.insert(subject.clone(), pending);
 		}
+
 		ids
 	}
 
-	// Propagate completion through the graph's reverse edges for this subject.
-	pub fn finish_request(&mut self, id: &Id, subject: &Subject, success: bool) -> Vec<Id> {
-		let index = self.nodes.get_index_of(&id.clone().into()).unwrap();
-		let node = self
-			.nodes
+	fn subjects_mut(&mut self, index: usize) -> &mut Subjects {
+		self.nodes
 			.get_index_mut(index)
 			.unwrap()
 			.1
-			.unwrap_object_mut();
-		node.subjects.as_mut().unwrap().pending.remove(subject);
-		let parents = node
-			.parents
-			.iter()
-			.filter_map(|parent| match parent {
-				Parent::Object(index) => Some(*index),
-				_ => None,
+			.unwrap_object_mut()
+			.subjects
+			.get_or_insert_default()
+	}
+
+	#[must_use]
+	pub fn pending_children(&self, id: &Id, subject: &Subject) -> Vec<Id> {
+		let children = self
+			.object(id)
+			.and_then(|node| node.subjects.as_ref()?.pending.get(subject));
+		self.object_ids(children)
+	}
+
+	#[must_use]
+	pub fn waiting_parents(&self, id: &Id, subject: &Subject) -> Vec<Id> {
+		let parents = self
+			.object(id)
+			.and_then(|node| node.subjects.as_ref()?.waiting.get(subject));
+		self.object_ids(parents)
+	}
+
+	fn object_ids(&self, indices: Option<&BTreeSet<usize>>) -> Vec<Id> {
+		indices
+			.into_iter()
+			.flatten()
+			.map(|&index| {
+				self.nodes
+					.get_index(index)
+					.unwrap()
+					.0
+					.clone()
+					.try_into()
+					.unwrap()
 			})
-			.collect::<Vec<_>>();
+			.collect()
+	}
+
+	// Only visit parents actually awaiting this subject, even when many subjects share the node.
+	pub fn finish_request(&mut self, id: &Id, subject: &Subject, success: bool) -> Vec<Id> {
+		let index = self.nodes.get_index_of(&id.clone().into()).unwrap();
+		// A failed parent may still have pending siblings.
+		if let Some(children) = self.subjects_mut(index).pending.remove(subject) {
+			for child in children {
+				let waiting = &mut self.subjects_mut(child).waiting;
+				let parents = waiting.get_mut(subject).unwrap();
+				parents.remove(&index);
+				if parents.is_empty() {
+					waiting.remove(subject);
+				}
+			}
+		}
 		let mut ready = Vec::new();
-		for parent in parents {
-			let (id, node) = self.nodes.get_index_mut(parent).unwrap();
-			let Some(subjects) = node.unwrap_object_mut().subjects.as_mut() else {
-				continue;
-			};
-			if let Some(pending) = subjects.pending.get_mut(subject)
-				&& pending.remove(&index)
-				&& (!success || pending.is_empty())
-			{
-				subjects.pending.remove(subject);
-				ready.push(id.clone().try_into().unwrap());
+		if let Some(parents) = self.subjects_mut(index).waiting.remove(subject) {
+			for parent in parents {
+				let pending = self.subjects_mut(parent).pending.get_mut(subject).unwrap();
+				pending.remove(&index);
+				if !success || pending.is_empty() {
+					ready.push(
+						self.nodes
+							.get_index(parent)
+							.unwrap()
+							.0
+							.clone()
+							.try_into()
+							.unwrap(),
+					);
+				}
 			}
 		}
 		self.release(id);
@@ -263,49 +314,10 @@ impl Graph {
 			.collect()
 	}
 
-	// Only bytes validated on this connection can establish the runner's independent proof.
-	pub fn prove(&mut self, id: &Id) {
-		let Some(node) = self.object(id) else {
-			return;
-		};
-		if node.put.is_none() {
-			return;
-		}
-		let complete = node.children.as_ref().is_some_and(|children| {
-			children.iter().all(|index| {
-				self.nodes
-					.get_index(*index)
-					.unwrap()
-					.1
-					.unwrap_object_ref()
-					.subjects
-					.as_ref()
-					.is_some_and(|s| s.independent.contains(Set::SUBTREE))
-			})
-		});
-		let node = self
-			.nodes
-			.get_mut(&id.clone().into())
-			.unwrap()
-			.unwrap_object_mut();
-		let subjects = node.subjects.get_or_insert_default();
-		subjects.independent.insert(Set::NODE);
-		if complete {
-			subjects.independent.insert(Set::SUBTREE);
-		}
-	}
-
+	/// Whether this connection stored the whole subtree. This does not give any subject permission on it.
 	#[must_use]
-	pub fn attested(&self, id: &Id, permissions: Set) -> Set {
-		let mut result = Set::empty();
-		if let Some(subjects) = self.object(id).and_then(|node| node.subjects.as_ref()) {
-			for p in subjects.independent.iter() {
-				if permissions.iter().any(|permission| permission.implies(p)) {
-					result.insert(Set::from_permission(p));
-				}
-			}
-		}
-		result
+	pub fn proven(&self, id: &Id) -> bool {
+		self.object(id).is_some_and(|node| node.state.proven)
 	}
 
 	pub fn record(&mut self, id: &Id, subject: Subject, permissions: Set, expires: i64) {
@@ -493,6 +505,26 @@ mod tests {
 	}
 
 	#[test]
+	fn linger_expires_or_evicts_the_oldest_reference() {
+		let mut graph = Graph::default();
+		let ids = [id(), id(), id()];
+		for id in &ids {
+			graph.retain(id);
+			graph.linger(id.clone(), 60);
+		}
+		assert!(!graph.clean(6, 2, 32));
+		assert!(!graph.contains_node(&ids[0].clone().into()));
+		assert!(graph.contains_node(&ids[1].clone().into()));
+		graph.retain(&ids[2]);
+		assert!(!graph.clean(60, 2, 32));
+		assert!(!graph.contains_node(&ids[1].clone().into()));
+		assert!(graph.contains_node(&ids[2].clone().into()));
+		graph.release(&ids[2]);
+		assert!(!graph.clean(60, 2, 32));
+		assert!(graph.nodes.is_empty());
+	}
+
+	#[test]
 	fn cleaning_resumes_and_ignores_old_releases() {
 		let mut graph = Graph::default();
 		let root = id();
@@ -556,8 +588,7 @@ mod tests {
 		graph.update_object_local(update);
 		graph.store_subtree(&blob);
 		graph.record(&blob, Subject::Root, Set::SUBTREE, 10);
-		graph.prove(&file);
-		assert_eq!(graph.attested(&file, Set::SUBTREE), Set::NODE);
+		assert!(!graph.proven(&file));
 		let data = directory(&[]);
 		let update = crate::UpdateObjectLocalArg {
 			data: Some(&data),
@@ -570,10 +601,7 @@ mod tests {
 			storage: Some(tg::object::storage::Set::NODE),
 		};
 		graph.update_object_local(update);
-		graph.prove(&blob);
-		graph.prove(&file);
-		assert!(graph.attested(&file, Set::SUBTREE).contains(Set::SUBTREE));
-		assert_eq!(graph.attested(&file, Set::NODE), Set::NODE);
+		assert!(graph.proven(&file));
 		assert_eq!(graph.permissions(&blob, &Subject::Root, 9), Set::SUBTREE);
 		assert!(graph.permissions(&blob, &Subject::Root, 10).is_empty());
 		assert!(graph.permissions(&blob, &Subject::Root, 11).is_empty());

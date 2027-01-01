@@ -66,6 +66,14 @@ fn resolve_sync_get(source: &SyncGet) -> server::SyncGet {
 	if let Some(source) = source.queue {
 		target.queue = resolve_sync_get_queue(source);
 	}
+	if let Some(linger) = source.root_linger {
+		if let Some(capacity) = linger.capacity {
+			target.root_linger.capacity = capacity;
+		}
+		if let Some(duration) = linger.duration {
+			target.root_linger.duration = duration;
+		}
+	}
 	if let Some(source) = source.store {
 		target.store = resolve_sync_get_store(&source);
 	}
@@ -289,4 +297,23 @@ fn resolve_sync_put_store(source: SyncPutStore) -> server::SyncPutStore {
 		target.process_concurrency = value;
 	}
 	target
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn root_linger_defaults_and_overrides() {
+		let mut options = SyncGet::default();
+		let linger = resolve_sync_get(&options).root_linger;
+		assert_eq!(linger.capacity, 1024);
+		assert_eq!(linger.duration.as_secs(), 60);
+		let linger = options.root_linger.get_or_insert_default();
+		linger.capacity = Some(0);
+		linger.duration = Some(std::time::Duration::ZERO);
+		let linger = resolve_sync_get(&options).root_linger;
+		assert_eq!(linger.capacity, 0);
+		assert!(linger.duration.is_zero());
+	}
 }

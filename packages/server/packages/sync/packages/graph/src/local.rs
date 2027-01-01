@@ -38,6 +38,7 @@ impl Graph {
 			Node::Object(node) => Published {
 				node: node.state.propagated.clone(),
 				objects: Aspects::default(),
+				proven: node.state.proven,
 			},
 			Node::Process(node) => node.state.propagated.clone(),
 			_ => unreachable!(),
@@ -61,11 +62,18 @@ impl Graph {
 			};
 		match parent {
 			Parent::Node(_) => return,
-			Parent::Object(_) => update(
-				&mut node.unwrap_object_mut().state.dependencies,
-				old.map(|facts| &facts.node),
-				&new.node,
-			),
+			Parent::Object(_) => {
+				let state = &mut node.unwrap_object_mut().state;
+				update(
+					&mut state.dependencies,
+					old.map(|facts| &facts.node),
+					&new.node,
+				);
+				// Count each proof once, including children proven before this edge was inserted.
+				if new.proven && !old.is_some_and(|facts| facts.proven) {
+					state.proven_children += 1;
+				}
+			},
 			Parent::Process(_) => {
 				let state = &mut node.unwrap_process_mut().state;
 				update(&mut state.children, old.map(|facts| &facts.node), &new.node);
@@ -431,6 +439,12 @@ impl Graph {
 						.contains(tg::object::storage::Set::SUBTREE),
 				};
 				node.state.propagated = facts;
+				// Only a payload stored on this connection can establish an independent proof.
+				node.state.proven = node.put.is_some()
+					&& node
+						.children
+						.as_ref()
+						.is_some_and(|children| node.state.proven_children == children.len());
 			},
 			Node::Process(node) => {
 				let storage = node.local_storage;
@@ -483,6 +497,7 @@ impl Graph {
 				node.state.propagated = Published {
 					node: core,
 					objects,
+					proven: false,
 				};
 			},
 			_ => unreachable!(),

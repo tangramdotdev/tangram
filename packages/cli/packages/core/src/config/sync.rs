@@ -63,6 +63,9 @@ pub struct SyncGet {
 	pub queue: Option<SyncGetQueue>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub root_linger: Option<SyncGetRootLinger>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub store: Option<SyncGetStore>,
 }
 
@@ -138,6 +141,17 @@ pub struct SyncGetQueue {
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub process_concurrency: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
+pub struct SyncGetRootLinger {
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub capacity: Option<usize>,
+
+	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub duration: Option<Duration>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]

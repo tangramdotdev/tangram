@@ -365,8 +365,10 @@ merge! {
 		database: section,
 		index: section,
 		queue: section,
+		root_linger: section,
 		store: section,
 	}
+	super::SyncGetRootLinger { capacity, duration }
 	super::SyncGetCheckout { batch_size, channel_capacity, max_read_handles, max_write_handles }
 	super::SyncGetDatabase { batch_size }
 	super::SyncGetIndex {
