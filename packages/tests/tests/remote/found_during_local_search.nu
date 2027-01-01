@@ -18,8 +18,8 @@ tg --url $remote.url wait $process | ignore
 let sandbox = tg --url $remote.url sandbox create --wait | str trim
 tg --url $remote.url index
 
-# Run an operation on the local server, let the reads of the pass without a search miss, and hold every later read, so that only the remote can answer whether or not the search reached its read before the remote answered.
-def run_during_search [checkpoint: string, params: record, command: list<string>, --reads: int = 1] {
+# Run an operation on the local server, let the read of the pass without a search miss, and hold every later read, so that only the remote can answer whether or not the search reached its read before the remote answered.
+def run_during_search [checkpoint: string, params: record, command: list<string>] {
 	let watch = checkpoint watch $checkpoint --params $params --url $local.url
 	let url = $local.url
 	let operation = job spawn {
@@ -27,9 +27,6 @@ def run_during_search [checkpoint: string, params: record, command: list<string>
 		timeout 10s tg --url $url ...$command | complete | job send --tag $id 0
 	}
 	checkpoint pass $watch | ignore
-	for hit in 0..<($reads - 1) {
-		checkpoint pass $watch --after $hit | ignore
-	}
 	let output = job recv --tag $operation --timeout 20sec
 	checkpoint unwatch $watch
 	success $output $'the remote should answer `($command | str join " ")` during the local search'
@@ -51,7 +48,7 @@ let output = run_during_search process.get.index $params [get $process] | from j
 assert equal $output.output remote
 
 let params = { sandbox: $sandbox }
-let output = run_during_search --reads 2 sandbox.get.index $params [sandbox get $sandbox] | from json
+let output = run_during_search sandbox.get.index $params [sandbox get $sandbox] | from json
 assert equal $output.status started
 let output = run_during_search sandbox.get.index $params [sandbox status $sandbox] | from json
 assert equal $output.status [started]
