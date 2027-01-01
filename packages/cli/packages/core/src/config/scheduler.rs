@@ -1,5 +1,5 @@
 use {
-	super::{Retry, Seconds},
+	super::{Limit, Retry, Seconds},
 	std::{collections::BTreeSet, time::Duration},
 	tangram_client::prelude::*,
 };
@@ -56,15 +56,15 @@ pub struct Scheduler {
 pub struct SchedulerOffers {
 	/// Discard a sandbox after this many failures to create it. An unanswered offer does not count as a failure.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_failures: Option<usize>,
+	pub max_failures: Option<Limit<usize>>,
 
 	/// Limit the total number of offers awaiting a response.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_pending: Option<usize>,
+	pub max_pending: Option<Limit<usize>>,
 
 	/// Limit the number of pending offers to each runner.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_pending_per_runner: Option<usize>,
+	pub max_pending_per_runner: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub retry: Option<Retry>,

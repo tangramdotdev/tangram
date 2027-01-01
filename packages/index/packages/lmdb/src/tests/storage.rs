@@ -95,7 +95,7 @@ fn new_index(usage_aggregation_partition_total: u64) -> (tempfile::TempDir, Inde
 		read_channel_capacity: 256,
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
-		transaction_size: 100_000,
+		write_batches: tangram_index::write::Batches::uniform(100_000),
 		usage_aggregation_partition_total,
 		write_channel_capacity: 256,
 	})
@@ -1474,7 +1474,7 @@ fn rejects_zero_usage_aggregation_partitions() {
 		read_channel_capacity: 256,
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
-		transaction_size: 100_000,
+		write_batches: tangram_index::write::Batches::uniform(100_000),
 		usage_aggregation_partition_total: 0,
 		write_channel_capacity: 256,
 	});

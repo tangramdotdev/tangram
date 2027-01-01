@@ -165,11 +165,15 @@ impl Cli {
 impl Options {
 	/// Resolve the options from the config.
 	pub fn new(config: crate::config::Log) -> tg::Result<Self> {
-		let max_files = config.max_files.unwrap_or(DEFAULT_MAX_FILES);
+		let max_files = config.max_files.map_or(DEFAULT_MAX_FILES, |limit| {
+			limit.finite().unwrap_or(usize::MAX)
+		});
 		if max_files == 0 {
 			return Err(tg::error!("the log's max_files must be at least 1"));
 		}
-		let max_size = config.max_size.unwrap_or(DEFAULT_MAX_SIZE);
+		let max_size = config
+			.max_size
+			.map_or(DEFAULT_MAX_SIZE, |limit| limit.finite().unwrap_or(u64::MAX));
 		if max_size == 0 {
 			return Err(tg::error!("the log's max_size must be at least 1"));
 		}

@@ -1,5 +1,5 @@
 use {
-	super::{BoolOr, CapacityThreshold, Retry},
+	super::{BoolOr, CapacityThreshold, Limit, Retry},
 	std::time::Duration,
 	tangram_client::prelude::*,
 };
@@ -180,7 +180,7 @@ pub struct IndexerCapture {
 
 	/// The maximum number of nodes whose permissions one capture verifies.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_nodes: Option<usize>,
+	pub max_nodes: Option<Limit<usize>>,
 
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -284,7 +284,7 @@ pub struct IndexerObjectCache {
 #[deser(deny_unknown_fields)]
 pub struct IndexerUpdates {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_process_depth: Option<usize>,
+	pub max_process_depth: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub permissions: Option<IndexerUpdate>,

@@ -78,8 +78,7 @@ pub struct Options {
 	pub write_concurrency: usize,
 	/// The maximum estimated bytes of the writes that wait for a write task.
 	pub write_queue_size: usize,
-	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
-	pub write_transaction_size: usize,
+	pub write_batches: tangram_index::write::Batches,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -162,7 +161,10 @@ impl Index {
 		}
 
 		// Spawn the write tasks.
-		let write_queue = Arc::new(write::queue::Queue::new(options.write_queue_size));
+		let write_queue = Arc::new(write::queue::Queue::new(
+			options.write_queue_size,
+			options.write_batches,
+		));
 		let arg = Arc::new(write::task::Arg {
 			database: database.clone(),
 			fragment_size: options.fragment_size,
@@ -170,7 +172,6 @@ impl Index {
 			partition_totals,
 			queue: write_queue.clone(),
 			subspace: subspace.clone(),
-			transaction_size: options.write_transaction_size,
 		});
 		for _ in 0..options.write_concurrency {
 			tokio::spawn(Self::write_task(arg.clone()));
@@ -255,10 +256,15 @@ impl Index {
 				"the FDB index write queue size must be greater than zero"
 			));
 		}
-		if options.write_transaction_size == 0 {
-			return Err(tg::error!(
-				"the FDB index write transaction size must be greater than zero"
-			));
+		for batch in [
+			options.write_batches.default,
+			options.write_batches.priority,
+		] {
+			if batch.batch_bytes == Some(0) || batch.batch_size == Some(0) {
+				return Err(tg::error!(
+					"index write batch limits must be greater than zero"
+				));
+			}
 		}
 
 		Ok(())

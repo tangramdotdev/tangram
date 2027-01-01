@@ -191,10 +191,10 @@ fn resolve_sync_get_store_object(
 		target.object_concurrency = value;
 	}
 	if let Some(value) = source.object_max_batch {
-		target.object_max_batch = value;
+		target.object_max_batch = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.object_max_bytes {
-		target.object_max_bytes = value;
+		target.object_max_bytes = value.finite().unwrap_or(u64::MAX);
 	}
 	target
 }

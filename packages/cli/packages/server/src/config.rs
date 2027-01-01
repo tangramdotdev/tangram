@@ -11,13 +11,13 @@ use {
 			CapacityThresholdDirection, Checkin, CheckinBlob, CheckinCheckout, CheckinCopy,
 			CheckinHash, CheckinSolve, Checkout, Config, Control, Database, DatabaseIndexQueue,
 			DatabasePool, FdbIndex, FdbIndexRead, FdbIndexVerification, FdbIndexWrite, FjallCache,
-			Github, Http, HttpListener, HttpTls, Index, Insecure, LmdbCache, LmdbIndex,
-			MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut, Pagination,
-			PermissionSearch, PermissionSearchPhases, PermissionSearchSettings, PermissionSearches,
-			PermissionSubtree, Pool, PostgresDatabase, PostgresDatabaseConnection,
-			PreviousAuthenticationSecret, Progress, Read, Region, Remote, Responses, Retry,
-			RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox, SandboxNetwork,
-			SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
+			Github, Http, HttpListener, HttpTls, Index, IndexWriteBatch, Insecure, LmdbCache,
+			LmdbIndex, MemoryMessenger, Messenger, NatsMessenger, Object, ObjectCache, ObjectPut,
+			Pagination, PermissionSearch, PermissionSearchPhases, PermissionSearchSettings,
+			PermissionSearches, PermissionSubtree, Pool, PostgresDatabase,
+			PostgresDatabaseConnection, PreviousAuthenticationSecret, Progress, Read, Region,
+			Remote, Responses, Retry, RocksdbCache, Role, RootAuthentication, S3Archive, Sandbox,
+			SandboxNetwork, SandboxNetworkFirewall, ScyllaCache, ScyllaCacheCapacity,
 			ScyllaCachePercentileSpeculativeExecution, ScyllaCacheSimpleSpeculativeExecution,
 			ScyllaCacheSpeculativeExecution, SecretAlgorithm, SecretKey, Secrets, ServerClient,
 			Service, SqliteDatabase, TokenStrings, TursoDatabase, Usage, UserAuthentication,
@@ -243,7 +243,7 @@ fn resolve_s3_archive(source: S3Archive) -> tg::Result<server::S3Archive> {
 	let mut pool = server::ArchivePool::default();
 	if let Some(source) = source.pool {
 		if let Some(value) = source.max {
-			pool.max = value;
+			pool.max = value.finite().unwrap_or(usize::MAX);
 		}
 		if let Some(value) = source.min {
 			pool.min = value;
@@ -483,16 +483,16 @@ fn resolve_verification_permissions(
 		}
 	}
 	if let Some(max_ancestor_hints) = source.max_ancestor_hints {
-		target.max_ancestor_hints = max_ancestor_hints;
+		target.max_ancestor_hints = max_ancestor_hints.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(max_ancestor_retries) = source.max_ancestor_retries {
-		target.max_ancestor_retries = max_ancestor_retries;
+		target.max_ancestor_retries = max_ancestor_retries.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(max_ancestor_visits) = source.max_ancestor_visits {
-		target.max_ancestor_visits = max_ancestor_visits;
+		target.max_ancestor_visits = max_ancestor_visits.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(max_tag_read_attempts) = source.max_tag_read_attempts {
-		target.max_tag_read_attempts = max_tag_read_attempts;
+		target.max_tag_read_attempts = max_tag_read_attempts.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(searches) = source.searches {
 		let settings = match searches {
@@ -570,13 +570,13 @@ fn resolve_permission_search(
 		BoolOr::Value(source) => source,
 	};
 	if let Some(value) = source.max_depth {
-		target.max_depth = value;
+		target.max_depth = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.max_edges {
-		target.max_edges = value;
+		target.max_edges = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.max_nodes {
-		target.max_nodes = value;
+		target.max_nodes = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.page_size {
 		target.page_size = value;
@@ -587,13 +587,13 @@ fn resolve_permission_search(
 fn resolve_permission_subtree(source: PermissionSubtree) -> server::PermissionSubtree {
 	let mut target = server::PermissionSubtree::default();
 	if let Some(value) = source.max_depth {
-		target.max_depth = value;
+		target.max_depth = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.max_objects {
-		target.max_objects = value;
+		target.max_objects = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.max_processes {
-		target.max_processes = value;
+		target.max_processes = value.finite().unwrap_or(usize::MAX);
 	}
 	target
 }
@@ -813,7 +813,7 @@ fn resolve_database_index_queue(source: DatabaseIndexQueue) -> server::DatabaseI
 fn resolve_database_pool(source: DatabasePool) -> server::DatabasePool {
 	let mut target = server::DatabasePool::default();
 	if let Some(value) = source.max {
-		target.max = Some(value);
+		target.max = Some(value.finite().unwrap_or(usize::MAX));
 	}
 	if let Some(value) = source.min {
 		target.min = Some(value);
@@ -863,13 +863,13 @@ fn resolve_http(source: Http) -> tg::Result<server::Http> {
 pub(crate) fn resolve_client_pool(source: &Pool) -> tangram_pool::Options {
 	let mut target = tg::Arg::default().pool;
 	if let Some(value) = source.max {
-		target.max = value;
+		target.max = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.min {
 		target.min = value;
 	}
 	if let Some(value) = source.shared {
-		target.shared = value;
+		target.shared = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = Some(value);
@@ -958,6 +958,21 @@ fn resolve_fdb_index_read(source: &FdbIndexRead) -> server::FdbIndexRead {
 	target
 }
 
+fn resolve_index_write_batch(
+	target: &mut server::IndexWriteBatch,
+	source: Option<IndexWriteBatch>,
+) {
+	let Some(source) = source else {
+		return;
+	};
+	if let Some(value) = source.batch_size {
+		target.batch_size = value.finite();
+	}
+	if let Some(value) = source.batch_bytes {
+		target.batch_bytes = value.finite();
+	}
+}
+
 fn resolve_fdb_index_write(source: &FdbIndexWrite) -> server::FdbIndexWrite {
 	let mut target = server::FdbIndexWrite::default();
 	if let Some(value) = source.concurrency {
@@ -966,9 +981,8 @@ fn resolve_fdb_index_write(source: &FdbIndexWrite) -> server::FdbIndexWrite {
 	if let Some(value) = source.queue_size {
 		target.queue_size = value;
 	}
-	if let Some(value) = source.transaction_size {
-		target.transaction_size = value;
-	}
+	resolve_index_write_batch(&mut target.default, source.default);
+	resolve_index_write_batch(&mut target.priority, source.priority);
 	target
 }
 
@@ -1006,14 +1020,15 @@ fn resolve_lmdb_index(source: LmdbIndex) -> server::LmdbIndex {
 	if let Some(value) = source.read_transaction_concurrency {
 		target.read_transaction_concurrency = value;
 	}
-	if let Some(value) = source.transaction_size {
-		target.transaction_size = value;
-	}
 	if let Some(value) = source.usage_aggregation_partition_total {
 		target.usage_aggregation_partition_total = value;
 	}
-	if let Some(value) = source.write_channel_capacity {
-		target.write_channel_capacity = value;
+	if let Some(write) = source.write {
+		if let Some(value) = write.channel_capacity {
+			target.write.channel_capacity = value;
+		}
+		resolve_index_write_batch(&mut target.write.default, write.default);
+		resolve_index_write_batch(&mut target.write.priority, write.priority);
 	}
 	target
 }
@@ -1411,7 +1426,7 @@ fn resolve_retry_with_default(source: Retry, mut target: server::Retry) -> serve
 		target.max_delay = value;
 	}
 	if let Some(value) = source.max_retries {
-		target.max_retries = value;
+		target.max_retries = value.finite().unwrap_or(u64::MAX);
 	}
 	target
 }
@@ -2778,7 +2793,7 @@ mod tests {
 		);
 		assert_eq!(target.indexer.updates.permissions.partitions.end, 11);
 		assert_eq!(target.indexer.updates.permissions.partitions.start, 5);
-		assert_eq!(target.indexer.updates.max_process_depth, 64);
+		assert_eq!(target.indexer.updates.max_process_depth, Some(64));
 		assert_eq!(
 			target.indexer.updates.storage_and_metadata.partitions.end,
 			12
@@ -2909,7 +2924,7 @@ mod tests {
 	fn resolves_indexer_update_queues() {
 		let source = Indexer {
 			updates: Some(IndexerUpdates {
-				max_process_depth: Some(55),
+				max_process_depth: Some(tangram_cli_core::config::Limit::Finite(55)),
 				permissions: Some(IndexerUpdate {
 					batch_size: Some(11),
 					concurrency: Some(2),
@@ -2945,7 +2960,7 @@ mod tests {
 		assert_eq!(target.updates.permissions.concurrency, 2);
 		assert_eq!(target.updates.permissions.partitions.end, 9);
 		assert_eq!(target.updates.permissions.partitions.start, 3);
-		assert_eq!(target.updates.max_process_depth, 55);
+		assert_eq!(target.updates.max_process_depth, Some(55));
 		assert_eq!(target.updates.storage_and_metadata.batch_size, 22);
 		assert_eq!(target.updates.storage_and_metadata.concurrency, 3);
 		assert_eq!(target.updates.storage_and_metadata.partitions.end, 10);
@@ -2971,6 +2986,79 @@ mod tests {
 
 		assert_eq!(target.read.batch_size, 3);
 		assert_eq!(target.read.concurrency, 7);
+	}
+
+	#[test]
+	fn resolves_index_write_transaction_limits() {
+		let fdb = resolve_fdb_index(FdbIndex::default());
+		let lmdb = resolve_lmdb_index(LmdbIndex::default());
+		assert_eq!(fdb.write.default.batch_size, None);
+		assert_eq!(fdb.write.priority.batch_size, Some(1));
+		assert_eq!(lmdb.write.default.batch_size, None);
+		assert_eq!(lmdb.write.priority.batch_size, None);
+
+		for kind in ["fdb", "lmdb"] {
+			let source: Config = deser_value::from_value(&deser_value::value!({
+				"index": {
+					"kind": kind,
+					"write": {
+						"default": { "batch_size": 8, "batch_bytes": 4096 },
+						"priority": { "batch_size": 2, "batch_bytes": 2048 }
+					}
+				}
+			}))
+			.unwrap();
+			let target = resolve_server_config(&source).unwrap();
+			let (default, priority) = match target.index {
+				server::Index::Fdb(index) => (index.write.default, index.write.priority),
+				server::Index::Lmdb(index) => (index.write.default, index.write.priority),
+			};
+			assert_eq!(default.batch_bytes, Some(4096));
+			assert_eq!(default.batch_size, Some(8));
+			assert_eq!(priority.batch_bytes, Some(2048));
+			assert_eq!(priority.batch_size, Some(2));
+		}
+	}
+
+	#[test]
+	fn resolves_explicit_infinity_and_zero_retries() {
+		let source: Config = deser_value::from_value(&deser_value::value!({
+			"node": { "write_retry": { "max_retries": 0 } },
+			"runner": { "resources": { "max_duration": "inf", "max_pids": "inf" } },
+			"indexer": { "capture": { "max_nodes": "inf" } },
+			"scheduler": { "offers": { "max_pending": "inf" } },
+			"verification": { "permissions": { "max_ancestor_visits": "inf" } }
+		}))
+		.unwrap();
+		let target = resolve_server_config(&source).unwrap();
+		assert_eq!(target.node.write_retry.max_retries, 0);
+		assert_eq!(target.runner.resources.max_duration, None);
+		assert_eq!(target.runner.resources.max_pids, None);
+		assert_eq!(target.indexer.capture.max_nodes, usize::MAX);
+		assert_eq!(target.scheduler.offers.max_pending, usize::MAX);
+		assert_eq!(
+			target.verification.permissions.max_ancestor_visits,
+			usize::MAX
+		);
+	}
+
+	#[test]
+	fn infinite_limits_override_finite_defaults() {
+		for kind in ["fdb", "lmdb"] {
+			let source: Config = deser_value::from_value(&deser_value::value!({
+				"index": {"kind": kind, "write": {"priority": {"batch_size":"inf","batch_bytes":"inf"}}},
+				"indexer": {"updates":{"max_process_depth":"inf"}}
+			}))
+			.unwrap();
+			let target = resolve_server_config(&source).unwrap();
+			let priority = match target.index {
+				server::Index::Fdb(index) => index.write.priority,
+				server::Index::Lmdb(index) => index.write.priority,
+			};
+			assert_eq!(priority.batch_size, None);
+			assert_eq!(priority.batch_bytes, None);
+			assert_eq!(target.indexer.updates.max_process_depth, None);
+		}
 	}
 
 	#[test]

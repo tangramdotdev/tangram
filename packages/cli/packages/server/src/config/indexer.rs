@@ -171,7 +171,7 @@ fn resolve_indexer_capture(source: BoolOr<IndexerCapture>) -> server::IndexerCap
 			target.delegation_time_to_live = value;
 		}
 		if let Some(value) = source.max_nodes {
-			target.max_nodes = value;
+			target.max_nodes = value.finite().unwrap_or(usize::MAX);
 		}
 		if let Some(value) = source.poll_interval {
 			target.poll_interval = value;
@@ -301,7 +301,7 @@ fn resolve_indexer_updates(source: &IndexerUpdates) -> server::IndexerUpdates {
 		target.permissions = resolve_indexer_update(source);
 	}
 	if let Some(value) = source.max_process_depth {
-		target.max_process_depth = value;
+		target.max_process_depth = value.finite();
 	}
 	if let Some(value) = source.poll_interval {
 		target.poll_interval = value;

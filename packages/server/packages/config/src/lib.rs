@@ -16,6 +16,7 @@ mod scheduler;
 mod sync;
 mod validate;
 
+pub use tangram_index::write::Batch as IndexWriteBatch;
 pub use {
 	indexer::{
 		Indexer, IndexerArchiveQueue, IndexerBillingCleanup, IndexerCache, IndexerCapture,
@@ -605,8 +606,9 @@ pub struct FdbIndexWrite {
 	/// The maximum estimated bytes of the writes that wait for a write task.
 	pub queue_size: usize,
 
-	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
-	pub transaction_size: usize,
+	pub default: IndexWriteBatch,
+
+	pub priority: IndexWriteBatch,
 }
 
 #[derive(Clone, Debug)]
@@ -659,12 +661,18 @@ pub struct LmdbIndex {
 
 	pub read_transaction_concurrency: usize,
 
-	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
-	pub transaction_size: usize,
-
 	pub usage_aggregation_partition_total: u64,
 
-	pub write_channel_capacity: usize,
+	pub write: LmdbIndexWrite,
+}
+
+#[derive(Clone, Debug)]
+pub struct LmdbIndexWrite {
+	pub channel_capacity: usize,
+
+	pub default: IndexWriteBatch,
+
+	pub priority: IndexWriteBatch,
 }
 
 #[derive(Clone, Debug)]
@@ -1768,7 +1776,11 @@ impl Default for FdbIndexWrite {
 		Self {
 			concurrency: 16,
 			queue_size: 64 * 1024 * 1024,
-			transaction_size: 1024 * 1024,
+			default: IndexWriteBatch::default(),
+			priority: IndexWriteBatch {
+				batch_size: Some(1),
+				..IndexWriteBatch::default()
+			},
 		}
 	}
 }
@@ -1804,9 +1816,18 @@ impl Default for LmdbIndex {
 			read_channel_capacity: 256,
 			read_request_batch_size: 64,
 			read_transaction_concurrency: 4,
-			transaction_size: 1024 * 1024,
 			usage_aggregation_partition_total: 1,
-			write_channel_capacity: 256,
+			write: LmdbIndexWrite::default(),
+		}
+	}
+}
+
+impl Default for LmdbIndexWrite {
+	fn default() -> Self {
+		Self {
+			channel_capacity: 256,
+			default: IndexWriteBatch::default(),
+			priority: IndexWriteBatch::default(),
 		}
 	}
 }

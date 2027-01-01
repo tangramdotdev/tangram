@@ -20,7 +20,7 @@ fn candidates_merge_kind_ranges_by_timestamp() {
 		read_channel_capacity: 256,
 		read_request_batch_size: 64,
 		read_transaction_concurrency: 4,
-		transaction_size: 1,
+		write_batches: tangram_index::write::Batches::uniform(1),
 		usage_aggregation_partition_total: 1,
 		write_channel_capacity: 256,
 	};

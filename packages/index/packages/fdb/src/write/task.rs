@@ -13,9 +13,6 @@ pub(crate) struct Arg {
 	pub partition_totals: crate::PartitionTotals,
 	pub queue: Arc<Queue>,
 	pub subspace: fdbt::Subspace,
-
-	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes from the queue.
-	pub transaction_size: usize,
 }
 
 impl Index {
@@ -28,7 +25,7 @@ impl Index {
 			notified.as_mut().enable();
 
 			// Take the entries that wait, or wait for a notification.
-			let Some(batch) = arg.queue.take(arg.transaction_size) else {
+			let Some(batch) = arg.queue.take() else {
 				if arg.queue.closed() {
 					break;
 				}

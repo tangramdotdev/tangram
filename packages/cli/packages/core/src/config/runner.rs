@@ -4,7 +4,7 @@
 )]
 
 use {
-	super::BoolOr,
+	super::{BoolOr, Limit, Seconds},
 	std::{path::PathBuf, time::Duration},
 	tangram_client::prelude::*,
 };
@@ -61,7 +61,7 @@ pub struct Runner {
 
 	/// The maximum number of object pushes that the runner runs concurrently. Unlimited by default.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub push_concurrency: Option<usize>,
+	pub push_concurrency: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub remote: Option<String>,
@@ -188,13 +188,13 @@ pub struct BuiltinBackend {
 	pub harden: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_inodes: Option<u64>,
+	pub max_filesystem_inodes: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_size: Option<u64>,
+	pub max_filesystem_size: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_open_files: Option<u64>,
+	pub max_open_files: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub seccomp: Option<tangram_sandbox::SeccompPolicy>,
@@ -217,13 +217,13 @@ pub struct BubblewrapBackend {
 	pub harden: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_inodes: Option<u64>,
+	pub max_filesystem_inodes: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_size: Option<u64>,
+	pub max_filesystem_size: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_open_files: Option<u64>,
+	pub max_open_files: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub path: Option<PathBuf>,
@@ -242,13 +242,13 @@ pub struct GvisorBackend {
 	pub harden: Option<bool>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_inodes: Option<u64>,
+	pub max_filesystem_inodes: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_filesystem_size: Option<u64>,
+	pub max_filesystem_size: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_open_files: Option<u64>,
+	pub max_open_files: Option<Limit<u64>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub path: Option<PathBuf>,
@@ -266,12 +266,11 @@ pub struct RunnerResources {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub filesystem_project_ids: Option<FilesystemProjectIds>,
 
-	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_duration: Option<Duration>,
+	pub max_duration: Option<Limit<Seconds>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_pids: Option<u64>,
+	pub max_pids: Option<Limit<u64>>,
 }
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]

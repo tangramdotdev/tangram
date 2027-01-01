@@ -29,8 +29,7 @@ pub(super) struct Arg<'a> {
 	pub receiver_medium: &'a RequestReceiver,
 	pub subspace: &'a fdbt::Subspace,
 
-	/// The estimated bytes of the keys and values that a transaction sets, at which the writer task stops taking writes.
-	pub transaction_size: usize,
+	pub batches: tangram_index::write::Batches,
 
 	pub usage_aggregation_partition_total: u64,
 }
@@ -44,7 +43,7 @@ struct Queues {
 }
 
 impl Index {
-	/// Run the requests in priority order in the only write transaction, until the requests end. Writes share a transaction up to the transaction size, and every other request runs alone in its own transaction.
+	/// Run the requests in priority order in the only write transaction, until the requests end. Writes share a transaction up to the request and byte limits, and every other request runs alone in its own transaction.
 	pub(super) fn writer_task(arg: Arg<'_>) {
 		let mut queues = Queues::default();
 		loop {
@@ -93,7 +92,7 @@ impl Index {
 					sender.send(result).ok();
 				},
 				Request::Write(write, sender) => {
-					let writes = queues.take_writes((write, sender), arg.transaction_size);
+					let writes = queues.take_writes((write, sender), arg.batches);
 					Self::run_writes(&arg, writes);
 				},
 			}
@@ -219,12 +218,18 @@ impl Queues {
 			.or_else(|| self.low.pop_front())
 	}
 
-	/// Take the writes that follow a write in priority order, until their estimated size reaches the transaction size or a queue's next request is not a write.
-	fn take_writes(&mut self, write: Write, transaction_size: usize) -> Vec<Write> {
+	/// Take the writes that follow a write in priority order, until the request or byte limit is reached.
+	fn take_writes(&mut self, write: Write, batches: tangram_index::write::Batches) -> Vec<Write> {
+		let limits = batches.for_request(&write.0);
 		let mut size = crate::write::size::arg(&write.0);
 		let mut writes = vec![write];
 		for queue in [&mut self.high, &mut self.medium, &mut self.low] {
-			while size < transaction_size && matches!(queue.front(), Some(Request::Write(..))) {
+			while !limits.full(writes.len(), size)
+				&& let Some(Request::Write(arg, _)) = queue.front()
+			{
+				if batches.for_request(arg) != limits {
+					return writes;
+				}
 				let Some(Request::Write(write, sender)) = queue.pop_front() else {
 					unreachable!();
 				};
@@ -240,6 +245,7 @@ impl Queues {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use tangram_index::write::Batches;
 
 	fn write() -> Write {
 		let arg = tangram_index::runner::put::SchedulerArg {
@@ -260,13 +266,55 @@ mod tests {
 	}
 
 	#[test]
-	fn writes_share_a_transaction_up_to_the_transaction_size() {
+	fn writes_share_a_transaction_up_to_the_byte_threshold() {
 		let mut queues = Queues::default();
 		queues.medium.extend([request(), request(), request()]);
 		let size = crate::write::size::arg(&write().0);
-		let writes = queues.take_writes(write(), 2 * size);
+		let writes = queues.take_writes(write(), Batches::uniform(2 * size));
 		assert_eq!(writes.len(), 2);
 		assert_eq!(queues.medium.len(), 2);
+	}
+
+	#[test]
+	fn a_request_limit_counts_requests_instead_of_writes() {
+		let mut queues = Queues::default();
+		queues.medium.extend([request(), request(), request()]);
+		let (mut arg, sender) = write();
+		arg.writes.extend(write().0.writes);
+		let mut limits = Batches::default();
+		limits.default.batch_size = Some(2);
+		let batch = queues.take_writes((arg, sender), limits);
+		assert_eq!(batch.len(), 2);
+		assert_eq!(queues.medium.len(), 2);
+	}
+
+	#[test]
+	fn priority_writes_run_alone_when_limited_to_one() {
+		let mut limits = Batches::default();
+		limits.priority.batch_size = Some(1);
+		let mut queues = Queues::default();
+		let (mut arg, sender) = write();
+		let delete = tangram_index::scheduler::process::delete::Arg {
+			deleted_at: 0,
+			process: tg::process::Id::new(),
+			sandbox: tg::sandbox::Id::new(),
+			scheduler: tg::scheduler::Id::new(),
+		};
+		arg.writes
+			.push(tangram_index::Write::DeleteSchedulerProcess(Box::new(
+				delete,
+			)));
+		queues
+			.medium
+			.extend([Request::Write(arg, sender), request()]);
+		assert_eq!(queues.take_writes(write(), limits).len(), 1);
+		let Some(Request::Write(arg, sender)) = queues.pop() else {
+			panic!("expected the priority write");
+		};
+		let batch = queues.take_writes((arg, sender), limits);
+		assert_eq!(batch.len(), 1);
+		assert_eq!(batch[0].0.writes.len(), 2);
+		assert_eq!(queues.medium.len(), 1);
 	}
 
 	#[test]
@@ -285,7 +333,7 @@ mod tests {
 		queues
 			.low
 			.extend([request(), Request::Update(update, sender), request()]);
-		let writes = queues.take_writes(write(), usize::MAX);
+		let writes = queues.take_writes(write(), Batches::default());
 		assert_eq!(writes.len(), 3);
 		assert!(matches!(queues.pop(), Some(Request::Update(..))));
 	}

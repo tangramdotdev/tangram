@@ -2,7 +2,7 @@ use {
 	super::{required, resolve_bool_or},
 	tangram_cli_core::config::{
 		CloudHypervisorBackend, Dax, FilesystemProjectIds, IdMap, JavaScript, JavaScriptEngine,
-		Runner, RunnerBackend, RunnerResources,
+		Limit, Runner, RunnerBackend, RunnerResources,
 	},
 	tangram_client::prelude::*,
 	tangram_server::config as server,
@@ -76,7 +76,7 @@ pub(super) fn resolve_runner(source: Runner) -> tg::Result<server::Runner> {
 		target.process_state_time_to_live = value;
 	}
 	if let Some(value) = source.push_concurrency {
-		target.push_concurrency = Some(value);
+		target.push_concurrency = value.finite();
 	}
 	if let Some(value) = source.restart_delay {
 		target.restart_delay = value;
@@ -150,9 +150,9 @@ fn resolve_runner_backend(source: RunnerBackend) -> tg::Result<server::RunnerBac
 			let config = server::BuiltinBackend {
 				harden: source.harden.unwrap_or_default(),
 				ids,
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
+				max_filesystem_inodes: source.max_filesystem_inodes.and_then(Limit::finite),
+				max_filesystem_size: source.max_filesystem_size.and_then(Limit::finite),
+				max_open_files: source.max_open_files.and_then(Limit::finite),
 				seccomp: source.seccomp,
 				storage_limits: source.storage_limits.unwrap_or_default(),
 			};
@@ -161,9 +161,9 @@ fn resolve_runner_backend(source: RunnerBackend) -> tg::Result<server::RunnerBac
 		RunnerBackend::Bubblewrap(source) => {
 			let config = server::BubblewrapBackend {
 				harden: source.harden.unwrap_or_default(),
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
+				max_filesystem_inodes: source.max_filesystem_inodes.and_then(Limit::finite),
+				max_filesystem_size: source.max_filesystem_size.and_then(Limit::finite),
+				max_open_files: source.max_open_files.and_then(Limit::finite),
 				path: source.path.unwrap_or_else(|| "bwrap".into()),
 				seccomp: source.seccomp,
 				storage_limits: source.storage_limits.unwrap_or_default(),
@@ -176,9 +176,9 @@ fn resolve_runner_backend(source: RunnerBackend) -> tg::Result<server::RunnerBac
 		RunnerBackend::Gvisor(source) => {
 			let config = server::GvisorBackend {
 				harden: source.harden.unwrap_or_default(),
-				max_filesystem_inodes: source.max_filesystem_inodes,
-				max_filesystem_size: source.max_filesystem_size,
-				max_open_files: source.max_open_files,
+				max_filesystem_inodes: source.max_filesystem_inodes.and_then(Limit::finite),
+				max_filesystem_size: source.max_filesystem_size.and_then(Limit::finite),
+				max_open_files: source.max_open_files.and_then(Limit::finite),
 				path: source.path.unwrap_or_else(|| "runsc".into()),
 				platform: source.platform,
 				storage_limits: source.storage_limits.unwrap_or_default(),
@@ -198,8 +198,11 @@ fn resolve_runner_resources(source: &RunnerResources) -> tg::Result<server::Runn
 		.unwrap_or_default();
 	let target = server::RunnerResources {
 		filesystem_project_ids,
-		max_duration: source.max_duration,
-		max_pids: source.max_pids,
+		max_duration: source
+			.max_duration
+			.and_then(Limit::finite)
+			.map(|seconds| seconds.0),
+		max_pids: source.max_pids.and_then(Limit::finite),
 	};
 	Ok(target)
 }

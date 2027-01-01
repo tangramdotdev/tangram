@@ -51,7 +51,7 @@ pub struct Config {
 	pub read_channel_capacity: usize,
 	pub read_request_batch_size: usize,
 	pub read_transaction_concurrency: usize,
-	pub transaction_size: usize,
+	pub write_batches: tangram_index::write::Batches,
 	pub usage_aggregation_partition_total: u64,
 	pub write_channel_capacity: usize,
 }
@@ -156,7 +156,7 @@ impl Index {
 			let process_data_fragment_size = config.process_data_fragment_size;
 			let process_permission_time_to_touch = config.process_permission_time_to_touch;
 			let usage_aggregation_partition_total = config.usage_aggregation_partition_total;
-			let transaction_size = config.transaction_size;
+			let batches = config.write_batches;
 			move || {
 				Self::writer_task(writer::Arg {
 					db: &db,
@@ -169,7 +169,7 @@ impl Index {
 					receiver_low: &writer_receiver_low,
 					receiver_medium: &writer_receiver_medium,
 					subspace: &subspace,
-					transaction_size,
+					batches,
 					usage_aggregation_partition_total,
 				});
 			}
@@ -225,10 +225,12 @@ impl Index {
 				"the LMDB index write channel capacity must be greater than zero"
 			));
 		}
-		if config.transaction_size == 0 {
-			return Err(tg::error!(
-				"the LMDB index transaction size must be greater than zero"
-			));
+		for batch in [config.write_batches.default, config.write_batches.priority] {
+			if batch.batch_bytes == Some(0) || batch.batch_size == Some(0) {
+				return Err(tg::error!(
+					"index write batch limits must be greater than zero"
+				));
+			}
 		}
 
 		Ok(())

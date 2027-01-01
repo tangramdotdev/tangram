@@ -156,6 +156,62 @@ pub enum Affinity {
 	Sandbox(tg::sandbox::Id),
 }
 
+/// The limits for a batch of write requests.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Batch {
+	/// Stop taking requests once their estimated bytes reach this threshold.
+	pub batch_bytes: Option<usize>,
+
+	/// The maximum number of requests. None leaves the count unlimited.
+	pub batch_size: Option<usize>,
+}
+
+impl Default for Batch {
+	fn default() -> Self {
+		Self {
+			batch_bytes: Some(1024 * 1024),
+			batch_size: None,
+		}
+	}
+}
+
+impl Batch {
+	#[must_use]
+	pub fn full(self, count: usize, bytes: usize) -> bool {
+		self.batch_bytes.is_some_and(|limit| bytes >= limit)
+			|| self.batch_size.is_some_and(|limit| count >= limit)
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Batches {
+	pub default: Batch,
+	pub priority: Batch,
+}
+
+impl Batches {
+	#[must_use]
+	pub fn uniform(batch_bytes: usize) -> Self {
+		let batch = Batch {
+			batch_bytes: Some(batch_bytes),
+			batch_size: None,
+		};
+		Self {
+			default: batch,
+			priority: batch,
+		}
+	}
+
+	#[must_use]
+	pub fn for_request(self, arg: &Arg) -> Batch {
+		if self.default != self.priority && arg.writes.iter().any(Write::uses_priority_queue) {
+			self.priority
+		} else {
+			self.default
+		}
+	}
+}
+
 impl Arg {
 	pub fn deserialize(bytes: &[u8]) -> tg::Result<Self> {
 		tangram_serialize::from_slice(bytes)

@@ -85,10 +85,10 @@ pub(super) fn resolve_process(source: Process) -> server::Process {
 				target.stdio.log_batch.channel_capacity = value;
 			}
 			if let Some(value) = source.max_chunks {
-				target.stdio.log_batch.max_chunks = value;
+				target.stdio.log_batch.max_chunks = value.finite().unwrap_or(usize::MAX);
 			}
 			if let Some(value) = source.max_size {
-				target.stdio.log_batch.max_size = value;
+				target.stdio.log_batch.max_size = value.finite().unwrap_or(usize::MAX);
 			}
 		}
 		if let Some(source) = source.open_retry {

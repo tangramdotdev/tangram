@@ -29,7 +29,7 @@ async fn concurrent_verifications_return_the_same_output() {
 		verification: crate::VerificationConfig { concurrency: 64 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
-		write_transaction_size: 1024 * 1024,
+		write_batches: tangram_index::write::Batches::default(),
 	};
 	super::run(&options, async |index| {
 		// Create a tree that has a subtree grant and a resource tree whose subtree is not granted.

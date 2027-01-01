@@ -1,4 +1,7 @@
-use {super::Service, std::time::Duration};
+use {
+	super::{Limit, Service},
+	std::time::Duration,
+};
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
@@ -190,10 +193,10 @@ pub struct SyncGetStoreObject {
 	pub object_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub object_max_batch: Option<usize>,
+	pub object_max_batch: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub object_max_bytes: Option<u64>,
+	pub object_max_bytes: Option<Limit<u64>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]

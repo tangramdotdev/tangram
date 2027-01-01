@@ -176,7 +176,7 @@ pub struct IndexerObjectCache {
 
 #[derive(Clone, Debug)]
 pub struct IndexerUpdates {
-	pub max_process_depth: usize,
+	pub max_process_depth: Option<u64>,
 
 	pub permissions: IndexerUpdate,
 
@@ -349,7 +349,7 @@ impl Default for IndexerLogCache {
 impl Default for IndexerUpdates {
 	fn default() -> Self {
 		Self {
-			max_process_depth: 1024,
+			max_process_depth: Some(1024),
 			permissions: IndexerUpdate::default(),
 			poll_interval: Duration::from_millis(100),
 			storage_and_metadata: IndexerUpdate::default(),

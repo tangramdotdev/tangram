@@ -293,7 +293,7 @@ pub struct S3Archive {
 #[deser(deny_unknown_fields)]
 pub struct ArchivePool {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max: Option<usize>,
+	pub max: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub min: Option<usize>,
@@ -301,6 +301,26 @@ pub struct ArchivePool {
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
 	#[deser(alias = "ttl", default, skip_serializing_if = Option::is_none)]
 	pub time_to_live: Option<Duration>,
+}
+
+/// A finite limit or the string "inf". An omitted field inherits its default.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, deser::Deserialize, deser::Serialize)]
+pub enum Limit<T> {
+	#[deser(rename = "inf")]
+	Infinite,
+
+	#[deser(untagged)]
+	Finite(T),
+}
+
+impl<T> Limit<T> {
+	#[must_use]
+	pub fn finite(self) -> Option<T> {
+		match self {
+			Self::Infinite => None,
+			Self::Finite(value) => Some(value),
+		}
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, deser::Deserialize, deser::Serialize)]
@@ -598,19 +618,19 @@ pub struct VerificationPermissions {
 
 	/// Limit the number of ancestor IDs in a hinted path.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_ancestor_hints: Option<usize>,
+	pub max_ancestor_hints: Option<Limit<usize>>,
 
 	/// Limit additional requests with discovered paths per object and remote. Set this to zero to disable retries.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_ancestor_retries: Option<usize>,
+	pub max_ancestor_retries: Option<Limit<usize>>,
 
 	/// Limit parent visits per ancestor page or remote object lookup, including paths that do not match.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_ancestor_visits: Option<usize>,
+	pub max_ancestor_visits: Option<Limit<usize>>,
 
 	/// Limit attempts to read a tag and verify its target permissions, including the initial read.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_tag_read_attempts: Option<usize>,
+	pub max_tag_read_attempts: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub searches: Option<BoolOr<PermissionSearchSettings>>,
@@ -689,13 +709,13 @@ pub struct PermissionSearches {
 #[deser(deny_unknown_fields)]
 pub struct PermissionSearch {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_depth: Option<usize>,
+	pub max_depth: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_edges: Option<usize>,
+	pub max_edges: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_nodes: Option<usize>,
+	pub max_nodes: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub page_size: Option<usize>,
@@ -705,13 +725,13 @@ pub struct PermissionSearch {
 #[deser(deny_unknown_fields)]
 pub struct PermissionSubtree {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_depth: Option<usize>,
+	pub max_depth: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_objects: Option<usize>,
+	pub max_objects: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_processes: Option<usize>,
+	pub max_processes: Option<Limit<usize>>,
 }
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -890,7 +910,7 @@ pub struct PostgresDatabaseConnection {
 #[deser(deny_unknown_fields)]
 pub struct DatabasePool {
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max: Option<usize>,
+	pub max: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub min: Option<usize>,
@@ -1029,6 +1049,18 @@ pub struct FdbIndexRead {
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
 #[deser(deny_unknown_fields)]
+pub struct IndexWriteBatch {
+	/// Stop taking requests once their estimated bytes reach this threshold.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub batch_bytes: Option<Limit<usize>>,
+
+	/// The maximum number of requests. Use "inf" for no count limit.
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub batch_size: Option<Limit<usize>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
 pub struct FdbIndexWrite {
 	/// The number of write tasks, each of which applies the writes that wait in one transaction at a time.
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -1038,9 +1070,11 @@ pub struct FdbIndexWrite {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub queue_size: Option<usize>,
 
-	/// The estimated bytes of the keys and values that a transaction sets, at which a write task stops taking writes.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub transaction_size: Option<usize>,
+	pub default: Option<IndexWriteBatch>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub priority: Option<IndexWriteBatch>,
 }
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -1117,13 +1151,23 @@ pub struct LmdbIndex {
 	pub read_transaction_concurrency: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub transaction_size: Option<usize>,
-
-	#[deser(default, skip_serializing_if = Option::is_none)]
 	pub usage_aggregation_partition_total: Option<u64>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub write_channel_capacity: Option<usize>,
+	pub write: Option<LmdbIndexWrite>,
+}
+
+#[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
+#[deser(deny_unknown_fields)]
+pub struct LmdbIndexWrite {
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub channel_capacity: Option<usize>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub default: Option<IndexWriteBatch>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	pub priority: Option<IndexWriteBatch>,
 }
 
 #[derive(Clone, Copy, Debug, Default, deser::Deserialize, deser::Serialize)]
@@ -1131,11 +1175,11 @@ pub struct LmdbIndex {
 pub struct Log {
 	/// The maximum number of log files to keep, including the current one. The default is 8.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_files: Option<usize>,
+	pub max_files: Option<Limit<usize>>,
 
 	/// The size in bytes at which the server starts a new log file. The default is 256 MiB.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_size: Option<u64>,
+	pub max_size: Option<Limit<u64>>,
 }
 
 #[derive(Clone, Debug, deser::Deserialize, deser::Serialize)]
@@ -1468,7 +1512,7 @@ pub struct Retry {
 	pub max_delay: Option<Duration>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_retries: Option<u64>,
+	pub max_retries: Option<Limit<u64>>,
 }
 
 #[derive(Clone, Default, derive_more::Debug, deser::Deserialize, deser::Serialize)]
@@ -2076,7 +2120,7 @@ pub struct ClientValue {
 pub struct Pool {
 	/// The maximum number of connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max: Option<usize>,
+	pub max: Option<Limit<usize>>,
 
 	/// The minimum number of connections.
 	#[deser(default, skip_serializing_if = Option::is_none)]
@@ -2084,7 +2128,7 @@ pub struct Pool {
 
 	/// The maximum number of concurrent requests per connection.
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub shared: Option<usize>,
+	pub shared: Option<Limit<usize>>,
 
 	/// The ttl for a connection.
 	#[deser(as = Option<deser::adapters::Seconds<f64>>)]
@@ -2421,7 +2465,7 @@ pub(crate) fn resolve_client_retry(
 		target.max_delay = value;
 	}
 	if let Some(value) = source.max_retries {
-		target.max_retries = value;
+		target.max_retries = value.finite().unwrap_or(u64::MAX);
 	}
 	target
 }
@@ -2429,13 +2473,13 @@ pub(crate) fn resolve_client_retry(
 pub(crate) fn resolve_client_pool(source: &Pool) -> tangram_pool::Options {
 	let mut target = tg::Arg::default().pool;
 	if let Some(value) = source.max {
-		target.max = value;
+		target.max = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.min {
 		target.min = value;
 	}
 	if let Some(value) = source.shared {
-		target.shared = value;
+		target.shared = value.finite().unwrap_or(usize::MAX);
 	}
 	if let Some(value) = source.time_to_live {
 		target.time_to_live = Some(value);
@@ -2963,6 +3007,36 @@ fn required<T>(value: Option<T>, field: &'static str) -> tg::Result<T> {
 #[cfg(test)]
 mod tests {
 	use {super::*, tangram_util::fs::Temp};
+
+	#[test]
+	fn explicit_infinity_overrides_a_finite_limit() {
+		let base =
+			Config::deserialize(r#"{"runner":{"push_concurrency":3}}"#, Format::Json).unwrap();
+		let overlay =
+			Config::deserialize(r#"{"runner":{"push_concurrency":"inf"}}"#, Format::Json).unwrap();
+		assert_eq!(
+			base.merge(overlay).runner.unwrap().push_concurrency,
+			Some(Limit::Infinite)
+		);
+	}
+
+	#[test]
+	fn configuration_formats_preserve_limits() {
+		let config = Config::deserialize(r#"{"runner":{"push_concurrency":"inf"},"index":{"kind":"fdb","write":{"priority":{"batch_size":1}}}}"#, Format::Json).unwrap();
+		for format in [Format::Json, Format::Toml, Format::Yaml] {
+			let encoded = config.serialize(format).unwrap();
+			let restored = Config::deserialize(&encoded, format).unwrap();
+			assert_eq!(
+				restored.runner.as_ref().unwrap().push_concurrency,
+				Some(Limit::Infinite)
+			);
+			assert_eq!(restored.serialize(format).unwrap(), encoded);
+		}
+		assert!(
+			Config::deserialize(r#"{"runner":{"push_concurrency":"other"}}"#, Format::Json)
+				.is_err()
+		);
+	}
 
 	#[test]
 	fn configuration_formats_preserve_nested_options() {

@@ -10,6 +10,7 @@ pub(crate) type Output = tg::Result<tg::Result<Vec<tangram_index::write::Output>
 
 /// The queue of the writes that wait for a write task.
 pub(crate) struct Queue {
+	batches: tangram_index::write::Batches,
 	/// Notifies one write task when a call's writes are pushed and when a take leaves entries in the queue, and every write task when the queue is closed.
 	notify: tokio::sync::Notify,
 
@@ -36,6 +37,8 @@ struct State {
 pub(crate) struct Entry {
 	pub affinities: BTreeSet<tangram_index::Affinity>,
 
+	limits: tangram_index::write::Batch,
+
 	/// Whether every write in the entry has high priority.
 	pub high: bool,
 
@@ -61,7 +64,7 @@ pub(crate) struct Handle(pub Arc<Queue>);
 
 impl Queue {
 	#[must_use]
-	pub(crate) fn new(size: usize) -> Self {
+	pub(crate) fn new(size: usize, batches: tangram_index::write::Batches) -> Self {
 		let size = size.clamp(1, tokio::sync::Semaphore::MAX_PERMITS);
 		let state = State {
 			affinities: BTreeSet::new(),
@@ -70,6 +73,7 @@ impl Queue {
 		};
 		Self {
 			notify: tokio::sync::Notify::new(),
+			batches,
 			semaphore: Arc::new(tokio::sync::Semaphore::new(size)),
 			size,
 			state: Mutex::new(state),
@@ -86,6 +90,7 @@ impl Queue {
 			.iter()
 			.flat_map(tangram_index::Write::affinities)
 			.collect();
+		let limits = self.batches.for_request(&arg);
 		let high = arg.priority() == tangram_index::write::Priority::High;
 		let size = super::size::arg(&arg);
 
@@ -103,6 +108,7 @@ impl Queue {
 		let writes = Arc::new(arg.writes);
 		let entry = Entry {
 			affinities,
+			limits,
 			high,
 			permit: Some(permit),
 			sender,
@@ -122,8 +128,8 @@ impl Queue {
 		Ok(receiver)
 	}
 
-	/// Take the entries that wait, in priority order, until their estimated size reaches the transaction size, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict, and every entry with an affinity of an entry that was left before it, so that a later entry does not pass an earlier one. If entries are left in the queue, then notify another task, so that it takes them.
-	pub(crate) fn take(&self, transaction_size: usize) -> Option<Batch> {
+	/// Take the entries that wait, in priority order, until the request or byte limit is reached, and leave queued every entry with an affinity that is in another task's transaction, so that the tasks' transactions do not conflict, and every entry with an affinity of an entry that was left before it, so that a later entry does not pass an earlier one. If entries are left in the queue, then notify another task, so that it takes them.
+	pub(crate) fn take(&self) -> Option<Batch> {
 		let mut guard = self.state.lock().unwrap();
 		let state = &mut *guard;
 		let mut batch = Batch {
@@ -132,9 +138,10 @@ impl Queue {
 		};
 		let mut blocked = BTreeSet::new();
 		let mut size = 0;
+		let mut done = false;
 		for entries in &mut state.entries {
 			let mut skipped = Vec::new();
-			while size < transaction_size {
+			while !done {
 				let Some(mut entry) = entries.pop_front() else {
 					break;
 				};
@@ -148,12 +155,23 @@ impl Queue {
 					skipped.push(entry);
 					continue;
 				}
+				// Only combine requests that use the same limits.
+				if batch
+					.entries
+					.first()
+					.is_some_and(|first| first.limits != entry.limits)
+				{
+					done = true;
+					entries.push_front(entry);
+					break;
+				}
 				for affinity in &entry.affinities {
 					state.affinities.insert(affinity.clone());
 					batch.affinities.insert(affinity.clone());
 				}
 				entry.permit.take();
 				size += entry.size;
+				done = entry.limits.full(batch.entries.len() + 1, size);
 				batch.entries.push(entry);
 			}
 			for entry in skipped.into_iter().rev() {
@@ -212,6 +230,13 @@ impl Drop for Handle {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use tangram_index::write::Batches;
+
+	fn limits() -> Batches {
+		let mut limits = Batches::default();
+		limits.priority.batch_size = Some(1);
+		limits
+	}
 
 	fn object(byte: u8) -> tangram_index::Write {
 		let arg = tangram_index::object::touch::Arg {
@@ -249,57 +274,98 @@ mod tests {
 
 	#[tokio::test]
 	async fn one_task_takes_everything_that_waits() {
-		let queue = Queue::new(usize::MAX);
+		let queue = Queue::new(usize::MAX, limits());
 		for _ in 0..8 {
 			push(&queue, vec![sync()]).await;
 		}
-		let batch = queue.take(usize::MAX).unwrap();
+		let batch = queue.take().unwrap();
 		assert_eq!(batch.entries.len(), 8);
-		assert!(queue.take(usize::MAX).is_none());
+		assert!(queue.take().is_none());
 	}
 
 	#[tokio::test]
-	async fn a_take_stops_once_it_reaches_the_transaction_size() {
-		let queue = Queue::new(usize::MAX);
+	async fn a_take_respects_both_request_limits() {
+		let queue = Queue::new(
+			usize::MAX,
+			Batches {
+				default: tangram_index::write::Batch {
+					batch_size: Some(3),
+					..Default::default()
+				},
+				priority: tangram_index::write::Batch {
+					batch_size: Some(2),
+					..Default::default()
+				},
+			},
+		);
+		for _ in 0..2 {
+			push(&queue, vec![sandbox(&tg::sandbox::Id::new())]).await;
+		}
 		for _ in 0..4 {
 			push(&queue, vec![sync()]).await;
 		}
+		assert_eq!(queue.take().unwrap().entries.len(), 2);
+		assert_eq!(queue.take().unwrap().entries.len(), 3);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
+	}
+
+	#[tokio::test]
+	async fn a_priority_byte_threshold_only_applies_to_priority_writes() {
+		let mut batches = Batches::default();
+		batches.priority.batch_bytes = Some(1);
+		let queue = Queue::new(usize::MAX, batches);
+		for _ in 0..2 {
+			push(&queue, vec![sandbox(&tg::sandbox::Id::new())]).await;
+			push(&queue, vec![sync()]).await;
+		}
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 2);
+	}
+
+	#[tokio::test]
+	async fn a_take_stops_once_it_reaches_the_byte_threshold() {
 		let size = crate::write::size::write(&sync());
-		let batch = queue.take(size + 1).unwrap();
+		let queue = Queue::new(usize::MAX, Batches::uniform(size + 1));
+		for _ in 0..4 {
+			push(&queue, vec![sync()]).await;
+		}
+		let batch = queue.take().unwrap();
 		assert_eq!(batch.entries.len(), 2);
-		let batch = queue.take(1).unwrap();
-		assert_eq!(batch.entries.len(), 1);
+		let batch = queue.take().unwrap();
+		assert_eq!(batch.entries.len(), 2);
 	}
 
 	#[tokio::test]
 	async fn high_priority_writes_are_taken_first() {
-		let queue = Queue::new(usize::MAX);
+		let queue = Queue::new(usize::MAX, Batches::uniform(1));
 		push(&queue, vec![sync()]).await;
 		push(&queue, vec![object(1)]).await;
-		let batch = queue.take(1).unwrap();
+		let batch = queue.take().unwrap();
 		assert!(batch.entries[0].high);
-		let batch = queue.take(1).unwrap();
+		let batch = queue.take().unwrap();
 		assert!(!batch.entries[0].high);
 	}
 
 	#[tokio::test]
-	async fn scheduler_writes_are_taken_before_normal_writes() {
-		let queue = Queue::new(usize::MAX);
+	async fn scheduler_writes_are_taken_alone_before_normal_writes() {
+		let queue = Queue::new(usize::MAX, limits());
 		push(&queue, vec![sync()]).await;
 		push(&queue, vec![sandbox(&tg::sandbox::Id::new())]).await;
-		let batch = queue.take(1).unwrap();
+		let batch = queue.take().unwrap();
+		assert_eq!(batch.entries.len(), 1);
 		assert!(batch.entries[0].high);
 		assert!(batch.entries[0].writes[0].uses_priority_queue());
-		assert!(!queue.take(1).unwrap().entries[0].high);
+		assert!(!queue.take().unwrap().entries[0].high);
 	}
 
 	#[tokio::test]
 	async fn writes_with_an_affinity_in_another_transaction_stay_queued() {
-		let queue = Queue::new(usize::MAX);
+		let queue = Queue::new(usize::MAX, limits());
 		let first = tg::sandbox::Id::new();
 		let second = tg::sandbox::Id::new();
 		push(&queue, vec![sandbox(&first)]).await;
-		let batch = queue.take(1).unwrap();
+		let batch = queue.take().unwrap();
 		assert_eq!(batch.entries.len(), 1);
 
 		// The first sandbox's writes wait for the first task, and so do the second sandbox's writes that follow an entry that waits for both.
@@ -307,26 +373,30 @@ mod tests {
 		push(&queue, vec![sandbox(&second)]).await;
 		push(&queue, vec![sandbox(&first), sandbox(&second)]).await;
 		push(&queue, vec![sandbox(&second)]).await;
-		let other = queue.take(usize::MAX).unwrap();
+		let other = queue.take().unwrap();
 		assert_eq!(other.entries.len(), 1);
-		assert!(queue.take(usize::MAX).is_none());
+		assert!(queue.take().is_none());
 
 		// The writes that waited are taken in order once the first task's transaction ends.
 		queue.release(&batch.affinities);
-		let next = queue.take(usize::MAX).unwrap();
+		let next = queue.take().unwrap();
 		assert_eq!(next.entries.len(), 1);
 		assert_eq!(next.entries[0].writes.len(), 1);
 		queue.release(&other.affinities);
 		queue.release(&next.affinities);
-		let last = queue.take(usize::MAX).unwrap();
-		assert_eq!(last.entries.len(), 2);
+		let last = queue.take().unwrap();
+		assert_eq!(last.entries.len(), 1);
 		assert_eq!(last.entries[0].writes.len(), 2);
-		assert_eq!(last.entries[1].writes.len(), 1);
+		assert!(queue.take().is_none());
+		queue.release(&last.affinities);
+		let remaining = queue.take().unwrap();
+		assert_eq!(remaining.entries.len(), 1);
+		assert_eq!(remaining.entries[0].writes.len(), 1);
 	}
 
 	#[tokio::test]
 	async fn a_take_that_leaves_entries_notifies_another_task() {
-		let queue = Queue::new(usize::MAX);
+		let queue = Queue::new(usize::MAX, Batches::uniform(1));
 		push(&queue, vec![sync()]).await;
 		push(&queue, vec![sync()]).await;
 
@@ -339,19 +409,19 @@ mod tests {
 		let second = queue.notified();
 		tokio::pin!(second);
 		assert!(!second.as_mut().enable());
-		assert_eq!(queue.take(1).unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
 		assert!(second.as_mut().enable());
 		let third = queue.notified();
 		tokio::pin!(third);
 		assert!(!third.as_mut().enable());
-		assert_eq!(queue.take(1).unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
 		assert!(!third.as_mut().enable());
 	}
 
 	#[tokio::test]
 	async fn a_push_waits_for_room_in_the_queue() {
 		let size = crate::write::size::write(&sync());
-		let queue = Arc::new(Queue::new(size));
+		let queue = Arc::new(Queue::new(size, limits()));
 		push(&queue, vec![sync()]).await;
 		let task = tokio::spawn({
 			let queue = queue.clone();
@@ -359,8 +429,8 @@ mod tests {
 		});
 		tokio::task::yield_now().await;
 		assert!(!task.is_finished());
-		assert_eq!(queue.take(usize::MAX).unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
 		task.await.unwrap();
-		assert_eq!(queue.take(usize::MAX).unwrap().entries.len(), 1);
+		assert_eq!(queue.take().unwrap().entries.len(), 1);
 	}
 }

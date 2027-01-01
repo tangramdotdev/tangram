@@ -488,7 +488,7 @@ async fn run_with_partition_totals(
 		usage_propagation_partition_total: partition_totals.usage_propagation,
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
-		write_transaction_size: 1024 * 1024,
+		write_batches: tangram_index::write::Batches::default(),
 	};
 	crate::tests::run(&options, test).await;
 }

@@ -1325,7 +1325,7 @@ async fn concurrent_sandbox_put_preserves_the_winner() {
 fn execute_write_requests(
 	index: &Index,
 	requests: Vec<tangram_index::write::Arg>,
-	transaction_size: usize,
+	batch_bytes: usize,
 ) -> Vec<tg::Result<tg::Result<Vec<tangram_index::write::Output>>>> {
 	let (sender_high, receiver_high) = crossbeam_channel::unbounded();
 	let (sender_medium, receiver_medium) = crossbeam_channel::unbounded();
@@ -1352,7 +1352,7 @@ fn execute_write_requests(
 		receiver_low: &receiver_low,
 		receiver_medium: &receiver_medium,
 		subspace: &index.subspace,
-		transaction_size,
+		batches: tangram_index::write::Batches::uniform(batch_bytes),
 		usage_aggregation_partition_total: index.usage_aggregation_partition_total(),
 	};
 	Index::writer_task(arg);

@@ -515,9 +515,8 @@ impl Server {
 						max_process_depth: config
 							.roles
 							.contains(&crate::config::Role::Indexer)
-							.then(|| {
-								u64::try_from(config.indexer.updates.max_process_depth).unwrap()
-							}),
+							.then_some(config.indexer.updates.max_process_depth)
+							.flatten(),
 						object_permission_time_to_touch: config.object.permission_time_to_touch,
 						permissions_partition_total: options.permissions_partition_total,
 						process_permission_time_to_touch: config.process.permission_time_to_touch,
@@ -535,7 +534,10 @@ impl Server {
 						verification,
 						write_concurrency: options.write.concurrency,
 						write_queue_size: options.write.queue_size,
-						write_transaction_size: options.write.transaction_size,
+						write_batches: tangram_index::write::Batches {
+							default: options.write.default,
+							priority: options.write.priority,
+						},
 					};
 					Index::new_fdb(&options)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?
@@ -557,9 +559,8 @@ impl Server {
 						max_process_depth: config
 							.roles
 							.contains(&crate::config::Role::Indexer)
-							.then(|| {
-								u64::try_from(config.indexer.updates.max_process_depth).unwrap()
-							}),
+							.then_some(config.indexer.updates.max_process_depth)
+							.flatten(),
 						max_readers: options.max_readers,
 						object_permission_time_to_touch: config.object.permission_time_to_touch,
 						path,
@@ -569,10 +570,13 @@ impl Server {
 						read_channel_capacity: options.read_channel_capacity,
 						read_request_batch_size: options.read_request_batch_size,
 						read_transaction_concurrency: options.read_transaction_concurrency,
-						transaction_size: options.transaction_size,
+						write_batches: tangram_index::write::Batches {
+							default: options.write.default,
+							priority: options.write.priority,
+						},
 						usage_aggregation_partition_total: options
 							.usage_aggregation_partition_total,
-						write_channel_capacity: options.write_channel_capacity,
+						write_channel_capacity: options.write.channel_capacity,
 					};
 					Index::new_lmdb(&config)
 						.map_err(|error| tg::error!(!error, "failed to create the index"))?

@@ -41,13 +41,13 @@ pub(super) fn resolve_scheduler(source: &Scheduler) -> server::Scheduler {
 	}
 	if let Some(source) = source.offers {
 		if let Some(value) = source.max_failures {
-			target.offers.max_failures = value;
+			target.offers.max_failures = value.finite().unwrap_or(usize::MAX);
 		}
 		if let Some(value) = source.max_pending {
-			target.offers.max_pending = value;
+			target.offers.max_pending = value.finite().unwrap_or(usize::MAX);
 		}
 		if let Some(value) = source.max_pending_per_runner {
-			target.offers.max_pending_per_runner = value;
+			target.offers.max_pending_per_runner = value.finite().unwrap_or(usize::MAX);
 		}
 		if let Some(source) = source.retry {
 			target.offers.retry = resolve_retry_with_default(source, target.offers.retry);

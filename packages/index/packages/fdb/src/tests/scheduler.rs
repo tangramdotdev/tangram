@@ -102,7 +102,7 @@ fn options() -> Option<crate::Options> {
 		verification: crate::VerificationConfig { concurrency: 64 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
-		write_transaction_size: 1024 * 1024,
+		write_batches: tangram_index::write::Batches::default(),
 	};
 
 	Some(options)

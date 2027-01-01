@@ -27,7 +27,7 @@ fn options_with_cluster(cluster: std::path::PathBuf) -> crate::Options {
 		verification: crate::VerificationConfig { concurrency: 1 },
 		write_concurrency: 1,
 		write_queue_size: 64 * 1024 * 1024,
-		write_transaction_size: 1024 * 1024,
+		write_batches: tangram_index::write::Batches::default(),
 	}
 }
 

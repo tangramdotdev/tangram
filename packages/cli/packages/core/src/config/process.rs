@@ -1,5 +1,5 @@
 use {
-	super::{ClientProcessControl, Retry, Service},
+	super::{ClientProcessControl, Limit, Retry, Service},
 	std::time::Duration,
 };
 
@@ -146,10 +146,10 @@ pub struct ProcessStdioLogBatch {
 	pub channel_capacity: Option<usize>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_chunks: Option<usize>,
+	pub max_chunks: Option<Limit<usize>>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
-	pub max_size: Option<usize>,
+	pub max_size: Option<Limit<usize>>,
 }
 
 #[derive(Clone, Debug, Default, deser::Deserialize, deser::Serialize)]

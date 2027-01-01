@@ -633,6 +633,23 @@ impl Config {
 	}
 
 	fn validate_index(&self) -> tg::Result<()> {
+		let (default, priority) = match &self.index {
+			super::Index::Fdb(index) => (index.write.default, index.write.priority),
+			super::Index::Lmdb(index) => (index.write.default, index.write.priority),
+		};
+		for (name, batch) in [("default", default), ("priority", priority)] {
+			if batch.batch_size == Some(0) {
+				return Err(tg::error!(
+					"index.write.{name}.batch_size must be greater than zero"
+				));
+			}
+			if batch.batch_bytes == Some(0) {
+				return Err(tg::error!(
+					"index.write.{name}.batch_bytes must be greater than zero"
+				));
+			}
+		}
+
 		// Validate that the FDB index transaction size limit is within FoundationDB's bounds and exceeds the size at which a write task stops taking writes.
 		let super::Index::Fdb(index) = &self.index else {
 			return Ok(());
@@ -645,9 +662,13 @@ impl Config {
 				"the FDB index transaction size limit must be between 32 and 10,000,000 bytes"
 			));
 		}
-		if index.write.transaction_size >= transaction_size_limit {
+		if [default, priority].iter().any(|batch| {
+			batch
+				.batch_bytes
+				.is_none_or(|bytes| bytes >= transaction_size_limit)
+		}) {
 			return Err(tg::error!(
-				"the FDB index write transaction size must be less than the transaction size limit"
+				"both FDB index write batch byte thresholds must be less than the transaction size limit"
 			));
 		}
 
@@ -1458,6 +1479,30 @@ mod tests {
 	}
 
 	#[test]
+	fn validate_rejects_zero_index_write_limits() {
+		let mut fdb = crate::FdbIndex::default();
+		fdb.write.default.batch_size = Some(0);
+		let mut lmdb = crate::LmdbIndex::default();
+		lmdb.write.priority.batch_bytes = Some(0);
+		for (index, path) in [
+			(crate::Index::Fdb(fdb), "index.write.default.batch_size"),
+			(crate::Index::Lmdb(lmdb), "index.write.priority.batch_bytes"),
+		] {
+			let config = Config {
+				index,
+				..Config::default()
+			};
+			assert!(
+				config
+					.validate_index()
+					.unwrap_err()
+					.to_string()
+					.contains(path)
+			);
+		}
+	}
+
+	#[test]
 	fn validate_bounds_the_fdb_index_transaction_size_limit() {
 		// The limit must be within FoundationDB's bounds.
 		let mut index = crate::FdbIndex {
@@ -1481,15 +1526,18 @@ mod tests {
 			"the FDB index transaction size limit must be between 32 and 10,000,000 bytes"
 		);
 
-		// The limit must exceed the write transaction size.
-		index.transaction_size_limit = Some(index.write.transaction_size);
+		// The limit must exceed both thresholds.
+		index.transaction_size_limit = index.write.default.batch_bytes;
 		config.index = crate::Index::Fdb(index.clone());
 		let error = config.validate_index().unwrap_err();
 		assert_eq!(
 			error.to_string(),
-			"the FDB index write transaction size must be less than the transaction size limit"
+			"both FDB index write batch byte thresholds must be less than the transaction size limit"
 		);
-		index.transaction_size_limit = Some(index.write.transaction_size + 1);
+		index.write.default.batch_bytes = Some(1024);
+		config.index = crate::Index::Fdb(index.clone());
+		assert!(config.validate_index().is_err());
+		index.transaction_size_limit = Some(index.write.priority.batch_bytes.unwrap() + 1);
 		config.index = crate::Index::Fdb(index.clone());
 		config.validate_index().unwrap();
 
