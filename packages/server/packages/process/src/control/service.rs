@@ -230,11 +230,11 @@ impl Component {
 			tokio::select! {
 				() = stopper.wait() => break,
 				incoming = server.next() => {
-					let Some((request, reply)) = incoming else {
+					let Some((request, responder)) = incoming else {
 						break;
 					};
 					let response = state.response(&request);
-					reply.send(response);
+					responder.respond(response);
 				},
 			}
 		}

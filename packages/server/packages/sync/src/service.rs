@@ -66,7 +66,7 @@ struct Read {
 /// A request that waits until the sync can answer it.
 struct Retained {
 	arg: tangram_server_core::sync::service::VerifyArg,
-	reply: service::Reply<Response>,
+	responder: service::Responder<Response>,
 }
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
@@ -327,20 +327,20 @@ impl Component {
 					}
 				},
 				incoming = service.next() => {
-					let Some((request, reply)) = incoming else {
+					let Some((request, responder)) = incoming else {
 						break Err(tg::error!("the sync service stopped"));
 					};
 					let Request::Verify(arg) = std::sync::Arc::unwrap_or_clone(request);
 					if let Some(roots) = &roots {
-						roots.send(crate::get::roots::Event::Verify(arg, reply)).ok();
+						roots.send(crate::get::roots::Event::Verify(arg, responder)).ok();
 						continue;
 					}
 					let node = arg.node.clone();
-					let request = Retained { arg, reply };
+					let request = Retained { arg, responder };
 					let requests = Self::sync_service_answer(server, &graph, principal, finished.as_ref(), vec![request]);
 					if let Some(request) = requests.into_iter().next() {
 						tangram_server_core::checkpoint!(server, "sync.service.request.retain", node = %node).await;
-						if !request.reply.accept() { continue; }
+						if !request.responder.ack() { continue; }
 						if finished.is_none() {
 							reads.request(&graph.lock().unwrap(),&request.arg);
 						}
@@ -350,7 +350,7 @@ impl Component {
 				_ = prune.tick() => {
 					// Drop the retained requests whose clients cancelled them or stopped, and check whether to stop.
 					retained.retain(|_, requests| {
-						requests.retain(|request| !request.reply.is_cancelled());
+						requests.retain(|request| !request.responder.is_cancelled());
 						!requests.is_empty()
 					});
 				},
@@ -440,7 +440,7 @@ impl Component {
 	) -> Vec<Retained> {
 		let mut remaining = Vec::new();
 		for request in requests {
-			if request.reply.is_cancelled() {
+			if request.responder.is_cancelled() {
 				continue;
 			}
 			let result = Self::sync_service_result(graph, principal, finished, &request.arg);
@@ -449,7 +449,7 @@ impl Component {
 				continue;
 			};
 			let response = Self::sync_service_response(server, &request.arg, result);
-			request.reply.send(Response(response));
+			request.responder.respond(Response(response));
 		}
 		remaining
 	}

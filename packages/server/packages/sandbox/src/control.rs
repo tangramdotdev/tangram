@@ -392,7 +392,7 @@ impl Component {
 						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn) =
 							&request.arg
 						&& spawn.boot == Some(boot)
-						&& !component.0.holders.accept(
+						&& !component.0.holders.ack(
 							&id,
 							tangram_server_core::sandbox::Holder::Runner,
 							&request.id,

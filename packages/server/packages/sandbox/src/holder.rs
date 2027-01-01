@@ -78,7 +78,7 @@ impl Component {
 	{
 		let registration = self.0.holders.serve(id, holder).await?;
 		let task = Task::spawn(move |_| async move {
-			while let Some((message, reply)) = registration.next().await {
+			while let Some((message, responder)) = registration.next().await {
 				let tg::sandbox::control::ServerMessage::Request(request) = &message.0 else {
 					continue;
 				};
@@ -87,7 +87,7 @@ impl Component {
 				{
 					continue;
 				}
-				if registration.insert(request.id.clone(), reply) {
+				if registration.insert(request.id.clone(), responder) {
 					handle(std::sync::Arc::unwrap_or_clone(message).0).await?;
 				}
 			}
@@ -104,7 +104,7 @@ impl Component {
 		holder: tangram_server_core::sandbox::Holder,
 		ack: tg::sandbox::control::ClientAck,
 	) -> tg::Result<()> {
-		self.0.holders.accept(id, holder, &ack.id);
+		self.0.holders.ack(id, holder, &ack.id);
 		Ok(())
 	}
 

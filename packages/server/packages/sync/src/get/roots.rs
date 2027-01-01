@@ -20,7 +20,7 @@ use {
 			service::{ObjectOutput, Output, VerifyArg},
 		},
 	},
-	tangram_server_service::Reply,
+	tangram_server_service::Responder,
 	tokio::sync::{mpsc, oneshot},
 };
 
@@ -93,7 +93,7 @@ pub(crate) enum Event {
 	Stored(Key, Set),
 	Submission(Option<Submission>),
 	Tick,
-	Verify(VerifyArg, Reply<Response>),
+	Verify(VerifyArg, Responder<Response>),
 }
 
 pub(crate) enum Phase {
@@ -118,7 +118,7 @@ struct Roots {
 	source: Option<tg::Location>,
 	transfers: BTreeMap<Id, Subject>,
 	verify: BTreeSet<Key>,
-	waiters: BTreeMap<u64, (VerifyArg, Reply<Response>)>,
+	waiters: BTreeMap<u64, (VerifyArg, Responder<Response>)>,
 	waiting: BTreeMap<Id, Vec<Key>>,
 	watching: BTreeMap<Id, BTreeSet<u64>>,
 }
@@ -390,7 +390,7 @@ impl Component {
 					}
 					cleaning = true;
 				},
-				Event::Verify(arg, reply) => state.watch(session, arg, reply).await,
+				Event::Verify(arg, responder) => state.watch(session, arg, responder).await,
 				Event::Tick => {
 					state.prune();
 					for key in state.delegations.keys().cloned().collect::<Vec<_>>() {
@@ -773,10 +773,10 @@ impl Roots {
 		output.satisfies(arg).then_some(output)
 	}
 
-	async fn watch(&mut self, session: &Session, arg: VerifyArg, reply: Reply<Response>) {
+	async fn watch(&mut self, session: &Session, arg: VerifyArg, responder: Responder<Response>) {
 		let now = session.server.clock.unix_timestamp();
 		let Some(principal) = arg.principal.as_ref() else {
-			reply.send(Response(Component::sync_service_response(
+			responder.respond(Response(Component::sync_service_response(
 				&session.server,
 				&arg,
 				Ok(None),
@@ -784,7 +784,7 @@ impl Roots {
 			return;
 		};
 		if let Some(output) = self.answer(&arg, now) {
-			reply.send(Response(Component::sync_service_response(
+			responder.respond(Response(Component::sync_service_response(
 				&session.server,
 				&arg,
 				Ok(Some(output)),
@@ -793,7 +793,7 @@ impl Roots {
 		}
 		tangram_server_core::checkpoint!(session.server,"sync.service.request.retain",node=%arg.node).await;
 		let subject = principal.to_subject();
-		if !reply.accept() {
+		if !responder.ack() {
 			return;
 		}
 		let waiter = self.next_waiter;
@@ -831,7 +831,7 @@ impl Roots {
 				self.outgoing.push_back(GetMessage::Prioritize(hint));
 			}
 		}
-		self.waiters.insert(waiter, (arg, reply));
+		self.waiters.insert(waiter, (arg, responder));
 	}
 
 	// Retain only verified delegations that may still be satisfied by this sync.
@@ -933,16 +933,16 @@ impl Roots {
 	}
 
 	fn respond(&mut self, session: &Session, waiter: u64, output: Option<Output>) {
-		let (arg, reply) = self.remove(waiter);
-		reply.send(Response(Component::sync_service_response(
+		let (arg, responder) = self.remove(waiter);
+		responder.respond(Response(Component::sync_service_response(
 			&session.server,
 			&arg,
 			Ok(output),
 		)));
 	}
 
-	fn remove(&mut self, waiter: u64) -> (VerifyArg, Reply<Response>) {
-		let (arg, reply) = self.waiters.remove(&waiter).unwrap();
+	fn remove(&mut self, waiter: u64) -> (VerifyArg, Responder<Response>) {
+		let (arg, responder) = self.waiters.remove(&waiter).unwrap();
 		for id in std::iter::once(&arg.node).chain(&arg.root) {
 			if let Ok(id) = Id::try_from(id.clone())
 				&& let Some(set) = self.watching.get_mut(&id)
@@ -955,14 +955,14 @@ impl Roots {
 				}
 			}
 		}
-		(arg, reply)
+		(arg, responder)
 	}
 
 	fn prune(&mut self) {
 		let cancelled = self
 			.waiters
 			.iter()
-			.filter_map(|(id, (_, reply))| reply.is_cancelled().then_some(*id))
+			.filter_map(|(id, (_, responder))| responder.is_cancelled().then_some(*id))
 			.collect::<Vec<_>>();
 		for id in cancelled {
 			self.remove(id);

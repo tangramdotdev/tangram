@@ -195,7 +195,7 @@ impl Component {
 			let scheduler = scheduler.clone();
 			let control_sender = control_sender.clone();
 			move |_| async move {
-				while let Some((message, reply)) = registration.next().await {
+				while let Some((message, responder)) = registration.next().await {
 					if message.scheduler != scheduler || message.connection != connection {
 						continue;
 					}
@@ -203,7 +203,7 @@ impl Component {
 					else {
 						continue;
 					};
-					if reply.accept() && registration.insert(request.id.clone(), reply) {
+					if responder.ack() && registration.insert(request.id.clone(), responder) {
 						control_sender
 							.send(Arc::unwrap_or_clone(message).message)
 							.await?;
@@ -366,8 +366,8 @@ impl Component {
 						},
 						tg::runner::control::ClientMessage::Response(response) => {
 							let id = response.id.clone();
-							if let Some(reply) = registration.take(&id) {
-								reply.send(ClientMessage(
+							if let Some(responder) = registration.take(&id) {
+								responder.respond(ClientMessage(
 									tg::runner::control::ClientMessage::Response(response),
 								));
 							}

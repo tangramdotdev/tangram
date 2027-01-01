@@ -398,7 +398,7 @@ impl Component {
 		let options = &server.config.process.attach.service;
 		let mut state = State::default();
 		let mut finished_at = None::<Instant>;
-		let mut retained = Vec::<(Request, service::Reply<Response>)>::new();
+		let mut retained = Vec::<(Request, service::Responder<Response>)>::new();
 		let mut prune = tokio::time::interval(options.heartbeat_interval);
 		prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		loop {
@@ -421,13 +421,13 @@ impl Component {
 					Self::process_attach_service_answer(&mut state, &mut retained);
 				},
 				incoming = service_server.next() => {
-					let Some((request, reply)) = incoming else {
+					let Some((request, responder)) = incoming else {
 						return Err(tg::error!("the process attach service stopped"));
 					};
-					self.process_attach_service_request(server, &principal, &mut state, std::sync::Arc::unwrap_or_clone(request), reply, &mut retained).await;
+					self.process_attach_service_request(server, &principal, &mut state, std::sync::Arc::unwrap_or_clone(request), responder, &mut retained).await;
 				},
 				_ = prune.tick() => {
-					retained.retain(|(_, reply)| !reply.is_cancelled());
+					retained.retain(|(_, responder)| !responder.is_cancelled());
 				},
 			}
 
@@ -451,8 +451,8 @@ impl Component {
 		principal: &tg::Principal,
 		state: &mut State,
 		request: Request,
-		reply: service::Reply<Response>,
-		retained: &mut Vec<(Request, service::Reply<Response>)>,
+		responder: service::Responder<Response>,
+		retained: &mut Vec<(Request, service::Responder<Response>)>,
 	) {
 		// Reject a request from another principal.
 		if &request.principal != principal {
@@ -466,36 +466,36 @@ impl Component {
 				open: None,
 				process: None,
 			};
-			reply.send(response);
+			responder.respond(response);
 			return;
 		}
 
 		// Answer the request if the attach can.
 		if let Some(response) = state.response(&request) {
-			reply.send(response);
+			responder.respond(response);
 			return;
 		}
 
 		// Retain the request until the attach can answer it.
 		tangram_server_core::checkpoint!(server, "process.attach.service.retain").await;
-		if !reply.accept() {
+		if !responder.ack() {
 			return;
 		}
-		retained.push((request, reply));
+		retained.push((request, responder));
 	}
 
 	/// Answer the retained requests that the attach can now answer.
 	fn process_attach_service_answer(
 		state: &mut State,
-		retained: &mut Vec<(Request, service::Reply<Response>)>,
+		retained: &mut Vec<(Request, service::Responder<Response>)>,
 	) {
-		for (request, reply) in std::mem::take(retained) {
-			if reply.is_cancelled() {
+		for (request, responder) in std::mem::take(retained) {
+			if responder.is_cancelled() {
 				continue;
 			}
 			match state.response(&request) {
-				Some(response) => reply.send(response),
-				None => retained.push((request, reply)),
+				Some(response) => responder.respond(response),
+				None => retained.push((request, responder)),
 			}
 		}
 	}

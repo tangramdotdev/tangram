@@ -65,13 +65,13 @@ struct Route {
 
 #[derive(Clone)]
 enum Output {
-	Started,
+	Acknowledged,
 	Pending,
 	Ready(Result<Bytes, Error>),
 }
 
 /// Optional per-request delivery budget and wakeups from changes in routing.
-/// Wakeups can only expedite an unstarted request.
+/// Wakeups can only expedite an unacknowledged request.
 pub struct RequestOptions<'a> {
 	pub timeout: Duration,
 	pub retry: &'a tangram_futures::retry::Options,
@@ -157,17 +157,17 @@ where
 
 	/// Send a request to the server of a subject and wait for its response. The server may start before or after the request is sent. Dropping the future cancels the request at the server.
 	pub async fn request(&self, subject: &str, request: Req) -> Result<Res, Error> {
-		self.request_with_start(subject, request, None).await
+		self.request_with_ack(subject, request, None).await
 	}
 
-	/// Notify the caller when the first response starts.
-	pub async fn request_with_start(
+	/// Notify the caller when a server acknowledges the request.
+	pub async fn request_with_ack(
 		&self,
 		subject: &str,
 		request: Req,
-		response_started: Option<&Notify>,
+		ack: Option<&Notify>,
 	) -> Result<Res, Error> {
-		self.request_shared(subject, Arc::new(request), id(), response_started, None)
+		self.request_shared(subject, Arc::new(request), id(), ack, None)
 			.await
 	}
 	pub async fn request_shared(
@@ -175,7 +175,7 @@ where
 		subject: &str,
 		request: Arc<Req>,
 		id: String,
-		response_started: Option<&Notify>,
+		ack: Option<&Notify>,
 		options: Option<RequestOptions<'_>>,
 	) -> Result<Res, Error> {
 		let mut stopped = self.stopped.subscribe();
@@ -201,7 +201,7 @@ where
 		});
 		// Keep the receiver alive during backoff. In particular, a late response
 		// or an owner loss during backoff must prevent another broadcast.
-		let mut started = false;
+		let mut acknowledged = false;
 		let mut retries = 0;
 		let deadline = tokio::time::sleep(timeout);
 		tokio::pin!(deadline);
@@ -211,11 +211,11 @@ where
 					cancel.connection = None;
 					return Res::deserialize(result?).map_err(Error::messenger);
 				},
-				Output::Started => {
-					if !started && let Some(response_started) = response_started {
-						response_started.notify_one();
+				Output::Acknowledged => {
+					if !acknowledged && let Some(ack) = ack {
+						ack.notify_one();
 					}
-					started = true;
+					acknowledged = true;
 				},
 				Output::Pending => (),
 			}
@@ -228,7 +228,7 @@ where
 				result = async { stopped.wait_for(|stopped| *stopped).await.map(|_| ()) } => {
 					return Err(if result.is_ok() { Error::Stopped } else { Error::Closed });
 				},
-				() = &mut deadline, if !started => {
+				() = &mut deadline, if !acknowledged => {
 					if retries >= retry.max_retries {
 						return Err(Error::Timeout);
 					}
@@ -245,9 +245,9 @@ where
 					}
 					deadline.as_mut().reset(Instant::now() + timeout);
 				},
-				Some(()) = wakeups.next(), if !started => (),
+				Some(()) = wakeups.next(), if !acknowledged => (),
 			}
-			if !started && !receiver.has_changed().unwrap_or(true) {
+			if !acknowledged && !receiver.has_changed().unwrap_or(true) {
 				connection
 					.sender
 					.send(Command::Retry(id.clone()))
@@ -521,7 +521,7 @@ where
 						return;
 					}
 
-					// A new subscriber does not change the owner of a request whose response has started.
+					// A new subscriber does not change the owner of an acknowledged request.
 					if closed_at.is_none() && !self.state.requests.is_empty() {
 						self.resend_pending().await;
 					}
@@ -595,7 +595,7 @@ where
 
 	async fn message(&mut self, message: Message) {
 		match message {
-			Message::HeartbeatResponse {
+			Message::HeartbeatAck {
 				attempt,
 				id,
 				time_to_live,
@@ -607,20 +607,8 @@ where
 				{
 					*current = (*current).max(deadline);
 				}
-				// Acknowledge the response so that the server stops resending it.
-				let message = Message::Ack { attempt, id };
-				self.publish(server_subject(&self.state.subject), message)
-					.await;
 			},
-			Message::RequestAck { attempt, id } => {
-				self.observer
-					.observe(Event::Received {
-						attempt: &attempt,
-						id: &id,
-					})
-					.await;
-			},
-			Message::ResponseStart {
+			Message::RequestAck {
 				attempt,
 				id,
 				time_to_live,
@@ -648,8 +636,8 @@ where
 				// Bind the response stream to its first sender.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					request.owner = Some(attempt.clone());
-					request.sender.send_replace(Output::Started);
-					let event = Event::ResponseStarted {
+					request.sender.send_replace(Output::Acknowledged);
+					let event = Event::RequestAcknowledged {
 						attempt: &attempt,
 						id: &id,
 						request: request.request.as_ref(),
@@ -662,7 +650,7 @@ where
 				id,
 				response,
 			} => {
-				// A response can arrive before the response start frame.
+				// A response can arrive before the request acknowledgement.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					if request.owner.as_ref().is_some_and(|id| id != &attempt) {
 						return;
@@ -677,11 +665,11 @@ where
 				self.observer.observe(event).await;
 
 				// Acknowledge duplicates and cancelled requests even after their local state is gone.
-				let message = Message::Ack { attempt, id };
+				let message = Message::ResponseAck { attempt, id };
 				self.publish(server_subject(&self.state.subject), message)
 					.await;
 			},
-			Message::Ack { .. }
+			Message::ResponseAck { .. }
 			| Message::Announce
 			| Message::Cancel { .. }
 			| Message::Heartbeat { .. }
@@ -709,12 +697,10 @@ where
 
 	/// Only requests without a response are broadcast.
 	async fn send_request(&mut self, id: &str) {
-		let attempt: Option<String> = None;
 		let now = Instant::now();
 		let request = self.state.requests.get_mut(id).unwrap();
 		request.sent_at = now;
 		let message = Message::Request {
-			attempt: attempt.clone(),
 			client: self.state.client.clone(),
 			id: id.to_owned(),
 			request: request.bytes.clone(),
@@ -723,7 +709,6 @@ where
 			.await;
 		let request = &self.state.requests[id];
 		let event = Event::RequestSent {
-			attempt: attempt.as_deref(),
 			id,
 			request: request.request.as_ref(),
 		};

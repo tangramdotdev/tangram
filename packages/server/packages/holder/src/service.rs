@@ -9,7 +9,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_messenger::{Payload, service::Ignore},
 	tangram_server_core::{messenger::Messenger, sandbox::Holder},
-	tangram_server_service::{self as service, Options, Reply},
+	tangram_server_service::{self as service, Options, Responder},
 };
 
 /// The holder subscriptions served here. A runner and a scheduler can both
@@ -25,7 +25,7 @@ pub struct Service<K, Req, Res> {
 struct Endpoint<Req, Res> {
 	server: service::Server<Req, Res>,
 	// Only hold the ability to reply. Delivery owns the response after send.
-	pending: Mutex<HashMap<String, Reply<Res>>>,
+	pending: Mutex<HashMap<String, Responder<Res>>>,
 }
 
 pub struct Registration<K: Eq + Hash, Req: Payload, Res: Payload> {
@@ -101,11 +101,11 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 			.await
 	}
 
-	pub fn accept(&self, key: &K, holder: Holder, id: &str) -> bool {
+	pub fn ack(&self, key: &K, holder: Holder, id: &str) -> bool {
 		if let Some(endpoint) = self.local(key, holder)
-			&& let Some(reply) = endpoint.pending.lock().unwrap().get(id)
+			&& let Some(responder) = endpoint.pending.lock().unwrap().get(id)
 		{
-			return reply.accept();
+			return responder.ack();
 		}
 		false
 	}
@@ -115,27 +115,27 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 	/// A non-holder has no result and leaves other subscribers free to answer.
 	#[must_use]
 	pub fn deliver(&self, key: &K, holder: Holder, id: &str, response: Option<Res>) -> bool {
-		let reply = self
+		let responder = self
 			.local(key, holder)
 			.and_then(|endpoint| endpoint.pending.lock().unwrap().remove(id));
 		let Some(response) = response else {
 			return true;
 		};
-		reply.is_some_and(|reply| reply.try_send(response))
+		responder.is_some_and(|responder| responder.try_respond(response))
 	}
 }
 
 impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
-	pub fn take(&self, id: &str) -> Option<Reply<Res>> {
+	pub fn take(&self, id: &str) -> Option<Responder<Res>> {
 		self.endpoint.pending.lock().unwrap().remove(id)
 	}
-	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
+	pub async fn next(&self) -> Option<(Arc<Req>, Responder<Res>)> {
 		loop {
 			let cleanup = !self.endpoint.pending.lock().unwrap().is_empty();
 			tokio::select! {
 				incoming = self.endpoint.server.next() => return incoming,
 				() = tokio::time::sleep(std::time::Duration::from_secs(1)), if cleanup => {
-					self.endpoint.pending.lock().unwrap().retain(|_, reply| !reply.is_cancelled());
+					self.endpoint.pending.lock().unwrap().retain(|_, responder| !responder.is_cancelled());
 				},
 			}
 		}
@@ -143,12 +143,15 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
 
 	/// Match the holder's asynchronous response to its caller, even if a
 	/// previous caller stopped waiting for this logical operation.
-	pub fn insert(&self, id: String, reply: Reply<Res>) -> bool {
+	pub fn insert(&self, id: String, responder: Responder<Res>) -> bool {
 		let mut pending = self.endpoint.pending.lock().unwrap();
-		if pending.get(&id).is_some_and(|reply| !reply.is_cancelled()) {
+		if pending
+			.get(&id)
+			.is_some_and(|responder| !responder.is_cancelled())
+		{
 			return false;
 		}
-		pending.insert(id, reply);
+		pending.insert(id, responder);
 		true
 	}
 }
@@ -199,8 +202,8 @@ mod tests {
 		assert!(!replay());
 		let request = service.request(&key, Arc::new(()), None);
 		let answer = async {
-			let (_, reply) = registration.next().await.unwrap();
-			assert!(registration.insert("spawn".to_owned(), reply));
+			let (_, responder) = registration.next().await.unwrap();
+			assert!(registration.insert("spawn".to_owned(), responder));
 			assert!(replay());
 		};
 		let (result, ()) = tokio::join!(request, answer);

@@ -37,7 +37,7 @@ pub struct Server<Req, Res> {
 }
 
 /// The handle with which a server answers a request.
-pub struct Reply<Res> {
+pub struct Responder<Res> {
 	inner: Inner<Res>,
 }
 
@@ -109,7 +109,7 @@ enum Inner<Res> {
 		acknowledged: Arc<Acceptance>,
 		sender: oneshot::Sender<Res>,
 	},
-	Messenger(service::Reply<Res>),
+	Messenger(service::Responder<Res>),
 }
 
 impl<K, Req, Res, M> Client<K, Req, Res, M>
@@ -212,7 +212,6 @@ where
 			return Ok(None);
 		}
 		let event = Event::RequestSent {
-			attempt: None,
 			id,
 			request: request.as_ref(),
 		};
@@ -262,7 +261,7 @@ where
 					if let Some(ack) = ack {
 						ack.notify_one();
 					}
-					let event = Event::ResponseStarted {
+					let event = Event::RequestAcknowledged {
 						attempt: LOCAL,
 						id,
 						request: request.as_ref(),
@@ -357,7 +356,7 @@ where
 		}
 	}
 	/// Get the next request from this server or the messenger, or `None` once the server stops.
-	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
+	pub async fn next(&self) -> Option<(Arc<Req>, Responder<Res>)> {
 		let mut receiver = self.shared.receiver.lock().await;
 		let mut startup = self.shared.startup.clone();
 		loop {
@@ -386,9 +385,9 @@ where
 			tokio::select! {
 				local = receiver.recv() => return local.map(Self::local),
 				incoming = server.next() => {
-					let (request, reply) = incoming?;
-					let inner = Inner::Messenger(reply);
-					return Some((Arc::new(request), Reply { inner }));
+					let (request, responder) = incoming?;
+					let inner = Inner::Messenger(responder);
+					return Some((Arc::new(request), Responder { inner }));
 				},
 			}
 		}
@@ -431,7 +430,7 @@ where
 		server.wait().await;
 	}
 
-	fn local(local: Local<Req, Res>) -> (Arc<Req>, Reply<Res>) {
+	fn local(local: Local<Req, Res>) -> (Arc<Req>, Responder<Res>) {
 		let Local {
 			acknowledged,
 			request,
@@ -441,22 +440,22 @@ where
 			acknowledged,
 			sender,
 		};
-		(request, Reply { inner })
+		(request, Responder { inner })
 	}
 }
 
-impl<Res> Reply<Res>
+impl<Res> Responder<Res>
 where
 	Res: Payload,
 {
 	/// Accept responsibility for answering the request before producing the result.
 	#[must_use]
-	pub fn accept(&self) -> bool {
+	pub fn ack(&self) -> bool {
 		match &self.inner {
 			Inner::Local { acknowledged, .. } => acknowledged.accept(),
-			Inner::Messenger(reply) => {
-				reply.start_response();
-				!reply.is_cancelled()
+			Inner::Messenger(responder) => {
+				responder.ack();
+				!responder.is_cancelled()
 			},
 		}
 	}
@@ -466,27 +465,27 @@ where
 	pub fn is_cancelled(&self) -> bool {
 		match &self.inner {
 			Inner::Local { sender, .. } => sender.is_closed(),
-			Inner::Messenger(reply) => reply.is_cancelled(),
+			Inner::Messenger(responder) => responder.is_cancelled(),
 		}
 	}
 
 	/// Send the response, logging a response that cannot be serialized.
-	pub fn send(self, response: Res) {
-		self.try_send(response);
+	pub fn respond(self, response: Res) {
+		self.try_respond(response);
 	}
 
 	/// Return whether the local receiver or the reliable delivery task took the response.
-	pub fn try_send(self, response: Res) -> bool {
+	pub fn try_respond(self, response: Res) -> bool {
 		match self.inner {
 			Inner::Local {
 				sender,
 				acknowledged,
 			} => acknowledged.accept() && sender.send(response).is_ok(),
-			Inner::Messenger(reply) => {
-				if reply.is_cancelled() {
+			Inner::Messenger(responder) => {
+				if responder.is_cancelled() {
 					return false;
 				}
-				match reply.send(&response) {
+				match responder.respond(&response) {
 					Ok(()) => true,
 					Err(error) => {
 						tracing::error!(%error, "failed to send the service response");
@@ -548,8 +547,7 @@ impl<Req: Send + Sync + 'static> Observer<Req> for Checkpoints<Req> {
 				params.insert(key.to_owned(), value.to_owned().into());
 			};
 			let (name, request) = match event {
-				Event::Received { .. } => return,
-				Event::ResponseStarted {
+				Event::RequestAcknowledged {
 					attempt,
 					id,
 					request,
@@ -568,7 +566,7 @@ impl<Req: Send + Sync + 'static> Observer<Req> for Checkpoints<Req> {
 					insert("id", id);
 					("cancel", None)
 				},
-				Event::HeartbeatResponded {
+				Event::HeartbeatAcknowledged {
 					attempt,
 					client,
 					id,
@@ -583,14 +581,7 @@ impl<Req: Send + Sync + 'static> Observer<Req> for Checkpoints<Req> {
 					insert("id", id);
 					("heartbeat.request", None)
 				},
-				Event::RequestSent {
-					attempt,
-					id,
-					request,
-				} => {
-					if let Some(attempt) = attempt {
-						insert("attempt", attempt);
-					}
+				Event::RequestSent { id, request } => {
 					insert("id", id);
 					("request", Some(request))
 				},

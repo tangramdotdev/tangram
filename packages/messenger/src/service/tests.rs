@@ -13,11 +13,10 @@ struct Record {
 impl Observer<Bytes> for Record {
 	fn observe<'a>(&'a self, event: Event<'a, Bytes>) -> BoxFuture<'a, ()> {
 		let name = match event {
-			Event::Received { .. } => "received",
-			Event::ResponseStarted { .. } => "acknowledged",
+			Event::RequestAcknowledged { .. } => "acknowledged",
 			Event::Attempt { .. } => "attempt",
 			Event::Cancelled { .. } => "cancelled",
-			Event::HeartbeatResponded { .. } => "heartbeat_responded",
+			Event::HeartbeatAcknowledged { .. } => "heartbeat_responded",
 			Event::HeartbeatSent { .. } => "heartbeat_sent",
 			Event::RequestSent { .. } => "request_sent",
 			Event::Responded { .. } => "responded",
@@ -73,8 +72,8 @@ fn spawn_request(
 	tokio::spawn(async move { client.request("test", Bytes::from(payload)).await })
 }
 
-async fn cancelled(reply: &Reply<Bytes>) {
-	while !reply.is_cancelled() {
+async fn cancelled(responder: &Responder<Bytes>) {
+	while !responder.is_cancelled() {
 		tokio::time::sleep(Duration::from_millis(1)).await;
 	}
 }
@@ -85,9 +84,9 @@ async fn a_request_is_answered() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "hello");
-	let (payload, reply) = server.next().await.unwrap();
+	let (payload, responder) = server.next().await.unwrap();
 	assert_eq!(payload, Bytes::from("hello"));
-	reply.send(&Bytes::from("world")).unwrap();
+	responder.respond(&Bytes::from("world")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("world"));
 }
 
@@ -104,9 +103,9 @@ async fn a_request_is_answered_without_waiting_for_a_heartbeat() {
 	let client =
 		Arc::new(Client::new(messenger.clone(), "test.service", options, record.clone()).unwrap());
 	let request = spawn_request(&client, "hello");
-	let (_, reply) = server.next().await.unwrap();
-	reply.start_response();
-	reply.send(&Bytes::from("world")).unwrap();
+	let (_, responder) = server.next().await.unwrap();
+	responder.ack();
+	responder.respond(&Bytes::from("world")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("world"));
 	assert_eq!(record.count("heartbeat_sent"), 0);
 }
@@ -121,8 +120,8 @@ async fn the_connections_of_a_client_share_one_response_subscription() {
 				.await
 				.unwrap();
 		answers.push(tokio::spawn(async move {
-			while let Some((request, reply)) = server.next().await {
-				reply.send(&request).unwrap();
+			while let Some((request, responder)) = server.next().await {
+				responder.respond(&request).unwrap();
 			}
 		}));
 	}
@@ -157,11 +156,11 @@ async fn a_request_sent_before_the_server_starts_is_resent_when_the_server_annou
 	let request = spawn_request(&client, "early");
 	tokio::time::sleep(Duration::from_millis(50)).await;
 	let server = server(&messenger, options).await;
-	let (_, reply) = tokio::time::timeout(Duration::from_secs(5), server.next())
+	let (_, responder) = tokio::time::timeout(Duration::from_secs(5), server.next())
 		.await
 		.expect("the announcement must resend the request")
 		.unwrap();
-	reply.send(&Bytes::from("late")).unwrap();
+	responder.respond(&Bytes::from("late")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("late"));
 }
 
@@ -172,11 +171,11 @@ async fn heartbeats_keep_a_request_alive_while_the_server_takes_longer_than_the_
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "slow");
-	let (_, reply) = server.next().await.unwrap();
-	reply.start_response();
+	let (_, responder) = server.next().await.unwrap();
+	responder.ack();
 	tokio::time::sleep(options().attempt_time_to_live * 3).await;
-	assert!(!reply.is_cancelled());
-	reply.send(&Bytes::from("done")).unwrap();
+	assert!(!responder.is_cancelled());
+	responder.respond(&Bytes::from("done")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("done"));
 }
 
@@ -197,9 +196,9 @@ async fn each_request_is_delivered_once_and_answered_under_loss_duplication_and_
 	let answer = tokio::spawn(async move {
 		let mut delivered = Vec::new();
 		while delivered.len() < 16 {
-			let (payload, reply) = server.next().await.unwrap();
+			let (payload, responder) = server.next().await.unwrap();
 			delivered.push(payload.clone());
-			reply.send(&payload).unwrap();
+			responder.respond(&payload).unwrap();
 		}
 		(server, delivered)
 	});
@@ -228,16 +227,15 @@ async fn a_request_is_resent_until_the_server_acknowledges_it() {
 		Client::new(messenger.clone(), "test.service", options(), record.clone()).unwrap(),
 	);
 	let request = spawn_request(&client, "retained");
-	let (_, reply) = server.next().await.unwrap();
+	let (_, responder) = server.next().await.unwrap();
 
 	// The server holds the acknowledgment, so the client resends.
 	tokio::time::sleep(options().request_ack_timeout * 3).await;
 	assert!(record.count("request_sent") > 1);
-	assert!(record.count("received") > 0);
 	assert_eq!(record.count("acknowledged"), 0);
 
 	// Once acknowledged, the client stops resending.
-	reply.start_response();
+	responder.ack();
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while record.count("acknowledged") == 0 {
 			tokio::time::sleep(Duration::from_millis(1)).await;
@@ -248,7 +246,7 @@ async fn a_request_is_resent_until_the_server_acknowledges_it() {
 	let sent = record.count("request_sent");
 	tokio::time::sleep(options().request_ack_timeout * 3).await;
 	assert_eq!(record.count("request_sent"), sent);
-	reply.send(&Bytes::from("done")).unwrap();
+	responder.respond(&Bytes::from("done")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("done"));
 }
 
@@ -258,9 +256,9 @@ async fn dropping_a_request_cancels_it_at_the_server() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "drop");
-	let (_, reply) = server.next().await.unwrap();
+	let (_, responder) = server.next().await.unwrap();
 	request.abort();
-	tokio::time::timeout(Duration::from_secs(5), cancelled(&reply))
+	tokio::time::timeout(Duration::from_secs(5), cancelled(&responder))
 		.await
 		.expect("the request must be cancelled");
 }
@@ -271,9 +269,9 @@ async fn the_server_cancels_the_requests_of_an_attempt_whose_heartbeats_stop() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let _request = spawn_request(&client, "abandoned");
-	let (_, reply) = server.next().await.unwrap();
+	let (_, responder) = server.next().await.unwrap();
 	client.stop();
-	tokio::time::timeout(options().attempt_time_to_live * 5, cancelled(&reply))
+	tokio::time::timeout(options().attempt_time_to_live * 5, cancelled(&responder))
 		.await
 		.expect("the attempt must expire");
 }
@@ -295,9 +293,9 @@ async fn requests_on_one_subject_have_distinct_owners() {
 	for (name, owner, other) in [("one", &first, &second), ("two", &second, &first)] {
 		let request = spawn_request(&client, name);
 		drop(other.next().await.unwrap());
-		let (payload, reply) = owner.next().await.unwrap();
-		reply.start_response();
-		reply.send(&payload).unwrap();
+		let (payload, responder) = owner.next().await.unwrap();
+		responder.ack();
+		responder.respond(&payload).unwrap();
 		assert_eq!(request.await.unwrap().unwrap(), Bytes::from(name));
 	}
 }
@@ -311,11 +309,11 @@ async fn an_accepted_request_is_not_reassigned() {
 	let signal = ack.clone();
 	let request = tokio::spawn(async move {
 		client
-			.request_with_start("test", Bytes::from("one"), Some(&signal))
+			.request_with_ack("test", Bytes::from("one"), Some(&signal))
 			.await
 	});
-	let (_, reply) = first.next().await.unwrap();
-	reply.start_response();
+	let (_, responder) = first.next().await.unwrap();
+	responder.ack();
 	ack.notified().await;
 	drop(first);
 	let _second = server(&messenger, options()).await;
@@ -342,8 +340,8 @@ async fn requests_to_a_subject_share_one_connection_until_it_is_idle() {
 		Client::new(messenger.clone(), "test.service", options(), record.clone()).unwrap(),
 	);
 	let answer = tokio::spawn(async move {
-		while let Some((request, reply)) = server.next().await {
-			reply.send(&request).unwrap();
+		while let Some((request, responder)) = server.next().await {
+			responder.respond(&request).unwrap();
 		}
 	});
 
@@ -367,10 +365,10 @@ async fn the_server_status_counts_unacknowledged_responses_until_they_are_acknow
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "status");
-	let (_, reply) = server.next().await.unwrap();
+	let (_, responder) = server.next().await.unwrap();
 	assert_eq!(server.status().attempts, 1);
 	let payload = Bytes::from(vec![42; 65536]);
-	reply.send(&payload).unwrap();
+	responder.respond(&payload).unwrap();
 	request.await.unwrap().unwrap();
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while server.status().unacknowledged != 0 || !payload.is_unique() {
@@ -387,8 +385,8 @@ async fn a_stopped_server_finishes_once_its_responses_are_acknowledged() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "drain");
-	let (_, reply) = server.next().await.unwrap();
-	reply.send(&Bytes::from("ok")).unwrap();
+	let (_, responder) = server.next().await.unwrap();
+	responder.respond(&Bytes::from("ok")).unwrap();
 	server.stop();
 	tokio::time::timeout(options().attempt_time_to_live * 5, server.wait())
 		.await
@@ -415,7 +413,7 @@ async fn a_stray_cancellation_does_not_affect_a_request() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "mine");
-	let (_, reply) = server.next().await.unwrap();
+	let (_, responder) = server.next().await.unwrap();
 	let message = Message::Cancel {
 		attempt: Some("unknown".to_owned()),
 		client: "unknown".to_owned(),
@@ -425,7 +423,7 @@ async fn a_stray_cancellation_does_not_affect_a_request() {
 		.publish(server_subject("test"), message)
 		.await
 		.unwrap();
-	reply.send(&Bytes::from("ok")).unwrap();
+	responder.respond(&Bytes::from("ok")).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("ok"));
 }
 
@@ -463,7 +461,7 @@ async fn invalid_options_are_rejected() {
 fn messages_roundtrip() {
 	let string = || "value".to_owned();
 	for message in [
-		Message::Ack {
+		Message::ResponseAck {
 			attempt: string(),
 			id: string(),
 		},
@@ -482,28 +480,22 @@ fn messages_roundtrip() {
 			client: string(),
 			id: string(),
 		},
-		Message::HeartbeatResponse {
+		Message::HeartbeatAck {
 			attempt: string(),
 			id: string(),
 			time_to_live: Duration::from_millis(1234),
 		},
 		Message::Request {
-			attempt: Some(string()),
 			client: string(),
 			id: String::new(),
 			request: Bytes::from("request"),
 		},
 		Message::Request {
-			attempt: None,
 			client: string(),
 			id: string(),
 			request: Bytes::new(),
 		},
 		Message::RequestAck {
-			attempt: "a".into(),
-			id: "i".into(),
-		},
-		Message::ResponseStart {
 			attempt: string(),
 			id: string(),
 			time_to_live: Duration::from_millis(1234),
@@ -525,9 +517,9 @@ async fn a_declined_request_can_be_accepted_after_handoff() {
 	let server = server(&messenger, options()).await;
 	let client = client(&messenger, options());
 	let request = spawn_request(&client, "handoff");
-	let (_, reply) = server.next().await.unwrap();
-	drop(reply);
-	let (value, reply) = server.next().await.unwrap();
-	reply.send(&value).unwrap();
+	let (_, responder) = server.next().await.unwrap();
+	drop(responder);
+	let (value, responder) = server.next().await.unwrap();
+	responder.respond(&value).unwrap();
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("handoff"));
 }
