@@ -56,7 +56,7 @@ pub(super) struct Sandboxes {
 )]
 pub(super) struct HolderTasks {
 	/// The task that serves the requests to the holder of the sandbox's queued process, which stops once a runner holds the process.
-	pub(super) process: Option<tangram_futures::task::Task<tg::Result<()>>>,
+	pub(super) process: Option<std::sync::Arc<tangram_futures::task::Task<tg::Result<()>>>>,
 
 	pub(super) requests: tangram_futures::task::Task<tg::Result<()>>,
 }

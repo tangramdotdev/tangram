@@ -415,6 +415,15 @@ impl SchedulerState {
 			);
 			return;
 		};
+		// Keep the registration alive through the reply if a runner takes
+		// the boot while a lease change is being persisted. The state check
+		// above declines new requests once the process leaves the queue.
+		let registration = self
+			.sandboxes
+			.holders
+			.get(sandbox)
+			.and_then(Option::as_ref)
+			.and_then(|tasks| tasks.process.clone());
 		let request = self
 			.sandboxes
 			.entries
@@ -443,7 +452,14 @@ impl SchedulerState {
 					async move { scheduler_.persist_sandbox(&request, false).await }.boxed();
 				let entry = self.sandboxes.entries.get_mut(sandbox).unwrap();
 				let write = entry.chain_persist(write).boxed();
-				self.publish_process_holder_response(scheduler, process, id, Some(write), output);
+				self.publish_process_holder_response(
+					scheduler,
+					registration,
+					process,
+					id,
+					Some(write),
+					output,
+				);
 			},
 
 			// Answer a get with the queued process.
@@ -455,7 +471,14 @@ impl SchedulerState {
 						sync: None,
 					},
 				);
-				self.publish_process_holder_response(scheduler, process, id, None, output);
+				self.publish_process_holder_response(
+					scheduler,
+					registration,
+					process,
+					id,
+					None,
+					output,
+				);
 			},
 
 			// Release a lease of the queued process, and end the process and its sandbox if no leases remain.
@@ -477,6 +500,7 @@ impl SchedulerState {
 				} else if !last {
 					self.publish_process_holder_response(
 						scheduler,
+						registration,
 						process,
 						id,
 						None,
@@ -505,6 +529,7 @@ impl SchedulerState {
 				};
 				self.publish_process_holder_response(
 					scheduler,
+					registration,
 					process,
 					id,
 					Some(write),
@@ -654,6 +679,7 @@ impl SchedulerState {
 	pub(super) fn publish_process_holder_response(
 		&mut self,
 		scheduler: &Scheduler,
+		registration: Option<std::sync::Arc<tangram_futures::task::Task<tg::Result<()>>>>,
 		process: tg::process::Id,
 		id: String,
 		write: Option<futures::future::BoxFuture<'static, tg::Result<()>>>,
@@ -662,6 +688,7 @@ impl SchedulerState {
 		let scheduler = scheduler.clone();
 		self.operations.push(
 			async move {
+				let _registration = registration;
 				let component = &scheduler.server.components.process;
 				let result = async {
 					let mut error = None;
@@ -781,7 +808,7 @@ impl Scheduler {
 				.process
 				.serve_process_holder(&self.server, process, Box::new(handle))
 				.await?;
-			Some(requests)
+			Some(std::sync::Arc::new(requests))
 		} else {
 			None
 		};

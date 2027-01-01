@@ -121,3 +121,30 @@ async fn an_empty_or_unavailable_pool_exhausts_the_retry_budget() {
 		assert_eq!(refreshes.get(), if servers.is_empty() { 2 } else { 1 });
 	}
 }
+
+#[tokio::test]
+async fn a_candidate_can_decline_only_before_accepting() {
+	use super::Delivery;
+	for accepted in [false, true] {
+		let mut retries = tangram_futures::retry::Retries::new(options());
+		let calls = std::cell::Cell::new(0);
+		let (_, answer) = super::retry(
+			&mut retries,
+			Target::Candidate(1, || false),
+			|_| std::future::ready(Ok(vec![])),
+			|_, _| {
+				let n = calls.get();
+				calls.set(n + 1);
+				std::future::ready(Ok(match (accepted, n) {
+					(true, 0) => Delivery::OwnerLost,
+					(true, 2) => Delivery::Answered(true),
+					_ => Delivery::Unavailable,
+				}))
+			},
+		)
+		.await
+		.unwrap();
+		assert_eq!(answer, accepted);
+		assert_eq!(calls.get(), if accepted { 3 } else { 1 });
+	}
+}

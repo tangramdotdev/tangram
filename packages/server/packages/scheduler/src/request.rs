@@ -69,31 +69,31 @@ impl Component {
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
 		let mut retries = tangram_futures::retry::Retries::new(config.retry.clone().into());
-		self.send_scheduler_request_with_retries(session, scheduler, arg, &mut retries)
-			.await
+		self.send_scheduler_request_with_retries(
+			session,
+			discovery::Target::One(scheduler.clone()),
+			arg,
+			&mut retries,
+		)
+		.await
 	}
 
 	pub(crate) async fn send_scheduler_request_with_retries(
 		&self,
 		session: &Session,
-		scheduler: &tg::scheduler::Id,
+		target: discovery::Target<tg::scheduler::Id, tg::Result<ResponseOutput>>,
 		arg: RequestArg,
 		retries: &mut tangram_futures::retry::Retries,
 	) -> tg::Result<tg::Result<ResponseOutput>> {
 		let (_, output) = self
 			.schedulers
-			.retry(
-				&session.server,
-				retries,
-				discovery::Target::One(scheduler.clone()),
-				|scheduler, id| {
-					let arg = arg.clone();
-					async move {
-						self.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
-							.await
-					}
-				},
-			)
+			.retry(&session.server, retries, target, |scheduler, id| {
+				let arg = arg.clone();
+				async move {
+					self.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
+						.await
+				}
+			})
 			.await?;
 		Ok(output)
 	}

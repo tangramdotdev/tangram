@@ -125,7 +125,9 @@ pub enum Delivery<T> {
 }
 
 /// A request can start at an offset in the available servers or require a specific server.
-pub enum Target<I> {
+pub enum Target<I, T> {
+	/// Return this result on an explicit refusal before acceptance.
+	Candidate(I, fn() -> T),
 	Any(u64),
 	One(I),
 }
@@ -135,7 +137,7 @@ impl<K: Kind> Cache<K> {
 		&self,
 		server: &Server,
 		retries: &mut tangram_futures::retry::Retries,
-		target: Target<K::Id>,
+		target: Target<K::Id, T>,
 		send: impl Fn(K::Id, String) -> F,
 	) -> tg::Result<(K::Id, T)> {
 		retry(
@@ -162,7 +164,7 @@ async fn retry<
 	F: Future<Output = tg::Result<Delivery<T>>>,
 >(
 	retries: &mut tangram_futures::retry::Retries,
-	mut target: Target<I>,
+	mut target: Target<I, T>,
 	available: impl Fn(bool) -> A,
 	send: impl Fn(I, String) -> F,
 ) -> tg::Result<(I, T)> {
@@ -171,7 +173,7 @@ async fn retry<
 	let mut request = tangram_server_core::control::id();
 	loop {
 		let id = match &target {
-			Target::One(id) => id.clone(),
+			Target::Candidate(id, _) | Target::One(id) => id.clone(),
 			Target::Any(start) => {
 				if candidates.len() == 0 {
 					let result = available(refresh).await;
@@ -198,6 +200,9 @@ async fn retry<
 		match send(id.clone(), request.clone()).await? {
 			Delivery::Answered(output) => return Ok((id, output)),
 			Delivery::Unavailable => {
+				if let Target::Candidate(_, declined) = &target {
+					return Ok((id, declined()));
+				}
 				retries
 					.wait(tg::error!(%id, "the selected server is unavailable"))
 					.await?;

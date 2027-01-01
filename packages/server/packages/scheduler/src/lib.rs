@@ -656,8 +656,14 @@ impl Component {
 		let mut retries = tangram_futures::retry::Retries::new(retry);
 		let mut full = false;
 		for scheduler in schedulers {
+			let target =
+				tangram_server_service::discovery::Target::Candidate(scheduler.clone(), || {
+					Ok(ResponseOutput::EnqueueSandbox(
+						EnqueueSandboxResponseOutput::Unplaceable,
+					))
+				});
 			let output = self
-				.send_scheduler_request_with_retries(session, &scheduler, arg.clone(), &mut retries)
+				.send_scheduler_request_with_retries(session, target, arg.clone(), &mut retries)
 				.boxed()
 				.await?;
 			let output = output?
