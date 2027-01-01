@@ -72,7 +72,7 @@ async fn runner_sync_rejects_unauthorized_roots_independently_and_drains() -> tg
 	// A runner cannot push as root, even when the connection was opened by the server.
 	for sequence in 0..2 {
 		let root = tg::sync::PutRootMessage {
-			availability: tg::object::Availability { subtree: true },
+			availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
 			id: tg::blob::Id::new(b"file").into(),
 			kind: None,
 			principal: tg::Principal::Root,
@@ -143,7 +143,7 @@ async fn sync_requires_exactly_one_end_of_roots_before_the_put_end() -> tg::Resu
 		.client()?
 		.session(&tg::Context::new(Some("root".to_owned())));
 	let root = tg::sync::PutRootMessage {
-		availability: tg::object::Availability { subtree: true },
+		availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
 		id: tg::blob::Id::new(b"late").into(),
 		kind: None,
 		principal: tg::Principal::Root,
@@ -337,8 +337,10 @@ async fn an_initial_get_and_a_later_root_share_the_transfer() -> tg::Result<()> 
 				assert!(!sent);
 				sent = true;
 				let root = tg::sync::PutRootMessage {
-					availability: tg::object::Availability { subtree: true },
-					id: id.clone(),
+					availability: tg::Availability::Object(tg::object::Availability {
+						subtree: true,
+					}),
+					id: id.clone().into(),
 					kind: None,
 					principal: tg::Principal::Root,
 					priority: tg::sync::Priority::Normal,
@@ -419,8 +421,8 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 	];
 	for (sequence, (id, principal)) in roots.iter().copied().enumerate() {
 		let root = tg::sync::PutRootMessage {
-			availability: tg::object::Availability { subtree: true },
-			id: id.clone(),
+			availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
+			id: id.clone().into(),
 			kind: None,
 			principal: principal.clone(),
 			priority: tg::sync::Priority::Normal,
@@ -431,11 +433,13 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 	}
 	send(PutMessage::EndRoots);
 
-	// Wait for all requests before replying so each pair shares an outstanding request.
-	// Root checks complete concurrently, even with one object queue worker.
-	let mut expected =
-		[&shared, &first, &second, &last].map(|id| tg::Selector::Id(id.clone().into()));
-	let mut requests = Vec::new();
+	// Hold the responses until every node is requested, so that the roots of a node can share one.
+	// A root whose check completes after the response requests the node again.
+	let expected: std::collections::BTreeSet<_> = [&shared, &first, &second, &last]
+		.map(|id| tg::Selector::Id(id.clone().into()))
+		.into();
+	let mut held = Vec::new();
+	let mut requests = std::collections::BTreeSet::new();
 	let mut results = Vec::new();
 	while let Some(message) = stream.next().await {
 		match message? {
@@ -443,12 +447,13 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 			Message::Get(GetMessage::End) => send(PutMessage::End),
 			Message::Get(GetMessage::Node(request)) => {
 				assert!(request.subject.is_none());
-				requests.push(request.selector);
+				requests.insert(request.selector.clone());
+				held.push(request.selector);
 				if requests.len() == expected.len() {
-					for selector in &requests {
+					for selector in held.drain(..) {
 						let missing = tg::sync::PutMissingMessage {
 							ancestors: Vec::new(),
-							selector: selector.clone(),
+							selector,
 							subject: None,
 						};
 						send(PutMessage::Missing(missing));
@@ -462,8 +467,6 @@ async fn two_streamed_roots_share_a_missing_response_across_subjects() -> tg::Re
 			_ => {},
 		}
 	}
-	requests.sort_unstable();
-	expected.sort_unstable();
 	assert_eq!(requests, expected);
 	results.sort_unstable();
 	assert_eq!(results, [0, 1, 2, 3, 4, 5, 6]);
@@ -665,6 +668,128 @@ async fn put_root_principal_and_availability() -> tg::Result<()> {
 			}
 		}
 		assert_eq!(received, Some(subtree));
+	}
+	server.stop().await?;
+	Ok(())
+}
+
+/// A caller can put a process for another principal, which gets the log only if the root covers it.
+#[tokio::test]
+async fn a_put_root_for_another_principal_can_be_a_process() -> tg::Result<()> {
+	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
+	let server = Server::start(config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let principal = tg::Principal::User(tg::user::Id::new());
+
+	// Store a public process with a log, and a private one.
+	let leaf = tg::blob::data::Leaf {
+		bytes: "log".into(),
+	};
+	let bytes = tg::blob::Data::Leaf(leaf).serialize()?;
+	let log = tg::blob::Id::new(&bytes);
+	let arg = tg::object::put::Arg {
+		bytes,
+		public: true,
+		..Default::default()
+	};
+	session.put_object(&log.clone().into(), arg).await?;
+	let mut ids = Vec::new();
+	for public in [true, false] {
+		let id = tg::process::Id::new();
+		let mut data: tg::process::Data = deser_value::from_value(&deser_value::value!({
+			"command": tg::command::Id::new(b"unused").to_string(),
+			"created_at": 0,
+			"finished_at": 0,
+			"host": "test",
+			"id": id.to_string(),
+			"status": "finished"
+		}))
+		.unwrap();
+		data.log = Some(log.clone());
+		let arg = tg::process::put::Arg {
+			children: Some(Vec::new()),
+			data,
+			location: None,
+			public,
+		};
+		session.put_process(arg).await?;
+		ids.push((id, public));
+	}
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+
+	// Request the log after receiving the process.
+	for (id, public) in ids {
+		for covered in [false, true] {
+			let node = tg::node::Arg::with_node(tg::Id::from(id.clone()));
+			let goal = tg::process::Availability {
+				node_log_objects: covered,
+				..Default::default()
+			};
+			let root = tg::sync::Root {
+				principal: Some(principal.clone()),
+				..tg::sync::Root::with_process_availability(node, goal)
+			};
+			let arg = tg::sync::Arg {
+				put: vec![root],
+				..Default::default()
+			};
+			let (sender, receiver) = mpsc::unbounded();
+			let stream = match session.sync(arg, receiver.boxed()).await? {
+				ControlFlow::Break(output) => output,
+				ControlFlow::Continue(error) => return Err(error),
+			};
+			let mut stream = stream.map(tangram_futures::retry::once);
+			let send = |message| sender.unbounded_send(Ok(Message::Get(message))).unwrap();
+			for message in [PutMessage::EndRoots, PutMessage::End] {
+				sender.unbounded_send(Ok(Message::Put(message))).unwrap();
+			}
+			let mut received = Vec::new();
+			while let Some(message) = stream.next().await {
+				match message? {
+					Message::Put(PutMessage::Node(PutNodeMessage::Process(node))) => {
+						assert_eq!(node.id, id);
+						assert_eq!(node.subject, Some(principal.to_subject()));
+						received.push(tg::Id::from(node.id));
+						let request = tg::sync::GetNodeMessage {
+							descendants: false,
+							eager: false,
+							kind: None,
+							priority: tg::sync::Priority::Normal,
+							process: tg::process::Availability::default(),
+							selector: tg::Selector::Id(log.clone().into()),
+							subject: node.subject,
+						};
+						send(GetMessage::Node(request));
+					},
+					Message::Put(PutMessage::Node(PutNodeMessage::Object(node))) => {
+						assert_eq!(node.subject, Some(principal.to_subject()));
+						received.push(node.id.into());
+						send(GetMessage::End);
+					},
+					Message::Put(PutMessage::Missing(missing)) => {
+						assert_eq!(missing.subject, Some(principal.to_subject()));
+						send(GetMessage::End);
+					},
+					Message::End => break,
+					_ => {},
+				}
+			}
+			let mut expected = Vec::new();
+			if public {
+				expected.push(tg::Id::from(id.clone()));
+				if covered {
+					expected.push(log.clone().into());
+				}
+			}
+			assert_eq!(received, expected, "public={public}, covered={covered}");
+		}
 	}
 	server.stop().await?;
 	Ok(())
@@ -1033,4 +1158,161 @@ async fn forward_sync(
 	}
 
 	Err(tg::error!("the sync ended early"))
+}
+
+#[tokio::test]
+async fn a_lazy_put_finds_the_children_of_a_node_that_the_peer_has() -> tg::Result<()> {
+	use tg::sync::{
+		GetAvailableMessage, GetAvailableObjectMessage, GetMessage, GetNodeMessage, Message,
+		PutMessage, PutNodeMessage, Root,
+	};
+
+	// Start the source.
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
+	let context = tg::Context::new(Some("root".to_owned()));
+	let source = Server::start(config).await?;
+	let session = source.client()?.session(&context);
+
+	// Store a directory with a file.
+	let bytes = tg::blob::Data::Leaf(tg::blob::data::Leaf {
+		bytes: b"contents".as_slice().into(),
+	})
+	.serialize()?;
+	let contents = tg::blob::Id::new(&bytes);
+	let blob = tg::object::Id::from(contents.clone());
+	put_object(&session, &blob, bytes).await?;
+	let data = tg::file::Data::Node(tg::graph::data::File {
+		contents: Some(contents),
+		dependencies: std::collections::BTreeMap::new(),
+		executable: false,
+		module: None,
+	});
+	let bytes = data.serialize()?;
+	let id = tg::file::Id::new(&bytes);
+	let file = tg::object::Id::from(id.clone());
+	put_object(&session, &file, bytes).await?;
+	let leaf = tg::graph::data::DirectoryLeaf {
+		entries: [("file".to_owned(), tg::graph::data::Edge::Object(id.into()))].into(),
+	};
+	let data = tg::directory::Data::Node(tg::graph::data::Directory::Leaf(leaf));
+	let bytes = data.serialize()?;
+	let directory = tg::object::Id::from(tg::directory::Id::new(&bytes));
+	put_object(&session, &directory, bytes).await?;
+
+	// Start a lazy put of the directory.
+	let root = Root::new(tg::node::Arg::with_node(directory.clone().into()));
+	let arg = tg::sync::Arg {
+		eager: false,
+		put: vec![root],
+		..Default::default()
+	};
+	let (sender, receiver) = mpsc::unbounded();
+	let stream = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	let mut stream = std::pin::pin!(stream.map(tangram_futures::retry::once));
+
+	// Once the directory arrives, say that only the file's contents are missing, and ask for them.
+	let mut objects = Vec::new();
+	while objects.len() < 2 {
+		let message = stream
+			.next()
+			.await
+			.ok_or_else(|| tg::error!("the sync ended early"))??;
+		let Message::Put(PutMessage::Node(PutNodeMessage::Object(message))) = message else {
+			continue;
+		};
+		if message.id == directory {
+			let available = GetAvailableMessage::Object(GetAvailableObjectMessage {
+				availability: tg::object::Availability { subtree: false },
+				id: file.clone(),
+				subject: None,
+			});
+			let request = GetNodeMessage {
+				descendants: true,
+				eager: false,
+				kind: None,
+				priority: tg::sync::Priority::default(),
+				process: tg::process::Availability::default(),
+				selector: tg::Selector::Id(blob.clone().into()),
+				subject: None,
+			};
+			for message in [GetMessage::Available(available), GetMessage::Node(request)] {
+				sender.unbounded_send(Ok(Message::Get(message))).unwrap();
+			}
+		}
+		objects.push(message.id);
+	}
+	assert_eq!(objects, [directory, blob]);
+	source.stop().await?;
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_lazy_put_answers_each_request_for_a_missing_node() -> tg::Result<()> {
+	use tg::sync::{GetMessage, GetNodeMessage, Message, PutMessage};
+
+	let mut config = Config::new();
+	config.merge(deser_value::value!({ "authentication": { "root": { "token": "root" } } }));
+	let context = tg::Context::new(Some("root".to_owned()));
+	let source = Server::start(config).await?;
+	let session = source.client()?.session(&context);
+	let (sender, receiver) = mpsc::unbounded();
+	let arg = tg::sync::Arg {
+		eager: false,
+		..Default::default()
+	};
+	let stream = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	let mut stream = std::pin::pin!(stream.map(tangram_futures::retry::once));
+
+	// Ask for each node again after the first answer, as the peer does when another subject needs it.
+	let object = tg::Id::from(tg::blob::Id::new(b"missing"));
+	let process = tg::Id::from(tg::process::Id::new());
+	for id in [&object, &process] {
+		for _ in 0..2 {
+			let request = Message::Get(GetMessage::Node(GetNodeMessage {
+				descendants: true,
+				eager: false,
+				kind: None,
+				priority: tg::sync::Priority::default(),
+				process: tg::process::Availability::default(),
+				selector: tg::Selector::Id(id.clone()),
+				subject: None,
+			}));
+			sender.unbounded_send(Ok(request)).unwrap();
+			loop {
+				let message = stream
+					.next()
+					.await
+					.ok_or_else(|| tg::error!("the sync ended early"))??;
+				if let Message::Put(PutMessage::Missing(missing)) = message {
+					assert_eq!(missing.selector, tg::Selector::Id(id.clone()));
+					break;
+				}
+			}
+		}
+	}
+	source.stop().await?;
+
+	Ok(())
+}
+
+async fn put_object(
+	session: &tg::Session,
+	id: &tg::object::Id,
+	bytes: impl AsRef<[u8]>,
+) -> tg::Result<()> {
+	let arg = tg::object::put::Arg {
+		bytes: bytes.as_ref().to_vec().into(),
+		..Default::default()
+	};
+	session.put_object(id, arg).await?;
+
+	Ok(())
 }

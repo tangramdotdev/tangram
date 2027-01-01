@@ -1,4 +1,5 @@
 use {
+	super::queue::Queue,
 	crate::Component,
 	bytes::Bytes,
 	indexmap::IndexMap,
@@ -20,6 +21,7 @@ struct State {
 	graph: Arc<Mutex<super::super::graph::Graph>>,
 	loads: VecDeque<tg::blob::Id>,
 	paths: HashSet<Arc<PathBuf>>,
+	queue: Arc<Queue>,
 	queued_loads: HashMap<tg::blob::Id, bool>,
 	read_handles: IndexMap<Arc<PathBuf>, Handle>,
 	ready: VecDeque<(tg::blob::Id, Pointer)>,
@@ -34,9 +36,9 @@ struct Blob {
 	length: u64,
 	metadata: Option<tg::object::Metadata>,
 	published: bool,
-	received: bool,
 	registered: bool,
 	storage: tg::object::storage::Set,
+	transferred: bool,
 	transferred_bytes: u64,
 }
 
@@ -89,7 +91,7 @@ impl Component {
 	pub(super) async fn sync_get_checkout(
 		&self,
 		session: &Session,
-		sync_state: Arc<super::State>,
+		sync_state: &super::State,
 		receiver: tokio::sync::mpsc::Receiver<ObjectNode>,
 		store_sender: tokio::sync::mpsc::Sender<super::store::ObjectNode>,
 	) -> tg::Result<()> {
@@ -104,6 +106,7 @@ impl Component {
 			graph: sync_state.graph.clone(),
 			loads: VecDeque::new(),
 			paths: HashSet::new(),
+			queue: sync_state.queue.clone(),
 			queued_loads: HashMap::new(),
 			read_handles: IndexMap::new(),
 			ready: VecDeque::new(),
@@ -117,9 +120,6 @@ impl Component {
 				.await?;
 			self.sync_get_checkout_process_pending(session, &mut state)
 				.await?;
-			if state.graph.lock().unwrap().end_local() {
-				sync_state.queue.close();
-			}
 		}
 
 		// Reconcile targets which were added to the graph after their shared blob arrived.
@@ -136,7 +136,7 @@ impl Component {
 				.await?;
 		}
 
-		// Create default files for the remaining received roots.
+		// Create default files for the remaining transferred roots.
 		let mut roots = {
 			let graph = state.graph.lock().unwrap();
 			state
@@ -184,7 +184,7 @@ impl Component {
 			.iter()
 			.find(|(_, blob)| blob.registered && !blob.published)
 		{
-			return Err(tg::error!(%id, "a received blob was not published"));
+			return Err(tg::error!(%id, "a transferred blob was not published"));
 		}
 
 		Ok(())
@@ -221,7 +221,14 @@ impl Component {
 
 		match node.bytes {
 			Some(bytes) => {
-				Self::sync_get_checkout_insert_received(state, &node.id, bytes, node.metadata)?;
+				let now = session.server.clock.unix_timestamp();
+				Self::sync_get_checkout_insert_transferred(
+					state,
+					&node.id,
+					bytes,
+					node.metadata,
+					now,
+				)?;
 			},
 			None => Self::sync_get_checkout_queue_load(state, node.id, true),
 		}
@@ -303,14 +310,30 @@ impl Component {
 		Ok(())
 	}
 
-	fn sync_get_checkout_insert_received(
+	fn sync_get_checkout_insert_transferred(
 		state: &mut State,
 		id: &tg::blob::Id,
 		bytes: Bytes,
 		metadata: Option<tg::object::Metadata>,
+		now: i64,
 	) -> tg::Result<()> {
 		if let Some(blob) = state.blobs.get_mut(id) {
 			blob.registered = true;
+
+			// The blob was already stored, so the store stage does not report that the peer sent it.
+			if !blob.transferred {
+				let id = tg::object::Id::from(id.clone());
+				let arg = super::super::graph::UpdateObjectLocalArg {
+					transferred: true,
+					..Default::default()
+				};
+				let permissions = crate::Graph::empty_permissions(&id.clone().into());
+				state.queue.update(|graph| {
+					graph.update_object_local(&id, arg);
+					graph.update_node_local_stored(&(id.into(), None), permissions, now)
+				})?;
+			}
+
 			return Ok(());
 		}
 		let transferred_bytes = u64::try_from(bytes.len()).unwrap();
@@ -331,9 +354,9 @@ impl Component {
 			length,
 			metadata,
 			published: false,
-			received: true,
 			registered: true,
 			storage: tg::object::storage::Set::empty(),
+			transferred: true,
 			transferred_bytes,
 		};
 		Self::sync_get_checkout_insert_blob(state, id, blob);
@@ -465,26 +488,22 @@ impl Component {
 				length,
 				metadata: metadata.clone(),
 				published: false,
-				received: false,
 				registered,
 				storage: storage.unwrap_or_default(),
+				transferred: false,
 				transferred_bytes: 0,
 			};
 			let object_id = id.clone().into();
 			let data = tg::object::Data::Blob(graph_data);
 			let arg = super::super::graph::UpdateObjectLocalArg {
 				data: Some(&data),
-				id: &object_id,
-				marked: None,
 				metadata,
-				permissions: None,
-				put: None,
-				requested: None,
 				storage,
+				..Default::default()
 			};
 			{
 				let mut graph = state.graph.lock().unwrap();
-				graph.update_object_local(arg);
+				graph.update_object_local(&object_id, arg);
 				graph.update_checkout_object(&object_id, &data)?;
 			}
 			Self::sync_get_checkout_insert_blob(state, &id, blob);
@@ -499,17 +518,19 @@ impl Component {
 		state: &mut State,
 	) -> tg::Result<()> {
 		while let Some((id, pointer)) = state.ready.pop_front() {
-			let (branch, leaf, received) = {
+			let (branch, leaf, transferred) = {
 				let blob = state.blobs.get_mut(&id).unwrap();
-				let received = blob.received;
+				let transferred = blob.transferred;
 				match &mut blob.data {
-					BlobData::Branch { children, .. } => (Some(children.clone()), None, received),
+					BlobData::Branch { children, .. } => {
+						(Some(children.clone()), None, transferred)
+					},
 					BlobData::Leaf { bytes, source } => {
 						let leaf = match bytes.take() {
 							Some(bytes) => tg::Either::Left(bytes),
 							None => tg::Either::Right(source.clone().unwrap()),
 						};
-						(None, Some(leaf), received)
+						(None, Some(leaf), transferred)
 					},
 				}
 			};
@@ -524,7 +545,7 @@ impl Component {
 						position,
 					};
 					Self::sync_get_checkout_add_pointer(state, child.blob.clone(), child_pointer);
-					if !received && !state.blobs.contains_key(&child.blob) {
+					if !transferred && !state.blobs.contains_key(&child.blob) {
 						Self::sync_get_checkout_queue_load(state, child.blob.clone(), false);
 					}
 					position += child.length;
@@ -893,10 +914,11 @@ impl Component {
 				id: id.clone().into(),
 				length: Some(blob.length),
 				metadata: blob.metadata.take(),
-				permissions: tg::authorization::permission::object::Set::empty(),
+				permissions: crate::Graph::empty_permissions(&id.clone().into()),
 				put: uuid::Uuid::now_v7().into_bytes(),
 				storage: std::mem::take(&mut blob.storage),
-				subjects: Vec::new(),
+				subject: None,
+				transferred: blob.transferred,
 				transferred_bytes: blob.transferred_bytes,
 			};
 			state

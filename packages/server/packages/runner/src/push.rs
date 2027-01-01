@@ -572,9 +572,9 @@ impl Queue {
 			loop {
 				let sender = submissions()?;
 				let root = Root {
-					availability: tg::object::Availability { subtree: true },
+					availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
 					kind: Some(kind),
-					node: node.clone(),
+					node: tg::node::Arg::new(node.node.clone().into(), node.ancestors.clone()),
 					principal: principal.clone(),
 					priority: tg::sync::Priority::Normal,
 					public: false,

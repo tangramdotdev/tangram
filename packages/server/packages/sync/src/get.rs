@@ -1,14 +1,16 @@
 use {
-	super::{graph::Graph, progress::Progress, queue::Queue, service},
+	super::{graph::Graph, progress::Progress, service},
 	crate::Component,
 	futures::{FutureExt as _, stream::BoxStream},
 	std::{
-		collections::{BTreeMap, BTreeSet},
+		collections::BTreeSet,
+		convert::Infallible,
 		sync::{Arc, Mutex},
+		time::Duration,
 	},
-	tangram_client::prelude::*,
+	tangram_client::{authorization::Subject, prelude::*},
 	tangram_futures::task::Task,
-	tangram_server_core::Session,
+	tangram_server_core::{Session, sync::Submission},
 	tracing::Instrument as _,
 };
 
@@ -16,55 +18,43 @@ mod checkout;
 mod database;
 mod index;
 mod input;
-mod nodes;
 mod output;
-mod pending;
-mod queue;
-pub(super) mod roots;
+pub(super) mod queue;
 mod store;
+mod touch;
+
+/// The number of nodes to drop from the graph before the other futures run.
+const CLEAN_BATCH_SIZE: usize = 512;
 
 pub(super) struct SyncGetArg {
 	pub(super) id: tg::sync::Key,
 	pub(super) graph: Arc<Mutex<Graph>>,
-	pub(super) roots: Option<crate::Submissions>,
 	pub(super) sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
 	pub(super) source_remote: Option<String>,
 	pub(super) stream: BoxStream<'static, tg::sync::PutMessage>,
+	pub(super) submissions: Option<tokio::sync::mpsc::Receiver<Submission>>,
 	pub(super) sync_arg: tg::sync::Arg,
 	pub(super) trust: bool,
 }
 
 pub(super) struct State {
-	pub(super) arg: tg::sync::Arg,
+	arg: tg::sync::Arg,
 	checkout_pointers: bool,
-	pub(super) get_sender:
-		Arc<Mutex<Option<tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>>>>,
-	pub(super) graph: Arc<Mutex<Graph>>,
-	pub(super) id: tg::sync::Key,
-	pending: Mutex<BTreeSet<tg::Id>>,
+	graph: Arc<Mutex<Graph>>,
+	id: tg::sync::Key,
 	progress: Progress,
-	queue: Queue,
-	roots: roots::Handle,
+	queue: Arc<queue::Queue>,
 	sender: tokio::sync::mpsc::Sender<tg::Result<tg::sync::GetMessage>>,
-	pub(super) service: service::Handle,
+	service: service::Handle,
 }
 
-struct Completion {
+/// The sender that completes a submitted root.
+type Completion = tokio::sync::oneshot::Sender<tg::Result<()>>;
+
+/// The result of a sync, and whether its index writes are enqueued.
+struct Finish {
 	enqueued: bool,
 	result: tg::Result<()>,
-}
-
-#[derive(Clone)]
-struct TouchedProcess {
-	children: Option<Vec<tg::process::data::Child>>,
-	data: tg::process::Data,
-	process: tangram_index::process::Process,
-}
-
-struct SyncGetTouchAuthorizedProcessesArg<'a> {
-	graph: &'a Arc<Mutex<Graph>>,
-	ids: &'a [tg::process::Id],
-	sync: &'a tg::sync::Key,
 }
 
 impl Component {
@@ -76,54 +66,46 @@ impl Component {
 	pub(super) async fn sync_get(&self, session: &Session, arg: SyncGetArg) -> tg::Result<()> {
 		let SyncGetArg {
 			id,
-			roots,
 			graph,
 			sender,
 			source_remote,
 			stream,
+			submissions,
 			sync_arg,
 			trust,
 		} = arg;
 
+		// The peer can add roots only if this side chooses none of them.
+		let accepts_roots = !sync_arg.eager && submissions.is_none() && sync_arg.put.is_empty();
+
 		// Create the progress.
 		let progress = Progress::new();
 
-		// Create the queue.
-		let (queue_database_sender, queue_database_receiver) =
-			async_channel::unbounded::<super::queue::DatabaseNode>();
-		let (queue_process_sender, queue_process_receiver) =
-			async_channel::unbounded::<super::queue::ProcessNode>();
-		let (queue_sandbox_sender, queue_sandbox_receiver) =
-			async_channel::unbounded::<super::queue::SandboxNode>();
-		let queue = Queue::new(
-			queue_database_sender,
-			queue_process_sender,
-			queue_sandbox_sender,
-		);
+		// Prepare the graph. Both the peer and this side can add roots until each one ends.
+		let lifetime = Self::sync_get_permission_lifetime(session);
+		let sources = 1 + usize::from(submissions.is_some());
+		graph.lock().unwrap().start_local(lifetime, sources);
 
 		// Create the state.
-		let runner = sync_arg.runner.clone();
-		let individual = crate::individual(&sync_arg) || roots.is_some();
-		let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
-		let get_sender = Arc::new(Mutex::new(Some(sender.clone())));
+		let (queue, receivers) = queue::Queue::new(graph.clone());
+		let queue = Arc::new(queue);
 		let service_arg = service::SpawnArg {
-			roots: individual.then(|| events.clone()),
-			eager: sync_arg.eager,
-			get_sender: get_sender.clone(),
 			graph: graph.clone(),
 			id: id.clone(),
-			principal: session.context.principal.clone(),
+			principal: sync_arg
+				.runner
+				.is_none()
+				.then(|| session.context.principal.clone()),
+			queue: queue.clone(),
+			subjects: Self::sync_get_subjects(session, &sync_arg, submissions.is_some()),
 		};
 		let service = self.spawn_sync_service_task(session, service_arg);
 		let checkout_pointers = graph.lock().unwrap().checkout_pointers();
 		let state = Arc::new(State {
-			checkout_pointers,
-			roots: roots::Handle::new(events, individual, queue.object.clone()),
 			arg: sync_arg,
-			get_sender,
+			checkout_pointers,
 			graph,
 			id,
-			pending: Mutex::default(),
 			progress,
 			queue,
 			sender,
@@ -131,29 +113,26 @@ impl Component {
 		});
 
 		// Keep the service alive until the permissions are queued, including when the transfer is cancelled.
-		let completion = Completion {
+		let finish = Finish {
 			enqueued: false,
 			result: Err(tg::error!(
 				code = tg::error::Code::Cancellation,
 				"the sync was cancelled"
 			)),
 		};
-		let mut completion = std::mem::DropGuard::new(completion, {
+		let mut finish = std::mem::DropGuard::new(finish, {
 			let component = self.clone();
 			let session = session.clone();
 			let state = state.clone();
-			move |completion| {
-				state.get_sender.lock().unwrap().take();
-				if completion.enqueued || individual {
-					state.service.finish(completion.result);
+			move |finish| {
+				if finish.enqueued {
+					state.service.finish(finish.result);
 				} else {
-					component.spawn_sync_get_index_partial_task(&session, state, completion.result);
+					component.spawn_sync_get_index_partial_task(&session, state, finish.result);
 				}
 			}
 		});
-		let result = async {
-			// Enqueue the nodes.
-			let nodes_future = self.sync_get_nodes(session, &state, runner, roots, receiver);
+		let result: tg::Result<()> = async {
 			// Create the channels.
 			let config = &session.server.config.sync.get;
 			let (store_object_sender, store_object_receiver) =
@@ -165,15 +144,27 @@ impl Component {
 					config.checkout.channel_capacity,
 				);
 			let (index_object_sender, index_object_receiver) =
-				tokio::sync::mpsc::channel::<self::index::ObjectNode>(config.channel_capacity);
+				tokio::sync::mpsc::channel::<tg::Id>(config.channel_capacity);
 			let (index_process_sender, index_process_receiver) =
-				tokio::sync::mpsc::channel::<self::index::ProcessNode>(config.channel_capacity);
+				tokio::sync::mpsc::channel::<tg::Id>(config.channel_capacity);
+
+			// Create the roots future.
+			let roots_arg = self::input::SyncGetInputRootsArg {
+				checks: receivers.checks,
+				completions: receivers.completions,
+				state: &state,
+				submissions,
+			};
+			let roots_future = Self::sync_get_input_roots(session, roots_arg)
+				.instrument(tracing::Span::current())
+				.boxed();
 
 			// Create the input future.
 			let input_future = {
 				let component = self.clone();
 				let session = session.clone();
 				let arg = self::input::SyncGetInputArg {
+					accepts_roots,
 					checkout_sender: checkout_sender.clone(),
 					index_object_sender,
 					index_process_sender,
@@ -189,37 +180,50 @@ impl Component {
 			};
 
 			// Create the queue future.
-			let arg = self::queue::SyncGetQueueArg {
-				checkout_sender: checkout_sender.clone(),
-				queue_database_receiver,
-				queue_process_receiver,
-				queue_sandbox_receiver,
-				state: state.clone(),
-			};
 			let queue_future = self
-				.sync_get_queue(session, arg)
-				.instrument(tracing::Span::current());
+				.sync_get_queue(session, &state, checkout_sender.clone())
+				.instrument(tracing::Span::current())
+				.boxed();
 
 			// Create the checkout future.
 			let checkout_future = self
 				.sync_get_checkout(
 					session,
-					state.clone(),
+					&state,
 					checkout_receiver,
 					store_object_sender.clone(),
 				)
-				.instrument(tracing::Span::current());
+				.instrument(tracing::Span::current())
+				.boxed();
 
 			// Create the index future.
 			let index_future = self
 				.sync_get_index(
 					session,
-					state.clone(),
-					checkout_sender,
+					&state,
+					checkout_sender.clone(),
 					index_object_receiver,
 					index_process_receiver,
 				)
-				.instrument(tracing::Span::current());
+				.instrument(tracing::Span::current())
+				.boxed();
+
+			// Create the lookups future.
+			let lookups_future = self
+				.sync_get_index_lookups(session, &state, checkout_sender, receivers.lookups)
+				.instrument(tracing::Span::current())
+				.boxed();
+
+			// Create the index roots future.
+			let index_roots_future =
+				Self::sync_get_index_roots(session, &state, receivers.roots, receivers.indexing)
+					.instrument(tracing::Span::current())
+					.boxed();
+
+			// Create the output future.
+			let output_future = Self::sync_get_output(&state)
+				.instrument(tracing::Span::current())
+				.boxed();
 
 			// Create the store future.
 			let store_future = {
@@ -255,24 +259,29 @@ impl Component {
 				}
 			});
 
-			// Await the futures.
-			futures::try_join!(
-				nodes_future,
-				checkout_future,
-				index_future,
-				input_future,
-				queue_future,
-				store_future
-			)?;
+			// Await the futures, and update the graph as time passes.
+			let futures = async {
+				futures::try_join!(
+					roots_future,
+					checkout_future,
+					index_future,
+					index_roots_future,
+					input_future,
+					lookups_future,
+					output_future,
+					queue_future,
+					store_future
+				)
+			};
+			let (completions, ..) = tokio::select! {
+				result = futures => result?,
+				never = Self::sync_get_tick(session, &state) => match never {},
+			};
 
-			// Finish the output and any remaining process, checkout and database work.
-			if !individual {
-				self.sync_get_output(session, &state, &state.arg.get)
-					.await?;
-				self.sync_get_index_put(session, state.graph.clone(), state.arg.public, &state.id)
-					.await?;
-			}
-			completion.enqueued = true;
+			// Finish the output and index the nodes that the roots did not.
+			self.sync_get_output_nodes(session, &state).await?;
+			self.sync_get_index_put(session, &state).await?;
+			finish.enqueued = true;
 
 			// Stop and await the progress task.
 			progress_task.stop();
@@ -282,17 +291,73 @@ impl Component {
 				.map_err(|error| tg::error!(!error, "the progress task panicked"))?;
 
 			// Commit the database nodes.
-			if !individual {
-				self.sync_get_database(session, &state.graph, &state.arg, &state.id)
-					.await?;
+			self.sync_get_database(session, &state.graph, &state.arg, &state.id)
+				.await?;
+
+			// Complete the submitted roots that waited for these writes.
+			for completion in completions.into_values() {
+				completion.send(Ok(())).ok();
 			}
 
 			Ok(())
 		}
 		.boxed()
 		.await;
-		completion.result = result.clone();
+		finish.result = result.clone();
 		result
+	}
+
+	/// Check the permissions that may have expired, and drop the nodes that lingered for long enough.
+	async fn sync_get_tick(session: &Session, state: &State) -> Infallible {
+		let clock = &session.server.clock;
+		let mut interval = clock.interval(Duration::from_secs(1));
+		loop {
+			interval.tick().await;
+			let now = clock.unix_timestamp();
+			state
+				.queue
+				.update(|graph| graph.update_local_delegations(now));
+			Self::sync_get_clean(session, state).await;
+		}
+	}
+
+	/// Drop the nodes that no root needs any more, a few at a time.
+	async fn sync_get_clean(session: &Session, state: &State) {
+		let capacity = session.server.config.sync.get.root_linger.capacity;
+		loop {
+			let now = session.server.clock.unix_timestamp();
+			if !state
+				.graph
+				.lock()
+				.unwrap()
+				.clean(now, capacity, CLEAN_BATCH_SIZE)
+			{
+				break;
+			}
+			tokio::task::yield_now().await;
+		}
+	}
+
+	/// Get the subjects that a sync gets nodes for, or `None` if it can receive roots for any subject.
+	fn sync_get_subjects(
+		session: &Session,
+		arg: &tg::sync::Arg,
+		submissions: bool,
+	) -> Option<BTreeSet<Subject>> {
+		let principal = &session.context.principal;
+		let accepts_roots = submissions || (!arg.eager && arg.put.is_empty());
+		if arg.runner.is_some() || (principal.is_root() && accepts_roots) {
+			return None;
+		}
+		let subjects = arg
+			.get
+			.iter()
+			.filter_map(|root| root.principal.as_ref())
+			.chain(std::iter::once(principal))
+			.map(tg::Principal::to_subject)
+			.collect();
+
+		Some(subjects)
 	}
 
 	fn spawn_sync_get_index_partial_task(
@@ -323,9 +388,7 @@ impl Component {
 		state: Arc<State>,
 		result: tg::Result<()>,
 	) -> tg::Result<()> {
-		let indexed = self
-			.sync_get_index_put_partial(session, state.graph.clone(), &state.id)
-			.await;
+		let indexed = self.sync_get_index_put_partial(session, &state).await;
 		if let Err(error) = &indexed {
 			tracing::error!(error = %error.trace(), "failed to index the partial sync");
 		}
@@ -337,8 +400,9 @@ impl Component {
 	fn sync_get_create_permission(
 		session: &Session,
 		id: &tg::Id,
+		principal: &tg::Principal,
 	) -> tg::Result<Option<tangram_index::permission::put::Arg>> {
-		if matches!(session.context.principal, tg::Principal::Root) {
+		if matches!(principal, tg::Principal::Root) {
 			return Ok(None);
 		}
 		let created_at = session.server.clock.unix_timestamp();
@@ -358,7 +422,7 @@ impl Component {
 			_ => tangram_server_grant_common::admin_permission_for_resource(id)?,
 		};
 		let permissions = tg::authorization::permission::Set::from_permission(permission);
-		let subject = session.context.principal.to_subject();
+		let subject = principal.to_subject();
 		let arg = tangram_index::permission::put::Arg {
 			created_at,
 			permissions,
@@ -372,350 +436,5 @@ impl Component {
 		};
 
 		Ok(Some(arg))
-	}
-
-	async fn sync_get_touch_authorized_objects(
-		&self,
-		session: &Session,
-		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Key,
-		ids: &[tg::object::Id],
-	) -> tg::Result<(
-		Vec<Option<tangram_index::object::Object>>,
-		Vec<Option<tg::authorization::permission::Set>>,
-	)> {
-		let permissions = self
-			.sync_get_authorize_objects(session, graph, sync, ids, None, true)
-			.await?;
-		let outputs = Self::sync_get_touch_objects(session, ids, &permissions, None).await?;
-		Ok((outputs, permissions))
-	}
-
-	async fn sync_get_touch_objects(
-		session: &Session,
-		ids: &[tg::object::Id],
-		permissions: &[Option<tg::authorization::permission::Set>],
-		principals: Option<&[tg::Principal]>,
-	) -> tg::Result<Vec<Option<tangram_index::object::Object>>> {
-		// A touch is charged to one account. Keep the input positions across account writes.
-		let mut accounts = BTreeMap::new();
-		let mut touches = BTreeMap::new();
-		for (position, (id, permissions)) in ids.iter().zip(permissions).enumerate() {
-			let Some(permissions) = permissions else {
-				continue;
-			};
-			let principal = principals.map_or(&session.context.principal, |principals| {
-				&principals[position]
-			});
-			let account = match accounts.entry(principal) {
-				std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-				std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
-					session
-						.server
-						.components
-						.usage
-						.usage_account(session, principal)
-						.await?,
-				),
-			};
-			let (positions, ids, grants) = touches
-				.entry(account.clone())
-				.or_insert_with(|| (Vec::new(), Vec::new(), Vec::new()));
-			positions.push(position);
-			ids.push(id.clone());
-			grants.push(*permissions);
-		}
-
-		let mut outputs = vec![None; ids.len()];
-		let server = &session.server;
-		let touched_at = server.clock.unix_timestamp();
-		for (account, (positions, ids, grants)) in touches {
-			let touched = server
-				.index
-				.touch_objects_with_account(
-					&ids,
-					account.as_ref(),
-					Some(&grants),
-					touched_at,
-					server.config.object.time_to_touch,
-				)
-				.await?;
-			for (position, output) in std::iter::zip(positions, touched) {
-				outputs[position] = output;
-			}
-		}
-
-		Ok(outputs)
-	}
-
-	async fn sync_get_authorize_objects(
-		&self,
-		session: &Session,
-		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Key,
-		ids: &[tg::object::Id],
-		principals: Option<&[tg::Principal]>,
-		resolve_syncs: bool,
-	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
-		let mut requested = tg::authorization::permission::object::Set::empty();
-		requested.insert(tg::authorization::permission::object::Set::NODE);
-		requested.insert(tg::authorization::permission::object::Set::SUBTREE);
-		let requested = tg::authorization::permission::Set::Object(requested);
-		let required = tg::authorization::permission::Set::from_permission(
-			tg::authorization::Permission::Object(
-				tg::authorization::permission::object::Permission::Node,
-			),
-		);
-		Self::sync_get_authorize(
-			session,
-			graph,
-			sync,
-			ids.iter().enumerate().map(|(index, id)| {
-				(
-					tg::Id::from(id.clone()),
-					principals.and_then(|principals| {
-						let principal = &principals[index];
-						(principal != &session.context.principal).then_some(principal)
-					}),
-				)
-			}),
-			requested,
-			required,
-			resolve_syncs,
-		)
-		.await
-	}
-
-	async fn sync_get_touch_authorized_processes(
-		&self,
-		session: &Session,
-		arg: SyncGetTouchAuthorizedProcessesArg<'_>,
-	) -> tg::Result<(
-		Vec<Option<tangram_index::process::Process>>,
-		Vec<Option<tg::authorization::permission::Set>>,
-	)> {
-		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
-		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids, false)
-			.await?;
-		let mut touch_indices = Vec::new();
-		let mut touch_ids = Vec::new();
-		let mut touch_permissions = Vec::new();
-		for (index, (id, permissions)) in std::iter::zip(ids, &permissions).enumerate() {
-			if let Some(permissions) = permissions {
-				touch_indices.push(index);
-				touch_ids.push(id.clone());
-				touch_permissions.push(*permissions);
-			}
-		}
-		let touched = session
-			.server
-			.components
-			.process
-			.touch_authorized_processes(session, &touch_ids, &touch_permissions)
-			.await?;
-		let mut outputs = vec![None; ids.len()];
-		for (index, output) in std::iter::zip(touch_indices, touched) {
-			// Treat a process without data as absent.
-			outputs[index] = output.filter(|process| process.status.is_some());
-		}
-		Ok((outputs, permissions))
-	}
-
-	async fn sync_get_touch_authorized_processes_with_data(
-		&self,
-		session: &Session,
-		arg: SyncGetTouchAuthorizedProcessesArg<'_>,
-	) -> tg::Result<(
-		Vec<Option<TouchedProcess>>,
-		Vec<Option<tg::authorization::permission::Set>>,
-	)> {
-		let SyncGetTouchAuthorizedProcessesArg { graph, ids, sync } = arg;
-		let permissions = self
-			.sync_get_authorize_processes(session, graph, sync, ids, true)
-			.await?;
-		let mut touch_indices = Vec::new();
-		let mut touch_ids = Vec::new();
-		let mut touch_permissions = Vec::new();
-		for (index, (id, permissions)) in std::iter::zip(ids, &permissions).enumerate() {
-			if let Some(permissions) = permissions {
-				touch_indices.push(index);
-				touch_ids.push(id.clone());
-				touch_permissions.push(*permissions);
-			}
-		}
-		let touched = session
-			.server
-			.components
-			.process
-			.touch_authorized_processes_with_data(session, &touch_ids, &touch_permissions)
-			.await?;
-		let mut outputs = vec![None; ids.len()];
-		for (index, output) in std::iter::zip(touch_indices, touched) {
-			// Treat a process without data as absent.
-			let Some((process, Some(data))) = output else {
-				continue;
-			};
-			let id = &ids[index];
-			let children = if graph.lock().unwrap().needs_process_children(id) {
-				session
-					.server
-					.components
-					.process
-					.try_get_process_children_from_index(session, id, process.set.children)
-					.await?
-			} else {
-				None
-			};
-			outputs[index] = Some(TouchedProcess {
-				children,
-				data,
-				process,
-			});
-		}
-		Ok((outputs, permissions))
-	}
-
-	async fn sync_get_authorize_processes(
-		&self,
-		session: &Session,
-		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Key,
-		ids: &[tg::process::Id],
-		resolve_syncs: bool,
-	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
-		// Batch processes with the same required permissions.
-		let mut groups = std::collections::BTreeMap::new();
-		{
-			let graph = graph.lock().unwrap();
-			for (position, id) in ids.iter().enumerate() {
-				let id = tg::Id::from(id.clone());
-				let goal = graph.local_process_goal(&id);
-				let permissions = Graph::process_goal_permissions(&goal);
-				groups
-					.entry(permissions.iter().collect::<Vec<_>>())
-					.or_insert_with(|| (permissions, Vec::new()))
-					.1
-					.push((position, id));
-			}
-		}
-		let mut outputs = vec![None; ids.len()];
-		for (required, group) in groups.into_values() {
-			let results = Self::sync_get_authorize(
-				session,
-				graph,
-				sync,
-				group.iter().map(|(_, id)| (id.clone(), None)),
-				required,
-				required,
-				resolve_syncs,
-			)
-			.await?;
-			for ((position, _), result) in std::iter::zip(group, results) {
-				outputs[position] = result;
-			}
-		}
-
-		Ok(outputs)
-	}
-
-	async fn sync_get_authorize<'a>(
-		session: &Session,
-		graph: &Arc<Mutex<Graph>>,
-		sync: &tg::sync::Key,
-		ids: impl IntoIterator<Item = (tg::Id, Option<&'a tg::Principal>)>,
-		requested: tg::authorization::permission::Set,
-		required: tg::authorization::permission::Set,
-		resolve_syncs: bool,
-	) -> tg::Result<Vec<Option<tg::authorization::permission::Set>>> {
-		let ids = ids.into_iter().collect::<Vec<_>>();
-
-		// Collect the nodes whose permissions cannot be proven by the graph.
-		let mut args = Vec::new();
-		let mut positions = Vec::new();
-		let mut outputs = vec![None; ids.len()];
-
-		let arg = |resource| {
-			tangram_server_core::verify::Arg::new(resource)
-				.required(required)
-				.optional(requested)
-				.current_sync(Some(sync))
-				.search(false)
-				.resolve_syncs(resolve_syncs)
-		};
-		{
-			let graph = graph.lock().unwrap();
-			for (position, (id, principal)) in ids.iter().enumerate() {
-				// Keep the caller's graph permissions separate from those of another subject.
-				if let Some(principal) = principal {
-					let resource = graph.resource(id.clone());
-					args.push((principal.to_subject(), arg(resource)));
-					positions.push(position);
-					continue;
-				}
-				let authorization = match id.kind() {
-					tg::id::Kind::Process => {
-						graph.get_process_local_authorization(&id.clone().try_into()?, requested)
-					},
-					_ => graph.get_object_local_authorization(&id.clone().try_into()?, requested),
-				};
-				if authorization.permissions.contains(requested) {
-					outputs[position] = Some(authorization.permissions);
-					continue;
-				}
-
-				let resource = graph.resource(id.clone());
-				args.push((session.context.principal.to_subject(), arg(resource)));
-				positions.push(position);
-			}
-		}
-
-		if args.is_empty() {
-			return Ok(outputs);
-		}
-
-		// Authorize the remaining nodes.
-
-		let authorization_outputs = session
-			.server
-			.verify_batch(session.context.origin, args)
-			.await
-			.map_err(|error| tg::error!(!error, "failed to authorize the sync nodes"))?;
-		let mut graph = graph.lock().unwrap();
-		for (position, output) in std::iter::zip(positions, authorization_outputs) {
-			{
-				let permissions = output.permissions;
-				let (id, principal) = &ids[position];
-				if principal.is_some() {
-					outputs[position] = permissions.contains(required).then_some(permissions);
-					continue;
-				}
-				match id.kind() {
-					tg::id::Kind::Process => {
-						graph
-							.update_process_local_permissions(&id.clone().try_into()?, permissions);
-					},
-					_ => {
-						graph.update_object_local_permissions(&id.clone().try_into()?, permissions);
-					},
-				}
-			}
-		}
-		for (position, (id, principal)) in ids.iter().enumerate() {
-			if principal.is_some() {
-				continue;
-			}
-			let authorization = match id.kind() {
-				tg::id::Kind::Process => {
-					graph.get_process_local_authorization(&id.clone().try_into()?, requested)
-				},
-				_ => graph.get_object_local_authorization(&id.clone().try_into()?, requested),
-			};
-			if authorization.permissions.contains(required) {
-				outputs[position] = Some(authorization.permissions);
-			}
-		}
-
-		Ok(outputs)
 	}
 }

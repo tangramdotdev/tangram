@@ -68,7 +68,7 @@ async fn retry_only_failed_or_unconfirmed_roots() {
 	let remote = async {
 		for (index, object) in objects.iter().enumerate() {
 			let submission = receiver.recv().await.unwrap();
-			assert_eq!(&submission.root.node, object);
+			assert_eq!(submission.root.node, object.clone().map(tg::Id::from));
 			match index {
 				0 => submission.completion.send(Ok(())).unwrap(),
 				1 => submission
@@ -78,8 +78,9 @@ async fn retry_only_failed_or_unconfirmed_roots() {
 				_ => drop(submission),
 			}
 		}
-		let mut expected =
-			std::collections::BTreeSet::from([objects[1].clone(), objects[2].clone()]);
+		let mut expected = std::collections::BTreeSet::from(
+			[1, 2].map(|index| objects[index].clone().map(tg::Id::from)),
+		);
 		while !expected.is_empty() {
 			let submission = receiver.recv().await.unwrap();
 			assert!(expected.remove(&submission.root.node));

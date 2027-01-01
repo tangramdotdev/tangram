@@ -276,9 +276,10 @@ pub struct GetRootMessage {
 )]
 pub struct PutRootMessage {
 	#[tangram_serialize(id = 0)]
-	pub availability: tg::object::Availability,
+	pub availability: tg::Availability,
+
 	#[tangram_serialize(id = 1)]
-	pub id: tg::object::Id,
+	pub id: tg::Id,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
@@ -430,6 +431,10 @@ pub struct GetAvailableProcessMessage {
 
 	#[tangram_serialize(id = 0)]
 	pub id: tg::process::Id,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 #[derive(
@@ -614,6 +619,14 @@ pub struct PutNodeProcessMessage {
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub metadata: Option<tg::process::Metadata>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(default, id = 4, skip_serializing_if = "Option::is_none")]
+	pub permissions: Option<tg::authorization::permission::process::Set>,
+
+	#[deser(default, skip_serializing_if = Option::is_none)]
+	#[tangram_serialize(default, id = 5, skip_serializing_if = "Option::is_none")]
+	pub subject: Option<tg::authorization::Subject>,
 }
 
 #[derive(

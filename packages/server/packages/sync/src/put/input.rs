@@ -1,18 +1,16 @@
 use {
-	crate::{Component, put::State},
-	futures::{
-		StreamExt as _,
-		stream::{BoxStream, FuturesUnordered},
-	},
+	crate::{Component, graph::Graph, put::State},
+	futures::{StreamExt as _, stream::BoxStream},
 	std::collections::{BTreeMap, VecDeque},
-	tangram_client::prelude::*,
-	tangram_server_core::Session,
+	tangram_client::{authorization::Subject, prelude::*},
+	tangram_server_core::{Session, sync::Submission},
 };
 
+/// The messages of a subject that wait until this side finds the children of the nodes that the peer has.
 #[derive(Default)]
-struct Pending {
+struct Blocked {
 	lookups: usize,
-	requests: VecDeque<tg::sync::GetMessage>,
+	messages: VecDeque<tg::sync::GetMessage>,
 }
 
 impl Component {
@@ -21,14 +19,17 @@ impl Component {
 		&self,
 		session: &Session,
 		state: &State,
-		mut submissions: Option<crate::Submissions>,
+		lookups: async_channel::Receiver<Option<Subject>>,
+		mut submissions: Option<tokio::sync::mpsc::Receiver<Submission>>,
 		mut stream: BoxStream<'static, tg::sync::GetMessage>,
 	) -> tg::Result<()> {
+		let mut blocked = BTreeMap::<Option<Subject>, Blocked>::new();
 		let mut cleaning = false;
-		let mut early = std::collections::BTreeSet::new();
+
+		// The senders that complete the submitted roots.
+		let mut completions = BTreeMap::new();
+
 		let has_submissions = submissions.is_some();
-		let mut lookups = FuturesUnordered::new();
-		let mut pending = BTreeMap::<Option<tg::authorization::Subject>, Pending>::new();
 		let mut ready = VecDeque::new();
 		loop {
 			let message = if let Some(message) = ready.pop_front() {
@@ -36,20 +37,24 @@ impl Component {
 			} else {
 				tokio::select! {
 					() = tokio::task::yield_now(), if cleaning => {
-						cleaning = state.clean_pushes(session.server.clock.unix_timestamp()).0;
+						cleaning = state.clean_scopes(session.server.clock.unix_timestamp()).0;
 						continue;
 					},
-					Some(subject) = lookups.next() => {
-						let entry = pending.get_mut(&subject).unwrap();
+					Ok(subject) = lookups.recv() => {
+						let entry = blocked.get_mut(&subject).unwrap();
 						entry.lookups -= 1;
 						if entry.lookups == 0 {
-							ready = pending.remove(&subject).unwrap().requests;
+							ready = blocked.remove(&subject).unwrap().messages;
 						}
 						continue;
 					},
-					submission = async { submissions.as_mut().unwrap().1.recv().await }, if submissions.is_some() => {
-						let message = if let Some(submission) = submission {
-							state.submit(submission)?
+					submission = async { submissions.as_mut().unwrap().recv().await }, if submissions.is_some() => {
+						let message = if let Some(Submission { completion, mut root }) = submission {
+							let ancestors = std::mem::take(&mut root.node.ancestors);
+							let mut root = crate::root::submitted(root, 0);
+							state.queue.update(|graph| graph.insert_remote_root(&mut root, &ancestors, true));
+							completions.insert(root.sequence, completion);
+							tg::sync::PutMessage::Root(root)
 						} else {
 							submissions = None;
 							tg::sync::PutMessage::EndRoots
@@ -64,18 +69,18 @@ impl Component {
 				}
 			};
 
-			// A request can arrive while the store is discovering the children of a cached node.
-			if !pending.is_empty()
-				&& let Some(subject) = state.waiting_for_parent(&message)
-				&& let Some(entry) = pending.get_mut(subject)
+			// A message can depend on a lookup in progress.
+			if !blocked.is_empty()
+				&& let Some(subject) = state.unknown_subject(&message)
+				&& let Some(entry) = blocked.get_mut(subject)
 			{
 				if ready.is_empty() || subject.is_some() {
-					entry.requests.push_back(message);
+					entry.messages.push_back(message);
 				} else {
-					// Keep the remaining requests in order without rescanning them for every skipped ancestor.
+					// Keep the remaining messages in order without rescanning them for every lookup.
 					ready.push_front(message);
-					debug_assert!(entry.requests.is_empty());
-					entry.requests = std::mem::take(&mut ready);
+					debug_assert!(entry.messages.is_empty());
+					entry.messages = std::mem::take(&mut ready);
 				}
 				continue;
 			}
@@ -84,161 +89,97 @@ impl Component {
 				tg::sync::GetMessage::Node(message) => {
 					tangram_server_core::checkpoint!(session.server, "sync.put.input.node").await;
 					tracing::trace!(selector = %message.selector, "received get node");
-					if (has_submissions && message.subject.is_none())
-						|| (message.subject.is_some()
-							&& !has_submissions
-							&& state.arg.put.is_empty())
-						|| message.subject.is_some()
-							&& !matches!(&message.selector,tg::Selector::Id(id) if id.kind().is_object())
-					{
+					let valid = if message.subject.is_some() {
+						state.restricted
+							&& matches!(&message.selector, tg::Selector::Id(id) if crate::names_subject(id))
+					} else {
+						!has_submissions
+					};
+					if !valid {
 						return Err(tg::error!("unexpected sync subject or selector"));
 					}
 					match message.selector.clone() {
 						tg::Selector::Id(id) => {
-							let scope = state.try_scope(&id, message.subject.as_ref());
-							if (has_submissions || !state.arg.put.is_empty()) && scope.is_none() {
-								if has_submissions || message.subject.is_some() {
-									let missing = tg::sync::PutMissingMessage {
-										ancestors: Vec::new(),
-										selector: tg::Selector::Id(id),
-										subject: message.subject,
-									};
-									state
-										.sender
-										.send(Ok(tg::sync::PutMessage::Missing(missing)))
-										.await
-										.map_err(|_| tg::error!("the sync closed"))?;
-									continue;
-								}
-								if message.priority.is_high()
-									&& early.len() < 65_536
-									&& early.insert(id.clone())
-								{
-									state.queue.promote(&id, (message.priority, message.kind));
-								}
-
-								// Keep a lazy request until its node is included, because the peer sends each request once.
-								if state.arg.eager || state.try_defer(&id, &message)? {
-									continue;
-								}
-							}
-							if message.priority.is_high() {
-								state.queue.promote(&id, (message.priority, message.kind));
-							}
-							// A peer may request descendants only within the goals of an explicit put.
-							if state.arg.put.is_empty() && message.descendants {
+							let subject = message.subject.clone();
+							let in_scope = state.queue.update(|graph| {
+								graph.update_node_remote_requested(id.clone(), message)
+							})?;
+							if !in_scope {
+								let missing = tg::sync::PutMissingMessage {
+									ancestors: Vec::new(),
+									selector: tg::Selector::Id(id),
+									subject,
+								};
 								state
-									.graph
-									.lock()
-									.unwrap()
-									.require_remote_process(&id, &message.process);
+									.sender
+									.send(Ok(tg::sync::PutMessage::Missing(missing)))
+									.await
+									.map_err(|_| tg::error!("the sync closed"))?;
 							}
-							let eager =
-								message.eager || (!state.arg.put.is_empty() && state.arg.eager);
-							state.queue.enqueue_root(
-								message.descendants && scope.unwrap_or(true),
-								eager,
-								id,
-								message.subject,
-								message.kind,
-							)?;
 						},
 						tg::Selector::Specifier(specifier) => {
-							if !state.arg.put.is_empty() {
-								tracing::trace!(%specifier, "ignoring get specifier outside push scope");
+							if state.restricted {
+								tracing::trace!(%specifier, "ignoring a specifier that is not in scope");
 								continue;
 							}
-							let inserted = state.graph.lock().unwrap().insert_remote_selector(
-								message.descendants,
-								message.eager,
-								message.process,
-								specifier.clone(),
-							);
-							if inserted {
-								let node = super::resolve::Node { specifier };
-								state.resolve_sender.send(node).await.map_err(|_| {
-									tg::error!("failed to send the specifier to the resolve task")
-								})?;
-							}
+							state
+								.queue
+								.update(|graph| graph.insert_remote_selector(specifier, &message));
 						},
 					}
 				},
 
-				tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(message)) => {
-					tracing::trace!(id = %message.id, "received available object");
-					if !message.availability.subtree {
-						let subject = message.subject;
-						if subject.is_some() {
-							if state
-								.try_scope(&message.id.clone().into(), subject.as_ref())
-								.is_none()
-							{
-								continue;
-							}
-						} else if has_submissions || !state.arg.put.is_empty() {
-							continue;
-						}
-						let (sender, receiver) = tokio::sync::oneshot::channel();
-						state.queue.enqueue_object_request(
-							message.id,
-							subject.clone(),
-							None,
-							Some(sender),
-						)?;
-						pending.entry(subject.clone()).or_default().lookups += 1;
-						lookups.push(async move {
-							receiver.await.ok();
-							subject
-						});
+				tg::sync::GetMessage::Available(message) => {
+					let (id, subject, availability) = match message {
+						tg::sync::GetAvailableMessage::Object(message) => {
+							let availability = tg::Availability::Object(message.availability);
+							(tg::Id::from(message.id), message.subject, availability)
+						},
+						tg::sync::GetAvailableMessage::Process(message) => {
+							let availability = tg::Availability::Process(message.availability);
+							(message.id.into(), message.subject, availability)
+						},
+					};
+					tracing::trace!(%id, "received available");
+					if has_submissions && subject.is_none() {
 						continue;
 					}
-					if has_submissions || message.subject.is_some() {
-						continue;
+					let lookup = state.queue.update(|graph| {
+						graph.update_node_remote_available(&id, subject.as_ref(), &availability)
+					});
+					if lookup {
+						blocked.entry(subject).or_default().lookups += 1;
 					}
-					state.graph.lock().unwrap().update_object_remote(
-						false,
-						&message.id,
-						None,
-						None,
-						Some(&message.availability),
-					);
-					state.remote_notify.notify_waiters();
-					state.queue.close_if_end();
-				},
-
-				tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Process(
-					message,
-				)) => {
-					if has_submissions {
-						continue;
-					}
-					tracing::trace!(id = %message.id, "received available process");
-					state.graph.lock().unwrap().update_process_remote(
-						false,
-						&message.id,
-						None,
-						Some(&message.availability),
-					);
-					state.remote_notify.notify_waiters();
-					state.queue.close_if_end();
 				},
 
 				tg::sync::GetMessage::Output(_) | tg::sync::GetMessage::Progress(_) => (),
 
 				tg::sync::GetMessage::Root(result) => {
-					// Only locally submitted roots have a waiting completion sender.
+					let sequence = result.sequence;
+					let result = match result.error {
+						None => Ok(()),
+						Some(error) => Err(tg::Error::try_from(error)?),
+					};
+
+					// Only the submitted roots have a sender.
 					if !has_submissions {
-						if let Some(error) = result.error {
-							return Err(tg::Error::try_from(error)?);
-						}
+						result?;
 						continue;
 					}
-					state.complete(result)?;
+					let finished = state
+						.queue
+						.update(|graph| graph.finish_remote_root(sequence));
+					if !finished {
+						return Err(tg::error!("unknown root result"));
+					}
+					if let Some(completion) = completions.remove(&sequence) {
+						completion.send(result).ok();
+					}
 
 					// Revoke the old scope before accepting another request. Reclaim the nodes as the input drains.
 					loop {
 						let (more, releasing) =
-							state.clean_pushes(session.server.clock.unix_timestamp());
+							state.clean_scopes(session.server.clock.unix_timestamp());
 						if !releasing {
 							cleaning = more;
 							break;
@@ -246,18 +187,12 @@ impl Component {
 						tokio::task::yield_now().await;
 					}
 				},
-				tg::sync::GetMessage::Prioritize(message) if has_submissions => {
-					if state.prioritize(
-						(message.id.clone().try_into()?, message.subject),
-						message.priority,
-					) {
-						state
-							.queue
-							.promote(&message.id, (message.priority, message.kind));
-					}
-				},
-				tg::sync::GetMessage::Prioritize(_) => {
-					return Err(tg::error!("unexpected sync root"));
+				tg::sync::GetMessage::Prioritize(message) => {
+					let order = (message.priority, message.kind);
+					let subject = has_submissions.then_some(&message.subject);
+					state
+						.queue
+						.update(|graph| graph.prioritize_remote(&message.id, subject, order));
 				},
 				tg::sync::GetMessage::RetryObject(arg) => {
 					let limit = session
@@ -266,27 +201,20 @@ impl Component {
 						.verification
 						.permissions
 						.max_ancestor_hints;
-					if has_submissions
-						|| !state.arg.put.is_empty()
-						|| arg.ancestors.is_empty()
-						|| arg.ancestors.len() > limit
-					{
+					if state.restricted || arg.ancestors.is_empty() || arg.ancestors.len() > limit {
 						return Err(tg::error!("invalid object retry"));
 					}
-					let id = tg::Id::from(arg.node.clone());
-					let (descendants, eager) = state.graph.lock().unwrap().retry_object(arg)?;
-					state
-						.queue
-						.enqueue_with_descendants(descendants, eager, id)?;
+					state.queue.update(|graph| graph.retry_object(arg))?;
 				},
 				tg::sync::GetMessage::End => {
-					if submissions.is_some() || !state.roots.lock().unwrap().is_empty() {
+					if submissions.is_some() || state.graph.lock().unwrap().has_remote_roots() {
 						return Err(tg::error!("unfinished sync roots"));
 					}
 					tracing::trace!("received end");
-					state.graph.lock().unwrap().mark_get_end_received();
-					state.resolve_sender.close();
-					let end = state.queue.close_if_end();
+					let end = state.queue.update(|graph| {
+						graph.end_remote_input();
+						graph.end_remote()
+					});
 					tangram_server_core::checkpoint!(session.server, "sync.put.input.end", end)
 						.await;
 					return Ok(());
@@ -299,33 +227,47 @@ impl Component {
 }
 
 impl State {
-	fn waiting_for_parent<'a>(
+	/// Drop the nodes that no root needs any more. Return whether there are more, and whether any of them are still in scope.
+	fn clean_scopes(&self, now: i64) -> (bool, bool) {
+		self.queue.update(|graph| {
+			let cleaning = graph.clean(now, 1024, 512);
+			(cleaning, graph.releasing_scopes())
+		})
+	}
+
+	/// Get the subject of a message whose node this side does not know through a parent, or none if it does.
+	fn unknown_subject<'a>(
 		&self,
 		message: &'a tg::sync::GetMessage,
-	) -> Option<&'a Option<tg::authorization::Subject>> {
+	) -> Option<&'a Option<Subject>> {
 		let (id, subject) = match message {
 			tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Object(node))
 				if !node.availability.subtree =>
 			{
-				(node.id.clone(), &node.subject)
+				(node.id.clone().into(), &node.subject)
+			},
+			tg::sync::GetMessage::Available(tg::sync::GetAvailableMessage::Process(node)) => {
+				(node.id.clone().into(), &node.subject)
 			},
 			tg::sync::GetMessage::Node(node) => {
 				let tg::Selector::Id(id) = &node.selector else {
 					return None;
 				};
-				(tg::object::Id::try_from(id.clone()).ok()?, &node.subject)
+				(id.clone(), &node.subject)
 			},
 			_ => return None,
 		};
-		let discovered = if let Some(subject) = subject {
-			self.try_scope(&id.into(), Some(subject)).is_some()
+		if !crate::names_subject(&id) {
+			return None;
+		}
+		let graph = self.graph.lock().unwrap();
+		let known = if let Some(subject) = subject {
+			graph.in_scope(&id, subject)
 		} else {
-			self.graph
-				.lock()
-				.unwrap()
-				.object_local_permissions(&id)
-				.contains(Component::sync_put_object_permissions())
+			let goal = graph.remote_process_goal(&id, &self.subject);
+			let required = Graph::permissions_for_goal(&id, &goal);
+			graph.local_permissions(&id).contains(required)
 		};
-		(!discovered).then_some(subject)
+		(!known).then_some(subject)
 	}
 }

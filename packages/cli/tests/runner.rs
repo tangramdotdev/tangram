@@ -775,8 +775,8 @@ async fn lazy_runner_push_reuses_an_indexed_child() -> tg::Result<()> {
 		};
 		let mut stream = stream.map(tangram_futures::retry::once);
 		let root = tg::sync::PutRootMessage {
-			availability: tg::object::Availability { subtree: true },
-			id: id.clone(),
+			availability: tg::Availability::Object(tg::object::Availability { subtree: true }),
+			id: id.clone().into(),
 			kind: None,
 			principal: principal.clone(),
 			priority: tg::sync::Priority::Normal,
@@ -854,7 +854,7 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 	let file = tg::file::Data::Node(node).serialize()?;
 	let id = tg::file::Id::new(&file);
 	let root = tg::sync::PutRootMessage {
-		availability: tg::object::Availability { subtree: false },
+		availability: tg::Availability::Object(tg::object::Availability { subtree: false }),
 		id: id.clone().into(),
 		kind: None,
 		principal: principal.clone(),
@@ -864,7 +864,7 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 	};
 	let arg = tg::sync::Arg {
 		get: vec![tg::sync::Root {
-			availability: tg::Availability::Object(root.availability.clone()),
+			availability: root.availability.clone(),
 			principal: Some(principal.clone()),
 			..tg::sync::Root::new(tg::node::Arg::with_node(tg::Selector::Id(
 				id.clone().into(),
@@ -914,7 +914,9 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 						event?;
 					}
 					let root = tg::sync::PutRootMessage {
-						availability: tg::object::Availability { subtree: true },
+						availability: tg::Availability::Object(tg::object::Availability {
+							subtree: true,
+						}),
 						sequence: 1,
 						..root.clone()
 					};
@@ -930,6 +932,158 @@ async fn lazy_runner_push_extends_an_initial_node_root() -> tg::Result<()> {
 	assert_eq!(completed, 2);
 	assert_eq!(requested, vec![tg::object::Id::from(id), contents.into()]);
 	sandbox.destroy_with_instance(&session).await?;
+	server.stop().await?;
+	Ok(())
+}
+
+/// A runner can push a process and its log for one sandbox, and a second sandbox needs only the process again. A runner cannot replace a process that already exists, or omit the children of a process.
+#[tokio::test]
+async fn lazy_runner_push_sends_a_process_for_each_subject() -> tg::Result<()> {
+	use tg::sync::{GetMessage, Message, PutMessage, PutNodeMessage};
+	let mut config = Config::new();
+	config.merge(
+		deser_value::value!({"authentication":{"root":{"token":"root"}},"runner":{"sandbox_pool_size":0}}),
+	);
+	let server = Server::start(env!("CARGO_BIN_EXE_tangram"), config).await?;
+	let session = server
+		.client()?
+		.session(&tg::Context::new(Some("root".to_owned())));
+	let mut sandboxes = Vec::new();
+	for _ in 0..4 {
+		let arg = tg::sandbox::create::Arg {
+			wait: true,
+			..Default::default()
+		};
+		sandboxes.push(tg::Sandbox::create_with_arg_with_instance(&session, arg).await?);
+	}
+	let runner: tg::runner::Id = "rnr_0000000000000000000000000000".parse()?;
+
+	// Create a process with a log.
+	let leaf = tg::blob::data::Leaf {
+		bytes: "log".into(),
+	};
+	let bytes = tg::blob::Data::Leaf(leaf).serialize()?;
+	let log = tg::blob::Id::new(&bytes);
+	let id = tg::process::Id::new();
+	let data = |host: &str| {
+		let mut data: tg::process::Data = deser_value::from_value(&deser_value::value!({
+			"command": tg::command::Id::new(b"unused").to_string(),
+			"created_at": 0,
+			"finished_at": 0,
+			"host": host,
+			"id": id.to_string(),
+			"status": "finished"
+		}))
+		.unwrap();
+		data.log = Some(log.clone());
+		data
+	};
+	let goal = tg::process::Availability {
+		node_log_objects: true,
+		..Default::default()
+	};
+	let mut permissions = tg::authorization::permission::process::Set::NODE;
+	permissions.insert(tg::authorization::permission::process::Set::NODE_LOG_OBJECTS);
+
+	// Push the process for each sandbox on the same connection.
+	let arg = tg::sync::Arg {
+		runner: Some(runner),
+		..Default::default()
+	};
+	let (sender, receiver) = futures::channel::mpsc::unbounded();
+	let stream = match session.sync(arg, receiver.boxed()).await? {
+		ControlFlow::Break(output) => output,
+		ControlFlow::Continue(error) => return Err(error),
+	};
+	let mut stream = stream.map(tangram_futures::retry::once);
+	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
+	let process = tg::Selector::Id(id.clone().into());
+	let object = tg::Selector::Id(log.clone().into());
+	for (sequence, sandbox) in (0..).zip(&sandboxes) {
+		let principal = tg::Principal::Sandbox(sandbox.id().clone());
+		let root = tg::sync::PutRootMessage {
+			availability: tg::Availability::Process(goal.clone()),
+			id: id.clone().into(),
+			kind: None,
+			principal: principal.clone(),
+			priority: tg::sync::Priority::Normal,
+			public: false,
+			sequence,
+		};
+		send(PutMessage::Root(root));
+		let mut requested = Vec::new();
+		loop {
+			let message = stream.next().await.unwrap();
+			if sequence == 3
+				&& let Err(error) = &message
+			{
+				let message = error.trace().to_string();
+				assert!(
+					message.contains("expected the process children"),
+					"{message}"
+				);
+				break;
+			}
+			match message? {
+				Message::Get(GetMessage::Node(request)) => {
+					assert_eq!(request.subject, Some(principal.to_subject()));
+					requested.push(request.selector.clone());
+					let node = if request.selector == process {
+						assert!(request.process.node_log_objects);
+
+						// The third sandbox gets different data for the same process, and the fourth does not get its children.
+						let host = if sequence == 2 { "other" } else { "test" };
+						PutNodeMessage::Process(tg::sync::PutNodeProcessMessage {
+							bytes: tangram_util::json::to_vec(&data(host)).unwrap().into(),
+							children: (sequence != 3).then(Vec::new),
+							id: id.clone(),
+							metadata: None,
+							permissions: Some(permissions),
+							subject: request.subject,
+						})
+					} else {
+						assert_eq!(request.selector, object);
+						PutNodeMessage::Object(tg::sync::PutNodeObjectMessage {
+							bytes: bytes.clone(),
+							id: log.clone().into(),
+							metadata: None,
+							permissions: None,
+							subject: request.subject,
+						})
+					};
+					send(PutMessage::Node(node));
+				},
+				Message::Get(GetMessage::Root(result)) => {
+					assert!(sequence < 3);
+					assert_eq!(result.sequence, sequence);
+					assert_eq!(result.error.is_some(), sequence == 2);
+					break;
+				},
+				_ => {},
+			}
+		}
+		let expected = match sequence {
+			0 => vec![process.clone(), object.clone()],
+			_ => vec![process.clone()],
+		};
+		assert_eq!(requested, expected);
+	}
+	drop(sender);
+	drop(stream);
+
+	// The process keeps the data that arrived first.
+	let mut events = session.index(tg::index::Arg::default()).await?.boxed();
+	while let Some(event) = events.next().await {
+		event?;
+	}
+	let output = session
+		.try_get_process(&id, tg::process::get::Arg::default())
+		.await?
+		.unwrap();
+	assert_eq!(output.data.host, "test");
+	for sandbox in sandboxes {
+		sandbox.destroy_with_instance(&session).await?;
+	}
 	server.stop().await?;
 	Ok(())
 }

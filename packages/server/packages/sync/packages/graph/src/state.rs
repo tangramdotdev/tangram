@@ -3,10 +3,9 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Object {
 	pub dependencies: Dependencies,
+	pub descendants_transferred: bool,
 	pub propagated: Facts,
-	pub propagated_permissions: Option<tg::authorization::permission::Set>,
-	pub proven: bool,
-	pub proven_children: usize,
+	pub transferred_children: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -14,15 +13,14 @@ pub(super) struct Process {
 	pub children: Dependencies,
 	pub objects: Aspects<Dependencies>,
 	pub propagated: Published,
-	pub propagated_permissions: Option<tg::authorization::permission::Set>,
 	pub subtree_objects: Aspects<Dependencies>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Published {
+	pub descendants_transferred: bool,
 	pub node: Facts,
 	pub objects: Aspects<Facts>,
-	pub proven: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -45,7 +43,7 @@ pub(super) struct Facts {
 	pub storage: bool,
 }
 
-/// The dependencies contribute once per edge and newly known fact; known metadata is immutable, proofs only accumulate, and callers must know the complete dependency set before publishing derived metadata.
+/// The dependencies contribute once per edge and newly known fact; known metadata is immutable, permissions and storage only accumulate, and callers must know the complete dependency set before publishing derived metadata.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Dependencies {
 	count: Field,
@@ -80,8 +78,7 @@ impl<T> Aspects<T> {
 		}
 	}
 
-	#[must_use]
-	pub fn aspect_mut(&mut self, kind: crate::ObjectKind) -> &mut T {
+	pub(super) fn aspect_mut(&mut self, kind: crate::ObjectKind) -> &mut T {
 		match kind {
 			crate::ObjectKind::Command => &mut self.command_objects,
 			crate::ObjectKind::Error => &mut self.error_objects,

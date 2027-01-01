@@ -1,17 +1,10 @@
 use {
-	crate::{Component, put::State},
+	crate::{Component, graph::put::Node, put::State},
 	futures::TryStreamExt as _,
 	std::sync::Arc,
 	tangram_client::prelude::*,
 	tangram_server_core::Session,
 };
-
-pub struct Node {
-	pub descendants: bool,
-	pub eager: bool,
-	pub id: tg::sandbox::Id,
-	pub send: bool,
-}
 
 impl Component {
 	pub(super) async fn sync_put_sandbox(
@@ -38,7 +31,8 @@ impl Component {
 			tg::authorization::permission::sandbox::Permission::Node,
 		);
 
-		let resource = state.graph.lock().unwrap().resource(node.id.clone());
+		let id = tg::sandbox::Id::try_from(node.id.clone())?;
+		let resource = state.graph.lock().unwrap().resource(id.clone());
 		let sync = Some(&state.current_sync);
 		let authorized = session
 			.verify(
@@ -50,7 +44,7 @@ impl Component {
 			.permissions
 			.contains(permission);
 		if !authorized {
-			self.sync_put_sandbox_finish_missing(state, &node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		}
 
@@ -59,16 +53,16 @@ impl Component {
 			.server
 			.components
 			.sandbox
-			.try_get_sandbox_from_index(session, &node.id)
+			.try_get_sandbox_from_index(session, &id)
 			.await?
 		else {
-			self.sync_put_sandbox_finish_missing(state, &node).await;
+			state.finish_missing(session, &node).await;
 			return Ok(());
 		};
 		let data = sandbox
 			.data
 			.ok_or_else(|| tg::error!(id = %node.id, "missing the sandbox data"))?;
-		if data.data.id != node.id {
+		if data.data.id != id {
 			return Err(tg::error!(
 				expected = %node.id,
 				actual = %data.data.id,
@@ -84,7 +78,7 @@ impl Component {
 			..Default::default()
 		};
 		let processes = session
-			.get_sandbox_processes(&node.id, arg)
+			.get_sandbox_processes(&id, arg)
 			.await?
 			.try_fold(Vec::new(), |mut processes, chunk| async move {
 				processes.extend(chunk.data);
@@ -96,68 +90,24 @@ impl Component {
 		} else {
 			Vec::new()
 		};
+		state.queue.update(|graph| {
+			let goal = graph.remote_process_goal(&node.id, &state.subject);
+			graph.update_node_remote_children(&node, &children, &goal);
+		});
 
-		let id = node.id.clone().into();
-		state.include_children(&id, children.iter())?;
-
-		// Send the sandbox.
-		if node.send {
-			let message = tg::sync::PutNodeSandboxMessage {
+		// Send the sandbox and enqueue its processes.
+		let message = node.send.then(|| {
+			tg::sync::PutNodeMessage::Sandbox(tg::sync::PutNodeSandboxMessage {
 				created_at: sandbox.created_at,
 				data,
-				id: node.id.clone(),
+				id,
 				processes,
-			};
-			let message = tg::sync::PutMessage::Node(tg::sync::PutNodeMessage::Sandbox(message));
-			state
-				.sender
-				.send(Ok(message))
-				.await
-				.map_err(|error| tg::error!(!error, "failed to send the sandbox"))?;
-		}
-
-		// Update the graph and enqueue the processes.
-		if node.send {
-			state.graph.lock().unwrap().finish_node_remote_found(&id);
-		}
-		if node.descendants {
-			if node.eager {
-				for child in &children {
-					state.queue.enqueue(node.eager, child.clone())?;
-				}
-				state
-					.graph
-					.lock()
-					.unwrap()
-					.finish_node_remote_descendants(&id, &children);
-			} else {
-				let mut graph = state.graph.lock().unwrap();
-				graph.finish_node_remote_descendants(&id, &[]);
-			}
-		}
-		state.queue.finish_node();
+			})
+		});
+		let children = children.into_iter().map(|child| (child, None));
+		state.send_node(&node, message).await?;
+		state.finish_node(&node, children);
 
 		Ok(())
-	}
-
-	async fn sync_put_sandbox_finish_missing(&self, state: &State, node: &Node) {
-		let id = tg::Id::from(node.id.clone());
-		if node.send {
-			let message = tg::sync::PutMessage::Missing(tg::sync::PutMissingMessage {
-				ancestors: Vec::new(),
-				subject: None,
-				selector: tg::Selector::Id(id.clone()),
-			});
-			state.sender.send(Ok(message)).await.ok();
-			state.graph.lock().unwrap().finish_node_remote_missing(&id);
-		}
-		if node.descendants {
-			state
-				.graph
-				.lock()
-				.unwrap()
-				.finish_node_remote_descendants(&id, &[]);
-		}
-		state.queue.finish_node();
 	}
 }

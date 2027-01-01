@@ -22,7 +22,6 @@ fnv = { workspace = true }
 indexmap = { workspace = true }
 num = { workspace = true }
 petgraph = { workspace = true }
-smallvec = { workspace = true }
 tangram_cache = { workspace = true }
 tangram_client = { workspace = true }
 tangram_index = { workspace = true }
