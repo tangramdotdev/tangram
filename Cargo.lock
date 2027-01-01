@@ -11282,6 +11282,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tangram_server_holder"
+version = "0.0.0"
+dependencies = [
+ "dashmap",
+ "futures",
+ "tangram_client",
+ "tangram_futures",
+ "tangram_messenger",
+ "tangram_server_core",
+ "tangram_server_service",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
 name = "tangram_server_index"
 version = "0.0.0"
 dependencies = [
@@ -11531,6 +11546,7 @@ dependencies = [
  "tangram_messenger",
  "tangram_serialize",
  "tangram_server_core",
+ "tangram_server_holder",
  "tangram_server_process_common",
  "tangram_server_process_core",
  "tangram_server_runner_core",
@@ -11697,6 +11713,7 @@ dependencies = [
  "tangram_sandbox",
  "tangram_server_core",
  "tangram_server_grant_common",
+ "tangram_server_holder",
  "tangram_server_log_common",
  "tangram_server_process_common",
  "tangram_server_process_core",
@@ -11755,6 +11772,7 @@ dependencies = [
  "tangram_messenger",
  "tangram_serialize",
  "tangram_server_core",
+ "tangram_server_holder",
  "tangram_server_response_core",
  "tangram_server_runner_core",
  "tangram_server_sandbox_common",

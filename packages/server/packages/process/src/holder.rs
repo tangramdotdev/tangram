@@ -1,13 +1,10 @@
 use {
-	crate::{
-		Component,
-		control::{ClientMessage, ServerMessage},
-	},
-	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream},
+	crate::{Component, control::ClientMessage},
+	futures::{FutureExt as _, future::BoxFuture, stream::BoxStream},
 	std::ops::ControlFlow,
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
-	tangram_messenger::{Messenger as _, Payload},
+	tangram_messenger::Payload,
 	tangram_server_core::{Server, Session},
 };
 
@@ -107,6 +104,17 @@ impl Component {
 		arg: Arg<'_>,
 		index_required: impl Fn(&tg::process::control::ClientResponseOutput) -> bool + Send,
 	) -> tg::Result<Option<Output>> {
+		self.request_process_holder_with_miss(session, id, arg, index_required, None)
+			.await
+	}
+	pub(crate) async fn request_process_holder_with_miss(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		arg: Arg<'_>,
+		index_required: impl Fn(&tg::process::control::ClientResponseOutput) -> bool + Send,
+		miss: Option<tokio::sync::oneshot::Sender<()>>,
+	) -> tg::Result<Option<Output>> {
 		let children = matches!(
 			arg.request,
 			tg::process::control::ServerRequestArg::GetChildren(_)
@@ -123,7 +131,7 @@ impl Component {
 			}
 			.boxed()
 		};
-		tangram_server_core::holder::request(&item, arg, checkpoint, index_required).await
+		tangram_server_holder::request(&item, miss, arg, checkpoint, index_required).await
 	}
 
 	/// Relay a stream of a process's stdio through the process's holder. Each attempt opens a relay and asks the holder to open its end, which only the holder accepts, and the stream reopens from its acknowledged position after a handoff or a failure, until it ends.
@@ -154,7 +162,7 @@ impl Component {
 			.relay_retry
 			.clone()
 			.into();
-		tangram_server_core::holder::stream(&mut stream, retry).await?;
+		tangram_server_holder::stream(&mut stream, retry).await?;
 
 		Ok(())
 	}
@@ -162,8 +170,9 @@ impl Component {
 	/// Serve the requests to the holder of a process by passing each message to the holder, which answers a request or replies that it does not hold the process.
 	pub(crate) async fn serve_process_holder<F>(
 		&self,
-		server: &Server,
+		_server: &Server,
 		id: &tg::process::Id,
+		holder: tangram_server_core::sandbox::Holder,
 		mut handle: F,
 	) -> tg::Result<Task<tg::Result<()>>>
 	where
@@ -171,65 +180,31 @@ impl Component {
 			+ Send
 			+ 'static,
 	{
-		let subject = format!("processes.{id}.control.server");
-		let mut messages = server
-			.messenger
-			.subscribe::<ServerMessage>(subject)
-			.await
-			.map_err(|source| tg::error!(!source, "failed to get the message stream"))?;
-		let component = self.clone();
-		let server = server.clone();
-		let id = id.clone();
+		let registration = self.0.holders.serve(id, holder).await?;
 		let task = Task::spawn(move |_| async move {
-			while let Some(message) = messages
-				.try_next()
-				.await
-				.map_err(|source| tg::error!(!source, "failed to get the message"))?
-			{
-				// Answer a duplicate of a request from the replies that the holder sent, without passing it to the holder again, and drop a duplicate of a request that the holder is acting on, whose reply will reach its sender.
-				let message = message.payload.0;
-				if let tg::process::control::ServerMessage::Request(request) = &message {
-					match component.0.holder_replies.begin(&request.id) {
-						tangram_server_core::holder::Begin::New => (),
-						tangram_server_core::holder::Begin::Pending => continue,
-						tangram_server_core::holder::Begin::Replied(response) => {
-							component
-								.publish_process_holder_response(&server, &id, response)
-								.boxed()
-								.await?;
-							continue;
-						},
-					}
+			while let Some((message, reply)) = registration.next().await {
+				let tg::process::control::ServerMessage::Request(request) = &message.0 else {
+					continue;
+				};
+
+				if registration.insert(request.id.clone(), reply) {
+					handle(std::sync::Arc::unwrap_or_clone(message).0).await?;
 				}
-				handle(message).await?;
 			}
 			Ok::<_, tg::Error>(())
 		});
-
 		Ok(task)
 	}
 
 	/// Publish a holder's acknowledgement of a request to the server that sent the request.
 	pub(crate) async fn publish_process_holder_ack(
 		&self,
-		server: &Server,
+		_server: &Server,
 		id: &tg::process::Id,
+		holder: tangram_server_core::sandbox::Holder,
 		ack: tg::process::control::ClientAck,
 	) -> tg::Result<()> {
-		self.0.holder_replies.acknowledge(&ack.id);
-		let subject = format!("processes.{id}.control.client.{}", ack.id);
-		let payload = ClientMessage(tg::process::control::ClientMessage::Ack(ack));
-		server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| {
-				tg::error!(
-					!source,
-					"failed to publish the process control acknowledgement"
-				)
-			})?;
-
+		self.0.holders.acknowledge(id, holder, &ack.id);
 		Ok(())
 	}
 
@@ -238,14 +213,9 @@ impl Component {
 		&self,
 		server: &Server,
 		id: &tg::process::Id,
+		holder: tangram_server_core::sandbox::Holder,
 		response: tg::process::control::ClientResponse,
 	) -> tg::Result<()> {
-		// Remember the reply, so that a duplicate of the request is answered with it, unless the reply asks the sender to send the request again, after which a copy of the request is acted on again.
-		if response.retry.is_some() {
-			self.0.holder_replies.forget(&response.id);
-		} else {
-			self.0.holder_replies.finish(&response.id, response.clone());
-		}
 		let kind = match (response.retry, response.output.as_ref()) {
 			(Some(tg::control::Retry::NotHolder), _) => "not_holder",
 			(Some(tg::control::Retry::NotReady), _) => "not_ready",
@@ -274,15 +244,13 @@ impl Component {
 			request = request.clone(),
 		)
 		.await;
-		let subject = format!("processes.{id}.control.client.{}", response.id);
-		let payload = ClientMessage(tg::process::control::ClientMessage::Response(response));
-		server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| {
-				tg::error!(!source, "failed to publish the process control response")
-			})?;
+		if let Some(reply) = self.0.holders.take(id, holder, &response.id)
+			&& response.retry != Some(tg::control::Retry::NotHolder)
+		{
+			reply.send(ClientMessage(
+				tg::process::control::ClientMessage::Response(response),
+			));
+		}
 		tangram_server_core::checkpoint!(
 			server,
 			"process.control.response.published",
@@ -296,7 +264,7 @@ impl Component {
 	}
 }
 
-impl tangram_server_core::holder::Item for Item<'_> {
+impl tangram_server_holder::Item for Item<'_> {
 	type Indexed = Indexed;
 
 	type Reply = tg::process::control::ClientResponseOutput;
@@ -375,28 +343,28 @@ impl tangram_server_core::holder::Item for Item<'_> {
 	}
 
 	/// A request for a process's children is answered by a record that has them or by a queued process, a finished process is final, a process in a remote is answered by the index and is complete when it is finished or queued, and the scheduler answers for a queued process.
-	fn state(&self, indexed: Option<&Self::Indexed>) -> tangram_server_core::holder::State {
+	fn state(&self, indexed: Option<&Self::Indexed>) -> tangram_server_holder::State {
 		let Some((process, _)) = indexed else {
-			return tangram_server_core::holder::State::Missing;
+			return tangram_server_holder::State::Missing;
 		};
 		let remote = process
 			.location
 			.as_ref()
 			.is_some_and(tg::Location::is_remote);
 		match process.status {
-			_ if self.children => tangram_server_core::holder::State::Final,
+			_ if self.children => tangram_server_holder::State::Final,
 			Some(status) if status.is_finished() || (remote && status.is_queued()) => {
-				tangram_server_core::holder::State::Final
+				tangram_server_holder::State::Final
 			},
-			_ if remote => tangram_server_core::holder::State::Remote,
-			Some(status) if status.is_queued() => tangram_server_core::holder::State::Starting,
-			Some(_) => tangram_server_core::holder::State::Held,
-			None => tangram_server_core::holder::State::Missing,
+			_ if remote => tangram_server_holder::State::Remote,
+			Some(status) if status.is_queued() => tangram_server_holder::State::Starting,
+			Some(_) => tangram_server_holder::State::Held,
+			None => tangram_server_holder::State::Missing,
 		}
 	}
 }
 
-impl<M: StreamMethod> tangram_server_core::holder::Stream for Stream<'_, M> {
+impl<M: StreamMethod> tangram_server_holder::Stream for Stream<'_, M> {
 	fn attempt<'a>(
 		&'a mut self,
 		previous: Option<&'a tg::Error>,

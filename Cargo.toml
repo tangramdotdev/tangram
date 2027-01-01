@@ -139,6 +139,7 @@ members = [
   "packages/server/packages/grant",
   "packages/server/packages/grant/packages/common",
   "packages/server/packages/graph",
+  "packages/server/packages/holder",
   "packages/server/packages/group",
   "packages/server/packages/health",
   "packages/server/packages/index",
@@ -499,6 +500,7 @@ tangram_server_get = { path = "packages/server/packages/get" }
 tangram_server_grant = { path = "packages/server/packages/grant" }
 tangram_server_grant_common = { path = "packages/server/packages/grant/packages/common" }
 tangram_server_graph = { path = "packages/server/packages/graph" }
+tangram_server_holder = { path = "packages/server/packages/holder" }
 tangram_server_group = { path = "packages/server/packages/group" }
 tangram_server_health = { path = "packages/server/packages/health" }
 tangram_server_index = { path = "packages/server/packages/index" }

@@ -16,7 +16,7 @@ use {
 #[cfg(test)]
 mod tests;
 
-pub use tangram_messenger::service::{Error, Event, Observer, Options, Status};
+pub use tangram_messenger::service::{Error, Event, Observer, Options, RequestOptions, Status};
 
 /// The attempt that the events of a request to a local server report.
 const LOCAL: &str = "local";
@@ -158,7 +158,17 @@ where
 		request: Req,
 		ack: Option<&Notify>,
 	) -> Result<Res, Error> {
-		let request = Arc::new(request);
+		self.request_shared(key, server, Arc::new(request), ack, None)
+			.await
+	}
+	pub async fn request_shared(
+		&self,
+		key: &K,
+		server: Option<&Server<Req, Res>>,
+		request: Arc<Req>,
+		ack: Option<&Notify>,
+		options: Option<RequestOptions<'_>>,
+	) -> Result<Res, Error> {
 		let id = uuid::Uuid::now_v7().simple().to_string();
 		// Ask the local server.
 		if let Some(server) = server
@@ -171,7 +181,7 @@ where
 		let subject = key_subject(&self.subject, key);
 		let response = self
 			.messenger
-			.request_shared(&subject, request, id, ack)
+			.request_shared(&subject, request, id, ack, options)
 			.await?;
 
 		Ok(response)

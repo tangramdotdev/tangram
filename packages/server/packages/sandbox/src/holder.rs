@@ -1,12 +1,8 @@
 use {
-	crate::{
-		Component,
-		control::{ClientMessage, ServerMessage},
-	},
-	futures::{FutureExt as _, TryStreamExt as _, future::BoxFuture, stream::BoxStream},
+	crate::{Component, control::ClientMessage},
+	futures::{FutureExt as _, future::BoxFuture, stream::BoxStream},
 	tangram_client::prelude::*,
 	tangram_futures::task::Task,
-	tangram_messenger::Messenger as _,
 	tangram_server_core::{Server, Session},
 };
 
@@ -35,6 +31,17 @@ impl Component {
 		arg: Arg<'_>,
 		index_required: impl Fn(&tg::sandbox::control::ClientResponseOutput) -> bool + Send,
 	) -> tg::Result<Option<Output>> {
+		self.request_sandbox_holder_with_miss(session, id, arg, index_required, None)
+			.await
+	}
+	pub(crate) async fn request_sandbox_holder_with_miss(
+		&self,
+		session: &Session,
+		id: &tg::sandbox::Id,
+		arg: Arg<'_>,
+		index_required: impl Fn(&tg::sandbox::control::ClientResponseOutput) -> bool + Send,
+		miss: Option<tokio::sync::oneshot::Sender<()>>,
+	) -> tg::Result<Option<Output>> {
 		let get = matches!(arg.request, tg::sandbox::control::ServerRequestArg::Get(_));
 		let processes = matches!(
 			arg.request,
@@ -53,13 +60,13 @@ impl Component {
 			}
 			.boxed()
 		};
-		tangram_server_core::holder::request(&item, arg, checkpoint, index_required).await
+		tangram_server_holder::request(&item, miss, arg, checkpoint, index_required).await
 	}
 
 	/// Serve the requests to the holder of a sandbox's boot by passing each message to the holder, which answers a request or replies that it does not hold the sandbox's boot.
 	pub(crate) async fn serve_sandbox_holder<F>(
 		&self,
-		server: &Server,
+		_server: &Server,
 		id: &tg::sandbox::Id,
 		holder: tangram_server_core::sandbox::Holder,
 		mut handle: F,
@@ -69,65 +76,35 @@ impl Component {
 			+ Send
 			+ 'static,
 	{
-		let subject = format!("sandboxes.{id}.control.server");
-		let mut messages = server
-			.messenger
-			.subscribe::<ServerMessage>(subject)
-			.await
-			.map_err(|source| tg::error!(!source, "failed to get the message stream"))?;
-		let component = self.clone();
-		let server = server.clone();
-		let id = id.clone();
+		let registration = self.0.holders.serve(id, holder).await?;
 		let task = Task::spawn(move |_| async move {
-			while let Some(message) = messages
-				.try_next()
-				.await
-				.map_err(|source| tg::error!(!source, "failed to get the message"))?
-			{
-				// Answer a duplicate of a request from the replies that the holder sent, without passing it to the holder again, and drop a duplicate of a request that the holder is acting on, whose reply will reach its sender.
-				let message = message.payload.0;
-				if let tg::sandbox::control::ServerMessage::Request(request) = &message {
-					match component.holder_replies(holder).begin(&request.id) {
-						tangram_server_core::holder::Begin::New => (),
-						tangram_server_core::holder::Begin::Pending => continue,
-						tangram_server_core::holder::Begin::Replied(response) => {
-							component
-								.publish_sandbox_holder_response(&server, &id, holder, response)
-								.await?;
-							continue;
-						},
-					}
+			while let Some((message, reply)) = registration.next().await {
+				let tg::sandbox::control::ServerMessage::Request(request) = &message.0 else {
+					continue;
+				};
+				if holder == tangram_server_core::sandbox::Holder::Scheduler
+					&& matches!(&request.arg,tg::sandbox::control::ServerRequestArg::SpawnProcess(arg) if arg.boot.is_some())
+				{
+					continue;
 				}
-				handle(message).await?;
+				if registration.insert(request.id.clone(), reply) {
+					handle(std::sync::Arc::unwrap_or_clone(message).0).await?;
+				}
 			}
 			Ok::<_, tg::Error>(())
 		});
-
 		Ok(task)
 	}
 
 	/// Publish a holder's acknowledgement of a request to the server that sent the request.
 	pub(crate) async fn publish_sandbox_holder_ack(
 		&self,
-		server: &Server,
+		_server: &Server,
 		id: &tg::sandbox::Id,
 		holder: tangram_server_core::sandbox::Holder,
 		ack: tg::sandbox::control::ClientAck,
 	) -> tg::Result<()> {
-		self.holder_replies(holder).acknowledge(&ack.id);
-		let subject = format!("sandboxes.{id}.control.client.{}", ack.id);
-		let payload = ClientMessage(tg::sandbox::control::ClientMessage::Ack(ack));
-		server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| {
-				tg::error!(
-					!source,
-					"failed to publish the sandbox control acknowledgement"
-				)
-			})?;
-
+		self.0.holders.acknowledge(id, holder, &ack.id);
 		Ok(())
 	}
 
@@ -139,13 +116,6 @@ impl Component {
 		holder: tangram_server_core::sandbox::Holder,
 		response: tg::sandbox::control::ClientResponse,
 	) -> tg::Result<()> {
-		// Remember the reply, so that a duplicate of the request is answered with it, unless the reply asks the sender to send the request again, after which a copy of the request is acted on again.
-		let replies = self.holder_replies(holder);
-		if response.retry.is_some() {
-			replies.forget(&response.id);
-		} else {
-			replies.finish(&response.id, response.clone());
-		}
 		let kind = match (response.retry, response.output.as_ref()) {
 			(Some(tg::control::Retry::NotHolder), _) => "not_holder",
 			(Some(tg::control::Retry::NotReady), _) => "not_ready",
@@ -168,32 +138,18 @@ impl Component {
 			sandbox = %id,
 		)
 		.await;
-		let subject = format!("sandboxes.{id}.control.client.{}", response.id);
-		let payload = ClientMessage(tg::sandbox::control::ClientMessage::Response(response));
-		server
-			.messenger
-			.publish(subject, payload)
-			.await
-			.map_err(|source| {
-				tg::error!(!source, "failed to publish the sandbox control response")
-			})?;
-
-		Ok(())
-	}
-
-	/// Get the replies that a kind of holder recently sent.
-	fn holder_replies(
-		&self,
-		holder: tangram_server_core::sandbox::Holder,
-	) -> &tangram_server_core::holder::Replies<tg::sandbox::control::ClientResponse> {
-		match holder {
-			tangram_server_core::sandbox::Holder::Runner => &self.0.holder_replies,
-			tangram_server_core::sandbox::Holder::Scheduler => &self.0.scheduler_holder_replies,
+		if let Some(reply) = self.0.holders.take(id, holder, &response.id)
+			&& response.retry != Some(tg::control::Retry::NotHolder)
+		{
+			reply.send(ClientMessage(
+				tg::sandbox::control::ClientMessage::Response(response),
+			));
 		}
+		Ok(())
 	}
 }
 
-impl tangram_server_core::holder::Item for Item<'_> {
+impl tangram_server_holder::Item for Item<'_> {
 	type Indexed = Indexed;
 
 	type Reply = tg::sandbox::control::ClientResponseOutput;
@@ -263,9 +219,9 @@ impl tangram_server_core::holder::Item for Item<'_> {
 	}
 
 	/// A request for a sandbox's processes is answered by a record that has them, a sandbox that is stopped or destroyed or that is being destroyed while it is stopped is final, a sandbox in a remote is answered by the index and is complete when it is final or starting, and the scheduler answers for a starting sandbox.
-	fn state(&self, indexed: Option<&Self::Indexed>) -> tangram_server_core::holder::State {
+	fn state(&self, indexed: Option<&Self::Indexed>) -> tangram_server_holder::State {
 		let Some(sandbox) = indexed else {
-			return tangram_server_core::holder::State::Missing;
+			return tangram_server_holder::State::Missing;
 		};
 		let remote = sandbox
 			.location
@@ -273,18 +229,18 @@ impl tangram_server_core::holder::Item for Item<'_> {
 			.is_some_and(tg::Location::is_remote);
 		let data = sandbox.data.as_ref().map(|data| &data.data);
 		match data {
-			_ if self.processes => tangram_server_core::holder::State::Final,
+			_ if self.processes => tangram_server_holder::State::Final,
 			Some(data)
 				if data.status.is_stopped_or_destroyed()
 					|| is_destroying_stopped(data)
 					|| (remote && data.status.is_starting()) =>
 			{
-				tangram_server_core::holder::State::Final
+				tangram_server_holder::State::Final
 			},
-			_ if remote => tangram_server_core::holder::State::Remote,
-			Some(data) if data.status.is_starting() => tangram_server_core::holder::State::Starting,
-			Some(_) => tangram_server_core::holder::State::Held,
-			None => tangram_server_core::holder::State::Missing,
+			_ if remote => tangram_server_holder::State::Remote,
+			Some(data) if data.status.is_starting() => tangram_server_holder::State::Starting,
+			Some(_) => tangram_server_holder::State::Held,
+			None => tangram_server_holder::State::Missing,
 		}
 	}
 }

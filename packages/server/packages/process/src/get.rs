@@ -70,24 +70,30 @@ impl Component {
 
 		let current = locations.local.as_ref().is_some_and(|local| local.current);
 
-		// Read the process and verify its permissions without a search, and then with a search, with one request ID, so that the process's holder answers both reads once.
-		let request_id = tangram_server_core::control::id();
+		// Keep the same read and deadline across both verification passes.
+		let mut lookup = tangram_server_holder::Lookup::new(|miss| {
+			self.try_get_process_local_inner_with_miss(
+				session,
+				id,
+				tangram_server_core::control::id(),
+				arg.metadata,
+				false,
+				Some(miss),
+			)
+		});
 		let mut verification = verify::Output::with_permissions(empty_permissions());
-		let mut node = None;
 		let local: tg::Result<Option<tg::process::get::Output>> = async {
 			if !current {
 				return Ok(None);
 			}
-			node = self
-				.try_get_process_local_inner(session, id, request_id.clone(), arg.metadata, false)
-				.boxed()
-				.await?;
+			let found = lookup.first().await?;
 			verification = self
 				.authorize_process_get(session, id, true, false)
 				.boxed()
 				.await?;
 			if verification.permissions.contains(NODE)
-				&& let Some(output) = node.take()
+				&& found
+				&& let Some(output) = lookup.finish().await?
 			{
 				let output = self
 					.create_local_process_get_output(
@@ -126,10 +132,9 @@ impl Component {
 				.try_get_process_local_with_verification(
 					session,
 					id,
-					request_id,
+					lookup.finish(),
 					arg.metadata,
 					arg.availability,
-					node,
 					true,
 					&verification,
 				)
@@ -330,10 +335,19 @@ impl Component {
 		self.try_get_process_local_with_verification(
 			session,
 			id,
-			request_id,
+			async {
+				match node {
+					Some(node) => Ok(Some(node)),
+					None => {
+						self.try_get_process_local_inner(
+							session, id, request_id, metadata, exhaustive,
+						)
+						.await
+					},
+				}
+			},
 			metadata,
 			availability,
-			node,
 			exhaustive,
 			&verification,
 		)
@@ -341,15 +355,15 @@ impl Component {
 	}
 
 	/// Get the process locally, verifying only a permission that the caller has not already proven.
-	#[expect(clippy::too_many_arguments)]
+
 	async fn try_get_process_local_with_verification(
 		&self,
 		session: &Session,
 		id: &tg::process::Id,
-		request_id: String,
+		read: impl Future<Output = tg::Result<Option<tg::process::get::Output>>> + Send,
 		metadata: bool,
 		availability: bool,
-		node: Option<tg::process::get::Output>,
+
 		exhaustive: bool,
 		verification: &Mutex<verify::Output>,
 	) -> tg::Result<Option<tg::process::get::Output>> {
@@ -367,16 +381,7 @@ impl Component {
 			}
 		}
 
-		// Read the process if it was not provided.
-		let mut output = match node {
-			Some(node) => Some(node),
-			None => {
-				self.try_get_process_local_inner(session, id, request_id, metadata, exhaustive)
-					.boxed()
-					.await?
-			},
-		};
-
+		let mut output = read.await?;
 		// Wait for the data to arrive through a sync, then read the process again.
 		if output.is_none() {
 			let storage = tg::storage::Set::Process(tg::process::storage::Set::NODE);
@@ -555,6 +560,20 @@ impl Component {
 		metadata: bool,
 		exhaustive: bool,
 	) -> tg::Result<Option<tg::process::get::Output>> {
+		self.try_get_process_local_inner_with_miss(
+			session, id, request_id, metadata, exhaustive, None,
+		)
+		.await
+	}
+	async fn try_get_process_local_inner_with_miss(
+		&self,
+		session: &Session,
+		id: &tg::process::Id,
+		request_id: String,
+		metadata: bool,
+		exhaustive: bool,
+		miss: Option<tokio::sync::oneshot::Sender<()>>,
+	) -> tg::Result<Option<tg::process::get::Output>> {
 		// Subscribe before reading to avoid missing a status change between the read and subscription.
 		let mut wakeups = self
 			.create_process_status_wakeup_stream(session, id, None, None)
@@ -573,7 +592,7 @@ impl Component {
 				)
 		};
 		let output = self
-			.request_process_holder(session, id, arg, index_required)
+			.request_process_holder_with_miss(session, id, arg, index_required, miss)
 			.boxed()
 			.await?
 			.ok_or_else(|| tg::error!("the process status wakeup stream ended"))?;

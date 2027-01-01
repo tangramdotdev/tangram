@@ -9,8 +9,8 @@ use {
 	std::{
 		collections::BTreeMap,
 		marker::PhantomData,
-		ops::ControlFlow,
 		sync::{Arc, Mutex},
+		time::Duration,
 	},
 	tokio::{
 		sync::{Notify, mpsc, watch},
@@ -70,8 +70,16 @@ enum Output {
 	Ready(Result<Bytes, Error>),
 }
 
+/// Optional per-request delivery budget and wakeups from changes in routing.
+/// Wakeups can only expedite an unaccepted request.
+pub struct RequestOptions<'a> {
+	pub timeout: Duration,
+	pub retry: &'a tangram_futures::retry::Options,
+	pub wakeups: &'a mut BoxStream<'static, ()>,
+}
 enum Command<Req> {
 	Cancel(String),
+	Retry(String),
 	Request {
 		bytes: Bytes,
 		id: String,
@@ -108,8 +116,7 @@ struct Pending<Req> {
 	owner: Option<String>,
 	bytes: Bytes,
 	request: Arc<Req>,
-	response: Option<Bytes>,
-	sender: Option<watch::Sender<Output>>,
+	sender: watch::Sender<Output>,
 
 	/// When the request was last sent, from which an attempt that it establishes is timed.
 	sent_at: Instant,
@@ -160,7 +167,7 @@ where
 		request: Req,
 		ack: Option<&Notify>,
 	) -> Result<Res, Error> {
-		self.request_shared(subject, Arc::new(request), id(), ack)
+		self.request_shared(subject, Arc::new(request), id(), ack, None)
 			.await
 	}
 	pub async fn request_shared(
@@ -169,6 +176,7 @@ where
 		request: Arc<Req>,
 		id: String,
 		ack: Option<&Notify>,
+		options: Option<RequestOptions<'_>>,
 	) -> Result<Res, Error> {
 		let mut stopped = self.stopped.subscribe();
 		if *stopped.borrow() {
@@ -176,61 +184,67 @@ where
 		}
 		let bytes = request.serialize().map_err(Error::messenger)?;
 
-		let cancel = Mutex::new(CancelGuard {
-			connection: None,
+		let (mut receiver, connection) = self.send(subject, id.clone(), request, bytes)?;
+		let mut cancel = CancelGuard {
+			connection: Some(connection.clone()),
 			id: id.clone(),
-		});
-		let future = tangram_futures::retry::retry(&self.options.retry, || {
-			let bytes = bytes.clone();
-			let id = id.clone();
-			let request = request.clone();
-			let cancel = &cancel;
-			async move {
-				let mut receiver = self.send(subject, cancel, id, request, bytes)?;
-				let deadline = tokio::time::sleep(self.options.request_ack_timeout);
-				tokio::pin!(deadline);
-				let mut acknowledged = false;
-				loop {
-					let output = receiver.borrow_and_update().clone();
-					match output {
-						Output::Acknowledged => {
-							acknowledged = true;
-							if let Some(ack) = ack {
-								ack.notify_one();
-							}
-						},
-						Output::Pending => {},
-						Output::Ready(result) => {
-							let response = Res::deserialize(result?).map_err(Error::messenger)?;
-							return Ok(ControlFlow::Break(response));
-						},
-					}
-					tokio::select! {
-						changed = receiver.changed() => {
-							changed.map_err(|_| Error::Closed)?;
-						},
-						() = &mut deadline, if !acknowledged => {
-							return Ok(ControlFlow::Continue(Error::Timeout));
-						},
-					}
-				}
-			}
-		});
-		let response = tokio::select! {
-			result = future => result?,
-			result = stopped.wait_for(|stopped| *stopped) => {
-				return Err(if result.is_ok() {
-					Error::Stopped
-				} else {
-					Error::Closed
-				});
-			},
 		};
-		cancel.lock().unwrap().connection = None;
-
-		Ok(response)
+		let mut pending = futures::stream::pending().boxed();
+		let RequestOptions {
+			timeout,
+			retry,
+			wakeups,
+		} = options.unwrap_or(RequestOptions {
+			timeout: self.options.request_ack_timeout,
+			retry: &self.options.retry,
+			wakeups: &mut pending,
+		});
+		// Keep the receiver alive during backoff. In particular, a late acceptance
+		// or an owner loss during backoff must prevent another broadcast.
+		let mut accepted = false;
+		let mut retries = 0;
+		let deadline = tokio::time::sleep(timeout);
+		tokio::pin!(deadline);
+		loop {
+			match receiver.borrow_and_update().clone() {
+				Output::Ready(result) => {
+					cancel.connection = None;
+					return Res::deserialize(result?).map_err(Error::messenger);
+				},
+				Output::Acknowledged => {
+					if !accepted && let Some(ack) = ack {
+						ack.notify_one();
+					}
+					accepted = true;
+				},
+				Output::Pending => (),
+			}
+			tokio::select! {
+			biased;
+			changed=receiver.changed()=>{changed.map_err(|_|Error::Closed)?;continue;},
+			result=async {stopped.wait_for(|stopped|*stopped).await.map(|_|())}=>return Err(if result.is_ok(){Error::Stopped}else{Error::Closed}),
+			()=&mut deadline,if !accepted=>{
+			if retries>=retry.max_retries{return Err(Error::Timeout);}
+			retries+=1;
+			let delay=tangram_futures::retry::delay_for_attempt(retries,retry);
+			tokio::select!{
+			biased;
+			changed=receiver.changed()=>{changed.map_err(|_|Error::Closed)?;continue;},
+			()=tokio::time::sleep(delay)=>(),
+			Some(())=wakeups.next()=>(),
+			}
+			deadline.as_mut().reset(Instant::now()+timeout);
+			},
+			Some(())=wakeups.next(),if !accepted=>(),
+			}
+			if !accepted && !receiver.has_changed().unwrap_or(true) {
+				connection
+					.sender
+					.send(Command::Retry(id.clone()))
+					.map_err(|_| Error::Closed)?;
+			}
+		}
 	}
-
 	/// Stop every connection, failing their pending requests with `Error::Stopped`.
 	pub fn stop(&self) {
 		self.stopped.send_replace(true);
@@ -239,11 +253,11 @@ where
 	fn send(
 		&self,
 		subject: &str,
-		cancel: &Mutex<CancelGuard<Req>>,
+
 		id: String,
 		request: Arc<Req>,
 		bytes: Bytes,
-	) -> Result<watch::Receiver<Output>, Error> {
+	) -> Result<(watch::Receiver<Output>, Arc<Connection<Req>>), Error> {
 		let (sender, receiver) = watch::channel(Output::Pending);
 		let command = Command::Request {
 			bytes,
@@ -251,12 +265,6 @@ where
 			request,
 			sender,
 		};
-		let existing = cancel.lock().unwrap().connection.clone();
-		if let Some(connection) = existing {
-			connection.sender.send(command).map_err(|_| Error::Closed)?;
-			return Ok(receiver);
-		}
-
 		// Send the request while holding the lock, so that an idle connection cannot remove itself between being found and receiving the request.
 		let mut subjects = self.subjects.lock().unwrap();
 		let connection = if let Some(connection) = subjects
@@ -272,9 +280,7 @@ where
 		};
 		connection.sender.send(command).map_err(|_| Error::Closed)?;
 		drop(subjects);
-		cancel.lock().unwrap().connection = Some(connection);
-
-		Ok(receiver)
+		Ok((receiver, connection))
 	}
 
 	fn spawn(&self, subject: &str) -> Arc<Connection<Req>> {
@@ -434,100 +440,88 @@ where
 		let mut stopping = false;
 		loop {
 			tokio::select! {
-			stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
-				stopping = true;
-				if stopped {
-					closed_at = Some(Instant::now());
-					self.fail(&Error::Stopped);
-				}
-			},
-			command = commands.recv(), if closed_at.is_none() => {
-				match command {
-					Some(Command::Cancel(id)) => {
-						if let Some(request) = self.state.requests.remove(&id) {
-							self.cancel(&id, request.owner).await;
-						}
-					},
-					Some(Command::Request { bytes, id, request, sender }) => {
-						self.state.idle_at = None;
-						if let Some(existing) = self.state.requests.get_mut(&id) {
-							if let Some(response) = existing.response.take() {
-								self.state.requests.remove(&id).unwrap();
-								sender.send_replace(Output::Ready(Ok(response)));
-								continue;
-							}
-							if existing.owner.is_some() {
-								existing.sender = Some(sender.clone());
-								sender.send_replace(Output::Acknowledged);
-								continue;
-							}
-							existing.sender = Some(sender);
-							self.send_request(&id).await;
-							continue;
-						}
-
-						// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
-						if self.state.requests.is_empty() {
-							self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
-						}
-						let pending = Pending {
-							owner: None,
-							bytes,
-							request,
-							response: None,
-							sender: Some(sender),
-							sent_at: Instant::now(),
-						};
-						self.state.requests.insert(id.clone(), pending);
-						self.send_request(&id).await;
-					},
-					None => {
-						closed_at = Some(Instant::now());
-					},
-				}
-			},
-			message = messages.recv() => {
-				// Fail the pending requests with the pool subscription's error, so that they report its cause.
-				let error = match message {
-					Some(Ok(message)) => {
-						self.message(message).await;
-						continue;
-					},
-					Some(Err(error)) => error,
-					None => Error::Closed,
-				};
-				self.fail(&error);
-				return;
-			},
-			result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
-				subscribing = None;
-				match result {
-					Ok(stream) => {
-						announcements = Some(stream);
-					},
-					Err(error) => {
-						self.fail(&Error::messenger(error));
-						return;
-					},
-				}
-			},
-			message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
-				if message.is_none() {
-					self.fail(&Error::Closed);
-					return;
-				}
-
-				// A new subscriber does not change the owner of an accepted request.
-				if closed_at.is_none() && !self.state.requests.is_empty() {
-					self.resend_unacknowledged().await;
-				}
-			},
-			_ = tick.tick() => {
-						   if self.tick(closed_at.is_none(), &commands).await {
-							   break;
+					   stopped = async { stopped.wait_for(|stopped| *stopped).await.is_ok() }, if !stopping => {
+						   stopping = true;
+						   if stopped {
+							   closed_at = Some(Instant::now());
+							   self.fail(&Error::Stopped);
 						   }
 					   },
-				   }
+					   command = commands.recv(), if closed_at.is_none() => {
+						   match command {
+							   Some(Command::Cancel(id)) => {
+								   if let Some(request) = self.state.requests.remove(&id) {
+									   self.cancel(&id, request.owner).await;
+								   }
+							   },
+							   Some(Command::Retry(id))=>{
+			if self.state.requests.get(&id).is_some_and(|request|request.owner.is_none()){
+			self.send_request(&id).await;
+			}
+			},
+			Some(Command::Request { bytes, id, request, sender }) => {
+			self.state.idle_at = None;
+			// Start the heartbeats one interval after a request arrives at a client without pending requests, because the request establishes the attempt itself.
+								   if self.state.requests.is_empty() {
+									   self.state.heartbeat_at = Instant::now() + self.options.heartbeat_interval;
+								   }
+								   let pending = Pending {
+									   owner: None,
+									   bytes,
+									   request,
+									   sender,
+									   sent_at: Instant::now(),
+								   };
+								   self.state.requests.insert(id.clone(), pending);
+								   self.send_request(&id).await;
+							   },
+							   None => {
+								   closed_at = Some(Instant::now());
+							   },
+						   }
+					   },
+					   message = messages.recv() => {
+						   // Fail the pending requests with the pool subscription's error, so that they report its cause.
+						   let error = match message {
+							   Some(Ok(message)) => {
+								   self.message(message).await;
+								   continue;
+							   },
+							   Some(Err(error)) => error,
+							   None => Error::Closed,
+						   };
+						   self.fail(&error);
+						   return;
+					   },
+					   result = async { subscribing.as_mut().unwrap().await }, if subscribing.is_some() => {
+						   subscribing = None;
+						   match result {
+							   Ok(stream) => {
+								   announcements = Some(stream);
+							   },
+							   Err(error) => {
+								   self.fail(&Error::messenger(error));
+								   return;
+							   },
+						   }
+					   },
+					   message = async { announcements.as_mut().unwrap().next().await }, if announcements.is_some() => {
+						   if message.is_none() {
+							   self.fail(&Error::Closed);
+							   return;
+						   }
+
+						   // A new subscriber does not change the owner of an accepted request.
+						   if closed_at.is_none() && !self.state.requests.is_empty() {
+							   self.resend_unacknowledged().await;
+						   }
+					   },
+					   _ = tick.tick() => {
+									  if self.tick(closed_at.is_none(), &commands).await {
+										  break;
+									  }
+								  },
+							  }
 			if closed_at
 				.is_some_and(|time| Instant::now() >= time + self.options.attempt_time_to_live)
 			{
@@ -555,15 +549,14 @@ where
 
 		self.state.owners.retain(|_, deadline| now < *deadline);
 		self.state.requests.retain(|_, request| {
-			if request.response.is_none()
-				&& request
-					.owner
-					.as_ref()
-					.is_some_and(|id| !self.state.owners.contains_key(id))
+			if request
+				.owner
+				.as_ref()
+				.is_some_and(|id| !self.state.owners.contains_key(id))
 			{
-				if let Some(sender) = request.sender.take() {
-					sender.send_replace(Output::Ready(Err(Error::OwnerLost)));
-				}
+				request
+					.sender
+					.send_replace(Output::Ready(Err(Error::OwnerLost)));
 				return false;
 			}
 			true
@@ -637,9 +630,7 @@ where
 				// Mark the request acknowledged, so that the client stops retrying it and waits for the response.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					request.owner = Some(attempt.clone());
-					if let Some(sender) = &request.sender {
-						sender.send_replace(Output::Acknowledged);
-					}
+					request.sender.send_replace(Output::Acknowledged);
 					let event = Event::Acknowledged {
 						attempt: &attempt,
 						id: &id,
@@ -658,13 +649,8 @@ where
 					if request.owner.as_ref().is_some_and(|id| id != &attempt) {
 						return;
 					}
-					let sender = request.sender.take().filter(|sender| !sender.is_closed());
-					if let Some(sender) = sender {
-						self.state.requests.remove(&id);
-						sender.send_replace(Output::Ready(Ok(response)));
-					} else {
-						request.response = Some(response);
-					}
+					request.sender.send_replace(Output::Ready(Ok(response)));
+					self.state.requests.remove(&id);
 				}
 				let event = Event::Responded {
 					attempt: &attempt,
@@ -691,13 +677,7 @@ where
 			.state
 			.requests
 			.iter()
-			.filter(|(_, request)| {
-				request.owner.is_none()
-					&& request
-						.sender
-						.as_ref()
-						.is_some_and(|sender| !sender.is_closed())
-			})
+			.filter(|(_, request)| request.owner.is_none() && !request.sender.is_closed())
 			.map(|(id, _)| id.clone())
 			.collect::<Vec<_>>();
 		let timeout = self.options.publish_timeout();
@@ -745,9 +725,9 @@ where
 	}
 	fn fail(&mut self, error: &Error) {
 		for (_, request) in std::mem::take(&mut self.state.requests) {
-			if let Some(sender) = request.sender {
-				sender.send_replace(Output::Ready(Err(error.clone())));
-			}
+			request
+				.sender
+				.send_replace(Output::Ready(Err(error.clone())));
 		}
 	}
 

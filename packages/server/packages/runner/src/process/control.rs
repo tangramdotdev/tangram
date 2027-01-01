@@ -115,6 +115,7 @@ struct RelaySentItem {
 
 impl Component {
 	fn acquire_process_lease(
+		lease: tg::process::Lease,
 		session: &Session,
 	) -> tg::Result<tg::process::control::AcquireLeaseClientResponseOutput> {
 		let tg::Principal::Process(id) = &session.context.principal else {
@@ -129,7 +130,6 @@ impl Component {
 				let lease = if process.data.status.is_finished() || process.stopper.stopped() {
 					None
 				} else {
-					let lease = tg::process::Lease::new();
 					process.leases.insert(lease);
 					Some(lease)
 				};
@@ -516,8 +516,8 @@ impl Component {
 					}
 
 					match message.arg {
-						tg::process::control::ServerRequestArg::AcquireLease(_) => {
-							let result = Self::acquire_process_lease(session)
+						tg::process::control::ServerRequestArg::AcquireLease(arg) => {
+							let result = Self::acquire_process_lease(arg.lease, session)
 								.map(tg::process::control::ClientResponseOutput::AcquireLease);
 							let response = Self::process_control_response(request_id, result);
 							sender.send(response).await?;

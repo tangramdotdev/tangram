@@ -592,13 +592,15 @@ pub enum ServerRequestArg {
 #[derive(
 	Clone,
 	Debug,
-	Default,
 	deser::Deserialize,
 	deser::Serialize,
 	tangram_serialize::Deserialize,
 	tangram_serialize::Serialize,
 )]
-pub struct AcquireLeaseServerRequestArg {}
+pub struct AcquireLeaseServerRequestArg {
+	#[tangram_serialize(id = 0)]
+	pub lease: tg::process::Lease,
+}
 
 #[derive(
 	Clone,

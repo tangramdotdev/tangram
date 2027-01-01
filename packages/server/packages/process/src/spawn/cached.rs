@@ -503,7 +503,9 @@ impl Component {
 		let id = output.data.id.clone();
 
 		let request = tg::process::control::ServerRequestArg::AcquireLease(
-			tg::process::control::AcquireLeaseServerRequestArg {},
+			tg::process::control::AcquireLeaseServerRequestArg {
+				lease: tg::process::Lease::new(),
+			},
 		);
 		let retry = session.server.config.control.request_retry.clone().into();
 		let timeout = session.server.config.control.request_timeout;

@@ -11,7 +11,7 @@ mod server;
 mod tests;
 
 pub use self::{
-	client::Client,
+	client::{Client, RequestOptions},
 	server::{Reply, Server, Status},
 };
 

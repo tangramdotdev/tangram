@@ -1,6 +1,5 @@
 use {
 	crate::Component,
-	dashmap::DashSet,
 	futures::{
 		FutureExt as _, StreamExt as _,
 		stream::{BoxStream, FuturesUnordered},
@@ -300,7 +299,6 @@ impl Component {
 		};
 		let service = self.spawn_process_control_service_task(&process_session, &id, service_arg);
 
-		let forwarded_requests = Arc::new(DashSet::new());
 		let capacity = session.server.config.process.control_channel_capacity;
 		let (sender_high, receiver_high) = tokio::sync::mpsc::channel(capacity);
 		let (sender_low, receiver_low) = tokio::sync::mpsc::channel(capacity);
@@ -310,19 +308,10 @@ impl Component {
 
 		// Serve the requests to the process's holder by passing them to the connection.
 		let handle = {
-			let forwarded_requests = forwarded_requests.clone();
 			let sender = control_sender.clone();
 			move |message: tg::process::control::ServerMessage| {
-				let forwarded_requests = forwarded_requests.clone();
 				let sender = sender.clone();
 				async move {
-					let acknowledged_request = match &message {
-						tg::process::control::ServerMessage::Ack(ack) => Some(ack.id.clone()),
-						_ => None,
-					};
-					if let tg::process::control::ServerMessage::Request(request) = &message {
-						forwarded_requests.insert(request.id.clone());
-					}
 					let low = matches!(
 						&message,
 						tg::process::control::ServerMessage::Request(
@@ -337,16 +326,18 @@ impl Component {
 					} else {
 						sender.send(message).await?;
 					}
-					if let Some(id) = acknowledged_request {
-						forwarded_requests.remove(&id);
-					}
 					Ok(())
 				}
 				.boxed()
 			}
 		};
 		let request_task = self
-			.serve_process_holder(&session.server, &id, handle)
+			.serve_process_holder(
+				&session.server,
+				&id,
+				tangram_server_core::sandbox::Holder::Runner,
+				handle,
+			)
 			.await?;
 
 		// Publish the process's status only now that the connection serves the process's holder, so that a request sent again on the status change reaches the holder.
@@ -356,19 +347,14 @@ impl Component {
 			let component = self.clone();
 			let session = process_session.clone();
 			let id = id.clone();
-			let forwarded_requests = forwarded_requests.clone();
 
 			move |_| async move {
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
-						tg::process::control::ClientMessage::Ack(ack) => {
-							if forwarded_requests.contains(&ack.id) {
-								component
-									.publish_process_holder_ack(&session.server, &id, ack)
-									.await?;
-							}
-						},
-						tg::process::control::ClientMessage::Notification(
+						tg::process::control::// A control acknowledgment only means the runner received the
+ // message. The runner may still say it is not the holder.
+ ClientMessage::Ack(_) => (),
+ tg::process::control::ClientMessage::Notification(
 							tg::process::control::ClientNotification::End,
 						) => {
 							session
@@ -461,10 +447,12 @@ impl Component {
 							{
 								output.sync = sync.clone();
 							}
-							component
-								.publish_process_holder_response(&session.server, &id, response)
+							let response_id=response.id.clone();component
+								.publish_process_holder_response(&session.server,&id,tangram_server_core::sandbox::Holder::Runner,response)
 								.boxed()
 								.await?;
+ control_sender.send(tg::process::control::ServerMessage::Ack(tg::process::control::ServerAck{id:response_id})).await?;
+
 						},
 					}
 				}
@@ -1022,7 +1010,7 @@ impl Component {
 
 	pub(crate) async fn send_process_control_request(
 		&self,
-		session: &Session,
+		_session: &Session,
 		id: &tg::process::Id,
 		request_id: String,
 		arg: tg::process::control::ServerRequestArg,
@@ -1040,40 +1028,47 @@ impl Component {
 				id: request_id.clone(),
 			},
 		));
-		let arg = tangram_server_core::control::SendControlRequestArg {
-			ack: |id| {
-				ServerMessage(tg::process::control::ServerMessage::Ack(
-					tg::process::control::ServerAck { id },
-				))
-			},
-			client_subject: format!("processes.{id}.control.client.{request_id}"),
-			is_ack: |message: &ClientMessage| {
-				matches!(&message.0, tg::process::control::ClientMessage::Ack(_))
-			},
-			marker: std::marker::PhantomData,
-			options,
-			request,
-			resend,
-			response: |message: ClientMessage| {
-				let ClientMessage(tg::process::control::ClientMessage::Response(message)) = message
+		let request = Arc::new(request);
+		let component = self.clone();
+		let id = id.clone();
+		let mut resend = resend.unwrap_or_else(|| futures::stream::pending().boxed());
+		Ok(async move {
+			let mut attempt = 0;
+			loop {
+				let response = component
+					.0
+					.holders
+					.request(
+						&id,
+						request.clone(),
+						Some(tangram_server_service::RequestOptions {
+							retry: &options.retry,
+							timeout: options.timeout,
+							wakeups: &mut resend,
+						}),
+					)
+					.await
+					.map_err(|source| {
+						tg::error!(!source, "failed to contact the process holder")
+					})?;
+				let ClientMessage(tg::process::control::ClientMessage::Response(message)) =
+					response
 				else {
-					return Ok(None);
+					return Err(tg::error!("invalid holder response"));
 				};
-				let id = message.id.clone();
-				let response = match message.into_result() {
-					Ok(std::ops::ControlFlow::Break(output)) => {
-						std::ops::ControlFlow::Break(Ok(output))
+				match message.into_result() {
+					Ok(ControlFlow::Break(output)) => return Ok(Ok(output)),
+					Err(error) => return Ok(Err(error)),
+					Ok(ControlFlow::Continue(_)) => {
+						attempt += 1;
+						let delay =
+							tangram_futures::retry::delay_for_attempt(attempt, &options.retry);
+						tokio::select! { ()=tokio::time::sleep(delay)=>(),Some(())=resend.next()=>() }
 					},
-					Ok(std::ops::ControlFlow::Continue(retry)) => {
-						std::ops::ControlFlow::Continue(retry)
-					},
-					Err(error) => std::ops::ControlFlow::Break(Err(error)),
-				};
-				Ok(Some((id, response)))
-			},
-			server_subject: format!("processes.{id}.control.server"),
-		};
-		session.server.send_control_request(arg).await
+				}
+			}
+		}
+		.boxed())
 	}
 
 	pub(crate) async fn try_get_process_control_stream_request(
