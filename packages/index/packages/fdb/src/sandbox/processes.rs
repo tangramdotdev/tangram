@@ -83,9 +83,11 @@ impl Index {
 				sandbox.to_bytes().as_ref(),
 			),
 		);
-		let (begin, end) = fdbt::Subspace::from_bytes(prefix).range();
-		let selector = fdb::KeySelector::last_less_than(end);
-		let (existing, last) = futures::join!(txn.get(&key, false), txn.get_key(&selector, false));
+		let prefix = fdbt::Subspace::from_bytes(prefix);
+		let (existing, last) = futures::join!(
+			txn.get(&key, false),
+			Self::try_get_last_key_with_transaction(txn, subspace, &prefix),
+		);
 
 		// Skip a process that is already indexed.
 		if crate::retry!(existing).is_some() {
@@ -93,18 +95,15 @@ impl Index {
 		}
 
 		// Position the process after the last indexed process.
-		let last = crate::retry!(last);
-		let position = if last.as_ref() < begin.as_slice() {
-			0
-		} else {
-			let Key::Sandbox(super::Key::SandboxProcess { position, .. }) =
-				Self::unpack(subspace, &last)?
-			else {
+		let position = if let Some(key) = crate::propagate!(last) {
+			let Key::Sandbox(super::Key::SandboxProcess { position, .. }) = key else {
 				return Err(tg::error!("unexpected key type"));
 			};
 			position
 				.checked_add(1)
 				.ok_or_else(|| tg::error!("the sandbox has too many processes"))?
+		} else {
+			0
 		};
 
 		Ok(ControlFlow::Break(Some(position)))

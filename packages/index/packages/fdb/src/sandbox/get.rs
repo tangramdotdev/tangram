@@ -60,22 +60,18 @@ impl Index {
 			subspace,
 			&(Kind::SandboxProcess.to_i32().unwrap(), bytes.as_ref()),
 		);
-		let (begin, end) = Subspace::from_bytes(prefix).range();
-		let selector = fdb::KeySelector::last_less_than(end);
+		let prefix = Subspace::from_bytes(prefix);
 		let (sandbox, key) = futures::join!(
 			Self::try_get_sandbox_with_transaction(txn, subspace, id),
-			txn.get_key(&selector, false),
+			Self::try_get_last_key_with_transaction(txn, subspace, &prefix),
 		);
 		if crate::propagate!(sandbox).is_none() {
 			return Ok(ControlFlow::Break(None));
 		}
-		let key = crate::retry!(key);
-		if key.as_ref() < begin.as_slice() {
+		let Some(key) = crate::propagate!(key) else {
 			return Ok(ControlFlow::Break(Some(0)));
-		}
-		let Key::Sandbox(crate::sandbox::Key::SandboxProcess { position, .. }) =
-			Self::unpack(subspace, &key)?
-		else {
+		};
+		let Key::Sandbox(crate::sandbox::Key::SandboxProcess { position, .. }) = key else {
 			return Err(tg::error!("unexpected key type"));
 		};
 		let count = u64::try_from(position)
@@ -121,7 +117,7 @@ impl Index {
 		let key = (Kind::SandboxProcess.to_i32().unwrap(), bytes.as_ref());
 		let prefix = Self::pack(subspace, &key);
 		let range_subspace = Subspace::from_bytes(prefix);
-		let (begin, end) = range_subspace.range();
+		let (_, end) = range_subspace.range();
 		let position = match position {
 			std::io::SeekFrom::Start(position) => position
 				.to_i64()
@@ -130,13 +126,10 @@ impl Index {
 				if position >= 0 {
 					return Ok(ControlFlow::Break(Vec::new()));
 				}
-				let selector = fdb::KeySelector::last_less_than(end.clone());
-				let result = txn.get_key(&selector, false).await;
-				let key = crate::retry!(result);
-				if key.as_ref() < begin.as_slice() {
-					return Err(tg::error!("invalid sandbox process position"));
-				}
-				let key = Self::unpack(subspace, &key)?;
+				let result =
+					Self::try_get_last_key_with_transaction(txn, subspace, &range_subspace).await;
+				let key = crate::propagate!(result)
+					.ok_or_else(|| tg::error!("invalid sandbox process position"))?;
 				let Key::Sandbox(crate::sandbox::Key::SandboxProcess {
 					position: last_position,
 					..

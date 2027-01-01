@@ -424,3 +424,33 @@ async fn fragmented_sandbox_records_have_one_id_per_page_entry() {
 	})
 	.await;
 }
+
+#[tokio::test]
+async fn first_appends_to_different_sandboxes_do_not_conflict() {
+	let Some(options) = super::process::options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		// Read both empty lists before committing the append to the earlier sandbox.
+		let mut sandboxes = [tg::sandbox::Id::new(), tg::sandbox::Id::new()];
+		sandboxes.sort_by_key(|id| id.to_bytes());
+		let mut transactions = Vec::new();
+		for sandbox in sandboxes {
+			let transaction = index.database.create_trx().unwrap();
+			let result = Index::put_sandbox_processes_with_transaction(
+				&transaction,
+				&index.subspace,
+				&sandbox,
+				&[tg::process::Id::new()],
+			)
+			.await
+			.unwrap();
+			assert!(result.is_break());
+			transactions.push(transaction);
+		}
+		for transaction in transactions {
+			transaction.commit().await.unwrap();
+		}
+	})
+	.await;
+}
