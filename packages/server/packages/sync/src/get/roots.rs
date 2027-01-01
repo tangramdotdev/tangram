@@ -116,10 +116,11 @@ struct Roots {
 	ready: Vec<PutRootMessage>,
 	requests: BTreeMap<Key, RequestState>,
 	source: Option<tg::Location>,
-	transfers: BTreeMap<Id, Subject>,
+	runner: bool,
+	transfers: BTreeMap<Id, VecDeque<Subject>>,
 	verify: BTreeSet<Key>,
 	waiters: BTreeMap<u64, (VerifyArg, Responder<Response>)>,
-	waiting: BTreeMap<Id, Vec<Key>>,
+
 	watching: BTreeMap<Id, BTreeSet<u64>>,
 }
 
@@ -130,7 +131,7 @@ struct RequestState {
 	requested: bool,
 	roots: Vec<PutRootMessage>,
 	verification: Option<futures::future::AbortHandle>,
-	waiting_for: Option<Subject>,
+	node_roots: Vec<PutRootMessage>,
 }
 
 impl RequestState {
@@ -143,7 +144,7 @@ impl RequestState {
 	}
 
 	fn subtree(&self) -> bool {
-		self.child || self.roots.iter().any(|root| root.availability.subtree)
+		self.child || !self.roots.is_empty()
 	}
 }
 
@@ -165,6 +166,7 @@ impl Component {
 			get.graph.lock().unwrap().set_available(available_sender);
 		}
 		let mut state = Roots {
+			runner: runner.is_some(),
 			graph: get.graph.clone(),
 			queue: get.queue.object.clone(),
 			source,
@@ -204,6 +206,7 @@ impl Component {
 		let mut pending_index = Vec::new();
 		let mut tick = server.clock.interval(Duration::from_secs(1));
 		let mut cleaning = false;
+		let linger = server.config.sync.get.root_linger;
 
 		loop {
 			let now = server.clock.unix_timestamp();
@@ -315,6 +318,9 @@ impl Component {
 						continue;
 					};
 					request.ancestors = ancestors;
+					// The missing object's verification can depend on a different subject's push.
+					state.release_transfer(&key);
+
 					state.verify.insert(key);
 				},
 				Event::Available(key, subtree) => {
@@ -348,7 +354,7 @@ impl Component {
 						&sync,
 						key,
 						request.ancestors.clone(),
-						request.roots.iter().all(|root| root.availability.subtree),
+						request.node_roots.is_empty(),
 					);
 					missing.push(request.replace_verification(check.right_future()));
 				},
@@ -381,12 +387,16 @@ impl Component {
 					Err(error) => return Err(error),
 				},
 				Event::Indexed(result) => {
+					let until = now.saturating_add(
+						i64::try_from(linger.duration.as_secs()).unwrap_or(i64::MAX),
+					);
+					let mut graph = state.graph.lock().unwrap();
 					for id in result? {
-						state
-							.graph
-							.lock()
-							.unwrap()
-							.linger(id, server.clock.unix_timestamp() + 5);
+						if linger.capacity == 0 || linger.duration.is_zero() {
+							graph.release(&id);
+						} else {
+							graph.linger(id, until);
+						}
 					}
 					cleaning = true;
 				},
@@ -399,7 +409,7 @@ impl Component {
 					cleaning = get.roots.individual;
 				},
 				Event::Clean => {
-					cleaning = state.graph.lock().unwrap().clean(now, 1024, 512);
+					cleaning = state.graph.lock().unwrap().clean(now, linger.capacity, 512);
 				},
 				Event::Enqueued(result) => {
 					for root in result? {
@@ -480,12 +490,27 @@ impl Roots {
 			self.ready.push(root);
 			return;
 		}
-		if reuse {
-			self.graph.lock().unwrap().store_subtree(&key.0);
-			self.graph
-				.lock()
-				.unwrap()
-				.record(&key.0, key.1.clone(), full(), now + self.lifetime);
+		if reuse
+			|| (self.runner
+				&& self
+					.graph
+					.lock()
+					.unwrap()
+					.proven(&key.0, root.availability.subtree))
+		{
+			if root.availability.subtree {
+				self.graph.lock().unwrap().store_subtree(&key.0);
+			}
+			self.graph.lock().unwrap().record(
+				&key.0,
+				key.1.clone(),
+				if root.availability.subtree {
+					full()
+				} else {
+					Set::NODE
+				},
+				now + self.lifetime,
+			);
 			self.changed.insert(key.0);
 			self.ready.push(root);
 			return;
@@ -499,11 +524,15 @@ impl Roots {
 		if !root.availability.subtree
 			&& request.subtree()
 			&& request.verification.is_some()
-			&& request.roots.iter().all(|root| root.availability.subtree)
+			&& request.node_roots.is_empty()
 		{
 			self.verify.insert(key);
 		}
-		request.roots.push(root);
+		if root.availability.subtree {
+			request.roots.push(root);
+		} else {
+			request.node_roots.push(root);
+		}
 	}
 
 	fn request(&mut self, key: &Key, order: Order, child: bool) {
@@ -515,23 +544,66 @@ impl Roots {
 			return;
 		}
 		self.graph.lock().unwrap().retain(&key.0);
-		self.transfers
-			.entry(key.0.clone())
-			.or_insert_with(|| key.1.clone());
-
-		self.nodes.push(key.clone());
+		// The wire still names one subject. Only runner pushes can share
+		// the proof, and a dependency must be able to make progress independently.
+		let mut requested = true;
+		if self.runner && !self.dependents.contains_key(&key.0) {
+			let transfer = self.transfers.entry(key.0.clone()).or_default();
+			requested = transfer.is_empty();
+			transfer.push_back(key.1.clone());
+		}
+		if requested {
+			self.nodes.push(key.clone());
+		}
 		self.requests.insert(
 			key.clone(),
 			RequestState {
 				ancestors: Vec::new(),
 				child,
 				order,
-				requested: true,
+				requested,
 				roots: Vec::new(),
 				verification: None,
-				waiting_for: None,
+				node_roots: Vec::new(),
 			},
 		);
+		if !requested {
+			self.promote(
+				&(key.0.clone(), self.active(&key.0).unwrap().clone()),
+				order,
+			);
+		}
+	}
+
+	fn active(&self, id: &Id) -> Option<&Subject> {
+		self.transfers.get(id)?.front()
+	}
+
+	// Only the active subject sends a request. On a miss or a subject-specific
+	// result, let the next subject use its own scope and verification.
+	fn release_transfer(&mut self, key: &Key) {
+		if self.active(&key.0) != Some(&key.1) {
+			return;
+		}
+		let queue = self.transfers.get_mut(&key.0).unwrap();
+		queue.pop_front();
+		if let Some(next) = queue.front() {
+			let next = (key.0.clone(), next.clone());
+			self.requests.get_mut(&next).unwrap().requested = true;
+			self.nodes.push(next);
+		} else {
+			self.transfers.remove(&key.0);
+		}
+	}
+
+	fn split_transfer(&mut self, id: &Id) {
+		if let Some(subjects) = self.transfers.remove(id) {
+			for subject in subjects.into_iter().skip(1) {
+				let key = (id.clone(), subject);
+				self.requests.get_mut(&key).unwrap().requested = true;
+				self.nodes.push(key);
+			}
+		}
 	}
 
 	fn promote(&mut self, key: &Key, order: Order) {
@@ -561,14 +633,14 @@ impl Roots {
 					};
 					self.outgoing.push_back(GetMessage::Prioritize(message));
 				}
-			} else if let Some(subject) = &request.waiting_for {
+			} else if let Some(subject) = self.active(&key.0).filter(|s| **s != key.1) {
 				stack.push((key.0, subject.clone()));
 			} else {
 				stack.extend(
 					self.graph
 						.lock()
 						.unwrap()
-						.children(&key.0)
+						.pending_children(&key.0, &key.1)
 						.iter()
 						.map(|id| (id.clone(), key.1.clone())),
 				);
@@ -591,30 +663,14 @@ impl Roots {
 			return;
 		};
 		request.requested = false;
-		self.graph.lock().unwrap().prove(&key.0);
 		if !request.subtree()
-			|| self
-				.graph
-				.lock()
-				.unwrap()
-				.attested(&key.0, permissions)
-				.contains(Set::SUBTREE)
+			|| (permissions.contains(Set::SUBTREE)
+				&& self.graph.lock().unwrap().proven(&key.0, true))
 		{
 			self.finish(key, true, now);
 			return;
 		}
 		self.node_ready(&key, now);
-		if permissions.contains(Set::SUBTREE)
-			&& let Some(subject) = self.transfers.get(&key.0).cloned()
-			&& subject != key.1
-		{
-			let request = self.requests.get_mut(&key).unwrap();
-			request.waiting_for = Some(subject.clone());
-			let order = request.order;
-			self.promote(&(key.0.clone(), subject), order);
-			self.waiting.entry(key.0.clone()).or_default().push(key);
-			return;
-		}
 		self.expand(key, now);
 	}
 
@@ -631,22 +687,16 @@ impl Roots {
 
 		// Keep the request and its parent edges alive until the subtree finishes.
 		let request = self.requests.get_mut(key).unwrap();
-		self.ready.extend(
-			request
-				.roots
-				.extract_if(.., |root| !root.availability.subtree),
-		);
+		self.ready.append(&mut request.node_roots);
 	}
 
 	fn expand(&mut self, key: Key, now: i64) {
-		let children = self
-			.graph
-			.lock()
-			.unwrap()
-			.request_children(&key.0, &key.1, now);
-		let request = self.requests.get_mut(&key).unwrap();
-		request.waiting_for = None;
-		let order = request.order;
+		let children =
+			self.graph
+				.lock()
+				.unwrap()
+				.request_children(&key.0, &key.1, now, self.runner);
+		let order = self.requests[&key].order;
 
 		if children.is_empty() {
 			self.finish(key, true, now);
@@ -672,7 +722,6 @@ impl Roots {
 				let mut graph = self.graph.lock().unwrap();
 				if success {
 					let permissions = if request.subtree() {
-						graph.prove(&key.0);
 						graph.store_subtree(&key.0);
 						full()
 					} else {
@@ -683,27 +732,23 @@ impl Roots {
 				graph.finish_request(&key.0, &key.1, success)
 			};
 			self.changed.insert(key.0.clone());
-			if self.transfers.get(&key.0) == Some(&key.1) {
-				self.transfers.remove(&key.0);
-				let waiting = self.waiting.remove(&key.0).unwrap_or_default();
-				for other in waiting {
-					if self
-						.graph
-						.lock()
-						.unwrap()
-						.attested(&key.0, Set::SUBTREE)
-						.contains(Set::SUBTREE)
-					{
-						done.push((other, true));
-					} else {
-						self.expand(other, now);
-					}
+			if self.active(&key.0) == Some(&key.1) {
+				if success && self.graph.lock().unwrap().proven(&key.0, true) {
+					let subjects = self.transfers.remove(&key.0).unwrap();
+					done.extend(
+						subjects
+							.into_iter()
+							.skip(1)
+							.map(|subject| ((key.0.clone(), subject), true)),
+					);
+				} else {
+					self.release_transfer(&key);
 				}
 			}
 			for parent in parents {
 				done.push(((parent, key.1.clone()), success));
 			}
-			for root in request.roots {
+			for root in request.node_roots.into_iter().chain(request.roots) {
 				if success {
 					self.ready.push(root);
 				} else {
@@ -810,8 +855,7 @@ impl Roots {
 			self.graph.lock().unwrap().retain(&object);
 			let key = (object.clone(), subject.clone());
 			let transfer = self
-				.transfers
-				.get(&object)
+				.active(&object)
 				.cloned()
 				.map(|subject| (object, subject));
 			let key = if self.requests.contains_key(&key) {
@@ -868,6 +912,8 @@ impl Roots {
 				.iter()
 				.filter_map(|entry| entry.condition.as_ref()?.root.as_ref()),
 		) {
+			// A missing descendant may depend on the very root queued behind its parent.
+			self.split_transfer(id);
 			self.dependents
 				.entry(id.clone())
 				.or_default()
@@ -1146,6 +1192,7 @@ mod tests {
 	fn roots() -> Roots {
 		Roots {
 			lifetime: 1,
+			runner: true,
 			..Default::default()
 		}
 	}
@@ -1186,6 +1233,61 @@ mod tests {
 	}
 
 	#[test]
+	fn reuse_a_proven_subtree_at_any_depth_on_the_same_runner() {
+		for width in [16, 128] {
+			let mut state = roots();
+			let first = (id(), subject());
+			let children = (0..width).map(|_| id()).collect::<Vec<_>>();
+			state.add(root(&first, 0), false, 0);
+			receive(&mut state, &first, &children);
+			for child in children {
+				receive(&mut state, &(child, first.1.clone()), &[]);
+			}
+			for i in 1..=width {
+				let parent = (id(), subject());
+				let sibling = id();
+				state.add(root(&parent, i), false, 0);
+				receive(&mut state, &parent, &[first.0.clone(), sibling.clone()]);
+				let key = (sibling, parent.1.clone());
+				assert_eq!(state.nodes, std::slice::from_ref(&key));
+				receive(&mut state, &key, &[]);
+				state.add(
+					root(&(first.0.clone(), parent.1.clone()), width + i),
+					false,
+					0,
+				);
+				assert_eq!(state.nodes, Vec::<Key>::new());
+				let graph = state.graph.lock().unwrap();
+				assert!(
+					graph
+						.permissions(&first.0, &parent.1, 0)
+						.contains(Set::SUBTREE)
+				);
+				assert!(graph.permissions(&parent.0, &first.1, 0).is_empty());
+			}
+			assert_eq!(state.ready.len() as u64, 2 * width + 1);
+		}
+	}
+
+	#[test]
+	fn simultaneous_parents_request_the_shared_node_once() {
+		for width in [16, 128] {
+			let mut state = roots();
+			let child = id();
+			for i in 0..width {
+				let parent = (id(), subject());
+				state.add(root(&parent, i), false, 0);
+				receive(&mut state, &parent, std::slice::from_ref(&child));
+			}
+			assert_eq!(state.nodes.len(), 1);
+			let key = state.nodes[0].clone();
+			receive(&mut state, &key, &[]);
+			assert_eq!(state.ready.len() as u64, width);
+			assert!(state.requests.is_empty());
+		}
+	}
+
+	#[test]
 	fn shared_file_uses_one_blob_transfer_in_either_order() {
 		for early in [true, false] {
 			let mut state = roots();
@@ -1201,11 +1303,11 @@ mod tests {
 			state.add(root(&parent, 1), false, 0);
 			receive(&mut state, &parent, std::slice::from_ref(&child.0));
 			if !early {
-				receive(&mut state, &file, std::slice::from_ref(&blob.0));
+				assert_eq!(state.nodes, std::slice::from_ref(&blob));
 				assert!(state.ready.is_empty());
 				assert_eq!(
 					state.graph.lock().unwrap().permissions(&file.0, &file.1, 0),
-					Set::NODE
+					Set::empty()
 				);
 				let order = (
 					tg::sync::Priority::High,
@@ -1244,14 +1346,65 @@ mod tests {
 		let parent = (child.0.clone(), subject());
 		for (sequence, key) in [(0, &child), (1, &parent)] {
 			state.add(root(key, sequence), false, 0);
-			receive(&mut state, key, std::slice::from_ref(&blob.0));
+			if sequence == 0 {
+				receive(&mut state, key, std::slice::from_ref(&blob.0));
+			}
 		}
 		state.nodes.retain(|key| key != &blob);
 		state.finish(blob.clone(), false, 0);
 		assert!(state.ready.is_empty());
+		receive(&mut state, &parent, std::slice::from_ref(&blob.0));
 		receive(&mut state, &(blob.0, parent.1), &[]);
 		assert_eq!(state.ready.len(), 1);
 		assert_eq!(state.ready[0].sequence, 1);
+	}
+
+	#[test]
+	fn a_delegation_can_unblock_a_second_subject_during_a_transfer() {
+		let mut state = roots();
+		let a = (id(), subject());
+		let b = (a.0.clone(), subject());
+		let child = (id(), a.1.clone());
+		state.add(root(&a, 0), false, 0);
+		receive(&mut state, &a, std::slice::from_ref(&child.0));
+		state.add(root(&b, 1), false, 0);
+		assert_eq!(state.nodes, std::slice::from_ref(&child));
+		// The first subject cannot send the child. Its permission depends on
+		// the second subject completing the same root.
+		assert_eq!(state.nodes.pop(), Some(child.clone()));
+		state.release_transfer(&child);
+		let entry = tangram_cache::permission::Entry {
+			condition: Some(tangram_cache::permission::Condition {
+				root: Some(b.0.clone()),
+				subject: b.1.clone(),
+				sync: None,
+			}),
+			expires_at: 10,
+			permissions: vec![tg::authorization::Permission::Object(
+				tg::authorization::permission::object::Permission::Subtree,
+			)],
+		};
+		state.delegate(&child, vec![entry], 0);
+		receive(&mut state, &b, std::slice::from_ref(&child.0));
+		receive(&mut state, &(child.0.clone(), b.1), &[]);
+		state.update_delegation(&child, 0);
+		assert_eq!(state.ready.len(), 2);
+		assert!(state.requests.is_empty());
+	}
+
+	#[test]
+	fn a_subject_specific_hit_cannot_complete_another_subject() {
+		let mut state = roots();
+		let a = (id(), subject());
+		let b = (a.0.clone(), subject());
+		state.add(root(&a, 0), false, 0);
+		state.add(root(&b, 1), false, 0);
+		assert_eq!(state.nodes.pop(), Some(a.clone()));
+		state.cached(a, true, 0);
+		assert_eq!(state.nodes, std::slice::from_ref(&b));
+		assert_eq!(state.ready.len(), 1);
+		receive(&mut state, &b, &[]);
+		assert_eq!(state.ready.len(), 2);
 	}
 
 	#[test]
@@ -1436,8 +1589,7 @@ mod tests {
 		let mut node = root(&file, 2);
 		node.availability.subtree = false;
 		state.add(node, false, 0);
-		assert!(state.ready.is_empty());
-		receive(&mut state, &file, std::slice::from_ref(&blob.0));
+
 		assert_eq!(state.ready.len(), 1);
 		assert_eq!(state.ready.pop().unwrap().sequence, 2);
 		assert_eq!(state.nodes, std::slice::from_ref(&blob));
@@ -1473,6 +1625,7 @@ mod tests {
 	async fn verification_promotes_only_the_requested_subject_before_the_next_batch() {
 		use futures::FutureExt as _;
 		let mut state = roots();
+		state.runner = false;
 		let slow = (id(), subject());
 		let a = (id(), subject());
 		let b = (a.0.clone(), subject());

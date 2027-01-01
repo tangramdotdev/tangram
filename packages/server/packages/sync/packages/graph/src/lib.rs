@@ -708,7 +708,17 @@ impl Graph {
 		let index = self.nodes.ensure(id.clone().into());
 
 		// Collect the children.
-		let children = if let Some(data) = data {
+		// Input and storage both publish the same immutable edges.
+		let children = if let Some(data) = data
+			&& self
+				.nodes
+				.get_index(index)
+				.unwrap()
+				.1
+				.unwrap_object_ref()
+				.children
+				.is_none()
+		{
 			let mut children = BTreeSet::new();
 			data.children(&mut children);
 			let children: Vec<usize> = children

@@ -27,6 +27,7 @@ pub struct SyncGet {
 	pub database: SyncGetDatabase,
 	pub index: SyncGetIndex,
 	pub queue: SyncGetQueue,
+	pub root_linger: SyncGetRootLinger,
 	pub store: SyncGetStore,
 }
 
@@ -146,6 +147,20 @@ impl Default for Sync {
 	}
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct SyncGetRootLinger {
+	pub capacity: usize,
+	pub duration: Duration,
+}
+impl Default for SyncGetRootLinger {
+	fn default() -> Self {
+		Self {
+			capacity: 1024,
+			duration: Duration::from_secs(60),
+		}
+	}
+}
+
 impl Default for SyncGet {
 	fn default() -> Self {
 		Self {
@@ -155,6 +170,7 @@ impl Default for SyncGet {
 			database: SyncGetDatabase::default(),
 			index: SyncGetIndex::default(),
 			queue: SyncGetQueue::default(),
+			root_linger: SyncGetRootLinger::default(),
 			store: SyncGetStore::default(),
 		}
 	}

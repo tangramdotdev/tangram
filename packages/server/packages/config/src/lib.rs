@@ -34,8 +34,9 @@ pub use {
 	},
 	scheduler::{Scheduler, SchedulerCache, SchedulerDefaults, SchedulerOffers, SchedulerRequest},
 	sync::{
-		Sync, SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue, SyncGetStore,
-		SyncGetStoreObject, SyncPut, SyncPutIndex, SyncPutQueue, SyncPutResolve, SyncPutStore,
+		Sync, SyncGet, SyncGetCheckout, SyncGetDatabase, SyncGetIndex, SyncGetQueue,
+		SyncGetRootLinger, SyncGetStore, SyncGetStoreObject, SyncPut, SyncPutIndex, SyncPutQueue,
+		SyncPutResolve, SyncPutStore,
 	},
 	tangram_sandbox::ip::Range as IpRange,
 };
