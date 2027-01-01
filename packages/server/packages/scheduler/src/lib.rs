@@ -76,7 +76,7 @@ pub struct State {
 
 	pub(crate) scheduler_cache_task: Mutex<Option<Task<()>>>,
 
-	pub(crate) schedulers: tangram_server_core::service::Cache<request::Kind>,
+	pub(crate) schedulers: tangram_server_discovery::Cache<request::Kind>,
 
 	pub(crate) task: Mutex<Option<Task<()>>>,
 }
@@ -268,7 +268,7 @@ impl Component {
 		// Create the task handles and the scheduler cache.
 		let runner_syncs = moka::future::Cache::new(RUNNER_SYNCS_CAPACITY);
 		let scheduler_cache_task = Mutex::new(None);
-		let schedulers = tangram_server_core::service::Cache::default();
+		let schedulers = tangram_server_discovery::Cache::default();
 		let task = Mutex::new(None);
 
 		// Create the state.
@@ -648,7 +648,7 @@ impl Component {
 			return Err(tg::error!("no schedulers are available"));
 		}
 		let len = u64::try_from(schedulers.len()).unwrap();
-		let start = usize::try_from(tangram_server_core::service::start() % len).unwrap();
+		let start = usize::try_from(tangram_server_discovery::start() % len).unwrap();
 		schedulers.rotate_left(start);
 
 		// Ask each scheduler once until one accepts the sandbox, sharing one retry budget, and move to the next scheduler if one declines the sandbox, has a full queue, or is unavailable.
@@ -811,11 +811,13 @@ impl Scheduler {
 		};
 
 		// Subscribe to the scheduler's requests and notifications before starting, so that no message sent after the start is lost.
-		let endpoint = tangram_server_core::service::Endpoint::<request::Kind>::subscribe(
+		let endpoint = tangram_server_discovery::Endpoint::<request::Kind>::subscribe(
+			&component.schedulers,
 			server,
 			&id,
-			request_config.channel_capacity,
+			request_config.timeout,
 			request_config.response_time_to_live,
+			request_config.retry.clone().into(),
 		)
 		.await?;
 		let notifications = server
@@ -1279,10 +1281,7 @@ impl Scheduler {
 	}
 
 	fn send_response(&self, response: request::Response) {
-		self.sender
-			.send_now(tangram_server_core::service::ClientMessage::Response(
-				response,
-			));
+		self.sender.send_now(response);
 	}
 }
 

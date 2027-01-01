@@ -8,7 +8,8 @@ use {
 	futures::future,
 	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
-	tangram_server_core::{Server, indexer::EnqueueArg, service},
+	tangram_server_core::{Server, indexer::EnqueueArg},
+	tangram_server_discovery as service,
 };
 
 #[cfg(test)]
@@ -87,7 +88,16 @@ impl Component {
 			retry: config.retry.clone().into(),
 			timeout: config.timeout,
 		};
-		service::send::<Kind>(server, indexer, id, arg, options).await
+		self.indexers
+			.send(
+				server,
+				indexer,
+				id,
+				arg,
+				options,
+				config.response_time_to_live,
+			)
+			.await
 	}
 }
 
@@ -114,9 +124,7 @@ impl Indexer {
 				.map(|()| ResponseOutput::Wait),
 		};
 		guard.finish();
-		sender.send_now(service::ClientMessage::Response(Response::new(
-			request.id, result,
-		)));
+		sender.send_now(Response::new(request.id, result));
 		Ok(())
 	}
 

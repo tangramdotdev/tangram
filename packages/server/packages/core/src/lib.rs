@@ -84,7 +84,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod scheduler;
 pub mod secret;
-pub mod service;
+
 pub mod session;
 pub mod stream;
 pub mod sync;

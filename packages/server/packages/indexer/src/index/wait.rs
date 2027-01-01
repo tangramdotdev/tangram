@@ -419,7 +419,7 @@ impl Component {
 		// Send the wait with one request ID until the indexer answers, so that a resend does not replace an active wait with a later barrier.
 		let config = &server.config.indexer.request;
 		let retry = config.retry.clone().into();
-		let output = tangram_server_core::service::retry_to(
+		let output = tangram_server_discovery::retry_to(
 			&retry,
 			config.response_time_to_live,
 			|id| async move {
