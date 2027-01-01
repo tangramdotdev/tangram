@@ -654,18 +654,20 @@ impl Component {
 		// Only an explicit decline or a full queue authorizes another placement.
 		let retry = session.server.config.scheduler.request.retry.clone().into();
 		let mut retries = tangram_futures::retry::Retries::new(retry);
+		let mut answered = false;
 		let mut full = false;
 		for scheduler in schedulers {
 			let target =
-				tangram_server_service::discovery::Target::Candidate(scheduler.clone(), || {
-					Ok(ResponseOutput::EnqueueSandbox(
-						EnqueueSandboxResponseOutput::Unplaceable,
-					))
-				});
+				tangram_server_service::discovery::Target::Candidate(scheduler.clone(), || None);
 			let output = self
 				.send_scheduler_request_with_retries(session, target, arg.clone(), &mut retries)
 				.boxed()
 				.await?;
+			let Some(output) = output else {
+				tracing::info!(%sandbox, %scheduler, "the scheduler is unavailable");
+				continue;
+			};
+			answered = true;
 			let output = output?
 				.try_unwrap_enqueue_sandbox()
 				.map_err(|_| tg::error!("expected an enqueue sandbox response"))?;
@@ -678,6 +680,9 @@ impl Component {
 					full = true;
 				},
 			}
+		}
+		if !answered {
+			return Err(tg::error!(%sandbox, "no scheduler is available"));
 		}
 		let output = if full {
 			EnqueueAttemptOutput::Full

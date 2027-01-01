@@ -75,23 +75,27 @@ impl Component {
 			arg,
 			&mut retries,
 		)
-		.await
+		.await?
+		.ok_or_else(|| tg::error!(%scheduler, "the scheduler is unavailable"))
 	}
 
+	/// Send a request to a scheduler until it answers, and return `None` if the target is a candidate that refused the request.
 	pub(crate) async fn send_scheduler_request_with_retries(
 		&self,
 		session: &Session,
-		target: discovery::Target<tg::scheduler::Id, tg::Result<ResponseOutput>>,
+		target: discovery::Target<tg::scheduler::Id, Option<tg::Result<ResponseOutput>>>,
 		arg: RequestArg,
 		retries: &mut tangram_futures::retry::Retries,
-	) -> tg::Result<tg::Result<ResponseOutput>> {
+	) -> tg::Result<Option<tg::Result<ResponseOutput>>> {
 		let (_, output) = self
 			.schedulers
 			.retry(&session.server, retries, target, |scheduler, id| {
 				let arg = arg.clone();
 				async move {
-					self.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
-						.await
+					let delivery = self
+						.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
+						.await?;
+					Ok(delivery.map(Some))
 				}
 			})
 			.await?;

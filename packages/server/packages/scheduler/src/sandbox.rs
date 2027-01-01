@@ -337,7 +337,7 @@ impl SchedulerState {
 			}
 		}
 
-		// Decline a sandbox whose host this scheduler does not accept before responseing that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
+		// Decline a sandbox whose host this scheduler does not accept before responding that the queue is full, so that the sender asks another scheduler instead of waiting for room in this one.
 		if !recovered && !accepts_host(scheduler, &request) {
 			scheduler.send_enqueue_outputs(ids, EnqueueSandboxResponseOutput::Unplaceable);
 			return;

@@ -1201,39 +1201,39 @@ impl Component {
 			};
 			requests.spawn(async move {
 				let sandbox = request.sandbox.clone();
-						tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %sandbox).await;
+				tangram_server_core::checkpoint!(session.server, "runner.control.offer_boot", sandbox = %sandbox).await;
 
-						// Check, reserve capacity and remember the decision together.
-						// No checkpoint or send holds the lock.
-						let (result, checkpoint) = {
-							let mut answers = answers.lock().unwrap();
-							if let Some(answer) = answers.get(&request.offer) {
-								(Ok(answer), Some("runner.control.offer_boot.responded"))
-							} else {
-								let offer = request.offer.clone();
-								let result = component.answer_boot_offer(
-									&session, &location, &stopper, Arc::unwrap_or_clone(request),
-								);
-								let mut checkpoint = None;
-								let result = result.map(|(answer, started)| {
-									if started {
-										checkpoint = Some("runner.control.offer_boot.accepted");
-									}
-									// A heartbeat sent while the offer was pending cannot retire it.
-									let index = component.state.heartbeat_index();
-									answers.record(offer, index.wrapping_add(1), answer);
-									answer
-								});
-								(result, checkpoint)
+				// Check, reserve capacity and remember the decision together.
+				// No checkpoint or send holds the lock.
+				let (result, checkpoint) = {
+					let mut answers = answers.lock().unwrap();
+					if let Some(answer) = answers.get(&request.offer) {
+						(Ok(answer), Some("runner.control.offer_boot.responded"))
+					} else {
+						let offer = request.offer.clone();
+						let result = component.answer_boot_offer(
+							&session, &location, &stopper, Arc::unwrap_or_clone(request),
+						);
+						let mut checkpoint = None;
+						let result = result.map(|(answer, started)| {
+							if started {
+								checkpoint = Some("runner.control.offer_boot.accepted");
 							}
-						};
-						if let Some(checkpoint) = checkpoint {
-							tangram_server_core::checkpoint!(session.server, checkpoint, sandbox = %sandbox).await;
-						}
-						let result = result.map(|answer| {
-							let output = tg::runner::control::OfferBootClientResponseOutput { answer };
-							tg::runner::control::ClientResponseOutput::OfferBoot(output)
+							// A heartbeat sent while the offer was pending cannot retire it.
+							let index = component.state.heartbeat_index();
+							answers.record(offer, index.wrapping_add(1), answer);
+							answer
 						});
+						(result, checkpoint)
+					}
+				};
+				if let Some(checkpoint) = checkpoint {
+					tangram_server_core::checkpoint!(session.server, checkpoint, sandbox = %sandbox).await;
+				}
+				let result = result.map(|answer| {
+					let output = tg::runner::control::OfferBootClientResponseOutput { answer };
+					tg::runner::control::ClientResponseOutput::OfferBoot(output)
+				});
 				sender.send(Self::create_runner_control_response(id, result)).await
 			});
 		}

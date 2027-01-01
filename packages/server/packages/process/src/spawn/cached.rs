@@ -526,7 +526,7 @@ impl Component {
 				output.data = data;
 				return Ok(output.data.cacheable.then_some(output));
 			}
-			// Treat a respond that this server's runner no longer holds the process as a failure, which reads the finished process.
+			// Treat a response that this server's runner no longer holds the process as a failure, which reads the finished process.
 			match control_sender.send_request(request).await {
 				Err(error) => Err(error),
 				Ok(response) => response.await.map(|result| {
@@ -566,7 +566,7 @@ impl Component {
 				.response;
 			match response {
 				Some(response) => response.map(Ok),
-				None => Err(tg::error!("the process's holder did not response")),
+				None => Err(tg::error!("the process's holder did not respond")),
 			}
 		};
 		let response = match response {

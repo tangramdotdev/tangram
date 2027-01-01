@@ -126,10 +126,23 @@ pub enum Delivery<T> {
 
 /// A request can start at an offset in the available servers or require a specific server.
 pub enum Target<I, T> {
+	Any(u64),
+
 	/// Return this result on an explicit refusal before acceptance.
 	Candidate(I, fn() -> T),
-	Any(u64),
+
 	One(I),
+}
+
+impl<T> Delivery<T> {
+	/// Map the result of an answered operation.
+	pub fn map<U>(self, map: impl FnOnce(T) -> U) -> Delivery<U> {
+		match self {
+			Self::Answered(output) => Delivery::Answered(map(output)),
+			Self::OwnerLost => Delivery::OwnerLost,
+			Self::Unavailable => Delivery::Unavailable,
+		}
+	}
 }
 
 impl<K: Kind> Cache<K> {

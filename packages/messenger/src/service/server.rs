@@ -22,8 +22,8 @@ pub struct Server<Req, Res> {
 /// The handle with which the server answers a request.
 pub struct Responder<Res> {
 	attempt: String,
-	delivery: watch::Receiver<Delivery>,
 	commands: mpsc::UnboundedSender<Command>,
+	delivery: watch::Receiver<Delivery>,
 	id: String,
 	marker: PhantomData<fn(Res)>,
 }
@@ -47,11 +47,12 @@ struct Shared<Req, Res> {
 	task: tokio::task::AbortHandle,
 }
 
+/// Whether the client acknowledged the response.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Delivery {
-	Pending,
 	Acknowledged,
 	Cancelled,
+	Pending,
 }
 
 enum Command {
@@ -96,9 +97,6 @@ struct Attempt {
 }
 
 struct Entry {
-	/// When the client acknowledged the response.
-	response_acknowledged_at: Option<Instant>,
-
 	delivery: watch::Sender<Delivery>,
 
 	/// Whether the server acknowledged the request.
@@ -106,11 +104,14 @@ struct Entry {
 
 	response: Option<Message>,
 
-	/// The number of times the response has been resent.
-	retry_attempt: u64,
+	/// When the client acknowledged the response.
+	response_acknowledged_at: Option<Instant>,
 
 	/// When to resend an unacknowledged response.
 	retry_at: Option<Instant>,
+
+	/// The number of times the response has been resent.
+	retry_attempt: u64,
 }
 
 impl<Req, Res> Server<Req, Res>
@@ -434,12 +435,12 @@ where
 		};
 		let (sender, delivery) = watch::channel(Delivery::Pending);
 		let entry = Entry {
-			response_acknowledged_at: None,
 			delivery: sender,
 			request_acknowledged: false,
 			response: None,
-			retry_attempt: 0,
+			response_acknowledged_at: None,
 			retry_at: None,
+			retry_attempt: 0,
 		};
 		self.state
 			.attempts
@@ -449,8 +450,8 @@ where
 			.insert(id.clone(), entry);
 		let responder = Responder {
 			attempt,
-			delivery,
 			commands: self.commands.clone(),
+			delivery,
 			id,
 			marker: PhantomData,
 		};

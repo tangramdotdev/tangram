@@ -1298,7 +1298,7 @@ mod tests {
 		let request =
 			|subject: &Subject, wire| handle.try_send((id.clone(), subject.clone()), wire);
 
-		// A respond without a subject satisfies both subjects exactly once.
+		// A response without a subject satisfies both subjects exactly once.
 		assert!(request(&alice, None).is_some());
 		assert!(request(&bob, None).is_none());
 		assert_eq!(

@@ -3082,7 +3082,10 @@ impl Component {
 		};
 		if let Some(previous) = offer.and_then(|id| boot.spawn_response(id)) {
 			if let tangram_server_runner_core::sandbox::SpawnResponse::Answered(output) = previous {
+				let server = session.server.clone();
+				let id = id.clone();
 				requests.spawn(async move {
+					tangram_server_core::checkpoint!(server, "runner.process.answered", sandbox = %id).await;
 					responder
 						.send(output.map(tg::sandbox::control::ClientResponseOutput::SpawnProcess))
 						.await
