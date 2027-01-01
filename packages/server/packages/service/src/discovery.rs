@@ -9,7 +9,6 @@ use {
 	tangram_futures::task::Stopper,
 	tangram_messenger::{Payload, service::Ignore},
 	tangram_server_core::{Server, messenger::Messenger},
-	tangram_server_service as service,
 };
 
 #[cfg(test)]
@@ -46,7 +45,7 @@ pub trait Kind: Send + Sync + 'static {
 pub trait Handler<K: Kind>: Send {
 	type Accepted: Send;
 
-	/// Accept a request, or return `None` to let another subscriber accept.
+	/// Accept a request, or report that this designated server is unavailable.
 	fn accept(&mut self, request: &Request<K::Arg>) -> Option<Self::Accepted>;
 
 	/// Handle an accepted request, which responds through the sender.
@@ -63,16 +62,16 @@ pub trait Handler<K: Kind>: Send {
 	}
 }
 
-type Client<K> = service::Client<
+type Client<K> = crate::Client<
 	<K as Kind>::Id,
 	Incoming<<K as Kind>::Arg>,
 	Response<<K as Kind>::Output>,
 	Messenger,
 >;
-type Local<K> = service::Server<Incoming<<K as Kind>::Arg>, Response<<K as Kind>::Output>>;
+type Local<K> = crate::Server<Incoming<<K as Kind>::Arg>, Response<<K as Kind>::Output>>;
 pub struct Cache<K: Kind>(
 	Arc<RwLock<Vec<K::Id>>>,
-	Arc<OnceLock<Result<Client<K>, service::Error>>>,
+	Arc<OnceLock<Result<Client<K>, crate::Error>>>,
 	Arc<RwLock<Option<(K::Id, Local<K>)>>>,
 );
 pub struct Endpoint<K: Kind> {
@@ -112,61 +111,123 @@ pub struct Response<O> {
 
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]
 	pub output: Option<O>,
+
+	#[tangram_serialize(id = 3, default)]
+	pub unavailable: bool,
 }
 
 /// The operation's application-level result, or the loss of its owner after acceptance.
 pub enum Delivery<T> {
+	/// The designated server explicitly declined before taking the operation.
+	Unavailable,
 	Answered(T),
 	OwnerLost,
 }
 
-/// Select a server once. These callers can recover an interrupted operation
-/// at the same server using the original ID. Silence never changes placement.
-pub async fn retry<K, T, F, Fut>(
-	cache: &Cache<K>,
-	server: &Server,
-	options: &tangram_futures::retry::Options,
-	start: u64,
-	f: F,
-) -> tg::Result<(K::Id, T)>
-where
-	K: Kind,
-	F: Fn(K::Id, String) -> Fut,
-	Fut: Future<Output = tg::Result<Delivery<T>>>,
-{
-	let mut retries = tangram_futures::retry::Retries::new(options.clone());
-	let mut refresh = false;
-	let id = loop {
-		match cache.select(server, start, refresh).await {
-			Ok(id) => break id,
-			Err(error) => {
-				retries.wait(error).await?;
-				refresh = true;
-			},
-		}
-	};
-	let result = retry_to(&mut retries, |request_id| f(id.clone(), request_id)).await?;
-	Ok((id, result))
+/// A request can start at an offset in the available servers or require a specific server.
+pub enum Target<I, T> {
+	Any(u64),
+
+	/// Return this result on an explicit refusal before acceptance.
+	Candidate(I, fn() -> T),
+
+	One(I),
 }
 
-/// Opt into retrying an idempotent operation at the same server after it
-/// restarts. Transport retries and timeouts are handled by the service.
-pub async fn retry_to<T, F, Fut>(
+impl<T> Delivery<T> {
+	/// Map the result of an answered operation.
+	pub fn map<U>(self, map: impl FnOnce(T) -> U) -> Delivery<U> {
+		match self {
+			Self::Answered(output) => Delivery::Answered(map(output)),
+			Self::OwnerLost => Delivery::OwnerLost,
+			Self::Unavailable => Delivery::Unavailable,
+		}
+	}
+}
+
+impl<K: Kind> Cache<K> {
+	pub async fn retry<T, F: Future<Output = tg::Result<Delivery<T>>>>(
+		&self,
+		server: &Server,
+		retries: &mut tangram_futures::retry::Retries,
+		target: Target<K::Id, T>,
+		send: impl Fn(K::Id, String) -> F,
+	) -> tg::Result<(K::Id, T)> {
+		retry(
+			retries,
+			target,
+			|refresh| async move {
+				if refresh || self.is_empty() {
+					self.refresh(server).await?;
+				}
+				Ok(self.available())
+			},
+			send,
+		)
+		.await
+	}
+}
+
+/// Only an explicit refusal before acceptance permits reselection. Once a
+/// server accepts, keep its ID and the operation ID even across restarts.
+async fn retry<
+	I: Clone + Display,
+	T,
+	A: Future<Output = tg::Result<Vec<I>>>,
+	F: Future<Output = tg::Result<Delivery<T>>>,
+>(
 	retries: &mut tangram_futures::retry::Retries,
-	f: F,
-) -> tg::Result<T>
-where
-	F: Fn(String) -> Fut,
-	Fut: Future<Output = tg::Result<Delivery<T>>>,
-{
-	let id = tangram_server_core::control::id();
+	mut target: Target<I, T>,
+	available: impl Fn(bool) -> A,
+	send: impl Fn(I, String) -> F,
+) -> tg::Result<(I, T)> {
+	let mut candidates = Vec::new().into_iter();
+	let mut refresh = false;
+	let mut request = tangram_server_core::control::id();
 	loop {
-		match f(id.clone()).await? {
-			Delivery::Answered(output) => return Ok(output),
+		let id = match &target {
+			Target::Candidate(id, _) | Target::One(id) => id.clone(),
+			Target::Any(start) => {
+				if candidates.len() == 0 {
+					let result = available(refresh).await;
+					refresh = true;
+					let mut ids = match result {
+						Ok(ids) if !ids.is_empty() => ids,
+						Ok(_) => {
+							retries.wait(tg::error!("no servers are available")).await?;
+							continue;
+						},
+						Err(error) => {
+							retries.wait(error).await?;
+							continue;
+						},
+					};
+					let offset =
+						usize::try_from(start % u64::try_from(ids.len()).unwrap()).unwrap();
+					ids.rotate_left(offset);
+					candidates = ids.into_iter();
+				}
+				candidates.next().unwrap()
+			},
+		};
+		match send(id.clone(), request.clone()).await? {
+			Delivery::Answered(output) => return Ok((id, output)),
+			Delivery::Unavailable => {
+				if let Target::Candidate(_, declined) = &target {
+					return Ok((id, declined()));
+				}
+				retries
+					.wait(tg::error!(%id, "the selected server is unavailable"))
+					.await?;
+				if matches!(target, Target::Any(_)) {
+					request = tangram_server_core::control::id();
+				}
+			},
 			Delivery::OwnerLost => {
 				retries
-					.wait(tg::error!("the accepting server disappeared"))
+					.wait(tg::error!(%id, "the accepting server disappeared"))
 					.await?;
+				target = Target::One(id);
 			},
 		}
 	}
@@ -247,11 +308,13 @@ impl<O> Response<O> {
 	pub fn new(id: String, result: tg::Result<O>) -> Self {
 		match result {
 			Ok(output) => Self {
+				unavailable: false,
 				error: None,
 				id,
 				output: Some(output),
 			},
 			Err(error) => Self {
+				unavailable: false,
 				error: Some(error.to_data_or_id()),
 				id,
 				output: None,
@@ -327,8 +390,8 @@ fn options(
 	timeout: Duration,
 	ttl: Duration,
 	retry: tangram_futures::retry::Options,
-) -> service::Options {
-	service::Options {
+) -> crate::Options {
+	crate::Options {
 		attempt_time_to_live: ttl,
 		heartbeat_interval: ttl / 4,
 		idle_timeout: ttl,
@@ -349,7 +412,7 @@ impl<K: Kind> Cache<K> {
 		let client = self
 			.1
 			.get_or_init(|| {
-				service::Client::new(
+				crate::Client::new(
 					server.messenger.clone(),
 					format!("{}s", K::NAME),
 					options(settings.timeout, ttl, settings.retry),
@@ -374,9 +437,12 @@ impl<K: Kind> Cache<K> {
 		})));
 		let response = match client.request(id, local.as_ref(), request).await {
 			Ok(response) => response,
-			Err(service::Error::OwnerLost) => return Ok(Delivery::OwnerLost),
+			Err(crate::Error::OwnerLost) => return Ok(Delivery::OwnerLost),
 			Err(source) => return Err(tg::error!(!source, %id, "service request failed")),
 		};
+		if response.unavailable {
+			return Ok(Delivery::Unavailable);
+		}
 		if let Some(error) = response.error {
 			let error = tg::Error::try_from(error).map_err(|source| {
 				tg::error!(!source, "failed to deserialize the response error")
@@ -398,7 +464,7 @@ impl<K: Kind> Endpoint<K> {
 		ttl: Duration,
 		retry: tangram_futures::retry::Options,
 	) -> tg::Result<Self> {
-		let service = service::Server::start(
+		let service = crate::Server::start(
 			&server.messenger,
 			&format!("{}s", K::NAME),
 			id,
@@ -432,40 +498,42 @@ impl<K: Kind> Endpoint<K> {
 		concurrency: usize,
 		stopper: Stopper,
 	) -> tg::Result<()> {
-		let mut pending = BTreeMap::<String, service::Reply<Response<K::Output>>>::new();
+		let mut pending = BTreeMap::<String, crate::Responder<Response<K::Output>>>::new();
 		let mut publishing = tokio::task::JoinSet::new();
 		let mut cleanup = tokio::time::interval(Duration::from_secs(1));
 		cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 		let result = loop {
 			tokio::select! {
 				() = stopper.wait() => break Ok(()),
-				_ = cleanup.tick(), if !pending.is_empty() => pending.retain(|_, reply| !reply.is_cancelled()),
+				_ = cleanup.tick(), if !pending.is_empty() => pending.retain(|_, responder| !responder.is_cancelled()),
 				Some(_) = publishing.join_next(), if !publishing.is_empty() => {},
 				Some(response) = self.receiver.recv(), if publishing.len() < concurrency.max(1) => {
-					if let Some(reply) = pending.remove(&response.id) {
+					if let Some(responder) = pending.remove(&response.id) {
 						let server = server.clone();
 						publishing.spawn(async move {
 							let checkpoint = format!("{}.response.publish", K::NAME);
 							tangram_server_core::checkpoint!(server, &checkpoint).await;
-							reply.send(response);
+							responder.respond(response);
 						});
 					}
 				},
 				incoming = self.service.next() => {
-					let Some((incoming, reply)) = incoming else {
+					let Some((incoming, responder)) = incoming else {
 						break Err(tg::error!("service stopped"));
 					};
 					let (request, accepted) = {
 						let mut slot = incoming.0.lock().unwrap();
-						let Some(accepted) = handler.accept(slot.as_ref().unwrap()) else {
+						let request = slot.as_ref().unwrap();
+						let Some(accepted) = handler.accept(request) else {
+							responder.respond(Response { id: request.id.clone(), unavailable: true, error: None, output: None });
 							continue;
 						};
-						if !reply.acknowledge() {
+						if !responder.ack() {
 							continue;
 						}
 						(slot.take().unwrap(), accepted)
 					};
-					pending.insert(request.id.clone(), reply);
+					pending.insert(request.id.clone(), responder);
 					if let Err(error) = handler.handle(request, accepted, self.sender()).await {
 						break Err(error);
 					}
@@ -474,8 +542,8 @@ impl<K: Kind> Endpoint<K> {
 		};
 		handler.shutdown().await;
 		while let Ok(response) = self.receiver.try_recv() {
-			if let Some(reply) = pending.remove(&response.id) {
-				reply.send(response);
+			if let Some(responder) = pending.remove(&response.id) {
+				responder.respond(response);
 			}
 		}
 		publishing.join_all().await;

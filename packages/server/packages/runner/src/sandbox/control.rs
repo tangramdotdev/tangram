@@ -1,13 +1,14 @@
 use {
 	futures::{StreamExt as _, TryStreamExt as _, stream::BoxStream},
 	tangram_client::prelude::*,
-	tangram_server_sandbox_core::control::local::{Message, Reply},
+	tangram_server_sandbox_core::control::local::{Message, Responder},
 };
 
 #[cfg(test)]
 mod tests;
 
 pub(super) struct Control {
+	pub(super) requests: tangram_server_core::control::handlers::Handlers,
 	local: tokio::sync::mpsc::Receiver<Box<Message>>,
 	local_open: bool,
 	remote: BoxStream<'static, tg::Result<tg::sandbox::control::ServerMessage>>,
@@ -32,6 +33,7 @@ impl Control {
 		})
 		.boxed();
 		Self {
+			requests: tangram_server_core::control::handlers::Handlers::default(),
 			local,
 			local_open: true,
 			remote,
@@ -43,6 +45,7 @@ impl Control {
 	pub(super) async fn recv(&mut self) -> tg::Result<Option<Message>> {
 		loop {
 			tokio::select! {
+				result = self.requests.reap(), if !self.requests.is_empty() => return result,
 				message = self.local.recv(), if self.local_open => {
 					let Some(message) = message else {
 						self.local_open = false;
@@ -59,7 +62,7 @@ impl Control {
 						tg::sandbox::control::ServerMessage::Ack(_) => unreachable!(),
 						tg::sandbox::control::ServerMessage::Notification(notification) => match notification {},
 						tg::sandbox::control::ServerMessage::Request(request) => {
-							let sender = Reply::Remote { id: request.id, sender: self.sender.clone() };
+							let sender = Responder::Remote { id: request.id, sender: self.sender.clone() };
 							let message = Message { arg: request.arg, sender };
 							return Ok(Some(message));
 						},

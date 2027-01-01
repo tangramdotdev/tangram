@@ -149,7 +149,7 @@ impl Indexer {
 			.indexed
 			.and_then(|(process, _)| process.status)
 			.is_some_and(|status| status.is_finished());
-		match output.reply {
+		match output.response {
 			Some(Ok(tg::process::control::ClientResponseOutput::Finish(_))) => Ok(()),
 			Some(Ok(_)) => Err(tg::error!(%id, "expected a finish response")),
 			Some(Err(_)) | None if finished => Ok(()),

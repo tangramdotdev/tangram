@@ -75,8 +75,8 @@ impl Scheduler {
 	/// Offer the process while recording it, and answer a new spawn as soon as the indexer accepts the record.
 	pub(super) async fn spawn_process(&self, spawn: Spawn, record: bool) -> tg::Result<()> {
 		let held = spawn.arg.process.id.is_some();
-		let (reply, offered) = if record && let Some(process) = &spawn.arg.process.id {
-			let reply = async {
+		let (response, offered) = if record && let Some(process) = &spawn.arg.process.id {
+			let response = async {
 				let result = self.record_spawn(&spawn).await.map(|()| {
 					let output = tg::sandbox::control::SpawnProcessClientResponseOutput {
 						lease: spawn.arg.process.lease,
@@ -86,11 +86,11 @@ impl Scheduler {
 				});
 				self.answer_spawn(&spawn, result).await
 			};
-			tokio::join!(reply, self.offer_spawn(&spawn))
+			tokio::join!(response, self.offer_spawn(&spawn))
 		} else {
 			let offered = self.offer_spawn(&spawn).await;
-			let reply = self.answer_spawn(&spawn, offered.clone()).await;
-			(reply, offered)
+			let response = self.answer_spawn(&spawn, offered.clone()).await;
+			(response, offered)
 		};
 
 		// Hand the process off on the runner's yes, and otherwise finish it unless the runner accepted it.
@@ -101,7 +101,7 @@ impl Scheduler {
 			}
 		}
 
-		reply?;
+		response?;
 
 		Ok(())
 	}
@@ -112,7 +112,7 @@ impl Scheduler {
 		spawn: &Spawn,
 		result: tg::Result<tg::sandbox::control::ClientResponseOutput>,
 	) -> tg::Result<()> {
-		tangram_server_core::checkpoint!(self.server, "scheduler.process.reply", sandbox = %spawn.sandbox).await;
+		tangram_server_core::checkpoint!(self.server, "scheduler.process.response", sandbox = %spawn.sandbox).await;
 		let response = match result {
 			Ok(output) => tg::sandbox::control::ClientResponse {
 				error: None,
@@ -194,7 +194,8 @@ impl Scheduler {
 		Ok(())
 	}
 
-	/// Offer a process to the runner with the boot by sending the spawn to the sandbox's holder, and send it again on each status wakeup, after each timeout, and after each failure to send it, with no limit, because the holder helper's resends spend no retries, until the runner answers or the boot ends, such as when its runner is declared dead. Return the output of the runner's yes, and an error for every other outcome.
+	/// Keep offering the saved spawn to the same boot until the runner answers or the boot ends.
+	/// A timeout before acceptance retries delivery. A reconnect reuses the original request ID.
 	async fn offer_spawn(
 		&self,
 		spawn: &Spawn,
@@ -209,8 +210,11 @@ impl Scheduler {
 		let request =
 			tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn.arg.clone().into());
 		tangram_server_core::checkpoint!(self.server, "scheduler.process.spawn", %sandbox).await;
-		let reply = loop {
-			let retry = self.server.config.control.request_retry.clone().into();
+		let response = loop {
+			let mut retry: tangram_futures::retry::Options =
+				self.server.config.control.request_retry.clone().into();
+			// An unanswered offer is still outstanding until this boot ends.
+			retry.max_retries = u64::MAX;
 			let timeout = self.server.config.control.request_timeout;
 			let options = tangram_server_core::control::Options { retry, timeout };
 			let holder_arg = tangram_server_core::sandbox::HolderArg {
@@ -227,14 +231,14 @@ impl Scheduler {
 				.request_sandbox_holder(&session, sandbox, holder_arg)
 				.await
 			{
-				Ok(output) => break output.and_then(|output| output.reply),
+				Ok(output) => break output.and_then(|output| output.response),
 				Err(error) => {
 					tracing::warn!(error = %error.trace(), %sandbox, "failed to send the spawn to the sandbox's runner");
 					tokio::time::sleep(super::recovery::READ_RETRY_INTERVAL).await;
 				},
 			}
 		};
-		match reply {
+		match response {
 			Some(Ok(output @ tg::sandbox::control::ClientResponseOutput::SpawnProcess(_))) => {
 				Ok(output)
 			},

@@ -127,6 +127,13 @@ pub struct Boot {
 	pub scheduled: bool,
 }
 
+/// The boot's response to a spawn that the sandbox's scheduler offered, which the scheduler offers again with the same request ID until it receives the response.
+#[derive(Clone)]
+pub enum SpawnResponse {
+	Answered(tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>),
+	Pending,
+}
+
 struct BootInner {
 	/// Whether the runner is closing the boot because it ends every process in the sandbox, after which the boot accepts no process.
 	closing: bool,
@@ -144,6 +151,9 @@ struct BootInner {
 
 	/// The number of the boot's next write.
 	sequence: u64,
+
+	/// The boot's response to each spawn that it accepted from the sandbox's scheduler, by request ID.
+	spawns: BTreeMap<String, SpawnResponse>,
 }
 
 /// The finish of a process of a boot.
@@ -358,6 +368,7 @@ impl Boot {
 			local: BTreeSet::new(),
 			processes: Vec::new(),
 			sequence,
+			spawns: BTreeMap::new(),
 		};
 		Self {
 			abandoned: tokio::sync::watch::Sender::new(None),
@@ -474,12 +485,77 @@ impl Boot {
 		self.inner.lock().unwrap().closing = true;
 	}
 
+	/// Get the boot's response to a spawn that it already accepted, or `None` for a spawn that is new to the boot.
+	#[must_use]
+	pub fn spawn_response(&self, request: &str) -> Option<SpawnResponse> {
+		self.inner.lock().unwrap().spawns.get(request).cloned()
+	}
+
+	/// Get the responses to the spawns that the boot answered, by request ID, which a replacement runner restores.
+	#[must_use]
+	pub fn answered_spawns(
+		&self,
+	) -> Vec<(
+		String,
+		tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>,
+	)> {
+		let inner = self.inner.lock().unwrap();
+		inner
+			.spawns
+			.iter()
+			.filter_map(|(request, response)| match response {
+				SpawnResponse::Answered(output) => Some((request.clone(), output.clone())),
+				SpawnResponse::Pending => None,
+			})
+			.collect()
+	}
+
+	/// Restore the response to a spawn that the boot answered before its runner restarted.
+	pub fn restore_spawn(
+		&self,
+		request: String,
+		output: tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>,
+	) {
+		self.inner
+			.lock()
+			.unwrap()
+			.spawns
+			.insert(request, SpawnResponse::Answered(output));
+	}
+
+	/// Remember the response to a spawn that the boot accepted from the sandbox's scheduler.
+	pub fn answer_spawn(
+		&self,
+		request: &str,
+		output: tg::Result<tg::sandbox::control::SpawnProcessClientResponseOutput>,
+	) {
+		if let Some(response) = self.inner.lock().unwrap().spawns.get_mut(request) {
+			*response = SpawnResponse::Answered(output);
+		}
+	}
+
 	/// Accept a process into the boot, and remember it and whether this server spawned it, unless the runner closed the boot, the boot took the number of its end, or the runner gave it up, after which the boot is over and accepts no process. Return whether the boot accepted the process. A process without an ID is remembered once the runner derives its ID.
 	#[must_use]
 	pub fn accept(&self, process: tg::runner::control::Process, local: bool) -> bool {
+		self.accept_spawn(process, local, None)
+	}
+
+	/// Accept a process into the boot, and remember the request with which the sandbox's scheduler offered it, if it did, so that an offer that is sent again does not start the process again.
+	#[must_use]
+	pub fn accept_spawn(
+		&self,
+		process: tg::runner::control::Process,
+		local: bool,
+		request: Option<&str>,
+	) -> bool {
 		let mut inner = self.inner.lock().unwrap();
 		if inner.closing || inner.ending || self.abandoned.borrow().is_some() {
 			return false;
+		}
+		if let Some(request) = request {
+			inner
+				.spawns
+				.insert(request.to_owned(), SpawnResponse::Pending);
 		}
 		let Some(id) = &process.id else {
 			return true;
@@ -648,6 +724,43 @@ impl Drop for Unaccepted {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_boot_remembers_the_spawn_answer_after_the_process_finishes() {
+		let boot = boot(1);
+		let id = tg::process::Id::new();
+		let process = process(&id);
+		let lease = process.lease;
+		assert!(boot.accept_spawn(process, false, Some("offer")));
+		assert!(matches!(
+			boot.spawn_response("offer"),
+			Some(SpawnResponse::Pending)
+		));
+		boot.answer_spawn(
+			"offer",
+			Ok(tg::sandbox::control::SpawnProcessClientResponseOutput {
+				lease,
+				process: id.clone(),
+			}),
+		);
+		boot.begin_finish(&id).answered();
+		let Some(SpawnResponse::Answered(Ok(output))) = boot.spawn_response("offer") else {
+			panic!("expected the original answer");
+		};
+		assert_eq!(output.process, id);
+		assert_eq!(output.lease, lease);
+
+		// A replacement runner restores the answer.
+		let restored = self::boot(1);
+		for (request, output) in boot.answered_spawns() {
+			restored.restore_spawn(request, output);
+		}
+		let Some(SpawnResponse::Answered(Ok(output))) = restored.spawn_response("offer") else {
+			panic!("expected the restored answer");
+		};
+		assert_eq!(output.process, id);
+		assert_eq!(output.lease, lease);
+	}
 
 	#[test]
 	fn a_boot_numbers_its_writes_in_order_and_gives_no_number_once_abandoned() {

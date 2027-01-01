@@ -246,6 +246,7 @@ impl tangram_server_core::sandbox::Component for Component {
 		response: tg::sandbox::control::ClientResponse,
 	) -> BoxFuture<'a, tg::Result<()>> {
 		self.publish_sandbox_holder_response(server, id, holder, response)
+			.map(|result| result.map(|_| ()))
 			.boxed()
 	}
 

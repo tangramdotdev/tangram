@@ -9,7 +9,7 @@ use {
 	tangram_client::prelude::*,
 	tangram_messenger::{Payload, service::Ignore},
 	tangram_server_core::{messenger::Messenger, sandbox::Holder},
-	tangram_server_service::{self as service, Options, Reply},
+	tangram_server_service::{self as service, Options, Responder},
 };
 
 /// The holder subscriptions served here. A runner and a scheduler can both
@@ -24,8 +24,8 @@ pub struct Service<K, Req, Res> {
 
 struct Endpoint<Req, Res> {
 	server: service::Server<Req, Res>,
-	// Only hold the ability to reply. Delivery owns the response after send.
-	pending: Mutex<HashMap<String, Reply<Res>>>,
+	// Only hold the ability to respond. Delivery owns the response after send.
+	pending: Mutex<HashMap<String, Responder<Res>>>,
 }
 
 pub struct Registration<K: Eq + Hash, Req: Payload, Res: Payload> {
@@ -101,30 +101,55 @@ impl<K: Clone + Display + Eq + Hash, Req: Payload, Res: Payload> Service<K, Req,
 			.await
 	}
 
-	pub fn acknowledge(&self, key: &K, holder: Holder, id: &str) {
+	pub fn ack(&self, key: &K, holder: Holder, id: &str) -> bool {
 		if let Some(endpoint) = self.local(key, holder)
-			&& let Some(reply) = endpoint.pending.lock().unwrap().get(id)
+			&& let Some(responder) = endpoint.pending.lock().unwrap().get(id)
 		{
-			let _ = reply.acknowledge();
+			return responder.ack();
 		}
+		false
 	}
 
-	pub fn take(&self, key: &K, holder: Holder, id: &str) -> Option<Reply<Res>> {
-		self.local(key, holder)?.pending.lock().unwrap().remove(id)
+	/// An unmatched write response must remain in the runner's outbox. The
+	/// caller may still be registering the same request after a reconnect.
+	/// A non-holder has no result and leaves other subscribers free to answer.
+	#[must_use]
+	pub async fn deliver(
+		&self,
+		key: &K,
+		holder: Holder,
+		id: &str,
+		response: Option<Res>,
+		confirm: bool,
+	) -> bool {
+		let responder = self
+			.local(key, holder)
+			.and_then(|endpoint| endpoint.pending.lock().unwrap().remove(id));
+		let Some(response) = response else {
+			return true;
+		};
+		let Some(responder) = responder else {
+			return false;
+		};
+		if confirm {
+			responder.respond_confirmed(response).await
+		} else {
+			responder.try_respond(response)
+		}
 	}
 }
 
 impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
-	pub fn take(&self, id: &str) -> Option<Reply<Res>> {
+	pub fn take(&self, id: &str) -> Option<Responder<Res>> {
 		self.endpoint.pending.lock().unwrap().remove(id)
 	}
-	pub async fn next(&self) -> Option<(Arc<Req>, Reply<Res>)> {
+	pub async fn next(&self) -> Option<(Arc<Req>, Responder<Res>)> {
 		loop {
 			let cleanup = !self.endpoint.pending.lock().unwrap().is_empty();
 			tokio::select! {
 				incoming = self.endpoint.server.next() => return incoming,
 				() = tokio::time::sleep(std::time::Duration::from_secs(1)), if cleanup => {
-					self.endpoint.pending.lock().unwrap().retain(|_, reply| !reply.is_cancelled());
+					self.endpoint.pending.lock().unwrap().retain(|_, responder| !responder.is_cancelled());
 				},
 			}
 		}
@@ -132,12 +157,15 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Registration<K, Req, Res> {
 
 	/// Match the holder's asynchronous response to its caller, even if a
 	/// previous caller stopped waiting for this logical operation.
-	pub fn insert(&self, id: String, reply: Reply<Res>) -> bool {
+	pub fn insert(&self, id: String, responder: Responder<Res>) -> bool {
 		let mut pending = self.endpoint.pending.lock().unwrap();
-		if pending.get(&id).is_some_and(|reply| !reply.is_cancelled()) {
+		if pending
+			.get(&id)
+			.is_some_and(|responder| !responder.is_cancelled())
+		{
 			return false;
 		}
-		pending.insert(id, reply);
+		pending.insert(id, responder);
 		true
 	}
 }
@@ -154,5 +182,45 @@ impl<K: Eq + Hash, Req: Payload, Res: Payload> Drop for Registration<K, Req, Res
 				server.wait().await;
 			});
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use {super::*, std::time::Duration};
+
+	#[tokio::test]
+	async fn a_replayed_response_waits_for_the_caller_to_register_again() {
+		let messenger = Messenger::memory(
+			&tangram_messenger_memory::Config {
+				subscription_capacity: 16,
+			},
+			None,
+			None,
+		);
+		let service = Service::<String, (), ()>::new(
+			&messenger,
+			"test",
+			Options {
+				attempt_time_to_live: Duration::from_secs(5),
+				heartbeat_interval: Duration::from_secs(1),
+				idle_timeout: Duration::from_secs(1),
+				request_ack_timeout: Duration::from_secs(1),
+				retry: tangram_futures::retry::Options::default(),
+			},
+		)
+		.unwrap();
+		let key = "sandbox".to_owned();
+		let registration = service.serve(&key, Holder::Runner).await.unwrap();
+		let replay = || service.deliver(&key, Holder::Runner, "spawn", Some(()), true);
+		assert!(!replay().await);
+		let request = service.request(&key, Arc::new(()), None);
+		let answer = async {
+			let (_, responder) = registration.next().await.unwrap();
+			assert!(registration.insert("spawn".to_owned(), responder));
+			assert!(replay().await);
+		};
+		let (result, ()) = tokio::join!(request, answer);
+		result.unwrap();
 	}
 }

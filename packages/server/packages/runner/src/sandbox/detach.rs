@@ -22,6 +22,11 @@ pub(crate) struct Detached {
 	proof: Option<tg::sandbox::id::Proof>,
 	scheduled: bool,
 	sequence: u64,
+
+	/// The responses to the spawns that the boot answered, which the sandbox's scheduler may not have received yet. A runner without this field did not save them.
+	#[deser(default)]
+	spawns: Vec<Spawn>,
+
 	token: String,
 }
 
@@ -43,6 +48,15 @@ pub(crate) struct Child {
 	pub(crate) data: tg::process::data::Child,
 	pub(crate) lease: Option<tg::process::Lease>,
 	pub(crate) location: Option<tg::location::Arg>,
+}
+
+/// The response to a spawn that a boot answered.
+#[cfg(target_os = "linux")]
+#[derive(deser::Deserialize, deser::Serialize)]
+struct Spawn {
+	error: Option<tg::Either<tg::error::Data, tg::error::Id>>,
+	id: String,
+	output: Option<tg::sandbox::control::SpawnProcessClientResponseOutput>,
 }
 
 #[cfg(target_os = "linux")]
@@ -92,6 +106,16 @@ impl Component {
 				if !boot.accept(process.request.clone(), process.local) {
 					return Err(tg::error!("the detached boot refused its process"));
 				}
+			}
+			for spawn in std::mem::take(&mut detached.spawns) {
+				let output = match (spawn.error, spawn.output) {
+					(Some(error), _) => Err(error.try_into()?),
+					(None, Some(output)) => Ok(output),
+					(None, None) => {
+						return Err(tg::error!("missing the output of the detached spawn"));
+					},
+				};
+				boot.restore_spawn(spawn.id, output);
 			}
 			self.state.boots.insert(boot.clone());
 			pending.push(Pending {
@@ -313,6 +337,17 @@ impl Component {
 		let sequence = boot
 			.next()
 			.ok_or_else(|| tg::error!("the boot has ended"))?;
+		let spawns = boot
+			.answered_spawns()
+			.into_iter()
+			.map(|(id, result)| {
+				let (error, output) = match result {
+					Ok(output) => (None, Some(output)),
+					Err(error) => (Some(error.to_data_or_id()), None),
+				};
+				Spawn { error, id, output }
+			})
+			.collect();
 		let detached = Detached {
 			allocation,
 			create,
@@ -325,6 +360,7 @@ impl Component {
 			proof: boot.proof.clone(),
 			scheduled: boot.scheduled,
 			sequence,
+			spawns,
 			token,
 		};
 		let state = tangram_util::json::to_vec(&detached)

@@ -78,7 +78,6 @@ async fn mixed_principal_gets_check_the_cached_objects_independently() -> tg::Re
 
 #[tokio::test]
 async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> tg::Result<()> {
-	// Keep the requests in order so the last blob can serve as a barrier.
 	let mut config = Config::new();
 	config.merge(deser_value::value!({
 		"authentication": { "root": { "token": "root" }, "users": { "providers": { "insecure": true } } },
@@ -128,6 +127,8 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 	// Wait for all three requests before replying to either shared request.
 	let send = |message| sender.unbounded_send(Ok(Message::Put(message))).unwrap();
 	send(PutMessage::EndRoots);
+	// Root checks complete concurrently, even with one object queue worker.
+	let mut expected = [&shared, &missing, &last].map(|id| tg::Selector::Id(id.clone().into()));
 	let mut requests = Vec::new();
 	let mut results = Vec::new();
 	while let Some(message) = stream.next().await {
@@ -136,8 +137,8 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 			Message::Get(GetMessage::End) => send(PutMessage::End),
 			Message::Get(GetMessage::Node(request)) => {
 				assert!(request.subject.is_none());
-				requests.push(request.selector.clone());
-				if request.selector == tg::Selector::Id(last.clone().into()) {
+				requests.push(request.selector);
+				if requests.len() == expected.len() {
 					let node = tg::sync::PutNodeObjectMessage {
 						bytes: bytes.clone(),
 						id: shared.clone(),
@@ -162,10 +163,9 @@ async fn mixed_principal_gets_share_outstanding_object_and_missing_replies() -> 
 			_ => {},
 		}
 	}
-	assert_eq!(
-		requests,
-		[shared, missing, last].map(|id| tg::Selector::Id(id.into()))
-	);
+	requests.sort_unstable();
+	expected.sort_unstable();
+	assert_eq!(requests, expected);
 	results.sort_unstable();
 	assert_eq!(
 		results,

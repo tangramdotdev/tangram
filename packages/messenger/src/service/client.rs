@@ -71,7 +71,7 @@ enum Output {
 }
 
 /// Optional per-request delivery budget and wakeups from changes in routing.
-/// Wakeups can only expedite an unaccepted request.
+/// Wakeups can only expedite an unacknowledged request.
 pub struct RequestOptions<'a> {
 	pub timeout: Duration,
 	pub retry: &'a tangram_futures::retry::Options,
@@ -160,7 +160,7 @@ where
 		self.request_with_ack(subject, request, None).await
 	}
 
-	/// Notify the caller whenever a server accepts the request, including after a reconnect.
+	/// Notify the caller when a server acknowledges the request.
 	pub async fn request_with_ack(
 		&self,
 		subject: &str,
@@ -199,9 +199,9 @@ where
 			retry: &self.options.retry,
 			wakeups: &mut pending,
 		});
-		// Keep the receiver alive during backoff. In particular, a late acceptance
+		// Keep the receiver alive during backoff. In particular, a late response
 		// or an owner loss during backoff must prevent another broadcast.
-		let mut accepted = false;
+		let mut acknowledged = false;
 		let mut retries = 0;
 		let deadline = tokio::time::sleep(timeout);
 		tokio::pin!(deadline);
@@ -212,10 +212,10 @@ where
 					return Res::deserialize(result?).map_err(Error::messenger);
 				},
 				Output::Acknowledged => {
-					if !accepted && let Some(ack) = ack {
+					if !acknowledged && let Some(ack) = ack {
 						ack.notify_one();
 					}
-					accepted = true;
+					acknowledged = true;
 				},
 				Output::Pending => (),
 			}
@@ -228,7 +228,7 @@ where
 				result = async { stopped.wait_for(|stopped| *stopped).await.map(|_| ()) } => {
 					return Err(if result.is_ok() { Error::Stopped } else { Error::Closed });
 				},
-				() = &mut deadline, if !accepted => {
+				() = &mut deadline, if !acknowledged => {
 					if retries >= retry.max_retries {
 						return Err(Error::Timeout);
 					}
@@ -245,9 +245,9 @@ where
 					}
 					deadline.as_mut().reset(Instant::now() + timeout);
 				},
-				Some(()) = wakeups.next(), if !accepted => (),
+				Some(()) = wakeups.next(), if !acknowledged => (),
 			}
-			if !accepted && !receiver.has_changed().unwrap_or(true) {
+			if !acknowledged && !receiver.has_changed().unwrap_or(true) {
 				connection
 					.sender
 					.send(Command::Retry(id.clone()))
@@ -521,9 +521,9 @@ where
 						return;
 					}
 
-					// A new subscriber does not change the owner of an accepted request.
+					// A new subscriber does not change the owner of an acknowledged request.
 					if closed_at.is_none() && !self.state.requests.is_empty() {
-						self.resend_unacknowledged().await;
+						self.resend_pending().await;
 					}
 				},
 				_ = tick.tick() => {
@@ -595,7 +595,7 @@ where
 
 	async fn message(&mut self, message: Message) {
 		match message {
-			Message::HeartbeatResponse {
+			Message::HeartbeatAck {
 				attempt,
 				id,
 				time_to_live,
@@ -607,10 +607,6 @@ where
 				{
 					*current = (*current).max(deadline);
 				}
-				// Acknowledge the response so that the server stops resending it.
-				let message = Message::Ack { attempt, id };
-				self.publish(server_subject(&self.state.subject), message)
-					.await;
 			},
 			Message::RequestAck {
 				attempt,
@@ -637,11 +633,11 @@ where
 						client: &self.state.client,
 					})
 					.await;
-				// Mark the request acknowledged, so that the client stops retrying it and waits for the response.
+				// Bind the response stream to its first sender.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					request.owner = Some(attempt.clone());
 					request.sender.send_replace(Output::Acknowledged);
-					let event = Event::Acknowledged {
+					let event = Event::RequestAcknowledged {
 						attempt: &attempt,
 						id: &id,
 						request: request.request.as_ref(),
@@ -654,7 +650,7 @@ where
 				id,
 				response,
 			} => {
-				// A response can arrive before the acceptance acknowledgment.
+				// A response can arrive before the request acknowledgement.
 				if let Some(request) = self.state.requests.get_mut(&id) {
 					if request.owner.as_ref().is_some_and(|id| id != &attempt) {
 						return;
@@ -669,11 +665,11 @@ where
 				self.observer.observe(event).await;
 
 				// Acknowledge duplicates and cancelled requests even after their local state is gone.
-				let message = Message::Ack { attempt, id };
+				let message = Message::ResponseAck { attempt, id };
 				self.publish(server_subject(&self.state.subject), message)
 					.await;
 			},
-			Message::Ack { .. }
+			Message::ResponseAck { .. }
 			| Message::Announce
 			| Message::Cancel { .. }
 			| Message::Heartbeat { .. }
@@ -681,8 +677,8 @@ where
 		}
 	}
 
-	/// Resend active unacknowledged requests immediately after a server starts or a new attempt is established.
-	async fn resend_unacknowledged(&mut self) {
+	/// Resend requests without a response immediately after a server starts or a new attempt is established.
+	async fn resend_pending(&mut self) {
 		let ids = self
 			.state
 			.requests
@@ -699,14 +695,12 @@ where
 		tokio::time::timeout(timeout, future).await.ok();
 	}
 
-	/// Only unaccepted requests are broadcast.
+	/// Only requests without a response are broadcast.
 	async fn send_request(&mut self, id: &str) {
-		let attempt: Option<String> = None;
 		let now = Instant::now();
 		let request = self.state.requests.get_mut(id).unwrap();
 		request.sent_at = now;
 		let message = Message::Request {
-			attempt: attempt.clone(),
 			client: self.state.client.clone(),
 			id: id.to_owned(),
 			request: request.bytes.clone(),
@@ -715,7 +709,6 @@ where
 			.await;
 		let request = &self.state.requests[id];
 		let event = Event::RequestSent {
-			attempt: attempt.as_deref(),
 			id,
 			request: request.request.as_ref(),
 		};

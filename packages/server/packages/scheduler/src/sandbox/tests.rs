@@ -79,12 +79,12 @@ fn a_parent_is_added_to_a_queued_or_offered_sandbox_once() {
 			sandbox: sandbox.clone(),
 		};
 
-		// The scheduler adds the parent, and replies with the sandbox's capacity.
+		// The scheduler adds the parent, and responds with the sandbox's capacity.
 		let output = scheduler.add_sandbox_parent_inner(&request);
 		assert_eq!(output.capacity.map(|capacity| capacity.sandboxes), Some(1));
 		assert_eq!(scheduler.parents.0[&parent].queue.len, 1);
 
-		// Adding the parent again replies the same, and does not add it twice.
+		// Adding the parent again responds the same, and does not add it twice.
 		let output = scheduler.add_sandbox_parent_inner(&request);
 		assert_eq!(output.capacity.map(|capacity| capacity.sandboxes), Some(1));
 		assert_eq!(scheduler.sandboxes.entries[&sandbox].parents.len(), 1);

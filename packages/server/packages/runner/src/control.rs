@@ -15,7 +15,6 @@ use {
 	tangram_index::prelude::*,
 	tangram_messenger::Messenger as _,
 	tangram_server_core::Session,
-	tokio::task::JoinSet,
 };
 
 #[cfg(test)]
@@ -196,7 +195,7 @@ impl Component {
 			let scheduler = scheduler.clone();
 			let control_sender = control_sender.clone();
 			move |_| async move {
-				while let Some((message, reply)) = registration.next().await {
+				while let Some((message, responder)) = registration.next().await {
 					if message.scheduler != scheduler || message.connection != connection {
 						continue;
 					}
@@ -204,7 +203,7 @@ impl Component {
 					else {
 						continue;
 					};
-					if reply.acknowledge() && registration.insert(request.id.clone(), reply) {
+					if responder.ack() && registration.insert(request.id.clone(), responder) {
 						control_sender
 							.send(Arc::unwrap_or_clone(message).message)
 							.await?;
@@ -320,17 +319,9 @@ impl Component {
 			let scheduler_unavailable = scheduler_unavailable.clone();
 			move |_| async move {
 				let mut control = control;
-				let mut requests = JoinSet::<tg::Result<()>>::new();
+				let mut requests = tangram_server_core::control::handlers::Handlers::default();
 				let mut ended = false;
-				loop {
-					let message = tokio::select! {
-						message = control.recv_without_ack() => message?,
-						result = requests.join_next(), if !requests.is_empty() => {
-							result.unwrap().map_err(|error| tg::error!(!error, "the runner control request task panicked"))??;
-							continue;
-						},
-					};
-					let Some(message) = message else { break };
+				while let Some(message) = requests.receive(control.recv_without_ack()).await? {
 					match message {
 						tg::runner::control::ClientMessage::Ack(_) => (),
 						tg::runner::control::ClientMessage::Notification(
@@ -375,8 +366,8 @@ impl Component {
 						},
 						tg::runner::control::ClientMessage::Response(response) => {
 							let id = response.id.clone();
-							if let Some(reply) = registration.take(&id) {
-								reply.send(ClientMessage(
+							if let Some(responder) = registration.take(&id) {
+								responder.respond(ClientMessage(
 									tg::runner::control::ClientMessage::Response(response),
 								));
 							}
@@ -391,6 +382,7 @@ impl Component {
 				}
 				// Remove the runner at once only if it ended the stream because it shut down, and leave a stream that ended otherwise to the runner's ttl and its next connection.
 				if ended && !scheduler_unavailable.load(Ordering::Acquire) {
+					requests.drain().await?;
 					let request = tangram_server_scheduler_core::RequestArg::RemoveRunner(
 						tangram_server_scheduler_core::RemoveRunnerRequestArg {
 							connection,

@@ -526,7 +526,7 @@ impl Component {
 				output.data = data;
 				return Ok(output.data.cacheable.then_some(output));
 			}
-			// Treat a reply that this server's runner no longer holds the process as a failure, which reads the finished process.
+			// Treat a response that this server's runner no longer holds the process as a failure, which reads the finished process.
 			match control_sender.send_request(request).await {
 				Err(error) => Err(error),
 				Ok(response) => response.await.map(|result| {
@@ -558,15 +558,15 @@ impl Component {
 				request,
 				wakeups: &mut wakeups,
 			};
-			let reply = self
+			let response = self
 				.request_process_holder(session, &id, arg, |_| false)
 				.boxed()
 				.await?
 				.ok_or_else(|| tg::error!("the process status wakeup stream ended"))?
-				.reply;
-			match reply {
-				Some(reply) => reply.map(Ok),
-				None => Err(tg::error!("the process's holder did not reply")),
+				.response;
+			match response {
+				Some(response) => response.map(Ok),
+				None => Err(tg::error!("the process's holder did not respond")),
 			}
 		};
 		let response = match response {

@@ -247,7 +247,7 @@ impl SchedulerState {
 			.sandbox
 			.spawn_publish_sandbox_status_task(&scheduler.server, id);
 
-		// Reply to the waiting dequeues that the sandbox was not dequeued.
+		// Respond to the waiting dequeues that the sandbox was not dequeued.
 		scheduler.send_dequeue_responses(dequeue_requests, false);
 	}
 
@@ -602,7 +602,7 @@ impl SchedulerState {
 		}
 	}
 
-	/// Send the unanswered offers of a runner that reconnected again to its new connection, whose entry keeps their reservations. The runner is the same program and answers an offer that it already answered from its memory of its reply, so that no offer is returned to the queue and no boot is offered to a second runner while the first may hold it.
+	/// Send the unanswered offers of a runner that reconnected again to its new connection, whose entry keeps their reservations. The runner is the same program and answers an offer that it already answered from its memory of its response, so that no offer is returned to the queue and no boot is offered to a second runner while the first may hold it.
 	pub(super) fn resend_runner_offers(
 		&mut self,
 		scheduler: &Scheduler,

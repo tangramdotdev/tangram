@@ -17,12 +17,12 @@ let runner = server spawn --name runner --config {
 	runner: { id: $created.data.id, remote: "default", token: $created.token.string },
 }
 
-# Hold the runner before it accepts the sandbox, so that the scheduler has offered the boot and has no reply.
+# Hold the runner before it accepts the sandbox, so that the scheduler has offered the boot and has no response.
 let create = checkpoint watch runner.control.offer_boot --url $runner.url
 let sandbox = tg --url $remote.url --token $root_token sandbox create | referent node
 checkpoint wait $create | ignore
 
-# Stop the sandbox, and wait for the scheduler to reply that it is not ready for the stop.
+# Stop the sandbox, and wait for the scheduler to respond that it is not ready for the stop.
 let not_ready = checkpoint watch sandbox.control.response.publish --params { kind: not_ready, sandbox: $sandbox } --token $root_token --url $remote.url
 let url = $remote.url
 let stop = job spawn {

@@ -23,7 +23,7 @@ struct Item<'a> {
 }
 
 impl Component {
-	/// Send a request to the holder of a sandbox's boot while reading the sandbox from the index, and return the holder's reply or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
+	/// Send a request to the holder of a sandbox's boot while reading the sandbox from the index, and return the holder's response or the index's answer, whichever is decisive first. Return `None` if the wakeups end.
 	pub(crate) async fn request_sandbox_holder(
 		&self,
 		session: &Session,
@@ -63,7 +63,7 @@ impl Component {
 		tangram_server_holder::request(&item, miss, arg, checkpoint, index_required).await
 	}
 
-	/// Serve the requests to the holder of a sandbox's boot by passing each message to the holder, which answers a request or replies that it does not hold the sandbox's boot.
+	/// Serve the requests to the holder of a sandbox's boot by passing each message to the holder, which answers a request or responds that it does not hold the sandbox's boot.
 	pub(crate) async fn serve_sandbox_holder<F>(
 		&self,
 		_server: &Server,
@@ -78,7 +78,7 @@ impl Component {
 	{
 		let registration = self.0.holders.serve(id, holder).await?;
 		let task = Task::spawn(move |_| async move {
-			while let Some((message, reply)) = registration.next().await {
+			while let Some((message, responder)) = registration.next().await {
 				let tg::sandbox::control::ServerMessage::Request(request) = &message.0 else {
 					continue;
 				};
@@ -87,7 +87,7 @@ impl Component {
 				{
 					continue;
 				}
-				if registration.insert(request.id.clone(), reply) {
+				if registration.insert(request.id.clone(), responder) {
 					handle(std::sync::Arc::unwrap_or_clone(message).0).await?;
 				}
 			}
@@ -104,7 +104,7 @@ impl Component {
 		holder: tangram_server_core::sandbox::Holder,
 		ack: tg::sandbox::control::ClientAck,
 	) -> tg::Result<()> {
-		self.0.holders.acknowledge(id, holder, &ack.id);
+		self.0.holders.ack(id, holder, &ack.id);
 		Ok(())
 	}
 
@@ -115,7 +115,7 @@ impl Component {
 		id: &tg::sandbox::Id,
 		holder: tangram_server_core::sandbox::Holder,
 		response: tg::sandbox::control::ClientResponse,
-	) -> tg::Result<()> {
+	) -> tg::Result<bool> {
 		let kind = match (response.retry, response.output.as_ref()) {
 			(Some(tg::control::Retry::NotHolder), _) => "not_holder",
 			(Some(tg::control::Retry::NotReady), _) => "not_ready",
@@ -138,21 +138,40 @@ impl Component {
 			sandbox = %id,
 		)
 		.await;
-		if let Some(reply) = self.0.holders.take(id, holder, &response.id)
-			&& response.retry != Some(tg::control::Retry::NotHolder)
-		{
-			reply.send(ClientMessage(
-				tg::sandbox::control::ClientMessage::Response(response),
-			));
-		}
-		Ok(())
+		let request = response.id.clone();
+		// The index can win a read while the runner is answering. No one
+		// will re-register that read, so retire its response in either case.
+		let read = matches!(
+			&response.output,
+			Some(
+				tg::sandbox::control::ClientResponseOutput::Get(_)
+					| tg::sandbox::control::ClientResponseOutput::GetProcesses(_)
+			)
+		);
+		let response = (response.retry != Some(tg::control::Retry::NotHolder)).then_some(
+			ClientMessage(tg::sandbox::control::ClientMessage::Response(response)),
+		);
+		let delivered = self
+			.0
+			.holders
+			.deliver(
+				id,
+				holder,
+				&request,
+				response,
+				!read && holder == tangram_server_core::sandbox::Holder::Runner,
+			)
+			.await
+			|| read;
+
+		Ok(delivered)
 	}
 }
 
 impl tangram_server_holder::Item for Item<'_> {
 	type Indexed = Indexed;
 
-	type Reply = tg::sandbox::control::ClientResponseOutput;
+	type Response = tg::sandbox::control::ClientResponseOutput;
 
 	type Request = tg::sandbox::control::ServerRequestArg;
 
@@ -193,7 +212,7 @@ impl tangram_server_holder::Item for Item<'_> {
 		id: String,
 		options: tangram_server_core::control::Options,
 		resend: BoxStream<'static, ()>,
-	) -> BoxFuture<'_, tg::Result<Self::Reply>> {
+	) -> BoxFuture<'_, tg::Result<Self::Response>> {
 		let destroy = matches!(request, tg::sandbox::control::ServerRequestArg::Destroy(_));
 		let get = matches!(request, tg::sandbox::control::ServerRequestArg::Get(_));
 		async move {

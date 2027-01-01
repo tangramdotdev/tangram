@@ -9,17 +9,17 @@ use {
 	std::sync::{Arc, Mutex},
 	tangram_client::prelude::*,
 	tangram_server_core::{Server, indexer::EnqueueArg},
-	tangram_server_discovery as service,
+	tangram_server_service::discovery,
 };
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) type Request = service::Request<RequestArg>;
+pub(crate) type Request = discovery::Request<RequestArg>;
 
-type Response = service::Response<ResponseOutput>;
+type Response = discovery::Response<ResponseOutput>;
 
-type Sender = service::Sender<Kind>;
+type Sender = discovery::Sender<Kind>;
 
 #[derive(Clone, Debug, tangram_serialize::Deserialize, tangram_serialize::Serialize)]
 pub(crate) enum RequestArg {
@@ -82,7 +82,7 @@ impl Component {
 		indexer: &tg::indexer::Id,
 		id: &str,
 		arg: RequestArg,
-	) -> tg::Result<tangram_server_discovery::Delivery<tg::Result<ResponseOutput>>> {
+	) -> tg::Result<discovery::Delivery<tg::Result<ResponseOutput>>> {
 		let config = &server.config.indexer.request;
 		let options = tangram_server_core::control::Options {
 			retry: config.retry.clone().into(),
@@ -203,7 +203,7 @@ impl Indexer {
 	}
 }
 
-impl service::Kind for Kind {
+impl discovery::Kind for Kind {
 	type Arg = RequestArg;
 
 	type Id = tg::indexer::Id;
@@ -220,7 +220,7 @@ impl service::Kind for Kind {
 	}
 }
 
-impl service::Handler<Kind> for Handler {
+impl discovery::Handler<Kind> for Handler {
 	type Accepted = Guard;
 
 	fn accept(&mut self, request: &Request) -> Option<Self::Accepted> {

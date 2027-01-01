@@ -572,8 +572,10 @@ impl Component {
 			return Ok(None);
 		};
 		let woken = output.woken;
-		let control = match output.reply.and_then(Result::ok) {
-			Some(reply) => Self::try_get_process_data_from_holder_reply(session, id, reply).await?,
+		let control = match output.response.and_then(Result::ok) {
+			Some(response) => {
+				Self::try_get_process_data_from_holder_response(session, id, response).await?
+			},
 			None => None,
 		};
 		let data = match (control, output.indexed) {

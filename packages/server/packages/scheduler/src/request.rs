@@ -6,15 +6,15 @@ use {
 	},
 	tangram_client::prelude::*,
 	tangram_server_core::{Server, Session},
-	tangram_server_discovery as service,
 	tangram_server_scheduler_core::{RequestArg, ResponseOutput},
+	tangram_server_service::discovery,
 };
 
-pub(crate) type Request = service::Request<RequestArg>;
+pub(crate) type Request = discovery::Request<RequestArg>;
 
-pub(crate) type Response = service::Response<ResponseOutput>;
+pub(crate) type Response = discovery::Response<ResponseOutput>;
 
-pub(crate) type Sender = service::Sender<Kind>;
+pub(crate) type Sender = discovery::Sender<Kind>;
 
 /// The scheduler kind of server.
 pub(crate) struct Kind;
@@ -35,27 +35,27 @@ impl Component {
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
 		let retry = config.retry.clone().into();
-		service::retry(
-			&self.schedulers,
-			server,
-			&retry,
-			service::start(),
-			|scheduler, id| {
-				let arg = arg.clone();
-				async move {
-					self.send_scheduler_request_inner(server, &scheduler, &id, arg)
-						.await
-				}
-			},
-		)
-		.await
+		self.schedulers
+			.retry(
+				server,
+				&mut tangram_futures::retry::Retries::new(retry),
+				discovery::Target::Any(discovery::start()),
+				|scheduler, id| {
+					let arg = arg.clone();
+					async move {
+						self.send_scheduler_request_inner(server, &scheduler, &id, arg)
+							.await
+					}
+				},
+			)
+			.await
 	}
 
 	pub(crate) async fn select_scheduler(
 		&self,
 		session: &Session,
 	) -> tg::Result<tg::scheduler::Id> {
-		let start = service::start();
+		let start = discovery::start();
 		self.schedulers.select(&session.server, start, false).await
 	}
 
@@ -69,25 +69,37 @@ impl Component {
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
 		let mut retries = tangram_futures::retry::Retries::new(config.retry.clone().into());
-		self.send_scheduler_request_with_retries(session, scheduler, arg, &mut retries)
-			.await
+		self.send_scheduler_request_with_retries(
+			session,
+			discovery::Target::One(scheduler.clone()),
+			arg,
+			&mut retries,
+		)
+		.await?
+		.ok_or_else(|| tg::error!(%scheduler, "the scheduler is unavailable"))
 	}
 
+	/// Send a request to a scheduler until it answers, and return `None` if the target is a candidate that refused the request.
 	pub(crate) async fn send_scheduler_request_with_retries(
 		&self,
 		session: &Session,
-		scheduler: &tg::scheduler::Id,
+		target: discovery::Target<tg::scheduler::Id, Option<tg::Result<ResponseOutput>>>,
 		arg: RequestArg,
 		retries: &mut tangram_futures::retry::Retries,
-	) -> tg::Result<tg::Result<ResponseOutput>> {
-		service::retry_to(retries, |id| {
-			let arg = arg.clone();
-			async move {
-				self.send_scheduler_request_inner(&session.server, scheduler, &id, arg)
-					.await
-			}
-		})
-		.await
+	) -> tg::Result<Option<tg::Result<ResponseOutput>>> {
+		let (_, output) = self
+			.schedulers
+			.retry(&session.server, retries, target, |scheduler, id| {
+				let arg = arg.clone();
+				async move {
+					let delivery = self
+						.send_scheduler_request_inner(&session.server, &scheduler, &id, arg)
+						.await?;
+					Ok(delivery.map(Some))
+				}
+			})
+			.await?;
+		Ok(output)
 	}
 
 	async fn send_scheduler_request_inner(
@@ -96,7 +108,7 @@ impl Component {
 		scheduler: &tg::scheduler::Id,
 		id: &str,
 		arg: RequestArg,
-	) -> tg::Result<service::Delivery<tg::Result<ResponseOutput>>> {
+	) -> tg::Result<discovery::Delivery<tg::Result<ResponseOutput>>> {
 		let config = &server.config.scheduler.request;
 		let options = tangram_server_core::control::Options {
 			retry: config.retry.clone().into(),
@@ -115,7 +127,7 @@ impl Component {
 	}
 }
 
-impl service::Kind for Kind {
+impl discovery::Kind for Kind {
 	type Arg = RequestArg;
 
 	type Id = tg::scheduler::Id;
@@ -139,7 +151,7 @@ impl service::Kind for Kind {
 	}
 }
 
-impl service::Handler<Kind> for Handler {
+impl discovery::Handler<Kind> for Handler {
 	type Accepted = ();
 
 	fn accept(&mut self, _request: &Request) -> Option<Self::Accepted> {

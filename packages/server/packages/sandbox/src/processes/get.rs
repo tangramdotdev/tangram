@@ -522,8 +522,8 @@ impl Component {
 			return Ok(None);
 		};
 		let woken = output.woken;
-		let control = output.reply.and_then(Result::ok).and_then(|reply| {
-			reply
+		let control = output.response.and_then(Result::ok).and_then(|response| {
+			response
 				.try_unwrap_get_processes()
 				.ok()
 				.map(std::sync::Arc::unwrap_or_clone)

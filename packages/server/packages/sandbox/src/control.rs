@@ -353,7 +353,7 @@ impl Component {
 			}
 		});
 
-		// Serve the requests to the sandbox's holder by passing them to the connection, and reply that the connection does not hold a boot that the index records as ended.
+		// Serve the requests to the sandbox's holder by passing them to the connection, and respond that the connection does not hold a boot that the index records as ended.
 		let handle = {
 			let component = self.clone();
 			let ended = ended.clone();
@@ -386,6 +386,19 @@ impl Component {
 							.await?;
 						return Ok(());
 					}
+					// Only the control service for the requested boot can take this
+					// offer. Receipt of a control frame alone says nothing about ownership.
+					if let tg::sandbox::control::ServerMessage::Request(request) = &message
+						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn) =
+							&request.arg
+						&& spawn.boot == Some(boot)
+						&& !component.0.holders.ack(
+							&id,
+							tangram_server_core::sandbox::Holder::Runner,
+							&request.id,
+						) {
+						return Ok(());
+					}
 					sender.send(message).await?;
 					Ok(())
 				}
@@ -413,7 +426,9 @@ impl Component {
 
 			move |_| async move {
 				let mut control = control;
-				while let Some(message) = control.recv_without_ack().await? {
+				let mut requests = tangram_server_core::control::handlers::Handlers::default();
+				let mut order = tangram_server_core::control::handlers::Order::default();
+				while let Some(message) = requests.receive(control.recv_without_ack()).await? {
 					match message {
 						// A control acknowledgment only means the runner received the
 						// message. The runner may still say it is not the holder.
@@ -427,35 +442,42 @@ impl Component {
 						tg::sandbox::control::ClientMessage::Request(request) => {
 							let request_id = request.id;
 							control.acknowledge(request_id.clone()).await?;
-							let result = match request.arg {
-								tg::sandbox::control::ClientRequestArg::Destroy(request) => {
-									component
-										.destroy_sandbox_control_request(
-											&session,
-											&id,
-											request,
-											created_at,
-											runner.clone(),
-										)
-										.await
-										.map(tg::sandbox::control::ServerResponseOutput::Destroy)
-								},
-								tg::sandbox::control::ClientRequestArg::Stop(request) => component
-									.stop_sandbox_control_request(
-										&session,
-										&id,
-										request,
-										created_at,
-										runner.clone(),
+							let component = component.clone();
+							let session = session.clone();
+							let id = id.clone();
+							let control_sender = control_sender.clone();
+							let runner = runner.clone();
+							requests.spawn_ordered(&mut order, async move {
+								let result = match request.arg {
+									tg::sandbox::control::ClientRequestArg::Destroy(request) => {
+										component
+											.destroy_sandbox_control_request(
+												&session, &id, request, created_at, runner,
+											)
+											.await
+											.map(
+												tg::sandbox::control::ServerResponseOutput::Destroy,
+											)
+									},
+									tg::sandbox::control::ClientRequestArg::Stop(request) => {
+										component
+											.stop_sandbox_control_request(
+												&session, &id, request, created_at, runner,
+											)
+											.await
+											.map(tg::sandbox::control::ServerResponseOutput::Stop)
+									},
+								};
+								let response =
+									Self::sandbox_control_server_response(request_id, result);
+								control_sender.send(response).await.map_err(|error| {
+									tg::error!(
+										!error,
+										"failed to send the sandbox control response"
 									)
-									.await
-									.map(tg::sandbox::control::ServerResponseOutput::Stop),
-							};
-							let response =
-								Self::sandbox_control_server_response(request_id, result);
-							control_sender.send(response).await.map_err(|error| {
-								tg::error!(!error, "failed to send the sandbox control response")
-							})?;
+								})?;
+								Ok(())
+							});
 						},
 						tg::sandbox::control::ClientMessage::Response(response) => {
 							// Acknowledge the response to the connection's request to end the boot, which no other server waits for, so that the runner stops sending it.
@@ -471,23 +493,34 @@ impl Component {
 								})?;
 								continue;
 							}
-							let response_id = response.id.clone();
-							component
-								.publish_sandbox_holder_response(
-									&session.server,
-									&id,
-									tangram_server_core::sandbox::Holder::Runner,
-									response,
-								)
-								.await?;
-							let ack = tg::sandbox::control::ServerMessage::Ack(
-								tg::sandbox::control::ServerAck { id: response_id },
-							);
-							control_sender.send(ack).await?;
+							let component = component.clone();
+							let server = session.server.clone();
+							let id = id.clone();
+							let control_sender = control_sender.clone();
+							requests.spawn(async move {
+								let response_id = response.id.clone();
+								let delivered = component
+									.publish_sandbox_holder_response(
+										&server,
+										&id,
+										tangram_server_core::sandbox::Holder::Runner,
+										response,
+									)
+									.await?;
+								// A response can precede the new registration on reconnect.
+								// Leave it in the runner's outbox until a caller takes it.
+								if !delivered {
+									return Ok(());
+								}
+								let ack = tg::sandbox::control::ServerMessage::Ack(
+									tg::sandbox::control::ServerAck { id: response_id },
+								);
+								control_sender.send(ack).await
+							});
 						},
 					}
 				}
-				Ok::<_, tg::Error>(())
+				requests.drain().await
 			}
 		});
 
@@ -745,6 +778,10 @@ impl Component {
 			tg::Result<tg::Result<tg::sandbox::control::ClientResponseOutput>>,
 		>,
 	> {
+		let offer = matches!(
+			&arg,
+			tg::sandbox::control::ServerRequestArg::SpawnProcess(spawn) if spawn.boot.is_some()
+		);
 		let kind = match &arg {
 			tg::sandbox::control::ServerRequestArg::Destroy(_) => "destroy",
 			tg::sandbox::control::ServerRequestArg::Get(_) => "get",
@@ -779,10 +816,19 @@ impl Component {
 							wakeups: &mut resend,
 						}),
 					)
-					.await
-					.map_err(|source| {
-						tg::error!(!source, "failed to contact the sandbox holder")
-					})?;
+					.await;
+				let response = match response {
+					Ok(response) => response,
+					// A saved offer is bound to a particular boot. Re-register with
+					// its original ID after reconnect so a pending response can reach us.
+					Err(
+						tangram_server_service::Error::OwnerLost
+						| tangram_server_service::Error::Timeout,
+					) if offer => continue,
+					Err(source) => {
+						return Err(tg::error!(!source, "failed to contact the sandbox holder"));
+					},
+				};
 				let ClientMessage(tg::sandbox::control::ClientMessage::Response(message)) =
 					response
 				else {

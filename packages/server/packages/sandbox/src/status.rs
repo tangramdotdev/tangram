@@ -507,9 +507,9 @@ impl Component {
 		};
 		let woken = output.woken;
 		let control = output
-			.reply
+			.response
 			.and_then(Result::ok)
-			.and_then(|reply| Self::try_get_sandbox_from_holder_reply(session, reply));
+			.and_then(|response| Self::try_get_sandbox_from_holder_response(session, response));
 		let data = match (control, output.indexed) {
 			(Some(output), _) => Some(output.data),
 			(None, Some(sandbox)) => {

@@ -20,10 +20,10 @@ pub struct Server<Req, Res> {
 }
 
 /// The handle with which the server answers a request.
-pub struct Reply<Res> {
+pub struct Responder<Res> {
 	attempt: String,
-	cancelled: watch::Receiver<bool>,
 	commands: mpsc::UnboundedSender<Command>,
+	delivery: watch::Receiver<Delivery>,
 	id: String,
 	marker: PhantomData<fn(Res)>,
 }
@@ -41,10 +41,18 @@ pub struct Status {
 /// The state that the clones of a server share. Dropping it aborts the server's task.
 struct Shared<Req, Res> {
 	finished: watch::Receiver<bool>,
-	incoming: tokio::sync::Mutex<mpsc::UnboundedReceiver<(Req, Reply<Res>)>>,
+	incoming: tokio::sync::Mutex<mpsc::UnboundedReceiver<(Req, Responder<Res>)>>,
 	status: watch::Receiver<Status>,
 	stop: watch::Sender<bool>,
 	task: tokio::task::AbortHandle,
+}
+
+/// Whether the client acknowledged the response.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Delivery {
+	Acknowledged,
+	Cancelled,
+	Pending,
 }
 
 enum Command {
@@ -66,7 +74,7 @@ enum Command {
 struct Task<Req, Res, M> {
 	publications: tokio::task::JoinSet<()>,
 	commands: mpsc::UnboundedSender<Command>,
-	incoming: Option<mpsc::UnboundedSender<(Req, Reply<Res>)>>,
+	incoming: Option<mpsc::UnboundedSender<(Req, Responder<Res>)>>,
 	messenger: M,
 	observer: Arc<dyn Observer<Req>>,
 	options: Options,
@@ -89,21 +97,21 @@ struct Attempt {
 }
 
 struct Entry {
-	/// When the client acknowledged the response.
-	acknowledged_at: Option<Instant>,
-
-	cancelled: Option<watch::Sender<bool>>,
+	delivery: watch::Sender<Delivery>,
 
 	/// Whether the server acknowledged the request.
-	received: bool,
+	request_acknowledged: bool,
 
 	response: Option<Message>,
 
-	/// The number of times the response has been resent.
-	retry_attempt: u64,
+	/// When the client acknowledged the response.
+	response_acknowledged_at: Option<Instant>,
 
 	/// When to resend an unacknowledged response.
 	retry_at: Option<Instant>,
+
+	/// The number of times the response has been resent.
+	retry_attempt: u64,
 }
 
 impl<Req, Res> Server<Req, Res>
@@ -171,7 +179,7 @@ where
 	}
 
 	/// Get the next request, or `None` once the server stops.
-	pub async fn next(&self) -> Option<(Req, Reply<Res>)> {
+	pub async fn next(&self) -> Option<(Req, Responder<Res>)> {
 		self.shared.incoming.lock().await.recv().await
 	}
 
@@ -193,9 +201,10 @@ where
 	}
 }
 
-impl<Res: Payload> Reply<Res> {
-	/// Acknowledge the request without responding, so that the client stops resending it and waits for the response.
-	pub fn acknowledge(&self) {
+impl<Res: Payload> Responder<Res> {
+	/// Acknowledge responsibility for the request. Only the first responder
+	/// can complete this response, even if another subscriber also received the request.
+	pub fn ack(&self) {
 		let command = Command::Acknowledge {
 			attempt: self.attempt.clone(),
 			id: self.id.clone(),
@@ -206,23 +215,30 @@ impl<Res: Payload> Reply<Res> {
 	/// Check whether the client has cancelled the request or its attempt has expired.
 	#[must_use]
 	pub fn is_cancelled(&self) -> bool {
-		*self.cancelled.borrow() || self.cancelled.has_changed().is_err()
+		*self.delivery.borrow() == Delivery::Cancelled || self.delivery.has_changed().is_err()
+	}
+
+	/// A relay must keep the upstream response outstanding until the caller acknowledges it.
+	pub async fn respond_confirmed(self, response: &Res) -> Result<bool, Error> {
+		let mut delivery = self.delivery.clone();
+		self.respond(response)?;
+		let result = delivery.wait_for(|value| *value != Delivery::Pending).await;
+		Ok(result.is_ok_and(|value| *value == Delivery::Acknowledged))
 	}
 
 	/// Send the response. The server resends it until the client acknowledges it. Fail if the response cannot be serialized.
-	pub fn send(self, response: &Res) -> Result<(), Error> {
+	pub fn respond(self, response: &Res) -> Result<(), Error> {
 		let response = response.serialize().map_err(Error::messenger)?;
 		let command = Command::Respond {
 			attempt: self.attempt.clone(),
 			id: self.id.clone(),
 			response,
 		};
-		self.commands.send(command).ok();
-		Ok(())
+		self.commands.send(command).map_err(|_| Error::Stopped)
 	}
 }
 
-impl<Res> Drop for Reply<Res> {
+impl<Res> Drop for Responder<Res> {
 	fn drop(&mut self) {
 		self.commands
 			.send(Command::Decline {
@@ -266,7 +282,7 @@ where
 					match command {
 						Command::Decline { attempt, id } => {
 							if let Some(owner) = self.state.attempts.get_mut(&attempt)
-								&& owner.entries.get(&id).is_some_and(|entry| !entry.received && entry.response.is_none() && entry.acknowledged_at.is_none())
+								&& owner.entries.get(&id).is_some_and(|entry| !entry.request_acknowledged && entry.response.is_none() && entry.response_acknowledged_at.is_none())
 							{
 								owner.entries.remove(&id);
 							}
@@ -296,16 +312,14 @@ where
 		// Cancel the pending requests when the server stops.
 		for attempt in std::mem::take(&mut self.state.attempts).into_values() {
 			for entry in attempt.entries.into_values() {
-				if let Some(cancelled) = entry.cancelled {
-					cancelled.send_replace(true);
-				}
+				entry.delivery.send_replace(Delivery::Cancelled);
 			}
 		}
 	}
 
 	async fn message(&mut self, message: Message) {
 		match message {
-			Message::Ack { attempt, id } => {
+			Message::ResponseAck { attempt, id } => {
 				if let Some(entry) = self
 					.state
 					.attempts
@@ -313,7 +327,8 @@ where
 					.and_then(|attempt| attempt.entries.get_mut(&id))
 					&& entry.response.is_some()
 				{
-					entry.acknowledged_at = Some(Instant::now());
+					entry.response_acknowledged_at = Some(Instant::now());
+					entry.delivery.send_replace(Delivery::Acknowledged);
 					entry.response = None;
 					if let Some(time) = entry.retry_at {
 						self.state
@@ -348,9 +363,7 @@ where
 							.retries
 							.remove(&(time, attempt.clone(), id.clone()));
 					}
-					if let Some(cancelled) = entry.cancelled {
-						cancelled.send_replace(true);
-					}
+					entry.delivery.send_replace(Delivery::Cancelled);
 				}
 				let event = Event::Cancelled {
 					attempt: &attempt,
@@ -362,15 +375,14 @@ where
 				self.heartbeat(client, id).await;
 			},
 			Message::Request {
-				attempt,
 				client,
 				id,
 				request,
 			} => {
-				self.request(attempt, client, id, request).await;
+				self.request(client, id, request).await;
 			},
 			Message::Announce
-			| Message::HeartbeatResponse { .. }
+			| Message::HeartbeatAck { .. }
 			| Message::RequestAck { .. }
 			| Message::Response { .. } => (),
 		}
@@ -380,103 +392,55 @@ where
 		let time_to_live = self.options.attempt_time_to_live;
 		let attempt = self.attempt(&client);
 
-		// Answer a retransmitted heartbeat with its response, without extending the attempt again.
-		let entry = self.state.attempts.get_mut(&attempt).unwrap();
-		if let Some(previous) = entry.entries.get(&id) {
-			if let Some(response) = previous.response.clone() {
-				self.publish(&client, response).await;
-			}
-			return;
-		}
-
-		// Extend the attempt and respond.
-		let now = Instant::now();
-		entry.expires_at = now + time_to_live;
-		let response = Message::HeartbeatResponse {
-			attempt: attempt.clone(),
-			id: id.clone(),
-			time_to_live,
-		};
-		let delay = tangram_futures::retry::delay_for_attempt(1, &self.options.retry);
-		let heartbeat = Entry {
-			acknowledged_at: None,
-			cancelled: None,
-			received: true,
-			response: Some(response.clone()),
-			retry_attempt: 0,
-			retry_at: Some(now + delay),
-		};
-		self.state
-			.retries
-			.insert((now + delay, attempt.clone(), id.clone()));
-		entry.entries.insert(id.clone(), heartbeat);
-		let event = Event::HeartbeatResponded {
+		let event = Event::HeartbeatAcknowledged {
 			attempt: &attempt,
 			client: &client,
 			id: &id,
 		};
 		self.observer.observe(event).await;
+		let response = Message::HeartbeatAck {
+			attempt,
+			id,
+			time_to_live,
+		};
 		self.publish(&client, response).await;
 	}
 
-	async fn request(
-		&mut self,
-		attempt: Option<String>,
-		client: String,
-		id: String,
-		request: Bytes,
-	) {
-		// Establish the client's attempt with a request sent without one, extending it because the request shows that the client is alive.
-		let attempt = attempt.unwrap_or_else(|| {
-			let attempt = self.attempt(&client);
-			let entry = self.state.attempts.get_mut(&attempt).unwrap();
-			entry.expires_at = Instant::now() + self.options.attempt_time_to_live;
-			attempt
-		});
-
-		// Accept requests only under a live attempt of the client. A request under an unknown or expired attempt is retried when the client resends it under a new one.
-		let Some(entry) = self.state.attempts.get(&attempt) else {
-			return;
-		};
-		if entry.client != client || Instant::now() >= entry.expires_at {
-			return;
-		}
+	async fn request(&mut self, client: String, id: String, request: Bytes) {
+		let attempt = self.attempt(&client);
+		let entry = &self.state.attempts[&attempt];
 		if entry.cancelled.contains_key(&id) {
 			return;
 		}
 
-		// Answer a retransmitted request with its response, or acknowledge it again if the server acknowledged it. A request that the server has not acknowledged yet is still being handled.
+		// Replay a result or explicit acknowledgement. Receipt alone is silent.
 		if let Some(previous) = entry.entries.get(&id) {
 			let message = match &previous.response {
-				Some(response) => Some(response.clone()),
-				None if previous.received => Some(Message::RequestAck {
-					attempt: attempt.clone(),
-					id: id.clone(),
+				Some(response) => response.clone(),
+				None if previous.request_acknowledged => Message::RequestAck {
+					attempt,
+					id,
 					time_to_live: self.options.attempt_time_to_live,
-				}),
-				None => None,
+				},
+				None => return,
 			};
-			if let Some(message) = message {
-				self.publish(&client, message).await;
-			}
+			self.publish(&client, message).await;
 			return;
 		}
-
-		// Deliver a new request to the server, which acknowledges it or responds, unless the server is stopping.
 		let Some(incoming) = self.incoming.clone() else {
 			return;
 		};
 		let Ok(request) = Req::deserialize(request) else {
 			return;
 		};
-		let (cancelled_sender, cancelled) = watch::channel(false);
+		let (sender, delivery) = watch::channel(Delivery::Pending);
 		let entry = Entry {
-			acknowledged_at: None,
-			cancelled: Some(cancelled_sender),
-			received: false,
+			delivery: sender,
+			request_acknowledged: false,
 			response: None,
-			retry_attempt: 0,
+			response_acknowledged_at: None,
 			retry_at: None,
+			retry_attempt: 0,
 		};
 		self.state
 			.attempts
@@ -484,14 +448,14 @@ where
 			.unwrap()
 			.entries
 			.insert(id.clone(), entry);
-		let reply = Reply {
-			attempt: attempt.clone(),
-			cancelled,
+		let responder = Responder {
+			attempt,
 			commands: self.commands.clone(),
-			id: id.clone(),
+			delivery,
+			id,
 			marker: PhantomData,
 		};
-		incoming.send((request, reply)).ok();
+		incoming.send((request, responder)).ok();
 	}
 
 	async fn acknowledge(&mut self, attempt: String, id: String) {
@@ -502,10 +466,10 @@ where
 		let Some(entry) = entry.entries.get_mut(&id) else {
 			return;
 		};
-		if entry.received || entry.response.is_some() {
+		if entry.request_acknowledged || entry.response.is_some() {
 			return;
 		}
-		entry.received = true;
+		entry.request_acknowledged = true;
 		let message = Message::RequestAck {
 			attempt,
 			id,
@@ -539,7 +503,7 @@ where
 		self.publish(&client, message).await;
 	}
 
-	/// Find the client's attempt, replacing it if it expired, or create one.
+	/// Both requests and heartbeats renew the client's attempt.
 	fn attempt(&mut self, client: &str) -> String {
 		// Replace the client's attempt if it expired.
 		if self
@@ -553,6 +517,8 @@ where
 
 		// Find or create the client's attempt.
 		if let Some(attempt) = self.state.clients.get(client) {
+			self.state.attempts.get_mut(attempt).unwrap().expires_at =
+				Instant::now() + self.options.attempt_time_to_live;
 			return attempt.clone();
 		}
 		let attempt = super::id();
@@ -578,7 +544,7 @@ where
 			attempt.cancelled.retain(|_, at| now < *at + time_to_live);
 			attempt.entries.retain(|_, entry| {
 				entry
-					.acknowledged_at
+					.response_acknowledged_at
 					.is_none_or(|time| now < time + time_to_live)
 			});
 			let alive = now < attempt.expires_at;
@@ -587,9 +553,7 @@ where
 					if let Some(at) = entry.retry_at {
 						self.state.retries.remove(&(at, owner.clone(), id.clone()));
 					}
-					if let Some(cancelled) = &entry.cancelled {
-						cancelled.send_replace(true);
-					}
+					entry.delivery.send_replace(Delivery::Cancelled);
 				}
 			}
 			alive

@@ -89,7 +89,7 @@ impl SchedulerState {
 		}
 	}
 
-	/// Answer a request to the holder of a boot that this scheduler holds, and reply that this scheduler does not hold a boot that it has offered to a runner.
+	/// Answer a request to the holder of a boot that this scheduler holds, and respond that this scheduler does not hold a boot that it has offered to a runner.
 	pub(super) fn handle_sandbox_holder_message(
 		&mut self,
 		scheduler: &Scheduler,
@@ -158,7 +158,7 @@ impl SchedulerState {
 				return;
 			},
 
-			// Reply that this scheduler is not ready for a change of a sandbox that it has offered to a runner, because the offer is unanswered and a change never rides with an offer. The runner carries out the change once it accepts the offer, and this scheduler does so if the runner declines it.
+			// Respond that this scheduler is not ready for a change of a sandbox that it has offered to a runner, because the offer is unanswered and a change never rides with an offer. The runner carries out the change once it accepts the offer, and this scheduler does so if the runner declines it.
 			Some((State::Offered { .. }, _))
 				if matches!(
 					arg,
@@ -177,7 +177,7 @@ impl SchedulerState {
 				return;
 			},
 
-			// Reply that this scheduler does not hold a boot that a runner accepted, and let the index answer a read of a sandbox whose boot it has offered to a runner.
+			// Respond that this scheduler does not hold a boot that a runner accepted, and let the index answer a read of a sandbox whose boot it has offered to a runner.
 			None | Some((State::Accepted { .. } | State::Offered { .. }, _)) => {
 				self.publish_sandbox_holder_retry(
 					scheduler,
@@ -197,7 +197,7 @@ impl SchedulerState {
 			},
 		}
 
-		// Reply that this scheduler holds a queued sandbox but is not ready for a spawn, which only a runner can carry out once the sandbox starts.
+		// Respond that this scheduler holds a queued sandbox but is not ready for a spawn, which only a runner can carry out once the sandbox starts.
 		if matches!(arg, tg::sandbox::control::ServerRequestArg::SpawnProcess(_)) {
 			self.publish_sandbox_holder_retry(scheduler, sandbox, id, tg::control::Retry::NotReady);
 			return;
@@ -366,7 +366,7 @@ impl SchedulerState {
 		}
 	}
 
-	/// Answer a get and a request for a lease of a queued process, reply that this scheduler is not ready for any other request of a queued process, which only a runner can carry out once the process starts, and reply that this scheduler does not hold a process once it has offered the process's sandbox to a runner. The offer carries the leases, so a process whose sandbox was offered to a runner takes leases over process control once it connects.
+	/// Answer a get and a request for a lease of a queued process, respond that this scheduler is not ready for any other request of a queued process, which only a runner can carry out once the process starts, and respond that this scheduler does not hold a process once it has offered the process's sandbox to a runner. The offer carries the leases, so a process whose sandbox was offered to a runner takes leases over process control once it connects.
 	pub(super) fn handle_process_holder_request(
 		&mut self,
 		scheduler: &Scheduler,
@@ -380,7 +380,7 @@ impl SchedulerState {
 			return;
 		}
 
-		// Reply that this scheduler is not ready for a request of the process of a sandbox whose boot it ended, which the index answers once it has recorded the finished process.
+		// Respond that this scheduler is not ready for a request of the process of a sandbox whose boot it ended, which the index answers once it has recorded the finished process.
 		if let Some(entry) = self.sandboxes.entries.get(sandbox)
 			&& matches!(entry.state, State::Terminal { .. })
 		{
@@ -415,6 +415,15 @@ impl SchedulerState {
 			);
 			return;
 		};
+		// Keep the registration alive through the response if a runner takes
+		// the boot while a lease change is being persisted. The state check
+		// above declines new requests once the process leaves the queue.
+		let registration = self
+			.sandboxes
+			.holders
+			.get(sandbox)
+			.and_then(Option::as_ref)
+			.and_then(|tasks| tasks.process.clone());
 		let request = self
 			.sandboxes
 			.entries
@@ -443,7 +452,14 @@ impl SchedulerState {
 					async move { scheduler_.persist_sandbox(&request, false).await }.boxed();
 				let entry = self.sandboxes.entries.get_mut(sandbox).unwrap();
 				let write = entry.chain_persist(write).boxed();
-				self.publish_process_holder_response(scheduler, process, id, Some(write), output);
+				self.publish_process_holder_response(
+					scheduler,
+					registration,
+					process,
+					id,
+					Some(write),
+					output,
+				);
 			},
 
 			// Answer a get with the queued process.
@@ -455,7 +471,14 @@ impl SchedulerState {
 						sync: None,
 					},
 				);
-				self.publish_process_holder_response(scheduler, process, id, None, output);
+				self.publish_process_holder_response(
+					scheduler,
+					registration,
+					process,
+					id,
+					None,
+					output,
+				);
 			},
 
 			// Release a lease of the queued process, and end the process and its sandbox if no leases remain.
@@ -477,6 +500,7 @@ impl SchedulerState {
 				} else if !last {
 					self.publish_process_holder_response(
 						scheduler,
+						registration,
 						process,
 						id,
 						None,
@@ -505,6 +529,7 @@ impl SchedulerState {
 				};
 				self.publish_process_holder_response(
 					scheduler,
+					registration,
 					process,
 					id,
 					Some(write),
@@ -586,7 +611,7 @@ impl SchedulerState {
 		);
 	}
 
-	/// Publish this scheduler's reply to a request to the holder of a sandbox's boot that asks the request's sender to send the request again.
+	/// Publish this scheduler's response to a request to the holder of a sandbox's boot that asks the request's sender to send the request again.
 	pub(super) fn publish_sandbox_holder_retry(
 		&mut self,
 		scheduler: &Scheduler,
@@ -654,6 +679,7 @@ impl SchedulerState {
 	pub(super) fn publish_process_holder_response(
 		&mut self,
 		scheduler: &Scheduler,
+		registration: Option<std::sync::Arc<tangram_futures::task::Task<tg::Result<()>>>>,
 		process: tg::process::Id,
 		id: String,
 		write: Option<futures::future::BoxFuture<'static, tg::Result<()>>>,
@@ -662,6 +688,7 @@ impl SchedulerState {
 		let scheduler = scheduler.clone();
 		self.operations.push(
 			async move {
+				let _registration = registration;
 				let component = &scheduler.server.components.process;
 				let result = async {
 					let mut error = None;
@@ -699,7 +726,7 @@ impl SchedulerState {
 		);
 	}
 
-	/// Publish this scheduler's reply to a request to the holder of a process that asks the request's sender to send the request again.
+	/// Publish this scheduler's response to a request to the holder of a process that asks the request's sender to send the request again.
 	pub(super) fn publish_process_holder_retry(
 		&mut self,
 		scheduler: &Scheduler,
@@ -781,7 +808,7 @@ impl Scheduler {
 				.process
 				.serve_process_holder(&self.server, process, Box::new(handle))
 				.await?;
-			Some(requests)
+			Some(std::sync::Arc::new(requests))
 		} else {
 			None
 		};

@@ -131,8 +131,8 @@ impl Component {
 		let request = tg::process::control::ServerRequestArg::Signal(
 			tg::process::control::SignalServerRequestArg { signal: arg.signal },
 		);
-		let reply = control.control_sender.request(request).await?;
-		match reply {
+		let response = control.control_sender.request(request).await?;
+		match response {
 			std::ops::ControlFlow::Continue(_)
 			| std::ops::ControlFlow::Break(tg::process::control::ClientResponseOutput::Signal(_)) => {
 				Ok(Some(()))
@@ -215,7 +215,7 @@ impl Component {
 		let finished = process
 			.and_then(|process| process.status)
 			.is_some_and(|status| status.is_finished());
-		match output.reply {
+		match output.response {
 			Some(Ok(tg::process::control::ClientResponseOutput::Signal(_))) => Ok(Some(())),
 			Some(Ok(_)) => Err(tg::error!("expected a signal response")),
 			Some(Err(_)) | None if finished => Ok(Some(())),

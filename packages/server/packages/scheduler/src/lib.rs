@@ -76,7 +76,7 @@ pub struct State {
 
 	pub(crate) scheduler_cache_task: Mutex<Option<Task<()>>>,
 
-	pub(crate) schedulers: tangram_server_discovery::Cache<request::Kind>,
+	pub(crate) schedulers: tangram_server_service::discovery::Cache<request::Kind>,
 
 	pub(crate) task: Mutex<Option<Task<()>>>,
 }
@@ -268,7 +268,7 @@ impl Component {
 		// Create the task handles and the scheduler cache.
 		let runner_syncs = moka::future::Cache::new(RUNNER_SYNCS_CAPACITY);
 		let scheduler_cache_task = Mutex::new(None);
-		let schedulers = tangram_server_discovery::Cache::default();
+		let schedulers = tangram_server_service::discovery::Cache::default();
 		let task = Mutex::new(None);
 
 		// Create the state.
@@ -648,18 +648,26 @@ impl Component {
 			return Err(tg::error!("no schedulers are available"));
 		}
 		let len = u64::try_from(schedulers.len()).unwrap();
-		let start = usize::try_from(tangram_server_discovery::start() % len).unwrap();
+		let start = usize::try_from(tangram_server_service::discovery::start() % len).unwrap();
 		schedulers.rotate_left(start);
 
 		// Only an explicit decline or a full queue authorizes another placement.
 		let retry = session.server.config.scheduler.request.retry.clone().into();
 		let mut retries = tangram_futures::retry::Retries::new(retry);
+		let mut answered = false;
 		let mut full = false;
 		for scheduler in schedulers {
+			let target =
+				tangram_server_service::discovery::Target::Candidate(scheduler.clone(), || None);
 			let output = self
-				.send_scheduler_request_with_retries(session, &scheduler, arg.clone(), &mut retries)
+				.send_scheduler_request_with_retries(session, target, arg.clone(), &mut retries)
 				.boxed()
 				.await?;
+			let Some(output) = output else {
+				tracing::info!(%sandbox, %scheduler, "the scheduler is unavailable");
+				continue;
+			};
+			answered = true;
 			let output = output?
 				.try_unwrap_enqueue_sandbox()
 				.map_err(|_| tg::error!("expected an enqueue sandbox response"))?;
@@ -672,6 +680,9 @@ impl Component {
 					full = true;
 				},
 			}
+		}
+		if !answered {
+			return Err(tg::error!(%sandbox, "no scheduler is available"));
 		}
 		let output = if full {
 			EnqueueAttemptOutput::Full
@@ -802,7 +813,7 @@ impl Scheduler {
 		};
 
 		// Subscribe to the scheduler's requests and notifications before starting, so that no message sent after the start is lost.
-		let endpoint = tangram_server_discovery::Endpoint::<request::Kind>::subscribe(
+		let endpoint = tangram_server_service::discovery::Endpoint::<request::Kind>::subscribe(
 			&component.schedulers,
 			server,
 			&id,

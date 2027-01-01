@@ -12,7 +12,7 @@ mod tests;
 
 pub use self::{
 	client::{Client, RequestOptions},
-	server::{Reply, Server, Status},
+	server::{Responder, Server, Status},
 };
 
 /// Receives the events of a service's server and clients, which are awaited before the service continues.
@@ -22,21 +22,21 @@ pub trait Observer<Req>: Send + Sync + 'static {
 
 /// An event of a service's server or clients.
 pub enum Event<'a, Req> {
-	/// A client received the server's acknowledgment of a request.
-	Acknowledged {
+	/// A server acknowledged responsibility for answering the request.
+	RequestAcknowledged {
 		attempt: &'a str,
 		id: &'a str,
 		request: &'a Req,
 	},
 
-	/// A client established an attempt with a server, from a heartbeat response or from the acknowledgment of a request.
+	/// A client established an attempt with a server, from a heartbeat response or from a request acknowledgement.
 	Attempt { attempt: &'a str, client: &'a str },
 
 	/// The server received a client's cancellation of a request.
 	Cancelled { attempt: &'a str, id: &'a str },
 
 	/// The server responded to a client's heartbeat.
-	HeartbeatResponded {
+	HeartbeatAcknowledged {
 		attempt: &'a str,
 		client: &'a str,
 		id: &'a str,
@@ -45,12 +45,8 @@ pub enum Event<'a, Req> {
 	/// A client sent a heartbeat.
 	HeartbeatSent { client: &'a str, id: &'a str },
 
-	/// A client sent a request, under its current attempt or, if it has none, under the attempt that the request establishes.
-	RequestSent {
-		attempt: Option<&'a str>,
-		id: &'a str,
-		request: &'a Req,
-	},
+	/// A client sent a request.
+	RequestSent { id: &'a str, request: &'a Req },
 
 	/// A client received the server's response to a request.
 	Responded { attempt: &'a str, id: &'a str },
@@ -76,7 +72,7 @@ pub struct Options {
 	/// How long a client without pending requests waits before it stops.
 	pub idle_timeout: Duration,
 
-	/// How long a client waits for an acknowledgment of a request before retrying.
+	/// How long a client waits for a request acknowledgement before retrying.
 	pub request_ack_timeout: Duration,
 
 	/// The retry options for requests and responses.
@@ -96,7 +92,7 @@ pub enum Error {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Message {
-	Ack {
+	ResponseAck {
 		attempt: String,
 		id: String,
 	},
@@ -110,13 +106,12 @@ enum Message {
 		client: String,
 		id: String,
 	},
-	HeartbeatResponse {
+	HeartbeatAck {
 		attempt: String,
 		id: String,
 		time_to_live: Duration,
 	},
 	Request {
-		attempt: Option<String>,
 		client: String,
 		id: String,
 		request: Bytes,
@@ -169,7 +164,7 @@ impl Payload for Message {
 	fn serialize(&self) -> Result<Bytes, crate::Error> {
 		let mut bytes = BytesMut::new();
 		match self {
-			Self::Ack { attempt, id } => {
+			Self::ResponseAck { attempt, id } => {
 				bytes.put_u8(0);
 				put_string(&mut bytes, attempt);
 				put_string(&mut bytes, id);
@@ -192,7 +187,7 @@ impl Payload for Message {
 				put_string(&mut bytes, client);
 				put_string(&mut bytes, id);
 			},
-			Self::HeartbeatResponse {
+			Self::HeartbeatAck {
 				attempt,
 				id,
 				time_to_live,
@@ -203,13 +198,11 @@ impl Payload for Message {
 				bytes.put_u64(time_to_live.as_millis().try_into().unwrap_or(u64::MAX));
 			},
 			Self::Request {
-				attempt,
 				client,
 				id,
 				request,
 			} => {
 				bytes.put_u8(5);
-				put_optional_string(&mut bytes, attempt.as_deref());
 				put_string(&mut bytes, client);
 				put_string(&mut bytes, id);
 				bytes.put_slice(request);
@@ -249,7 +242,7 @@ impl Payload for Message {
 				let attempt = get_string(&mut bytes)?;
 				let id = get_string(&mut bytes)?;
 				end(&bytes)?;
-				Self::Ack { attempt, id }
+				Self::ResponseAck { attempt, id }
 			},
 			1 => {
 				end(&bytes)?;
@@ -279,18 +272,16 @@ impl Payload for Message {
 					return Err(invalid());
 				}
 				let time_to_live = Duration::from_millis(bytes.get_u64());
-				Self::HeartbeatResponse {
+				Self::HeartbeatAck {
 					attempt,
 					id,
 					time_to_live,
 				}
 			},
 			5 => {
-				let attempt = get_optional_string(&mut bytes)?;
 				let client = get_string(&mut bytes)?;
 				let id = get_string(&mut bytes)?;
 				Self::Request {
-					attempt,
 					client,
 					id,
 					request: bytes,

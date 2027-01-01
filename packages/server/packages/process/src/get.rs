@@ -583,10 +583,10 @@ impl Component {
 		let deadline = session.server.control_read_deadline();
 		let arg =
 			Self::get_process_holder_arg(session, deadline, request_id, exhaustive, &mut wakeups);
-		let index_required = |reply: &tg::process::control::ClientResponseOutput| {
+		let index_required = |response: &tg::process::control::ClientResponseOutput| {
 			metadata
 				|| matches!(
-					reply,
+					response,
 					tg::process::control::ClientResponseOutput::Get(output)
 						if output.data.status.is_finished()
 				)
@@ -596,8 +596,10 @@ impl Component {
 			.boxed()
 			.await?
 			.ok_or_else(|| tg::error!("the process status wakeup stream ended"))?;
-		let control = match output.reply.and_then(Result::ok) {
-			Some(reply) => Self::try_get_process_data_from_holder_reply(session, id, reply).await?,
+		let control = match output.response.and_then(Result::ok) {
+			Some(response) => {
+				Self::try_get_process_data_from_holder_response(session, id, response).await?
+			},
 			None => None,
 		};
 
@@ -650,13 +652,13 @@ impl Component {
 		}
 	}
 
-	/// Get the process's data from its holder's reply to a get request.
-	pub(super) async fn try_get_process_data_from_holder_reply(
+	/// Get the process's data from its holder's response to a get request.
+	pub(super) async fn try_get_process_data_from_holder_response(
 		session: &Session,
 		id: &tg::process::Id,
-		reply: tg::process::control::ClientResponseOutput,
+		response: tg::process::control::ClientResponseOutput,
 	) -> tg::Result<Option<tg::process::Data>> {
-		let Ok(output) = reply.try_unwrap_get() else {
+		let Ok(output) = response.try_unwrap_get() else {
 			return Ok(None);
 		};
 		output.data.validate_id(id)?;
@@ -706,7 +708,7 @@ impl Component {
 			return Ok(true);
 		}
 
-		// Ask the process's holder, whose reply shows that the process exists and that its record is enqueued.
+		// Ask the process's holder, whose response shows that the process exists and that its record is enqueued.
 		let mut wakeups = self
 			.create_process_status_wakeup_stream(session, id, None, None)
 			.await?;
@@ -721,7 +723,7 @@ impl Component {
 		if output.indexed.is_some_and(|(_, data)| data.is_some()) {
 			return Ok(true);
 		}
-		if !matches!(output.reply, Some(Ok(_))) {
+		if !matches!(output.response, Some(Ok(_))) {
 			return Ok(false);
 		}
 		session.wait_for_priority_index_writes().await?;

@@ -228,9 +228,9 @@ impl Component {
 		let deadline = session.server.control_read_deadline();
 		let arg =
 			Self::get_sandbox_holder_arg(session, deadline, request_id, exhaustive, &mut wakeups);
-		let index_required = |reply: &tg::sandbox::control::ClientResponseOutput| {
+		let index_required = |response: &tg::sandbox::control::ClientResponseOutput| {
 			matches!(
-				reply,
+				response,
 				tg::sandbox::control::ClientResponseOutput::Get(output)
 					if output.data.data.status.is_destroyed()
 			)
@@ -241,9 +241,9 @@ impl Component {
 			.await?
 			.ok_or_else(|| tg::error!("the sandbox status wakeup stream ended"))?;
 		let control = output
-			.reply
+			.response
 			.and_then(Result::ok)
-			.and_then(|reply| Self::try_get_sandbox_from_holder_reply(session, reply));
+			.and_then(|response| Self::try_get_sandbox_from_holder_response(session, response));
 
 		let output = match (control, output.indexed) {
 			(None, None) => return Ok(None),
@@ -289,12 +289,12 @@ impl Component {
 		}
 	}
 
-	/// Get the sandbox from its holder's reply to a get request.
-	pub(super) fn try_get_sandbox_from_holder_reply(
+	/// Get the sandbox from its holder's response to a get request.
+	pub(super) fn try_get_sandbox_from_holder_response(
 		session: &Session,
-		reply: tg::sandbox::control::ClientResponseOutput,
+		response: tg::sandbox::control::ClientResponseOutput,
 	) -> Option<tg::sandbox::get::Output> {
-		let mut output = std::sync::Arc::unwrap_or_clone(reply.try_unwrap_get().ok()?.data);
+		let mut output = std::sync::Arc::unwrap_or_clone(response.try_unwrap_get().ok()?.data);
 		output.location = Some(tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		}));

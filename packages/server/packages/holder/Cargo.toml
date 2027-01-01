@@ -26,3 +26,6 @@ tangram_server_core = { workspace = true }
 tangram_server_service = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
+
+[dev-dependencies]
+tangram_messenger_memory = { workspace = true }

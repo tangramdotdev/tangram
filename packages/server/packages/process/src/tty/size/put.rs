@@ -129,8 +129,8 @@ impl Component {
 		let request = tg::process::control::ServerRequestArg::Tty(
 			tg::process::control::TtyServerRequestArg { size: arg.size },
 		);
-		let reply = control.control_sender.request(request).await?;
-		match reply {
+		let response = control.control_sender.request(request).await?;
+		match response {
 			std::ops::ControlFlow::Continue(_)
 			| std::ops::ControlFlow::Break(tg::process::control::ClientResponseOutput::Tty(_)) => {
 				Ok(Some(()))
@@ -213,7 +213,7 @@ impl Component {
 		let finished = process
 			.and_then(|process| process.status)
 			.is_some_and(|status| status.is_finished());
-		match output.reply {
+		match output.response {
 			Some(Ok(tg::process::control::ClientResponseOutput::Tty(_))) => Ok(Some(())),
 			Some(Ok(_)) => Err(tg::error!("expected a tty response")),
 			Some(Err(_)) | None if finished => Ok(Some(())),

@@ -14,10 +14,10 @@ struct Record {
 impl Observer<Bytes> for Record {
 	fn observe<'a>(&'a self, event: Event<'a, Bytes>) -> BoxFuture<'a, ()> {
 		let name = match event {
-			Event::Acknowledged { .. } => "acknowledged",
+			Event::RequestAcknowledged { .. } => "acknowledged",
 			Event::Attempt { .. } => "attempt",
 			Event::Cancelled { .. } => "cancelled",
-			Event::HeartbeatResponded { .. } => "heartbeat_responded",
+			Event::HeartbeatAcknowledged { .. } => "heartbeat_responded",
 			Event::HeartbeatSent { .. } => "heartbeat_sent",
 			Event::RequestSent { .. } => "request_sent",
 			Event::Responded { .. } => "responded",
@@ -80,8 +80,8 @@ fn server(messenger: &Messenger, key: &str) -> Server<Bytes, Bytes> {
 fn spawn_echo(server: &Server<Bytes, Bytes>) -> tokio::task::JoinHandle<()> {
 	let server = server.clone();
 	tokio::spawn(async move {
-		while let Some((request, reply)) = server.next().await {
-			reply.send((*request).clone());
+		while let Some((request, responder)) = server.next().await {
+			responder.respond((*request).clone());
 		}
 	})
 }
@@ -135,8 +135,8 @@ async fn an_acknowledged_local_request_waits_for_its_response() {
 				.await
 		}
 	});
-	let (_, reply) = server.next().await.unwrap();
-	assert!(reply.acknowledge());
+	let (_, responder) = server.next().await.unwrap();
+	assert!(responder.ack());
 	tokio::time::timeout(Duration::from_secs(5), async {
 		while record.count("acknowledged") == 0 {
 			tokio::time::sleep(Duration::from_millis(1)).await;
@@ -144,8 +144,8 @@ async fn an_acknowledged_local_request_waits_for_its_response() {
 	})
 	.await
 	.unwrap();
-	assert!(!reply.is_cancelled());
-	reply.send(Bytes::from("world"));
+	assert!(!responder.is_cancelled());
+	responder.respond(Bytes::from("world"));
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("world"));
 }
 
@@ -182,9 +182,9 @@ async fn a_local_request_falls_back_to_the_messenger_when_the_local_server_stops
 				.await
 		}
 	});
-	let (_, reply) = local.next().await.unwrap();
+	let (_, responder) = local.next().await.unwrap();
 	local.stop();
-	drop(reply);
+	drop(responder);
 	let server = server(&messenger, "key");
 	let echo = spawn_echo(&server);
 	assert_eq!(request.await.unwrap().unwrap(), Bytes::from("hello"));
@@ -215,10 +215,10 @@ async fn local_acceptance_prevents_fallback_even_if_stop_wins_the_select() {
 			.request(&"key".to_owned(), Some(&server), Bytes::from("value"))
 			.await
 	});
-	let (_, reply) = local.next().await.unwrap();
-	assert!(reply.acknowledge());
+	let (_, responder) = local.next().await.unwrap();
+	assert!(responder.ack());
 	local.stop();
-	drop(reply);
+	drop(responder);
 	assert!(matches!(task.await.unwrap(), Err(Error::OwnerLost)));
 	assert_eq!(record.count("started"), 0);
 }
@@ -233,12 +233,81 @@ async fn a_local_decline_allows_a_remote_subscriber_to_answer() {
 	let key = "key".to_owned();
 	let request = client.request(&key, Some(&local), Bytes::from("request"));
 	let answer = async {
-		let (_, reply) = local.next().await.unwrap();
-		drop(reply);
-		let (_, reply) = remote.next().await.unwrap();
-		assert!(reply.acknowledge());
-		reply.send(Bytes::from("remote"));
+		let (_, responder) = local.next().await.unwrap();
+		drop(responder);
+		let (_, responder) = remote.next().await.unwrap();
+		assert!(responder.ack());
+		responder.respond(Bytes::from("remote"));
 	};
 	let (output, ()) = tokio::join!(request, answer);
 	assert_eq!(output.unwrap(), Bytes::from("remote"));
+}
+
+#[tokio::test]
+async fn a_silent_local_holder_cannot_block_the_current_holder() {
+	let messenger = messenger();
+	let client = client(&messenger, Arc::new(Record::default()));
+	let local = server(&messenger, "key");
+	let remote = server(&messenger, "key");
+	remote.ready().await.unwrap();
+	let key = "key".to_owned();
+	let request = client.request(&key, Some(&local), Bytes::from("request"));
+	let answer = async {
+		let (_, stale) = local.next().await.unwrap();
+		let (_, responder) = remote.next().await.unwrap();
+		assert!(stale.is_cancelled());
+		responder.respond(Bytes::from("remote"));
+	};
+	let (output, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+		tokio::join!(request, answer)
+	})
+	.await
+	.unwrap();
+	assert_eq!(output.unwrap(), Bytes::from("remote"));
+}
+
+#[tokio::test]
+async fn only_acceptance_allows_a_remote_request_to_outlive_its_budget() {
+	let messenger = messenger();
+	let record = Arc::new(Record::default());
+	let client = client(&messenger, record.clone());
+	let other = server(&messenger, "key");
+	let holder = server(&messenger, "key");
+	other.ready().await.unwrap();
+	holder.ready().await.unwrap();
+	let key = "key".to_owned();
+	let retry = tangram_futures::retry::Options {
+		max_retries: 0,
+		..Default::default()
+	};
+	let mut wakeups = futures::stream::pending().boxed();
+	let accepted = Notify::new();
+	let request = client.request_shared(
+		&key,
+		None,
+		Arc::new(Bytes::from("spawn")),
+		Some(&accepted),
+		Some(RequestOptions {
+			timeout: Duration::from_millis(100),
+			retry: &retry,
+			wakeups: &mut wakeups,
+		}),
+	);
+	let answer = async {
+		let (_, ignored) = other.next().await.unwrap();
+		let (_, responder) = holder.next().await.unwrap();
+		assert_eq!(record.count("acknowledged"), 0);
+		drop(ignored);
+		assert!(responder.ack());
+		accepted.notified().await;
+		// Deliberately exceed the delivery timeout after acceptance.
+		tokio::time::sleep(Duration::from_millis(150)).await;
+		responder.respond(Bytes::from("spawned"));
+	};
+	let (output, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+		tokio::join!(request, answer)
+	})
+	.await
+	.unwrap();
+	assert_eq!(output.unwrap(), Bytes::from("spawned"));
 }

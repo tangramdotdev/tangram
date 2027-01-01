@@ -44,7 +44,7 @@ pub struct State {
 	pub(crate) index_wait_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexer_cache_task: Mutex<Option<Task<()>>>,
 	pub(crate) indexer_task: Mutex<Option<Task<()>>>,
-	pub(crate) indexers: tangram_server_discovery::Cache<request::Kind>,
+	pub(crate) indexers: tangram_server_service::discovery::Cache<request::Kind>,
 	priority_wait_sender: index::wait::Sender,
 }
 
@@ -108,7 +108,7 @@ impl Component {
 		}));
 
 		// Create the indexer cache.
-		let indexers = tangram_server_discovery::Cache::default();
+		let indexers = tangram_server_service::discovery::Cache::default();
 
 		// Create the index change notification.
 		let index_changed = tokio::sync::Notify::new();
@@ -505,7 +505,7 @@ impl Component {
 		});
 
 		// Subscribe to the indexer's requests, and spawn the request task.
-		let endpoint = tangram_server_discovery::Endpoint::<request::Kind>::subscribe(
+		let endpoint = tangram_server_service::discovery::Endpoint::<request::Kind>::subscribe(
 			&self.indexers,
 			server,
 			&indexer.id,

@@ -25,7 +25,7 @@ pub enum Message {
 	},
 	Request {
 		request: tg::process::control::ServerRequest,
-		sender: Reply,
+		sender: Responder,
 	},
 	Write {
 		data: write::Data,
@@ -38,7 +38,7 @@ pub type Response =
 	std::ops::ControlFlow<tg::process::control::ClientResponseOutput, tg::control::Retry>;
 
 #[derive(Clone)]
-pub enum Reply {
+pub enum Responder {
 	Local(tokio::sync::mpsc::Sender<Box<tg::process::control::ClientMessage>>),
 	Remote(tg::process::control::Sender),
 }
@@ -66,7 +66,7 @@ impl Local {
 		let request = tg::process::control::ServerRequest { arg, id };
 		let message = Message::Request {
 			request,
-			sender: Reply::Local(sender),
+			sender: Responder::Local(sender),
 		};
 		self.sender
 			.send(Box::new(message))
@@ -91,7 +91,7 @@ impl Local {
 		let (sender, _) = tokio::sync::mpsc::channel(1);
 		let message = Message::Request {
 			request,
-			sender: Reply::Local(sender),
+			sender: Responder::Local(sender),
 		};
 		self.sender
 			.send(Box::new(message))
@@ -175,7 +175,7 @@ impl Local {
 	}
 }
 
-impl Reply {
+impl Responder {
 	pub fn send(
 		&self,
 		message: tg::process::control::ClientMessage,

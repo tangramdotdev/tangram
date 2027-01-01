@@ -9,22 +9,22 @@ mod lookup;
 pub use self::lookup::Lookup;
 mod service;
 pub use self::service::{Registration, Service};
-/// The state of an item's record in the index, which decides whether the index answers a request and whether it has everything that a holder's reply does not.
+/// The state of an item's record in the index, which decides whether the index answers a request and whether it has everything that a holder's response does not.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {
-	/// The index answers every request and has everything that a holder's reply does not, such as for an item in a terminal state.
+	/// The index answers every request and has everything that a holder's response does not, such as for an item in a terminal state.
 	Final,
 
-	/// The item has a holder that answers every request, and the index does not have everything that the holder's reply does not.
+	/// The item has a holder that answers every request, and the index does not have everything that the holder's response does not.
 	Held,
 
 	/// The index does not have the item's status, so that only a holder can show that the item exists.
 	Missing,
 
-	/// The item lives in a remote, so that the index answers every request, although it does not have everything that a holder's reply does not.
+	/// The item lives in a remote, so that the index answers every request, although it does not have everything that a holder's response does not.
 	Remote,
 
-	/// The item is starting at a holder that answers every request, and the index has everything that the holder's reply does not.
+	/// The item is starting at a holder that answers every request, and the index has everything that the holder's response does not.
 	Starting,
 }
 
@@ -32,14 +32,14 @@ pub enum State {
 pub trait Item: Sync {
 	type Indexed: Send;
 
-	type Reply: Send;
+	type Response: Send;
 
 	type Request: Clone + Send;
 
 	/// Read the item from the index, awaiting indexing on a miss only if the read is exhaustive.
 	fn index(&self, exhaustive: bool) -> BoxFuture<'_, tg::Result<Option<Self::Indexed>>>;
 
-	/// Read the item from the index again after a reply or the deadline.
+	/// Read the item from the index again after a response or the deadline.
 	fn reindex(&self, exhaustive: bool) -> BoxFuture<'_, tg::Result<Option<Self::Indexed>>> {
 		self.index(exhaustive)
 	}
@@ -51,20 +51,20 @@ pub trait Item: Sync {
 		id: String,
 		options: tangram_server_core::control::Options,
 		resend: BoxStream<'static, ()>,
-	) -> BoxFuture<'_, tg::Result<Self::Reply>>;
+	) -> BoxFuture<'_, tg::Result<Self::Response>>;
 
 	/// The state of the item's record in the index.
 	fn state(&self, indexed: Option<&Self::Indexed>) -> State;
 }
 
-/// Send a request to the holder of an item while reading the item from the index, and return the holder's reply or the index's answer, whichever is decisive first. Hit each of the request's checkpoints with the checkpoint function. Return `None` if the wakeups end.
+/// Send a request to the holder of an item while reading the item from the index, and return the holder's response or the index's answer, whichever is decisive first. Hit each of the request's checkpoints with the checkpoint function. Return `None` if the wakeups end.
 pub async fn request<'c, I: Item>(
 	item: &I,
 	mut miss: Option<tokio::sync::oneshot::Sender<()>>,
 	arg: Arg<'_, I::Request>,
 	checkpoint: impl Fn(String) -> BoxFuture<'c, ()> + Sync,
-	index_required: impl Fn(&I::Reply) -> bool + Send,
-) -> tg::Result<Option<Output<I::Indexed, I::Reply>>> {
+	index_required: impl Fn(&I::Response) -> bool + Send,
+) -> tg::Result<Option<Output<I::Indexed, I::Response>>> {
 	let Arg {
 		checkpoint: prefix,
 		deadline,
@@ -125,7 +125,7 @@ pub async fn request<'c, I: Item>(
 				if answers || (!exhaustive && state == State::Missing) {
 					let output = Output {
 						indexed: result,
-						reply: None,
+						response: None,
 						woken,
 					};
 					return Ok(Some(output));
@@ -134,9 +134,9 @@ pub async fn request<'c, I: Item>(
 				indexed = Poll::Ready(result);
 			},
 
-			reply = &mut request_future => {
-				let indexed = match &reply {
-					// Read the item from the index if the reply requires it, because the holder does not have everything that the index does.
+			response = &mut request_future => {
+				let indexed = match &response {
+					// Read the item from the index if the response requires it, because the holder does not have everything that the index does.
 					Ok(output) if index_required(output) => {
 						if let Some(prefix) = prefix {
 							checkpoint(format!("{prefix}.index.required")).await;
@@ -169,7 +169,7 @@ pub async fn request<'c, I: Item>(
 				};
 				let output = Output {
 					indexed,
-					reply: Some(reply),
+					response: Some(response),
 					woken,
 				};
 				return Ok(Some(output));
@@ -186,7 +186,7 @@ pub async fn request<'c, I: Item>(
 				};
 				let output = Output {
 					indexed,
-					reply: None,
+					response: None,
 					woken,
 				};
 				return Ok(Some(output));

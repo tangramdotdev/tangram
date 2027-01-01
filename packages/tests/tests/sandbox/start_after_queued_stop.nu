@@ -34,13 +34,13 @@ checkpoint pass $end | ignore
 checkpoint unwatch $end
 
 # Start the sandbox again while the index still records the stopped boot as starting, and let the scheduler answer the start.
-let reply = checkpoint watch sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
+let response = checkpoint watch sandbox.control.response.publish --params { kind: start, sandbox: $sandbox } --token $root_token --url $url
 let start = job spawn {
 	let id = job id
 	timeout 30s tg --url $url --token $root_token sandbox start $sandbox | complete | job send --tag $id 0
 }
-checkpoint pass $reply | ignore
-checkpoint unwatch $reply
+checkpoint pass $response | ignore
+checkpoint unwatch $response
 checkpoint unwatch $write
 success (job recv --tag $stop --timeout 30sec) "the stop should succeed"
 success (job recv --tag $start --timeout 30sec) "the start should succeed"
