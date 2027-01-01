@@ -1181,7 +1181,9 @@ impl Component {
 			};
 			let id = message.id;
 			let request = match message.arg {
-				tg::runner::control::ServerRequestArg::OfferBoot(request) => request,
+				tg::runner::control::ServerRequestArg::OfferBoot(request) => {
+					Arc::unwrap_or_clone(request)
+				},
 				tg::runner::control::ServerRequestArg::DestroySandbox(arg) => {
 					self.spawn_destroy_stopped_sandbox_task(session, id.clone(), arg, &sender);
 					continue;

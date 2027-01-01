@@ -478,7 +478,9 @@ impl Component {
 
 		// Retain the request until the attach can answer it.
 		tangram_server_core::checkpoint!(server, "process.attach.service.retain").await;
-		reply.acknowledge();
+		if !reply.acknowledge() {
+			return;
+		}
 		retained.push((request, reply));
 	}
 

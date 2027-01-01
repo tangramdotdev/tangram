@@ -86,6 +86,7 @@ impl Answers {
 		}
 	}
 
+	#[must_use]
 	pub fn get(&self, offer: &str) -> Option<tg::runner::control::Answer> {
 		self.entries.get(offer).map(|decision| decision.answer)
 	}
@@ -125,7 +126,7 @@ mod tests {
 		answers.record("a".into(), 3, Answer::Yes);
 		answers.heartbeat(&HeartbeatServerNotification {
 			index: 2,
-			offers: Default::default(),
+			offers: std::collections::BTreeSet::default(),
 		});
 		assert_eq!(answers.get("a"), Some(Answer::Yes));
 		answers.reconnect(std::time::Duration::ZERO);
@@ -136,7 +137,7 @@ mod tests {
 		assert_eq!(answers.get("a"), Some(Answer::Yes));
 		answers.heartbeat(&HeartbeatServerNotification {
 			index: 2,
-			offers: Default::default(),
+			offers: std::collections::BTreeSet::default(),
 		});
 		assert_eq!(answers.get("a"), None);
 	}

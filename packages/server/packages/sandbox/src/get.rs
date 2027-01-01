@@ -294,7 +294,7 @@ impl Component {
 		session: &Session,
 		reply: tg::sandbox::control::ClientResponseOutput,
 	) -> Option<tg::sandbox::get::Output> {
-		let mut output = reply.try_unwrap_get().ok()?.data;
+		let mut output = std::sync::Arc::unwrap_or_clone(reply.try_unwrap_get().ok()?.data);
 		output.location = Some(tg::Location::Local(tg::location::Local {
 			region: session.server.config.region.clone(),
 		}));

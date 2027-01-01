@@ -106,103 +106,103 @@ pub async fn request<'c, I: Item>(
 		let wait_until_deadline = mode == Mode::Read || missing;
 
 		tokio::select! {
-				   result = async { index_future.as_mut().unwrap().await }, if index_future.is_some() => {
-					   index_future = None;
-					   let result = result?;
+			result = async { index_future.as_mut().unwrap().await }, if index_future.is_some() => {
+				index_future = None;
+				let result = result?;
 
-					   // Return the index's answer if it answers the request, or if the index does not have the item and the request is not exhaustive. The index answers every request for an item that is final or that lives in a remote.
-					   let state = item.state(result.as_ref());
-					   let answers = match state {
-						   State::Final | State::Remote => true,
-						   State::Held | State::Missing | State::Starting => false,
-					   };
-					   if !exhaustive && state==State::Missing && let Some(miss)=miss.take(){
-		miss.send(()).ok();
-		exhaustive=true;
-		index_future=Some(index(true));
-		continue;
+				// Return the index's answer if it answers the request, or if the index does not have the item and the request is not exhaustive. The index answers every request for an item that is final or that lives in a remote.
+				let state = item.state(result.as_ref());
+				let answers = match state {
+					State::Final | State::Remote => true,
+					State::Held | State::Missing | State::Starting => false,
+				};
+				if !exhaustive && state == State::Missing && let Some(miss) = miss.take() {
+					miss.send(()).ok();
+					exhaustive = true;
+					index_future = Some(index(true));
+					continue;
+				}
+				if answers || (!exhaustive && state == State::Missing) {
+					let output = Output {
+						indexed: result,
+						reply: None,
+						woken,
+					};
+					return Ok(Some(output));
+				}
+
+				indexed = Poll::Ready(result);
+			},
+
+			reply = &mut request_future => {
+				let indexed = match &reply {
+					// Read the item from the index if the reply requires it, because the holder does not have everything that the index does.
+					Ok(output) if index_required(output) => {
+						if let Some(prefix) = prefix {
+							checkpoint(format!("{prefix}.index.required")).await;
+						}
+						let indexed = match index_future.take() {
+							Some(index_future) => index_future.await?,
+							None => match indexed {
+								Poll::Pending => None,
+								Poll::Ready(indexed) => indexed,
+							},
+						};
+						let complete = match item.state(indexed.as_ref()) {
+							State::Final | State::Starting => true,
+							State::Held | State::Missing | State::Remote => false,
+						};
+						if complete {
+							indexed
+						} else {
+							item.reindex(exhaustive).await?
+						}
+					},
+
+					Ok(_) => match indexed {
+						Poll::Pending => None,
+						Poll::Ready(indexed) => indexed,
+					},
+
+					// Read the item from the index again if the request failed, because the item may have reached a terminal state.
+					Err(_) => item.reindex(exhaustive).await?,
+				};
+				let output = Output {
+					indexed,
+					reply: Some(reply),
+					woken,
+				};
+				return Ok(Some(output));
+			},
+
+			() = tokio::time::sleep_until(deadline), if wait_until_deadline => {
+				// Answer a read from the index, and a write with the missing item.
+				let indexed = match mode {
+					Mode::Read => item.reindex(exhaustive).await?,
+					Mode::Write => match indexed {
+						Poll::Pending => None,
+						Poll::Ready(indexed) => indexed,
+					},
+				};
+				let output = Output {
+					indexed,
+					reply: None,
+					woken,
+				};
+				return Ok(Some(output));
+			},
+
+			wakeup = wakeups.next() => {
+				if wakeup.is_none() {
+					return Ok(None);
+				}
+
+				// Read the item from the index again, and send the request again, because its status changed and the item may have a new holder.
+				woken = true;
+				index_future = Some(index(exhaustive));
+				resend_sender.send_replace(());
+			},
 		}
-		if answers || (!exhaustive && state == State::Missing) {
-						   let output = Output {
-							   indexed: result,
-							   reply: None,
-							   woken,
-						   };
-						   return Ok(Some(output));
-					   }
-
-					   indexed = Poll::Ready(result);
-				   },
-
-				   reply = &mut request_future => {
-					   let indexed = match &reply {
-						   // Read the item from the index if the reply requires it, because the holder does not have everything that the index does.
-						   Ok(output) if index_required(output) => {
-							   if let Some(prefix) = prefix {
-								   checkpoint(format!("{prefix}.index.required")).await;
-							   }
-							   let indexed = match index_future.take() {
-								   Some(index_future) => index_future.await?,
-								   None => match indexed {
-									   Poll::Pending => None,
-									   Poll::Ready(indexed) => indexed,
-								   },
-							   };
-							   let complete = match item.state(indexed.as_ref()) {
-								   State::Final | State::Starting => true,
-								   State::Held | State::Missing | State::Remote => false,
-							   };
-							   if complete {
-								   indexed
-							   } else {
-								   item.reindex(exhaustive).await?
-							   }
-						   },
-
-						   Ok(_) => match indexed {
-							   Poll::Pending => None,
-							   Poll::Ready(indexed) => indexed,
-						   },
-
-						   // Read the item from the index again if the request failed, because the item may have reached a terminal state.
-						   Err(_) => item.reindex(exhaustive).await?,
-					   };
-					   let output = Output {
-						   indexed,
-						   reply: Some(reply),
-						   woken,
-					   };
-					   return Ok(Some(output));
-				   },
-
-				   () = tokio::time::sleep_until(deadline), if wait_until_deadline => {
-					   // Answer a read from the index, and a write with the missing item.
-					   let indexed = match mode {
-						   Mode::Read => item.reindex(exhaustive).await?,
-						   Mode::Write => match indexed {
-							   Poll::Pending => None,
-							   Poll::Ready(indexed) => indexed,
-						   },
-					   };
-					   let output = Output {
-						   indexed,
-						   reply: None,
-						   woken,
-					   };
-					   return Ok(Some(output));
-				   },
-
-				   wakeup = wakeups.next() => {
-					   if wakeup.is_none() {
-						   return Ok(None);
-					   }
-
-					   // Read the item from the index again, and send the request again, because its status changed and the item may have a new holder.
-					   woken = true;
-					   index_future = Some(index(exhaustive));
-					   resend_sender.send_replace(());
-				   },
-			   }
 	}
 }
 

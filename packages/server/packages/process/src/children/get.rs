@@ -620,10 +620,12 @@ impl Component {
 			return Ok(None);
 		};
 		let woken = output.woken;
-		let control = output
-			.reply
-			.and_then(Result::ok)
-			.and_then(|reply| reply.try_unwrap_get_children().ok());
+		let control = output.reply.and_then(Result::ok).and_then(|reply| {
+			reply
+				.try_unwrap_get_children()
+				.ok()
+				.map(std::sync::Arc::unwrap_or_clone)
+		});
 		let indexed = if control.is_some() {
 			None
 		} else {

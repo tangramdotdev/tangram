@@ -123,8 +123,8 @@ merge! {
 	super::Control {
 		get_retry: section,
 		read_timeout,
-		reply_capacity,
-		reply_time_to_live,
+
+
 		request_retry: section,
 		request_timeout,
 		stream_inbox_time_to_live,

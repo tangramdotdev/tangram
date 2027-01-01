@@ -65,7 +65,6 @@ enum Startup<Req, Res> {
 	Started(service::Server<Req, Res>),
 }
 
-/// A request from this server to a local server.
 // Stopping a local server and accepting a request race. Only the winner may
 // transfer ownership of the operation.
 #[derive(Default)]
@@ -96,6 +95,7 @@ impl Acceptance {
 		}
 	}
 }
+/// A request from this server to a local server.
 struct Local<Req, Res> {
 	acknowledged: Arc<Acceptance>,
 	request: Arc<Req>,
@@ -236,7 +236,7 @@ where
 					let event = Event::Acknowledged {
 						attempt: LOCAL,
 						id,
-						request:request.as_ref(),
+						request: request.as_ref(),
 					};
 					self.observer.observe(event).await;
 				},
@@ -420,6 +420,7 @@ where
 	Res: Payload,
 {
 	/// Acknowledge the request without responding, so that the client stops resending it and waits for the response.
+	#[must_use]
 	pub fn acknowledge(&self) -> bool {
 		match &self.inner {
 			Inner::Local { acknowledged, .. } => acknowledged.accept(),

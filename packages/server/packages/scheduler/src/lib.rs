@@ -651,21 +651,15 @@ impl Component {
 		let start = usize::try_from(tangram_server_discovery::start() % len).unwrap();
 		schedulers.rotate_left(start);
 
-		// Ask each scheduler once until one accepts the sandbox, sharing one retry budget, and move to the next scheduler if one declines the sandbox, has a full queue, or is unavailable.
+		// Only an explicit decline or a full queue authorizes another placement.
 		let retry = session.server.config.scheduler.request.retry.clone().into();
-		let mut retries = std::pin::pin!(tangram_futures::retry::stream(retry));
-		let mut answered = false;
+		let mut retries = tangram_futures::retry::Retries::new(retry);
 		let mut full = false;
 		for scheduler in schedulers {
 			let output = self
-				.try_send_scheduler_request_to(session, &scheduler, arg.clone(), &mut retries)
+				.send_scheduler_request_with_retries(session, &scheduler, arg.clone(), &mut retries)
 				.boxed()
 				.await?;
-			let Some(output) = output else {
-				tracing::info!(%sandbox, %scheduler, "the scheduler is unavailable");
-				continue;
-			};
-			answered = true;
 			let output = output?
 				.try_unwrap_enqueue_sandbox()
 				.map_err(|_| tg::error!("expected an enqueue sandbox response"))?;
@@ -678,9 +672,6 @@ impl Component {
 					full = true;
 				},
 			}
-		}
-		if !answered {
-			return Err(tg::error!(%sandbox, "no scheduler is available"));
 		}
 		let output = if full {
 			EnqueueAttemptOutput::Full

@@ -570,7 +570,7 @@ impl Component {
 									};
 									let output = tg::process::control::ClientResponseOutput::Get(
 										tg::process::control::GetClientResponseOutput {
-											data,
+											data: data.into(),
 											sync: None,
 										},
 									);
@@ -602,7 +602,7 @@ impl Component {
 										continue;
 									};
 									Ok(tg::process::control::ClientResponseOutput::GetChildren(
-										children,
+										children.into(),
 									))
 								},
 								_ => Err(tg::error!("expected a process principal")),

@@ -392,7 +392,7 @@ impl Component {
 			process,
 			public,
 		};
-		let request = tg::sandbox::control::ServerRequestArg::SpawnProcess(arg);
+		let request = tg::sandbox::control::ServerRequestArg::SpawnProcess(arg.into());
 		let retry = session.server.config.control.request_retry.clone().into();
 		let timeout = session.server.config.control.request_timeout;
 		let options = tangram_server_core::control::Options { retry, timeout };

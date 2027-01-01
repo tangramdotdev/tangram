@@ -1596,7 +1596,8 @@ impl Component {
 				children,
 				data: finish_data,
 				sequence,
-			},
+			}
+			.into(),
 		);
 		let response = Self::send_process_control_client_request_inner(
 			&control,

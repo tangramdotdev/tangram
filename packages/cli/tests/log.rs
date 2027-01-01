@@ -63,7 +63,8 @@ async fn control_early_finish() -> tg::Result<()> {
 				children: Vec::new(),
 				data: finished.clone(),
 				sequence: 0,
-			},
+			}
+			.into(),
 		);
 		let request = tg::process::control::ClientRequest {
 			arg: finish.clone(),
@@ -482,8 +483,10 @@ impl Control {
 						&& let tg::process::control::ServerRequestArg::Get(_) = request.arg
 					{
 						let data = data.lock().unwrap().clone();
-						let output =
-							tg::process::control::GetClientResponseOutput { data, sync: None };
+						let output = tg::process::control::GetClientResponseOutput {
+							data: data.into(),
+							sync: None,
+						};
 						let response = tg::process::control::ClientResponse {
 							error: None,
 							id: request.id.clone(),
@@ -673,7 +676,7 @@ fn finish(finished: &tg::process::Data) -> tg::process::control::ClientRequestAr
 		data: finished.clone(),
 		sequence: 0,
 	};
-	tg::process::control::ClientRequestArg::Finish(finish)
+	tg::process::control::ClientRequestArg::Finish(finish.into())
 }
 
 /// Write a package with the module's source, and return its directory.

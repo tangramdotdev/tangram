@@ -232,66 +232,71 @@ impl Component {
 				loop {
 					let deadline = unacknowledged_at.map(|time| time + timeout);
 					tokio::select! {
-										   heartbeat = heartbeat_receiver.recv() => {
-											   let Some(heartbeat) = heartbeat else {
-												   break;
-											   };
-											   tracing::debug!(connection, index = heartbeat.heartbeat_index, "forwarding the runner heartbeat");
-											   outstanding.insert(heartbeat.heartbeat_index);
-											   unacknowledged_at.get_or_insert_with(|| server.clock.instant());
-											   if heartbeat_acks_ended {
-												   break;
-											   }
-											   let notification =
-												   tangram_server_scheduler_core::Notification::Heartbeat(heartbeat);
-											   server
-												   .messenger
-												   .publish(
-													   tangram_server_scheduler_core::scheduler_notification_subject(&scheduler),
-													   notification,
-												   )
-												   .await
-												   .inspect_err(|error| {
-													   tracing::error!(
-														   %error,
-														   "failed to publish the runner heartbeat notification"
-													   );
-												   })
-												   .ok();
-										   },
-										   result = heartbeat_acks.try_next(), if !heartbeat_acks_ended => {
-											   match result {
-												   Ok(Some(message)) => {
-													   let acknowledgement = message.payload;
-													   tracing::debug!(connection, index = acknowledgement.heartbeat_index, "received the scheduler heartbeat acknowledgement");
-													   if acknowledgement.connection == connection
-														   && outstanding.contains(&acknowledgement.heartbeat_index)
-													   {
-														   outstanding.clear();
-					// A dropped notification is superseded by the next heartbeat.
-					control_sender.try_send_untracked(tg::runner::control::ServerMessage::Heartbeat(tg::runner::control::HeartbeatServerNotification{index:acknowledgement.heartbeat_index,offers:acknowledgement.offers}));
-														   unacknowledged_at = None;
-													   }
-												   },
-												   Ok(None) => {
-													   heartbeat_acks_ended = true;
-												   },
-												   Err(error) => {
-													   tracing::error!(
-														   %error,
-														   "failed to receive a scheduler heartbeat acknowledgement"
-													   );
-													   heartbeat_acks_ended = true;
-												   },
-											   }
-										   },
-										   () = async {
-											   match deadline {
-												   Some(deadline) => server.clock.sleep_until(deadline).await,
-												   None => future::pending().await,
-											   }
-										   } => break,
-									   }
+						heartbeat = heartbeat_receiver.recv() => {
+							let Some(heartbeat) = heartbeat else {
+								break;
+							};
+							tracing::debug!(connection, index = heartbeat.heartbeat_index, "forwarding the runner heartbeat");
+							outstanding.insert(heartbeat.heartbeat_index);
+							unacknowledged_at.get_or_insert_with(|| server.clock.instant());
+							if heartbeat_acks_ended {
+								break;
+							}
+							let notification =
+								tangram_server_scheduler_core::Notification::Heartbeat(heartbeat);
+							server
+								.messenger
+								.publish(
+									tangram_server_scheduler_core::scheduler_notification_subject(&scheduler),
+									notification,
+								)
+								.await
+								.inspect_err(|error| {
+									tracing::error!(
+										%error,
+										"failed to publish the runner heartbeat notification"
+									);
+								})
+								.ok();
+						},
+						result = heartbeat_acks.try_next(), if !heartbeat_acks_ended => {
+							match result {
+								Ok(Some(message)) => {
+									let acknowledgement = message.payload;
+									tracing::debug!(connection, index = acknowledgement.heartbeat_index, "received the scheduler heartbeat acknowledgement");
+									if acknowledgement.connection == connection
+										&& outstanding.contains(&acknowledgement.heartbeat_index)
+									{
+										outstanding.clear();
+										// A dropped notification is superseded by the next heartbeat.
+										let heartbeat = tg::runner::control::HeartbeatServerNotification {
+											index: acknowledgement.heartbeat_index,
+											offers: acknowledgement.offers,
+										};
+										let message = tg::runner::control::ServerMessage::Heartbeat(heartbeat);
+										control_sender.try_send_untracked(message);
+										unacknowledged_at = None;
+									}
+								},
+								Ok(None) => {
+									heartbeat_acks_ended = true;
+								},
+								Err(error) => {
+									tracing::error!(
+										%error,
+										"failed to receive a scheduler heartbeat acknowledgement"
+									);
+									heartbeat_acks_ended = true;
+								},
+							}
+						},
+						() = async {
+							match deadline {
+								Some(deadline) => server.clock.sleep_until(deadline).await,
+								None => future::pending().await,
+							}
+						} => break,
+					}
 				}
 				if heartbeat_receiver.is_closed() {
 					return;
@@ -884,8 +889,8 @@ impl Component {
 						&mut message
 						&& let tg::runner::control::ServerRequestArg::OfferBoot(arg) =
 							&mut request.arg
-						&& let Some(process) = &mut arg.process
 						&& !trusted
+						&& let Some(process) = &mut Arc::make_mut(arg).process
 					{
 						process.command_permissions.clear();
 					}

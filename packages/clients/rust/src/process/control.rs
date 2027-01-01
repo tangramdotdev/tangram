@@ -186,10 +186,10 @@ pub struct ClientRequest {
 #[deser(content = "value", rename_all = "snake_case", tag = "kind")]
 pub enum ClientRequestArg {
 	#[tangram_serialize(id = 0)]
-	Finish(FinishClientRequestArg),
+	Finish(std::sync::Arc<FinishClientRequestArg>),
 
 	#[tangram_serialize(id = 2)]
-	Start(StartClientRequestArg),
+	Start(std::sync::Arc<StartClientRequestArg>),
 }
 
 #[derive(
@@ -371,7 +371,7 @@ pub enum ClientResponseOutput {
 	Get(GetClientResponseOutput),
 
 	#[tangram_serialize(id = 8)]
-	GetChildren(GetChildrenClientResponseOutput),
+	GetChildren(std::sync::Arc<GetChildrenClientResponseOutput>),
 
 	#[tangram_serialize(id = 0)]
 	Open(OpenClientResponseOutput),
@@ -422,7 +422,7 @@ pub struct FinishClientResponseOutput {}
 )]
 pub struct GetClientResponseOutput {
 	#[tangram_serialize(id = 1)]
-	pub data: tg::process::Data,
+	pub data: std::sync::Arc<tg::process::Data>,
 
 	#[deser(default, skip_serializing_if = Option::is_none)]
 	#[tangram_serialize(default, id = 2, skip_serializing_if = "Option::is_none")]

@@ -31,7 +31,7 @@ impl Component {
 		session: &Session,
 		arg: RequestArg,
 	) -> tg::Result<(tg::scheduler::Id, tg::Result<ResponseOutput>)> {
-		// Send the request to one scheduler until it answers, and move to another scheduler only if it is unavailable.
+		// Send the request to one scheduler until it answers, keeping the placement pinned across a scheduler restart.
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
 		let retry = config.retry.clone().into();
@@ -39,7 +39,6 @@ impl Component {
 			&self.schedulers,
 			server,
 			&retry,
-			config.response_time_to_live,
 			service::start(),
 			|scheduler, id| {
 				let arg = arg.clone();
@@ -69,31 +68,22 @@ impl Component {
 		// Send the request to the scheduler until it answers and accepts the request.
 		let server = &session.server;
 		let config = &server.config.scheduler.request;
-		let retry = config.retry.clone().into();
-		service::retry_to(&retry, config.response_time_to_live, |id| {
-			let arg = arg.clone();
-			async move {
-				self.send_scheduler_request_inner(server, scheduler, &id, arg)
-					.await
-			}
-		})
-		.await
+		let mut retries = tangram_futures::retry::Retries::new(config.retry.clone().into());
+		self.send_scheduler_request_with_retries(session, scheduler, arg, &mut retries)
+			.await
 	}
 
-	/// Send the request to the scheduler until it answers, spending retries from a stream that the caller shares across schedulers, and return `None` if the scheduler is unavailable.
-	pub(crate) async fn try_send_scheduler_request_to(
+	pub(crate) async fn send_scheduler_request_with_retries(
 		&self,
 		session: &Session,
 		scheduler: &tg::scheduler::Id,
 		arg: RequestArg,
-		retries: &mut std::pin::Pin<&mut impl futures::Stream<Item = ()>>,
-	) -> tg::Result<Option<tg::Result<ResponseOutput>>> {
-		let server = &session.server;
-		let config = &server.config.scheduler.request;
-		service::try_retry_to(retries, config.response_time_to_live, |id| {
+		retries: &mut tangram_futures::retry::Retries,
+	) -> tg::Result<tg::Result<ResponseOutput>> {
+		service::retry_to(retries, |id| {
 			let arg = arg.clone();
 			async move {
-				self.send_scheduler_request_inner(server, scheduler, &id, arg)
+				self.send_scheduler_request_inner(&session.server, scheduler, &id, arg)
 					.await
 			}
 		})
@@ -106,7 +96,7 @@ impl Component {
 		scheduler: &tg::scheduler::Id,
 		id: &str,
 		arg: RequestArg,
-	) -> tg::Result<Option<tg::Result<ResponseOutput>>> {
+	) -> tg::Result<service::Delivery<tg::Result<ResponseOutput>>> {
 		let config = &server.config.scheduler.request;
 		let options = tangram_server_core::control::Options {
 			retry: config.retry.clone().into(),

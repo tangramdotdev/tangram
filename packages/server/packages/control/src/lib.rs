@@ -2,7 +2,6 @@ use {
 	dashmap::DashMap,
 	futures::{StreamExt as _, TryFutureExt as _, TryStreamExt as _, stream::BoxStream},
 	std::{
-		marker::PhantomData,
 		pin::Pin,
 		sync::{
 			Arc,
@@ -95,39 +94,6 @@ pub struct StreamOptions {
 	pub inbox_time_to_live: Duration,
 	pub outbox_time_to_live: Option<Duration>,
 	pub retry: tangram_futures::retry::Options,
-}
-
-pub struct SendControlRequestArg<I, O, Response, AckFn, IsAckFn, ResponseFn> {
-	pub ack: AckFn,
-
-	pub client_subject: String,
-
-	/// Each item of this stream sends the request again if no holder has acknowledged it, because the item may have a new holder. While the stream is present, the retries are not spent, because the caller decides when to stop waiting for a holder.
-	pub resend: Option<futures::stream::BoxStream<'static, ()>>,
-
-	pub is_ack: IsAckFn,
-
-	pub marker: PhantomData<fn() -> (I, Response)>,
-	pub options: Options,
-
-	pub request: O,
-
-	/// Get the ID of a response and either the response or the reason to send the request again, such as from a server that does not hold the request's item or that holds it but cannot act on the request until the item starts. The request is sent again after a retry unless a holder answers first.
-	pub response: ResponseFn,
-
-	pub server_subject: String,
-}
-
-pub enum ReceiveControlRequestOutput<Response> {
-	Ack,
-	Response {
-		id: String,
-		response: Response,
-	},
-	Retry {
-		id: String,
-		retry: tg::control::Retry,
-	},
 }
 
 #[must_use]

@@ -216,7 +216,7 @@ pub enum ServerRequestArg {
 	DestroySandbox(DestroySandboxServerRequestArg),
 
 	#[tangram_serialize(id = 0)]
-	OfferBoot(OfferBootServerRequestArg),
+	OfferBoot(std::sync::Arc<OfferBootServerRequestArg>),
 }
 
 #[derive(

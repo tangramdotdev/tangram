@@ -415,10 +415,10 @@ impl Component {
 				let mut control = control;
 				while let Some(message) = control.recv_without_ack().await? {
 					match message {
-						tg::sandbox::control::// A control acknowledgment only means the runner received the
- // message. The runner may still say it is not the holder.
- ClientMessage::Ack(_) => (),
- tg::sandbox::control::ClientMessage::Notification(
+						// A control acknowledgment only means the runner received the
+						// message. The runner may still say it is not the holder.
+						tg::sandbox::control::ClientMessage::Ack(_) => (),
+						tg::sandbox::control::ClientMessage::Notification(
 							tg::sandbox::control::ClientNotification::End,
 						) => {
 							session
@@ -471,7 +471,8 @@ impl Component {
 								})?;
 								continue;
 							}
-							let response_id=response.id.clone();component
+							let response_id = response.id.clone();
+							component
 								.publish_sandbox_holder_response(
 									&session.server,
 									&id,
@@ -479,8 +480,10 @@ impl Component {
 									response,
 								)
 								.await?;
- control_sender.send(tg::sandbox::control::ServerMessage::Ack(tg::sandbox::control::ServerAck{id:response_id})).await?;
-
+							let ack = tg::sandbox::control::ServerMessage::Ack(
+								tg::sandbox::control::ServerAck { id: response_id },
+							);
+							control_sender.send(ack).await?;
 						},
 					}
 				}
@@ -715,7 +718,7 @@ impl Component {
 						&& let tg::sandbox::control::ServerRequestArg::SpawnProcess(arg) =
 							&mut request.arg
 					{
-						arg.process.command_permissions.clear();
+						Arc::make_mut(arg).process.command_permissions.clear();
 					}
 					message
 				});
@@ -754,10 +757,10 @@ impl Component {
 		let request = ServerMessage(tg::sandbox::control::ServerMessage::Request(
 			tg::sandbox::control::ServerRequest {
 				arg,
-				id: request_id.clone(),
+				id: request_id,
 			},
 		));
-		let request = Arc::new(request);
+		let mut request = Arc::new(request);
 		let component = self.clone();
 		let id = id.clone();
 		let mut resend = resend.unwrap_or_else(|| futures::stream::pending().boxed());
@@ -789,10 +792,21 @@ impl Component {
 					Ok(ControlFlow::Break(output)) => return Ok(Ok(output)),
 					Err(error) => return Ok(Err(error)),
 					Ok(ControlFlow::Continue(_)) => {
+						// The holder explicitly declined to operate, so the new
+						// delivery must not hit a completed control inbox entry.
+						let tg::sandbox::control::ServerMessage::Request(next) =
+							&mut Arc::make_mut(&mut request).0
+						else {
+							unreachable!()
+						};
+						next.id = tangram_server_core::control::id();
 						attempt += 1;
 						let delay =
 							tangram_futures::retry::delay_for_attempt(attempt, &options.retry);
-						tokio::select! { ()=tokio::time::sleep(delay)=>(),Some(())=resend.next()=>() }
+						tokio::select! {
+							() = tokio::time::sleep(delay) => (),
+							Some(()) = resend.next() => (),
+						}
 					},
 				}
 			}

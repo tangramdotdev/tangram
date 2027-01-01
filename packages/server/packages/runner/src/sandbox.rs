@@ -2872,7 +2872,7 @@ impl Component {
 				.try_get_sandbox(id)
 				.map(|data| {
 					tg::sandbox::control::ClientResponseOutput::Get(
-						tg::sandbox::control::GetClientResponseOutput { data },
+						tg::sandbox::control::GetClientResponseOutput { data: data.into() },
 					)
 				})
 				.ok_or_else(|| tg::error!(%id, "failed to find the sandbox")),
@@ -2885,13 +2885,19 @@ impl Component {
 				.get_by_id(id)
 				.map(|sandbox| {
 					tg::sandbox::control::ClientResponseOutput::GetProcesses(
-						sandbox.processes(arg.position, arg.length),
+						sandbox.processes(arg.position, arg.length).into(),
 					)
 				})
 				.ok_or_else(|| tg::error!(%id, "failed to find the sandbox")),
 			tg::sandbox::control::ServerRequestArg::SpawnProcess(request) => {
 				return self
-					.serve_spawn(session, boot, phase, message.sender, request)
+					.serve_spawn(
+						session,
+						boot,
+						phase,
+						message.sender,
+						std::sync::Arc::unwrap_or_clone(request),
+					)
 					.boxed()
 					.await;
 			},
