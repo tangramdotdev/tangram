@@ -476,3 +476,38 @@ async fn repeating_an_unchanged_put_of_a_shared_child_enqueues_no_update() {
 	index.write(arg).await.unwrap().unwrap();
 	assert_eq!(drain_updates(&index).await, 0);
 }
+
+#[tokio::test]
+async fn a_newer_complete_put_replaces_storage_and_metadata() {
+	let (_directory, index) = super::new_index();
+	let id: tg::object::Id = tg::blob::Id::new(b"object").into();
+	let mut newer = object_arg(id.clone(), None);
+	newer.put = [2; 16];
+	newer.metadata.subtree = tg::object::metadata::Subtree {
+		count: Some(1),
+		depth: Some(1),
+		size: Some(6),
+		solvable: Some(false),
+		solved: Some(true),
+	};
+	newer.storage = tg::object::storage::Set::NODE | tg::object::storage::Set::SUBTREE;
+	assert!(newer.complete());
+	let mut older = newer.clone();
+	older.put = [1; 16];
+	older.storage = tg::object::storage::Set::NODE;
+	older.metadata.subtree.size = Some(7);
+	assert!(older.complete());
+	for arg in [older, newer.clone()] {
+		let writes = vec![tangram_index::Write::PutObject(Box::new(arg))];
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+	}
+	let objects = index.try_get_objects(&[id]).await.unwrap();
+	let object = objects[0].as_ref().unwrap();
+	assert_eq!(object.put, newer.put);
+	assert_eq!(object.metadata, newer.metadata);
+	assert_eq!(object.storage, newer.storage);
+}

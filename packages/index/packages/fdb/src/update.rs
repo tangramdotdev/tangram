@@ -711,8 +711,10 @@ impl Index {
 		}
 		// Cleaning a missing object clears the propagated versions of every subject.
 		if subjects.len() < 2
-			|| crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, id).await)
-				.is_none()
+			|| crate::propagate!(
+				Self::try_get_object_record_with_transaction(txn, subspace, id).await
+			)
+			.is_none()
 		{
 			return Ok(ControlFlow::Break((vec![entries], None)));
 		}
@@ -1276,7 +1278,7 @@ impl Index {
 		// Read the object and the subjects with permissions on it.
 		let resource = tg::Id::from(id.clone());
 		let (object, subjects) = futures::join!(
-			Self::try_get_object_with_transaction(txn, subspace, id),
+			Self::try_get_object_record_with_transaction(txn, subspace, id),
 			Self::get_resource_permission_subjects_with_transaction(txn, subspace, &resource),
 		);
 		let object = crate::propagate!(object);
@@ -2017,7 +2019,7 @@ impl Index {
 		let key = match id {
 			tg::Either::Left(id) => {
 				let Some(object) = crate::propagate!(
-					Self::try_get_object_with_transaction(txn, subspace, id).await
+					Self::try_get_object_record_with_transaction(txn, subspace, id).await
 				) else {
 					Self::clear_update_propagated_versions(txn, subspace, id.to_bytes().as_ref());
 					return Ok(ControlFlow::Break(()));
@@ -2056,7 +2058,7 @@ impl Index {
 		id: &tg::object::Id,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		// Read the object and its children.
-		let key = crate::Key::Object(crate::object::Key::Object(id.clone()));
+		let key = crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let (bytes, children) = futures::join!(
 			txn.get(&key, false),
@@ -2075,7 +2077,7 @@ impl Index {
 		let Some(bytes) = bytes else {
 			return Ok(ControlFlow::Break(false));
 		};
-		let mut object = tangram_index::object::Object::deserialize(&bytes)?;
+		let mut object = tangram_index::object::StorageAndMetadata::deserialize(&bytes)?;
 		let children = crate::propagate!(children);
 
 		// Skip reading the children of an object that an update can no longer change.
@@ -2084,11 +2086,9 @@ impl Index {
 		}
 
 		let child_objects = {
-			let result = future::try_join_all(
-				children
-					.iter()
-					.map(|child| Self::try_get_object_with_transaction(txn, subspace, child)),
-			)
+			let result = future::try_join_all(children.iter().map(|child| {
+				Self::try_get_object_storage_and_metadata_with_transaction(txn, subspace, child)
+			}))
 			.await;
 			let results = result?;
 			let mut values = Vec::with_capacity(results.len());
@@ -2254,7 +2254,7 @@ impl Index {
 					return Ok(ControlFlow::Break(true));
 				}
 				let object = crate::propagate!(
-					Self::try_get_object_with_transaction(txn, subspace, id).await
+					Self::try_get_object_record_with_transaction(txn, subspace, id).await
 				);
 				Ok(ControlFlow::Break(object.is_some()))
 			},
@@ -3081,13 +3081,17 @@ impl Index {
 				.await
 			);
 			let results = future::try_join_all(objects.iter().map(|(object_id, _)| {
-				Self::try_get_object_with_transaction(txn, subspace, object_id)
+				Self::try_get_object_storage_and_metadata_with_transaction(txn, subspace, object_id)
 			}))
 			.await?;
-			let mut command_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-			let mut error_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-			let mut log_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-			let mut output_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
+			let mut command_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> =
+				Vec::new();
+			let mut error_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> =
+				Vec::new();
+			let mut log_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> =
+				Vec::new();
+			let mut output_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> =
+				Vec::new();
 			for ((_, kind), result) in objects.iter().zip(results) {
 				let object = match result {
 					ControlFlow::Break(value) => value,
@@ -4222,10 +4226,10 @@ impl Index {
 		id: &tg::Either<tg::object::Id, tg::process::Id>,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
 		let complete = match id {
-			tg::Either::Left(id) => {
-				crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, id).await)
-					.is_some_and(|object| object.complete())
-			},
+			tg::Either::Left(id) => crate::propagate!(
+				Self::try_get_object_storage_and_metadata_with_transaction(txn, subspace, id).await
+			)
+			.is_some_and(|object| object.complete()),
 			tg::Either::Right(id) => {
 				crate::propagate!(Self::try_get_process_with_transaction(txn, subspace, id).await)
 					.is_some_and(|process| process.complete())

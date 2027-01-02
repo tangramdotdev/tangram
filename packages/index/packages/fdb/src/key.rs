@@ -114,6 +114,7 @@ pub enum Kind {
 	SandboxData = 105,
 	SchedulerProcessData = 106,
 	RunnerPushData = 107,
+	ObjectStorageAndMetadata = 110,
 }
 
 impl fdbt::TuplePack for Key {
@@ -271,6 +272,11 @@ impl fdbt::TuplePack for Key {
 			Key::Object(crate::object::Key::Object(id)) => {
 				(Kind::Object.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
+			Key::Object(crate::object::Key::ObjectStorageAndMetadata(id)) => (
+				Kind::ObjectStorageAndMetadata.to_i32().unwrap(),
+				id.to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
 
 			Key::Process(crate::process::Key::Process(id)) => {
 				(Kind::Process.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
@@ -1195,6 +1201,16 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let id = tg::object::Id::from_slice(&id_bytes)
 					.map_err(|_| fdbt::PackError::Message("invalid object id".into()))?;
 				Ok((input, Key::Object(crate::object::Key::Object(id))))
+			},
+			Kind::ObjectStorageAndMetadata => {
+				let (input, id_bytes): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::object::Id::from_slice(&id_bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid object id".into()))?;
+				Ok((
+					input,
+					Key::Object(crate::object::Key::ObjectStorageAndMetadata(id)),
+				))
 			},
 
 			Kind::Process => {

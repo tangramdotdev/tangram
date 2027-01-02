@@ -333,7 +333,7 @@ impl Index {
 					},
 					Node::Object(id) => {
 						let object = crate::propagate!(
-							Self::try_get_object_with_transaction(txn, subspace, id).await
+							Self::try_get_object_record_with_transaction(txn, subspace, id).await
 						)
 						.ok_or_else(
 							|| tg::error!(%id, "the clean key referenced a missing object"),
@@ -680,7 +680,7 @@ impl Index {
 			},
 			Node::Object(id) => {
 				let object = crate::propagate!(
-					Self::try_get_object_with_transaction(txn, subspace, id).await
+					Self::try_get_object_record_with_transaction(txn, subspace, id).await
 				)
 				.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing object"))?;
 				Some(object.touched_at)
@@ -1020,6 +1020,10 @@ impl Index {
 		let entries = crate::retry!(entries);
 
 		// Delete the object.
+		txn.clear(&Self::pack(
+			subspace,
+			&crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone())),
+		));
 		txn.clear(&key);
 		Self::clear_update_propagated_versions(txn, subspace, id_bytes.as_ref());
 

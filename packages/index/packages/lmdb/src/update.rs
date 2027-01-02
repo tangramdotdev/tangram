@@ -461,7 +461,7 @@ impl Index {
 		transaction: &mut lmdb::RwTxn<'_>,
 		id: &tg::object::Id,
 	) -> tg::Result<bool> {
-		let key = crate::Key::Object(crate::object::Key::Object(id.clone()));
+		let key = crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let bytes = db
 			.get(transaction, &key)
@@ -469,7 +469,7 @@ impl Index {
 		let Some(bytes) = bytes else {
 			return Ok(false);
 		};
-		let mut object = tangram_index::object::Object::deserialize(bytes)?;
+		let mut object = tangram_index::object::StorageAndMetadata::deserialize(bytes)?;
 
 		// Skip reading the children of an object that an update can no longer change.
 		if object.complete() {
@@ -487,9 +487,16 @@ impl Index {
 			)
 		})?;
 
-		let child_objects: Vec<Option<tangram_index::object::Object>> = children
+		let child_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> = children
 			.iter()
-			.map(|child| Self::try_get_object_with_transaction(db, subspace, transaction, child))
+			.map(|child| {
+				Self::try_get_object_storage_and_metadata_with_transaction(
+					db,
+					subspace,
+					transaction,
+					child,
+				)
+			})
 			.collect::<tg::Result<_>>()?;
 
 		let mut changed = false;
@@ -609,7 +616,7 @@ impl Index {
 	) -> tg::Result<bool> {
 		let resource = tg::Id::from(id.clone());
 		let indexed =
-			Self::try_get_object_with_transaction(db, subspace, transaction, id)?.is_some();
+			Self::try_get_object_record_with_transaction(db, subspace, transaction, id)?.is_some();
 		let entries = Self::get_resource_permission_entries_for_subject_with_transaction(
 			db,
 			subspace,
@@ -1373,12 +1380,18 @@ impl Index {
 				crate::page::PAGE_SIZE,
 			)
 		})?;
-		let mut command_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-		let mut error_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-		let mut log_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
-		let mut output_objects: Vec<Option<tangram_index::object::Object>> = Vec::new();
+		let mut command_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> =
+			Vec::new();
+		let mut error_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> = Vec::new();
+		let mut log_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> = Vec::new();
+		let mut output_objects: Vec<Option<tangram_index::object::StorageAndMetadata>> = Vec::new();
 		for (id, kind) in &objects {
-			let object = Self::try_get_object_with_transaction(db, subspace, transaction, id)?;
+			let object = Self::try_get_object_storage_and_metadata_with_transaction(
+				db,
+				subspace,
+				transaction,
+				id,
+			)?;
 			match kind {
 				tangram_index::process::object::Kind::Command => {
 					command_objects.push(object);
@@ -2554,10 +2567,13 @@ impl Index {
 	) -> tg::Result<()> {
 		// Determine whether the node is complete.
 		let complete = match id {
-			tg::Either::Left(id) => {
-				Self::try_get_object_with_transaction(db, subspace, transaction, id)?
-					.is_some_and(|object| object.complete())
-			},
+			tg::Either::Left(id) => Self::try_get_object_storage_and_metadata_with_transaction(
+				db,
+				subspace,
+				transaction,
+				id,
+			)?
+			.is_some_and(|object| object.complete()),
 			tg::Either::Right(id) => {
 				Self::try_get_process_with_transaction(db, subspace, transaction, id)?
 					.is_some_and(|process| process.complete())

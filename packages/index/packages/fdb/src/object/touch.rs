@@ -122,12 +122,8 @@ impl Index {
 	) -> tg::Result<ControlFlow<Option<tangram_index::object::Object>, fdb::FdbError>> {
 		let key = Key::Object(crate::object::Key::Object(id.clone()));
 		let key = Self::pack(subspace, &key);
-		let result = txn.get(&key, false).await;
-		let existing = crate::retry!(result);
-		let existing = existing
-			.as_ref()
-			.map(|bytes| tangram_index::object::Object::deserialize(bytes))
-			.transpose()?;
+		let existing =
+			crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, id).await);
 		let Some(mut object) = existing else {
 			return Ok(ControlFlow::Break(None));
 		};
@@ -143,7 +139,7 @@ impl Index {
 
 		object.touched_at = object.touched_at.max(touched_at);
 		let value = object
-			.serialize()
+			.serialize_record()
 			.map_err(|error| tg::error!(!error, "failed to serialize the object"))?;
 		txn.set(&key, &value);
 		if object.reference_count == 0 {

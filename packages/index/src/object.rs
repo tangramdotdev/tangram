@@ -95,13 +95,72 @@ pub trait Index {
 	}
 }
 
+/// The fields derived by storage and metadata propagation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StorageAndMetadata {
+	pub storage: storage::Set,
+	pub metadata: tg::object::Metadata,
+	pub put: [u8; 16],
+}
+
+impl StorageAndMetadata {
+	/// Order both records by the same put when `FoundationDB` applies a byte maximum.
+	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
+		let mut bytes = self.put.to_vec();
+		tangram_serialize::to_writer(&mut bytes, &(self.storage, self.metadata.clone())).map_err(
+			|error| tg::error!(!error, "failed to serialize object storage and metadata"),
+		)?;
+		Ok(bytes)
+	}
+
+	pub fn deserialize(bytes: &[u8]) -> tg::Result<Self> {
+		let (put, bytes) = bytes
+			.split_at_checked(16)
+			.ok_or_else(|| tg::error!("invalid object storage and metadata"))?;
+		let (storage, metadata) = tangram_serialize::from_slice(bytes).map_err(|error| {
+			tg::error!(!error, "failed to deserialize object storage and metadata")
+		})?;
+		Ok(Self {
+			put: put.try_into().unwrap(),
+			storage,
+			metadata,
+		})
+	}
+
+	#[must_use]
+	pub fn complete(&self) -> bool {
+		complete(self.storage, &self.metadata)
+	}
+}
+
+fn complete(storage: storage::Set, metadata: &tg::object::Metadata) -> bool {
+	(!storage.contains(storage::Set::NODE) || storage.contains(storage::Set::SUBTREE))
+		&& metadata.subtree.complete()
+}
+
 impl Object {
+	pub fn serialize_record(&self) -> tg::Result<Vec<u8>> {
+		Self {
+			metadata: tg::object::Metadata::default(),
+			storage: storage::Set::default(),
+			..self.clone()
+		}
+		.serialize()
+	}
+
+	pub fn serialize_storage_and_metadata(&self) -> tg::Result<Vec<u8>> {
+		StorageAndMetadata {
+			put: self.put,
+			storage: self.storage,
+			metadata: self.metadata.clone(),
+		}
+		.serialize()
+	}
+
 	/// Whether the object's storage and subtree metadata are fully derived, so that an update can no longer change them.
 	#[must_use]
 	pub fn complete(&self) -> bool {
-		let storage = !self.storage.contains(storage::Set::NODE)
-			|| self.storage.contains(storage::Set::SUBTREE);
-		storage && self.metadata.subtree.complete()
+		complete(self.storage, &self.metadata)
 	}
 
 	/// Serialize the object prefixed with its put, so that a byte maximum keeps the object from the latest put.

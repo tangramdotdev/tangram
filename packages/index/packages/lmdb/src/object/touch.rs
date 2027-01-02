@@ -67,12 +67,7 @@ impl Index {
 		for id in ids {
 			let key = Key::Object(crate::object::Key::Object(id.clone()));
 			let key = Self::pack(subspace, &key);
-			let existing = db
-				.get(transaction, &key)
-				.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?;
-			let existing = existing
-				.map(tangram_index::object::Object::deserialize)
-				.transpose()?;
+			let existing = Self::try_get_object_with_transaction(db, subspace, transaction, id)?;
 			let Some(mut object) = existing else {
 				outputs.push(None);
 				continue;
@@ -82,7 +77,7 @@ impl Index {
 				continue;
 			}
 			object.touched_at = object.touched_at.max(touched_at);
-			let value = object.serialize()?;
+			let value = object.serialize_record()?;
 			db.put(transaction, &key, &value)
 				.map_err(|error| tg::error!(!error, %id, "failed to put the object"))?;
 			if object.reference_count == 0 {

@@ -3,6 +3,7 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug)]
 pub enum Key {
 	Object(tg::object::Id),
+	ObjectStorageAndMetadata(tg::object::Id),
 	ObjectChild {
 		object: tg::object::Id,
 		child: tg::object::Id,
