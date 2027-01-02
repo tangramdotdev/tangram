@@ -152,7 +152,6 @@ pub enum Priority {
 /// What a write changes in common with other writes, so that writes with the same affinity run in sequence in one transaction rather than conflict in concurrent ones.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Affinity {
-	Parent(tg::process::Id),
 	Process(tg::process::Id),
 	Sandbox(tg::sandbox::Id),
 }
@@ -285,13 +284,14 @@ impl Write {
 		)
 	}
 
-	/// Route sibling appends by parent, then other sandbox writes by sandbox. The writer uses every affinity to keep concurrent transactions from changing the same records or lists.
+	/// Route sibling appends by their parent process and other sandbox writes by sandbox. The writer uses every affinity to keep concurrent transactions from changing the same records or lists.
 	pub fn affinities(&self) -> impl Iterator<Item = Affinity> {
-		// Route a child by the parent whose list it appends to.
-		let parent = self
-			.process()
-			.and_then(|process| process.parent.clone())
-			.map(Affinity::Parent);
+		// Use the parent's process affinity for both an append to its child list and any put of the parent that the child carries.
+		let process = self.process();
+		let parent = process
+			.and_then(|process| process.parent.as_ref())
+			.cloned()
+			.map(Affinity::Process);
 
 		// Include the sandbox and the sandboxes of the processes the write carries.
 		let sandbox = match self {
@@ -313,27 +313,16 @@ impl Write {
 			.cloned()
 			.map(Affinity::Sandbox);
 
-		// Include each process put and any child list it replaces.
-		let processes = self.processes().flat_map(|process| {
-			let id = Affinity::Process(process.id.clone());
-			let children = process
-				.children
-				.is_some()
-				.then(|| Affinity::Parent(process.id.clone()));
-			std::iter::once(id).chain(children)
-		});
-
-		// Include writes that also change the process, its scheduler request, or its account entry.
+		// Include the process itself, including when it replaces its child list.
 		let ids: &[_] = match self {
 			Self::DeleteSchedulerProcess(arg) => std::slice::from_ref(&arg.process),
 			Self::PutAccountProcess(arg) => std::slice::from_ref(&arg.process),
 			Self::TouchProcesses(arg) => &arg.ids,
-			_ => &[],
+			_ => process.map_or(&[][..], |process| std::slice::from_ref(&process.id)),
 		};
 		parent
 			.into_iter()
 			.chain(sandboxes)
-			.chain(processes)
 			.chain(ids.iter().cloned().map(Affinity::Process))
 	}
 }
@@ -435,7 +424,7 @@ impl Affinity {
 	#[must_use]
 	pub fn stable_hash(&self) -> u64 {
 		let id = match self {
-			Self::Parent(id) | Self::Process(id) => id.to_string(),
+			Self::Process(id) => id.to_string(),
 			Self::Sandbox(id) => id.to_string(),
 		};
 		let mut hash = 0xcbf2_9ce4_8422_2325_u64;

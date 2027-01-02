@@ -785,8 +785,18 @@ async fn linking_a_child_waits_for_a_write_of_the_same_process_in_another_transa
 	let link = queue.take().unwrap();
 	assert!(
 		link.affinities
-			.contains(&tangram_index::Affinity::Parent(parent))
+			.contains(&tangram_index::Affinity::Process(parent.clone()))
 	);
+
+	// A put of the parent waits for the append to its child list even when the parent has its own sandbox.
+	let process = queued_process_arg(&parent, &tg::sandbox::Id::new());
+	let arg = tangram_index::write::Arg {
+		writes: vec![tangram_index::Write::PutProcess(Box::new(process))],
+	};
+	let _receiver = queue.push(arg).await.unwrap();
+	assert!(queue.take().is_none());
+	queue.release(&link.affinities);
+	assert!(queue.take().is_some());
 }
 
 /// Create the arg that links a child to a started parent, whose put the arg carries.

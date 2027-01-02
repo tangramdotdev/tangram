@@ -322,7 +322,7 @@ mod tests {
 			unreachable!()
 		};
 		arg.process = Some(Box::new(child(&b)));
-		let affinity = tangram_index::Affinity::Parent(parent.clone());
+		let affinity = tangram_index::Affinity::Process(parent.clone());
 		for (write, sandbox) in [(&first, a), (&second, b)] {
 			assert!(write.affinities().eq([
 				affinity.clone(),
@@ -331,7 +331,7 @@ mod tests {
 			]));
 		}
 
-		// A child that carries its parent's put has the affinity of the parent's sandbox too.
+		// Include the parent's sandbox and list each process once, even when the child carries the parent's put and replaces its own child list.
 		let a = tg::sandbox::Id::new();
 		let b = tg::sandbox::Id::new();
 		let mut parent_process = child(&b);
@@ -346,9 +346,7 @@ mod tests {
 			affinity.clone(),
 			tangram_index::Affinity::Sandbox(a),
 			tangram_index::Affinity::Sandbox(b),
-			tangram_index::Affinity::Process(parent),
-			tangram_index::Affinity::Process(id.clone()),
-			tangram_index::Affinity::Parent(id),
+			tangram_index::Affinity::Process(id),
 		]));
 
 		let arg = tangram_index::write::Arg {
