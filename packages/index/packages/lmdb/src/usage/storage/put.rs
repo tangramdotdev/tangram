@@ -800,7 +800,7 @@ impl Index {
 		}
 
 		let process =
-			Self::try_get_process_with_transaction(db, subspace, transaction, &arg.process)?;
+			Self::try_get_process_record_with_transaction(db, subspace, transaction, &arg.process)?;
 		if process.is_none() {
 			return Ok(false);
 		}

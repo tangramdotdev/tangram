@@ -3,6 +3,8 @@ use tangram_client::prelude::*;
 #[derive(Clone, Debug)]
 pub enum Key {
 	Process(tg::process::Id),
+	ProcessStorageAndMetadata(tg::process::Id),
+	ProcessSet(tg::process::Id),
 	ProcessChild {
 		child: tg::process::Id,
 		position: i64,

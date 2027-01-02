@@ -1142,17 +1142,10 @@ impl Index {
 		subject: &tg::authorization::Subject,
 		time_to_touch: std::time::Duration,
 	) -> tg::Result<bool> {
-		// Get the process.
-		let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
-		let key = Self::pack(subspace, &key);
-		let bytes = db
-			.get(transaction, &key)
-			.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
-		let Some(bytes) = bytes else {
+		let Some(set) = Self::try_get_process_set_with_transaction(db, subspace, transaction, id)?
+		else {
 			return Ok(false);
 		};
-		let process = tangram_index::process::Process::deserialize(bytes)?;
-
 		// Get the subject's permission entries, which every materialized permission requires.
 		let resource = tg::Id::from(id.clone());
 		let entries = Self::get_resource_permission_entries_for_subject_with_transaction(
@@ -1174,7 +1167,7 @@ impl Index {
 			.iter()
 			.any(|entry| entry.grant || entry.direct.is_some());
 		let mut aspects = if anchored {
-			process_object_aspect_permissions(&process.set)
+			process_object_aspect_permissions(&set)
 		} else {
 			Vec::new()
 		};
@@ -1333,20 +1326,17 @@ impl Index {
 		id: &tg::process::Id,
 		max_process_depth: Option<u64>,
 	) -> tg::Result<ProcessOutput> {
-		let process_key = crate::Key::Process(crate::process::Key::Process(id.clone()));
+		let process_key =
+			crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone()));
 		let process_key = Self::pack(subspace, &process_key);
-		let bytes = db
-			.get(transaction, &process_key)
-			.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
-		let Some(bytes) = bytes else {
-			let output = ProcessOutput {
+		let Some(mut process) =
+			Self::try_get_process_with_transaction(db, subspace, transaction, id)?
+		else {
+			return Ok(ProcessOutput {
 				changed: false,
 				depth_exceeded: false,
-			};
-			return Ok(output);
+			});
 		};
-		let mut process = tangram_index::process::Process::deserialize(bytes)?;
-
 		let children = crate::page::collect(|after| {
 			Self::get_process_children_page_with_transaction(
 				db,
@@ -1359,7 +1349,14 @@ impl Index {
 		})?;
 		let children = children
 			.iter()
-			.map(|child| Self::try_get_process_with_transaction(db, subspace, transaction, child))
+			.map(|child| {
+				Self::try_get_process_storage_and_metadata_with_transaction(
+					db,
+					subspace,
+					transaction,
+					child,
+				)
+			})
 			.collect::<tg::Result<Vec<_>>>()?;
 
 		let objects = crate::page::collect(|after| {
@@ -2305,7 +2302,7 @@ impl Index {
 		}
 
 		if changed {
-			let value = process.serialize()?;
+			let value = process.serialize_storage_and_metadata()?;
 			db.put(transaction, &process_key, &value)
 				.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
 		}

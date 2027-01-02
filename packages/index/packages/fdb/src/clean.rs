@@ -286,7 +286,7 @@ impl Index {
 			// Keep an unfinished process and delete its clean key, because the put that finishes the process writes a new one.
 			if let Node::Process(id) = &candidate.node {
 				let process = crate::propagate!(
-					Self::try_get_process_with_transaction(txn, subspace, id).await
+					Self::try_get_process_record_with_transaction(txn, subspace, id).await
 				)
 				.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing process"))?;
 				if !process.cleanable() {
@@ -687,7 +687,7 @@ impl Index {
 			},
 			Node::Process(id) => {
 				let process = crate::propagate!(
-					Self::try_get_process_with_transaction(txn, subspace, id).await
+					Self::try_get_process_record_with_transaction(txn, subspace, id).await
 				)
 				.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing process"))?;
 				Some(process.touched_at)
@@ -1179,6 +1179,14 @@ impl Index {
 				txn.clear(&key);
 			}
 		}
+		txn.clear(&Self::pack(
+			subspace,
+			&crate::Key::Process(crate::process::Key::ProcessSet(id.clone())),
+		));
+		txn.clear(&Self::pack(
+			subspace,
+			&crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone())),
+		));
 		txn.clear(&key);
 		let key = crate::Key::Process(crate::process::Key::ProcessData(id.clone()));
 		Self::delete_value(txn, subspace, &key);

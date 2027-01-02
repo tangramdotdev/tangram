@@ -121,14 +121,24 @@ fn put_process_with_set(
 		status: None,
 		storage: tg::process::storage::Set::NODE,
 		touched_at: 0,
-	}
-	.serialize()
-	.unwrap();
+	};
 	put_value(
 		index,
 		txn,
 		&Key::Process(ProcessKey::Process(process.clone())),
-		&value,
+		&value.serialize_record().unwrap(),
+	);
+	put_value(
+		index,
+		txn,
+		&Key::Process(ProcessKey::ProcessSet(process.clone())),
+		&tangram_serialize::to_vec(&value.set).unwrap(),
+	);
+	put_value(
+		index,
+		txn,
+		&Key::Process(ProcessKey::ProcessStorageAndMetadata(process.clone())),
+		&value.serialize_storage_and_metadata().unwrap(),
 	);
 	let length = Index::try_get_sandbox_processes_count_with_transaction(
 		&index.db,

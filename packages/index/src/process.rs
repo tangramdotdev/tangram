@@ -257,7 +257,49 @@ pub trait Index {
 	}
 }
 
+/// The fields derived by storage and metadata propagation.
+#[derive(
+	Clone, Debug, Eq, PartialEq, tangram_serialize::Serialize, tangram_serialize::Deserialize,
+)]
+pub struct StorageAndMetadata {
+	#[tangram_serialize(id = 0)]
+	pub storage: storage::Set,
+	#[tangram_serialize(id = 1)]
+	pub metadata: tg::process::Metadata,
+}
+
+impl StorageAndMetadata {
+	pub fn deserialize(bytes: &[u8]) -> tg::Result<Self> {
+		tangram_serialize::from_slice(bytes).map_err(|error| {
+			tg::error!(!error, "failed to deserialize process storage and metadata")
+		})
+	}
+
+	pub fn serialize(&self) -> tg::Result<Vec<u8>> {
+		tangram_serialize::to_vec(self)
+			.map_err(|error| tg::error!(!error, "failed to serialize process storage and metadata"))
+	}
+}
+
 impl Process {
+	pub fn serialize_record(&self) -> tg::Result<Vec<u8>> {
+		Self {
+			set: Set::default(),
+			metadata: tg::process::Metadata::default(),
+			storage: storage::Set::default(),
+			..self.clone()
+		}
+		.serialize()
+	}
+
+	pub fn serialize_storage_and_metadata(&self) -> tg::Result<Vec<u8>> {
+		StorageAndMetadata {
+			storage: self.storage,
+			metadata: self.metadata.clone(),
+		}
+		.serialize()
+	}
+
 	/// Whether the process's storage and metadata are fully derived, so that its children can no longer change them.
 	#[must_use]
 	pub fn complete(&self) -> bool {

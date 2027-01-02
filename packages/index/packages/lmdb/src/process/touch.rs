@@ -87,12 +87,7 @@ impl Index {
 		for id in ids {
 			let key = Key::Process(crate::process::Key::Process(id.clone()));
 			let key = Self::pack(subspace, &key);
-			let existing = db
-				.get(transaction, &key)
-				.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
-			let existing = existing
-				.map(tangram_index::process::Process::deserialize)
-				.transpose()?;
+			let existing = Self::try_get_process_with_transaction(db, subspace, transaction, id)?;
 			let Some(mut process) = existing else {
 				outputs.push(None);
 				continue;
@@ -107,7 +102,7 @@ impl Index {
 				continue;
 			}
 			process.touched_at = process.touched_at.max(touched_at);
-			let value = process.serialize()?;
+			let value = process.serialize_record()?;
 			db.put(transaction, &key, &value)
 				.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
 			if process.reference_count == 0 {

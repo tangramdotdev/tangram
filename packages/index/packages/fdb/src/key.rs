@@ -114,6 +114,8 @@ pub enum Kind {
 	SandboxData = 105,
 	SchedulerProcessData = 106,
 	RunnerPushData = 107,
+	ProcessSet = 108,
+	ProcessStorageAndMetadata = 109,
 }
 
 impl fdbt::TuplePack for Key {
@@ -274,6 +276,14 @@ impl fdbt::TuplePack for Key {
 
 			Key::Process(crate::process::Key::Process(id)) => {
 				(Kind::Process.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
+			},
+			Key::Process(crate::process::Key::ProcessStorageAndMetadata(id)) => (
+				Kind::ProcessStorageAndMetadata.to_i32().unwrap(),
+				id.to_bytes().as_ref(),
+			)
+				.pack(w, tuple_depth),
+			Key::Process(crate::process::Key::ProcessSet(id)) => {
+				(Kind::ProcessSet.to_i32().unwrap(), id.to_bytes().as_ref()).pack(w, tuple_depth)
 			},
 
 			Key::Sandbox(crate::sandbox::Key::Sandbox(id)) => {
@@ -1203,6 +1213,23 @@ impl fdbt::TupleUnpack<'_> for Key {
 				let id = tg::process::Id::from_slice(&id_bytes)
 					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
 				Ok((input, Key::Process(crate::process::Key::Process(id))))
+			},
+			Kind::ProcessStorageAndMetadata => {
+				let (input, id_bytes): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::process::Id::from_slice(&id_bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
+				Ok((
+					input,
+					Key::Process(crate::process::Key::ProcessStorageAndMetadata(id)),
+				))
+			},
+			Kind::ProcessSet => {
+				let (input, id_bytes): (_, Vec<u8>) =
+					fdbt::TupleUnpack::unpack(input, tuple_depth)?;
+				let id = tg::process::Id::from_slice(&id_bytes)
+					.map_err(|_| fdbt::PackError::Message("invalid process id".into()))?;
+				Ok((input, Key::Process(crate::process::Key::ProcessSet(id))))
 			},
 
 			Kind::Sandbox => {

@@ -17,12 +17,7 @@ impl Index {
 		let id = &arg.id;
 		let key = Key::Process(crate::process::Key::Process(id.clone()));
 		let key = Self::pack(subspace, &key);
-		let existing = db
-			.get(transaction, &key)
-			.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?
-			.map(tangram_index::process::Process::deserialize)
-			.transpose()?;
-
+		let existing = Self::try_get_process_with_transaction(db, subspace, transaction, id)?;
 		// Get the records that the merge reads.
 		let sandbox = if let Some(sandbox) = arg.context_sandbox(existing.as_ref()) {
 			let key = Key::Sandbox(crate::sandbox::Key::Sandbox(sandbox));
@@ -98,7 +93,39 @@ impl Index {
 		let creator = process.creator.clone();
 		let owner = process.owner.clone();
 		let complete = process.complete();
-		let value = process.serialize()?;
+
+		if existing.as_ref().is_none_or(|old| old.set != process.set) {
+			let bytes = tangram_serialize::to_vec(&process.set)
+				.map_err(|error| tg::error!(!error, "failed to serialize the process set"))?;
+			db.put(
+				transaction,
+				&Self::pack(
+					subspace,
+					&crate::Key::Process(crate::process::Key::ProcessSet(id.clone())),
+				),
+				&bytes,
+			)
+			.map_err(|error| tg::error!(!error, "failed to write the process"))?;
+		}
+		if existing
+			.as_ref()
+			.is_none_or(|old| old.storage != process.storage || old.metadata != process.metadata)
+		{
+			let bytes = process.serialize_storage_and_metadata()?;
+			db.put(
+				transaction,
+				&Self::pack(
+					subspace,
+					&crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(
+						id.clone(),
+					)),
+				),
+				&bytes,
+			)
+			.map_err(|error| tg::error!(!error, "failed to write the process"))?;
+		}
+		let value = process.serialize_record()?;
+
 		db.put(transaction, &key, &value)
 			.map_err(|error| tg::error!(!error, %id, "failed to put the process"))?;
 
@@ -454,12 +481,12 @@ impl Index {
 		parent: &tg::process::Id,
 		child: &tg::process::Id,
 	) -> tg::Result<Option<bool>> {
-		let Some(process) =
-			Self::try_get_process_with_transaction(db, subspace, transaction, parent)?
+		let Some(set) =
+			Self::try_get_process_set_with_transaction(db, subspace, transaction, parent)?
 		else {
 			return Ok(None);
 		};
-		if !process.set.children {
+		if !set.children {
 			return Ok(Some(true));
 		}
 		let key = Key::Process(crate::process::Key::ChildProcess {

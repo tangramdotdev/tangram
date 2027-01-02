@@ -166,15 +166,7 @@ impl Index {
 		let key = Self::pack(subspace, &key);
 
 		// Read the process and, when requested, its data concurrently, so that the data is a snapshot at the touch.
-		let process = async {
-			let result = txn.get(&key, false).await;
-			let existing = crate::retry!(result);
-			let existing = existing
-				.as_ref()
-				.map(|bytes| tangram_index::process::Process::deserialize(bytes))
-				.transpose()?;
-			Ok::<_, tg::Error>(ControlFlow::Break(existing))
-		};
+		let process = Self::try_get_process_with_transaction(txn, subspace, id);
 		let process_data = async {
 			if !data {
 				return Ok(ControlFlow::Break(None));
@@ -205,7 +197,7 @@ impl Index {
 
 		process.touched_at = process.touched_at.max(touched_at);
 		let value = process
-			.serialize()
+			.serialize_record()
 			.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
 		txn.set(&key, &value);
 		if process.reference_count == 0 {

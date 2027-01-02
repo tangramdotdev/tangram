@@ -254,11 +254,13 @@ impl Index {
 					output.objects.push(entry);
 				},
 				Node::Process(id) => {
-					let mut process =
-						Self::try_get_process_with_transaction(db, subspace, transaction, &id)?
-							.ok_or_else(
-								|| tg::error!(%id, "the clean key referenced a missing process"),
-							)?;
+					let mut process = Self::try_get_process_record_with_transaction(
+						db,
+						subspace,
+						transaction,
+						&id,
+					)?
+					.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing process"))?;
 
 					// The put that finishes an unfinished process writes a new clean key.
 					if process.touched_at != touched_at || !process.cleanable() {
@@ -769,6 +771,22 @@ impl Index {
 		id: &tg::process::Id,
 		process: &tangram_index::process::Process,
 	) -> tg::Result<()> {
+		db.delete(
+			transaction,
+			&Self::pack(
+				subspace,
+				&crate::Key::Process(crate::process::Key::ProcessSet(id.clone())),
+			),
+		)
+		.map_err(|error| tg::error!(!error, "failed to clear the process index entry"))?;
+		db.delete(
+			transaction,
+			&Self::pack(
+				subspace,
+				&crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone())),
+			),
+		)
+		.map_err(|error| tg::error!(!error, "failed to clear the process index entry"))?;
 		let resource = id.clone().into();
 		Self::delete_materialized_permissions_for_resource(db, subspace, transaction, &resource)?;
 		let subject = tg::authorization::Subject::Process(id.clone());

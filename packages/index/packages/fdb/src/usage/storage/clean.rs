@@ -320,7 +320,7 @@ impl Index {
 		let id = tg::Either::Right(process.clone());
 		let (entry, value) = futures::join!(
 			Self::get_account_storage_entry_with_transaction(txn, subspace, account, &id),
-			Self::try_get_process_with_transaction(txn, subspace, process),
+			Self::try_get_process_record_with_transaction(txn, subspace, process),
 		);
 		let stored = crate::propagate!(entry).is_some_and(|entry| entry.stores_node());
 		let value = crate::propagate!(value);
