@@ -37,9 +37,8 @@ impl Index {
 		}
 
 		// Read the existing object.
-		let result = txn.get(&key, false).await;
-		let existing = crate::retry!(result)
-			.and_then(|bytes| tangram_index::object::Object::deserialize(&bytes).ok());
+		let existing =
+			crate::propagate!(Self::try_get_object_with_transaction(txn, subspace, id).await);
 
 		// Merge the existing object.
 		let time_to_touch = i64::try_from(arg.time_to_touch.as_secs()).unwrap();
@@ -102,7 +101,16 @@ impl Index {
 		let id = &arg.id;
 
 		// Put the object with a byte maximum, so that the object from the latest put wins without a read.
-		let value = object.serialize()?;
+		let derived = object.serialize_storage_and_metadata()?;
+		txn.atomic_op(
+			&Self::pack(
+				subspace,
+				&crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone())),
+			),
+			&derived,
+			fdb::options::MutationType::ByteMax,
+		);
+		let value = object.serialize_record()?;
 		txn.atomic_op(key, &value, fdb::options::MutationType::ByteMax);
 
 		// Put the children.

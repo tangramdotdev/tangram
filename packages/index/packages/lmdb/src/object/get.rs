@@ -23,6 +23,29 @@ impl Index {
 		transaction: &lmdb::RoTxn<'_>,
 		id: &tg::object::Id,
 	) -> tg::Result<Option<tangram_index::object::Object>> {
+		let record = Self::try_get_object_record_with_transaction(db, subspace, transaction, id)?;
+		let Some(mut record) = record else {
+			return Ok(None);
+		};
+		let storage_and_metadata = Self::try_get_object_storage_and_metadata_with_transaction(
+			db,
+			subspace,
+			transaction,
+			id,
+		)?;
+		let derived = storage_and_metadata
+			.ok_or_else(|| tg::error!(%id, "missing object storage and metadata"))?;
+		record.storage = derived.storage;
+		record.metadata = derived.metadata;
+		Ok(Some(record))
+	}
+
+	pub(crate) fn try_get_object_record_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		id: &tg::object::Id,
+	) -> tg::Result<Option<tangram_index::object::Object>> {
 		let key = Key::Object(crate::object::Key::Object(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let bytes = db
@@ -32,6 +55,25 @@ impl Index {
 			return Ok(None);
 		};
 		Ok(Some(tangram_index::object::Object::deserialize(bytes)?))
+	}
+
+	pub(crate) fn try_get_object_storage_and_metadata_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		id: &tg::object::Id,
+	) -> tg::Result<Option<tangram_index::object::StorageAndMetadata>> {
+		let key = Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let bytes = db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?;
+		let Some(bytes) = bytes else {
+			return Ok(None);
+		};
+		Ok(Some(
+			tangram_index::object::StorageAndMetadata::deserialize(bytes)?,
+		))
 	}
 
 	pub(crate) fn get_object_children_page_with_transaction(

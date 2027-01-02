@@ -15,10 +15,7 @@ impl Index {
 		let key = Key::Object(crate::object::Key::Object(id.clone()));
 		let key = Self::pack(subspace, &key);
 
-		let existing = db
-			.get(transaction, &key)
-			.map_err(|error| tg::error!(!error, %id, "failed to get the object"))?
-			.and_then(|bytes| tangram_index::object::Object::deserialize(bytes).ok());
+		let existing = Self::try_get_object_with_transaction(db, subspace, transaction, id)?;
 		let merge = !arg.complete();
 		let merged = existing.as_ref().filter(|_| merge);
 
@@ -81,7 +78,19 @@ impl Index {
 			touched_at,
 		};
 		let complete = object.complete();
-		let value = object.serialize()?;
+		if changed || put_changed {
+			let derived = object.serialize_storage_and_metadata()?;
+			db.put(
+				transaction,
+				&Self::pack(
+					subspace,
+					&crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone())),
+				),
+				&derived,
+			)
+			.map_err(|error| tg::error!(!error, "failed to write the object"))?;
+		}
+		let value = object.serialize_record()?;
 		db.put(transaction, &key, &value)
 			.map_err(|error| tg::error!(!error, %id, "failed to put the object"))?;
 

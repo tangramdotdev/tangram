@@ -226,11 +226,13 @@ impl Index {
 					output.checkouts.push(entry);
 				},
 				Node::Object(id) => {
-					let mut object =
-						Self::try_get_object_with_transaction(db, subspace, transaction, &id)?
-							.ok_or_else(
-								|| tg::error!(%id, "the clean key referenced a missing object"),
-							)?;
+					let mut object = Self::try_get_object_record_with_transaction(
+						db,
+						subspace,
+						transaction,
+						&id,
+					)?
+					.ok_or_else(|| tg::error!(%id, "the clean key referenced a missing object"))?;
 					if object.touched_at != touched_at {
 						continue;
 					}
@@ -688,6 +690,14 @@ impl Index {
 		id: &tg::object::Id,
 		checkout: Option<&tg::artifact::Id>,
 	) -> tg::Result<()> {
+		db.delete(
+			transaction,
+			&Self::pack(
+				subspace,
+				&crate::Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone())),
+			),
+		)
+		.map_err(|error| tg::error!(!error, "failed to clear the object index entry"))?;
 		let resource = id.clone().into();
 		Self::delete_materialized_permissions_for_resource(db, subspace, transaction, &resource)?;
 

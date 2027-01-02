@@ -497,7 +497,12 @@ impl Index {
 						put.metadata.node.size
 					} else {
 						let object = crate::propagate!(
-							Self::try_get_object_with_transaction(txn, subspace, &arg.object).await
+							Self::try_get_object_storage_and_metadata_with_transaction(
+								txn,
+								subspace,
+								&arg.object
+							)
+							.await
 						);
 						let Some(object) = object else {
 							return Ok(ControlFlow::Break(false));
@@ -582,7 +587,12 @@ impl Index {
 			(put.metadata.node.size, put.children.is_empty())
 		} else {
 			let object = crate::propagate!(
-				Self::try_get_object_with_transaction(txn, subspace, &arg.object).await
+				Self::try_get_object_storage_and_metadata_with_transaction(
+					txn,
+					subspace,
+					&arg.object
+				)
+				.await
 			);
 			let Some(object) = object else {
 				return Ok(ControlFlow::Break(false));

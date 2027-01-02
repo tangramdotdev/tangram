@@ -1820,8 +1820,11 @@ async fn verify_overlapping_exhausted_ancestor_batch_scales_linearly() {
 		storage: tg::object::storage::Set::empty(),
 		touched_at: 0,
 	};
-	let bytes = record.serialize().unwrap();
+	let bytes = record.serialize_record().unwrap();
+	let derived = record.serialize_storage_and_metadata().unwrap();
 	for leaf in base_leaves.iter().chain(&deep_leaves) {
+		let derived_key = Key::Object(ObjectKey::ObjectStorageAndMetadata(leaf.clone()));
+		put_value(&index, &mut transaction, &derived_key, &derived);
 		let key = Key::Object(ObjectKey::Object(leaf.clone()));
 		put_value(&index, &mut transaction, &key, &bytes);
 	}

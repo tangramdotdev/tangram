@@ -39,6 +39,27 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::object::Id,
 	) -> tg::Result<ControlFlow<Option<tangram_index::object::Object>, fdb::FdbError>> {
+		let (record, storage_and_metadata) = futures::join!(
+			Self::try_get_object_record_with_transaction(txn, subspace, id),
+			Self::try_get_object_storage_and_metadata_with_transaction(txn, subspace, id)
+		);
+		let record = crate::propagate!(record);
+		let storage_and_metadata = crate::propagate!(storage_and_metadata);
+		let Some(mut record) = record else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let derived = storage_and_metadata
+			.ok_or_else(|| tg::error!(%id, "missing object storage and metadata"))?;
+		record.storage = derived.storage;
+		record.metadata = derived.metadata;
+		Ok(ControlFlow::Break(Some(record)))
+	}
+
+	pub(crate) async fn try_get_object_record_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::object::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::object::Object>, fdb::FdbError>> {
 		let key = Key::Object(crate::object::Key::Object(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let result = txn.get(&key, false).await;
@@ -47,6 +68,26 @@ impl Index {
 			return Ok(ControlFlow::Break(None));
 		};
 		let object = Some(tangram_index::object::Object::deserialize(&bytes)?);
+
+		Ok(ControlFlow::Break(object))
+	}
+
+	pub(crate) async fn try_get_object_storage_and_metadata_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::object::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::object::StorageAndMetadata>, fdb::FdbError>>
+	{
+		let key = Key::Object(crate::object::Key::ObjectStorageAndMetadata(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let result = txn.get(&key, false).await;
+		let bytes = crate::retry!(result);
+		let Some(bytes) = bytes else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let object = Some(tangram_index::object::StorageAndMetadata::deserialize(
+			&bytes,
+		)?);
 
 		Ok(ControlFlow::Break(object))
 	}

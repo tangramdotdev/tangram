@@ -528,7 +528,7 @@ impl Index {
 					let size = if let Some(put) = put {
 						put.metadata.node.size
 					} else {
-						let object = Self::try_get_object_with_transaction(
+						let object = Self::try_get_object_storage_and_metadata_with_transaction(
 							db,
 							subspace,
 							transaction,
@@ -614,8 +614,12 @@ impl Index {
 		let (size, leaf) = if let Some(put) = put {
 			(put.metadata.node.size, put.children.is_empty())
 		} else {
-			let object =
-				Self::try_get_object_with_transaction(db, subspace, transaction, &arg.object)?;
+			let object = Self::try_get_object_storage_and_metadata_with_transaction(
+				db,
+				subspace,
+				transaction,
+				&arg.object,
+			)?;
 			let Some(object) = object else {
 				return Ok(false);
 			};

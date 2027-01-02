@@ -607,7 +607,7 @@ impl Index {
 			},
 			tangram_index::read::Request::TryGetObjectChildren { id } => {
 				let object = crate::propagate!(
-					Self::try_get_object_with_transaction(transaction, subspace, id).await
+					Self::try_get_object_record_with_transaction(transaction, subspace, id).await
 				);
 				let output = if object.is_some() {
 					let children = crate::propagate!(
