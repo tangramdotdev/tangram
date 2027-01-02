@@ -771,7 +771,7 @@ impl Index {
 		}
 
 		let process = crate::propagate!(
-			Self::try_get_process_with_transaction(txn, subspace, &arg.process).await
+			Self::try_get_process_record_with_transaction(txn, subspace, &arg.process).await
 		);
 		if process.is_none() {
 			return Ok(ControlFlow::Break(false));

@@ -160,6 +160,31 @@ impl Index {
 		transaction: &lmdb::RoTxn<'_>,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<tangram_index::process::Process>> {
+		let record = Self::try_get_process_record_with_transaction(db, subspace, transaction, id)?;
+		let storage_and_metadata = Self::try_get_process_storage_and_metadata_with_transaction(
+			db,
+			subspace,
+			transaction,
+			id,
+		)?;
+		let set = Self::try_get_process_set_with_transaction(db, subspace, transaction, id)?;
+		let Some(mut record) = record else {
+			return Ok(None);
+		};
+		let derived = storage_and_metadata
+			.ok_or_else(|| tg::error!(%id, "missing process storage and metadata"))?;
+		record.storage = derived.storage;
+		record.metadata = derived.metadata;
+		record.set = set.ok_or_else(|| tg::error!(%id, "missing process set"))?;
+		Ok(Some(record))
+	}
+
+	pub(crate) fn try_get_process_record_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		id: &tg::process::Id,
+	) -> tg::Result<Option<tangram_index::process::Process>> {
 		let key = Key::Process(crate::process::Key::Process(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let bytes = db
@@ -169,6 +194,44 @@ impl Index {
 			return Ok(None);
 		};
 		Ok(Some(tangram_index::process::Process::deserialize(bytes)?))
+	}
+
+	pub(crate) fn try_get_process_set_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		id: &tg::process::Id,
+	) -> tg::Result<Option<tangram_index::process::Set>> {
+		let key = Key::Process(crate::process::Key::ProcessSet(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let bytes = db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
+		let Some(bytes) = bytes else {
+			return Ok(None);
+		};
+		Ok(Some(tangram_serialize::from_slice(bytes).map_err(
+			|error| tg::error!(!error, "failed to deserialize the process set"),
+		)?))
+	}
+
+	pub(crate) fn try_get_process_storage_and_metadata_with_transaction(
+		db: &Db,
+		subspace: &fdbt::Subspace,
+		transaction: &lmdb::RoTxn<'_>,
+		id: &tg::process::Id,
+	) -> tg::Result<Option<tangram_index::process::StorageAndMetadata>> {
+		let key = Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let bytes = db
+			.get(transaction, &key)
+			.map_err(|error| tg::error!(!error, %id, "failed to get the process"))?;
+		let Some(bytes) = bytes else {
+			return Ok(None);
+		};
+		Ok(Some(
+			tangram_index::process::StorageAndMetadata::deserialize(bytes)?,
+		))
 	}
 
 	pub(crate) fn try_get_process_data_with_transaction(
@@ -238,7 +301,7 @@ impl Index {
 		transaction: &lmdb::RoTxn<'_>,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<u64>> {
-		if Self::try_get_process_with_transaction(db, subspace, transaction, id)?.is_none() {
+		if Self::try_get_process_record_with_transaction(db, subspace, transaction, id)?.is_none() {
 			return Ok(None);
 		}
 		let bytes = id.to_bytes();
@@ -275,7 +338,8 @@ impl Index {
 		position: std::io::SeekFrom,
 		length: u64,
 	) -> tg::Result<Option<Vec<tg::process::data::Child>>> {
-		let Some(_) = Self::try_get_process_with_transaction(db, subspace, transaction, id)? else {
+		let Some(_) = Self::try_get_process_record_with_transaction(db, subspace, transaction, id)?
+		else {
 			return Ok(None);
 		};
 		if length == 0 {
@@ -456,7 +520,8 @@ impl Index {
 		transaction: &lmdb::RoTxn<'_>,
 		id: &tg::process::Id,
 	) -> tg::Result<Option<tangram_index::process::NodeChildren>> {
-		let Some(process) = Self::try_get_process_with_transaction(db, subspace, transaction, id)?
+		let Some(process) =
+			Self::try_get_process_set_with_transaction(db, subspace, transaction, id)?
 		else {
 			return Ok(None);
 		};
@@ -510,7 +575,7 @@ impl Index {
 				.or_insert_with(|| tg::Named::with_node(id));
 		}
 
-		let complete = process.set.complete();
+		let complete = process.complete();
 		let nodes = children.into_values().collect();
 		let output = tangram_index::process::NodeChildren { complete, nodes };
 

@@ -122,7 +122,35 @@ impl Index {
 		let creator = process.creator.clone();
 		let owner = process.owner.clone();
 		let complete = process.complete();
-		let value = process.serialize()?;
+
+		if existing.as_ref().is_none_or(|old| old.set != process.set) {
+			let bytes = tangram_serialize::to_vec(&process.set)
+				.map_err(|error| tg::error!(!error, "failed to serialize the process set"))?;
+			txn.set(
+				&Self::pack(
+					subspace,
+					&crate::Key::Process(crate::process::Key::ProcessSet(id.clone())),
+				),
+				&bytes,
+			);
+		}
+		if existing
+			.as_ref()
+			.is_none_or(|old| old.storage != process.storage || old.metadata != process.metadata)
+		{
+			let bytes = process.serialize_storage_and_metadata()?;
+			txn.set(
+				&Self::pack(
+					subspace,
+					&crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(
+						id.clone(),
+					)),
+				),
+				&bytes,
+			);
+		}
+		let value = process.serialize_record()?;
+
 		txn.set(&key, &value);
 
 		// Move the creator and owner keys when the creator, owner, or status changes.
@@ -478,12 +506,13 @@ impl Index {
 		parent: &tg::process::Id,
 		child: &tg::process::Id,
 	) -> tg::Result<ControlFlow<Option<bool>, fdb::FdbError>> {
-		let process =
-			crate::propagate!(Self::try_get_process_with_transaction(txn, subspace, parent).await);
-		let Some(process) = process else {
+		let set = crate::propagate!(
+			Self::try_get_process_set_with_transaction(txn, subspace, parent).await
+		);
+		let Some(set) = set else {
 			return Ok(ControlFlow::Break(None));
 		};
-		if !process.set.children {
+		if !set.children {
 			return Ok(ControlFlow::Break(Some(true)));
 		}
 		let key = Key::Process(crate::process::Key::ChildProcess {

@@ -428,6 +428,14 @@ async fn cleaning_a_process_deletes_its_data() {
 			.unwrap();
 		assert!(processes[0].is_none());
 		assert_eq!(count_process_data_fragments(index, &id).await, 0);
+		let txn = index.database.create_trx().unwrap();
+		for key in [
+			crate::process::Key::ProcessSet(id.clone()),
+			crate::process::Key::ProcessStorageAndMetadata(id.clone()),
+		] {
+			let key = Index::pack(&index.subspace, &crate::Key::Process(key));
+			assert!(txn.get(&key, false).await.unwrap().is_none());
+		}
 	})
 	.await;
 }
@@ -1187,6 +1195,66 @@ async fn a_process_queued_in_one_batch_with_its_children_and_objects_completes()
 		assert_eq!(process.metadata.subtree.depth, Some(2));
 		assert_eq!(process.metadata.node.command_objects.count, Some(2));
 		assert_eq!(process.metadata.node.output_objects.count, Some(2));
+	})
+	.await;
+}
+
+#[tokio::test]
+async fn checking_a_child_conflicts_only_with_changes_to_the_child_list() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		let id = tg::process::Id::new();
+		let child = tg::process::Id::new();
+		put_process(
+			index,
+			process_arg(
+				&id,
+				process_data(&id, tg::process::Status::Started, String::new()),
+			),
+		)
+		.await;
+		let check = async || {
+			let txn = index.database.create_trx().unwrap();
+			let accepted = Index::try_get_process_accepts_child_with_transaction(
+				&txn,
+				&index.subspace,
+				&id,
+				&child,
+			)
+			.await
+			.unwrap();
+			assert!(matches!(accepted, ControlFlow::Break(Some(true))));
+			// Give the reader a write so that FoundationDB checks its read conflict ranges.
+			txn.set(&index.subspace.pack(&("probe",)), &[]);
+			txn
+		};
+		let reader = check().await;
+		let writer = index.database.create_trx().unwrap();
+		let key = Index::pack(
+			&index.subspace,
+			&crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone())),
+		);
+		let mut derived = tangram_index::process::StorageAndMetadata::deserialize(
+			&writer.get(&key, false).await.unwrap().unwrap(),
+		)
+		.unwrap();
+		derived.metadata.subtree.depth = Some(1);
+		writer.set(&key, &derived.serialize().unwrap());
+		writer.commit().await.unwrap();
+		reader.commit().await.unwrap();
+		let reader = check().await;
+		let mut finish = process_arg(
+			&id,
+			process_data(&id, tg::process::Status::Finished, String::new()),
+		);
+		finish.children = Some(vec![]);
+		put_process(index, finish).await;
+		let Err(error) = reader.commit().await else {
+			panic!("the child check should have conflicted")
+		};
+		assert_eq!(error.code(), 1020);
 	})
 	.await;
 }

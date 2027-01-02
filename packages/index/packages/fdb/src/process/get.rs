@@ -238,6 +238,30 @@ impl Index {
 		subspace: &Subspace,
 		id: &tg::process::Id,
 	) -> tg::Result<ControlFlow<Option<tangram_index::process::Process>, fdb::FdbError>> {
+		let (record, storage_and_metadata, set) = futures::join!(
+			Self::try_get_process_record_with_transaction(txn, subspace, id),
+			Self::try_get_process_storage_and_metadata_with_transaction(txn, subspace, id),
+			Self::try_get_process_set_with_transaction(txn, subspace, id)
+		);
+		let record = crate::propagate!(record);
+		let storage_and_metadata = crate::propagate!(storage_and_metadata);
+		let set = crate::propagate!(set);
+		let Some(mut record) = record else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let derived = storage_and_metadata
+			.ok_or_else(|| tg::error!(%id, "missing process storage and metadata"))?;
+		record.storage = derived.storage;
+		record.metadata = derived.metadata;
+		record.set = set.ok_or_else(|| tg::error!(%id, "missing process set"))?;
+		Ok(ControlFlow::Break(Some(record)))
+	}
+
+	pub(crate) async fn try_get_process_record_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::process::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::process::Process>, fdb::FdbError>> {
 		let key = Key::Process(crate::process::Key::Process(id.clone()));
 		let key = Self::pack(subspace, &key);
 		let result = txn.get(&key, false).await;
@@ -246,6 +270,46 @@ impl Index {
 			return Ok(ControlFlow::Break(None));
 		};
 		let process = Some(tangram_index::process::Process::deserialize(&bytes)?);
+
+		Ok(ControlFlow::Break(process))
+	}
+
+	pub(crate) async fn try_get_process_set_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::process::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::process::Set>, fdb::FdbError>> {
+		let key = Key::Process(crate::process::Key::ProcessSet(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let result = txn.get(&key, false).await;
+		let bytes = crate::retry!(result);
+		let Some(bytes) = bytes else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let process = Some(
+			tangram_serialize::from_slice(&bytes)
+				.map_err(|error| tg::error!(!error, "failed to deserialize the process set"))?,
+		);
+
+		Ok(ControlFlow::Break(process))
+	}
+
+	pub(crate) async fn try_get_process_storage_and_metadata_with_transaction(
+		txn: &fdb::Transaction,
+		subspace: &Subspace,
+		id: &tg::process::Id,
+	) -> tg::Result<ControlFlow<Option<tangram_index::process::StorageAndMetadata>, fdb::FdbError>>
+	{
+		let key = Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone()));
+		let key = Self::pack(subspace, &key);
+		let result = txn.get(&key, false).await;
+		let bytes = crate::retry!(result);
+		let Some(bytes) = bytes else {
+			return Ok(ControlFlow::Break(None));
+		};
+		let process = Some(tangram_index::process::StorageAndMetadata::deserialize(
+			&bytes,
+		)?);
 
 		Ok(ControlFlow::Break(process))
 	}
@@ -306,7 +370,7 @@ impl Index {
 		);
 		let prefix = Subspace::from_bytes(prefix);
 		let (process, key) = futures::join!(
-			Self::try_get_process_with_transaction(txn, subspace, id),
+			Self::try_get_process_record_with_transaction(txn, subspace, id),
 			Self::try_get_last_key_with_transaction(txn, subspace, &prefix),
 		);
 		if crate::propagate!(process).is_none() {
@@ -333,7 +397,7 @@ impl Index {
 		length: u64,
 	) -> tg::Result<ControlFlow<Option<Vec<tg::process::data::Child>>, fdb::FdbError>> {
 		let (process, children) = futures::join!(
-			Self::try_get_process_with_transaction(txn, subspace, id),
+			Self::try_get_process_record_with_transaction(txn, subspace, id),
 			Self::get_process_children_range_with_transaction(txn, subspace, id, position, length),
 		);
 		if crate::propagate!(process).is_none() {
@@ -534,7 +598,7 @@ impl Index {
 			..fdb::RangeOption::from(&Subspace::from_bytes(prefix))
 		};
 		let (process, entries, objects) = futures::join!(
-			Self::try_get_process_with_transaction(txn, subspace, id),
+			Self::try_get_process_set_with_transaction(txn, subspace, id),
 			txn.get_ranges_keyvalues(range, false)
 				.try_collect::<Vec<_>>(),
 			crate::page::collect(|after| async move {
@@ -586,7 +650,7 @@ impl Index {
 				.or_insert_with(|| tg::Named::with_node(id));
 		}
 
-		let complete = process.set.complete();
+		let complete = process.complete();
 		let nodes = children.into_values().collect();
 		let output = tangram_index::process::NodeChildren { complete, nodes };
 

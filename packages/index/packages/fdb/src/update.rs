@@ -2031,7 +2031,7 @@ impl Index {
 			},
 			tg::Either::Right(id) => {
 				let Some(process) = crate::propagate!(
-					Self::try_get_process_with_transaction(txn, subspace, id).await
+					Self::try_get_process_record_with_transaction(txn, subspace, id).await
 				) else {
 					Self::clear_update_propagated_versions(txn, subspace, id.to_bytes().as_ref());
 					return Ok(ControlFlow::Break(()));
@@ -2693,21 +2693,17 @@ impl Index {
 		time_to_touch: std::time::Duration,
 		partition_total: u64,
 	) -> tg::Result<ControlFlow<bool, fdb::FdbError>> {
-		// Get the process and the subject's permission entries, which every materialized permission requires.
-		let key = crate::Key::Process(crate::process::Key::Process(id.clone()));
-		let key = Self::pack(subspace, &key);
+		// Only the set determines which process aspects can be covered.
 		let resource = tg::Id::from(id.clone());
-		let (bytes, entries) = futures::join!(
-			txn.get(&key, false),
+		let (set, entries) = futures::join!(
+			Self::try_get_process_set_with_transaction(txn, subspace, id),
 			Self::get_resource_permission_entries_for_subject_with_transaction(
-				txn, subspace, &resource, subject,
+				txn, subspace, &resource, subject
 			),
 		);
-		let bytes = crate::retry!(bytes);
-		let Some(bytes) = bytes else {
+		let Some(set) = crate::propagate!(set) else {
 			return Ok(ControlFlow::Break(false));
 		};
-		let process = tangram_index::process::Process::deserialize(&bytes)?;
 		let entries = crate::propagate!(entries);
 		if entries.is_empty() {
 			return Ok(ControlFlow::Break(false));
@@ -2721,7 +2717,7 @@ impl Index {
 			.iter()
 			.any(|entry| entry.grant || entry.direct.is_some());
 		let mut aspects = if anchored {
-			process_object_aspect_permissions(&process.set)
+			process_object_aspect_permissions(&set)
 		} else {
 			Vec::new()
 		};
@@ -3025,7 +3021,8 @@ impl Index {
 		max_process_depth: Option<u64>,
 	) -> tg::Result<ControlFlow<ProcessOutput, fdb::FdbError>> {
 		// Read the process, its children, and its objects.
-		let process_key = crate::Key::Process(crate::process::Key::Process(id.clone()));
+		let process_key =
+			crate::Key::Process(crate::process::Key::ProcessStorageAndMetadata(id.clone()));
 		let process_key = Self::pack(subspace, &process_key);
 		let children_future = async {
 			let children = crate::propagate!(
@@ -3042,11 +3039,11 @@ impl Index {
 				.await
 			);
 			let children = {
-				let result = future::try_join_all(
-					children
-						.iter()
-						.map(|child| Self::try_get_process_with_transaction(txn, subspace, child)),
-				)
+				let result = future::try_join_all(children.iter().map(|child| {
+					Self::try_get_process_storage_and_metadata_with_transaction(
+						txn, subspace, child,
+					)
+				}))
 				.await;
 				let results = result?;
 				let mut values = Vec::with_capacity(results.len());
@@ -3116,20 +3113,17 @@ impl Index {
 				output_objects,
 			)))
 		};
-		let (bytes, children, objects) = futures::join!(
-			txn.get(&process_key, false),
+		let (process, children, objects) = futures::join!(
+			Self::try_get_process_with_transaction(txn, subspace, id),
 			children_future,
-			objects_future,
+			objects_future
 		);
-		let bytes = crate::retry!(bytes);
-		let Some(bytes) = bytes else {
-			let output = ProcessOutput {
+		let Some(mut process) = crate::propagate!(process) else {
+			return Ok(ControlFlow::Break(ProcessOutput {
 				changed: false,
 				depth_exceeded: false,
-			};
-			return Ok(ControlFlow::Break(output));
+			}));
 		};
-		let mut process = tangram_index::process::Process::deserialize(&bytes)?;
 		let children = crate::propagate!(children);
 		let objects = crate::propagate!(objects);
 		let (command_objects, error_objects, log_objects, output_objects) = objects;
@@ -4044,9 +4038,7 @@ impl Index {
 		}
 
 		if changed {
-			let value = process
-				.serialize()
-				.map_err(|error| tg::error!(!error, "failed to serialize the process"))?;
+			let value = process.serialize_storage_and_metadata()?;
 			txn.set(&process_key, &value);
 		}
 

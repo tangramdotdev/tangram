@@ -529,7 +529,7 @@ impl Index {
 		}
 
 		let process_value =
-			Self::try_get_process_with_transaction(db, subspace, transaction, process)?
+			Self::try_get_process_record_with_transaction(db, subspace, transaction, process)?
 				.ok_or_else(|| tg::error!(%process, "a process with a storage entry is missing"))?;
 		let key = Key::Clean(crate::clean::Key::Process {
 			id: process.clone(),

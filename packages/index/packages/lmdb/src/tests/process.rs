@@ -274,6 +274,14 @@ async fn cleaning_a_process_deletes_its_data() {
 	// Verify that the process and its data are gone.
 	assert!(index.try_get_process(&id).await.unwrap().is_none());
 	assert_eq!(count_process_data_fragments(&index, &id), 0);
+	let txn = index.env.read_txn().unwrap();
+	for key in [
+		crate::process::Key::ProcessSet(id.clone()),
+		crate::process::Key::ProcessStorageAndMetadata(id.clone()),
+	] {
+		let key = Index::pack(&index.subspace, &crate::Key::Process(key));
+		assert!(index.db.get(&txn, &key).unwrap().is_none());
+	}
 }
 
 #[tokio::test]
