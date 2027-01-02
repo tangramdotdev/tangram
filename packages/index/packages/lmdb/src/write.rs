@@ -31,20 +31,33 @@ impl Index {
 	) -> tg::Result<tg::Result<Vec<tangram_index::write::Output>>> {
 		let mut outputs = Vec::new();
 		let mut rejection = None;
+		let mut accepted = std::collections::BTreeMap::new();
 		for write in &arg.writes {
-			// Skip a grant from a finished process to a process that it does not list as a child.
-			if let Some((source, destination)) = write.process_grant()
-				&& Self::try_get_process_accepts_child_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&source,
-					&destination,
-				)? == Some(false)
-			{
-				continue;
+			// Reuse checks across standalone delegations and enqueues until a write can change a child list.
+			if let Some(pair) = write.process_grant() {
+				let accepts = match accepted.entry(pair) {
+					std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+					std::collections::btree_map::Entry::Vacant(entry) => {
+						let pair = entry.key();
+						let value = Self::try_get_process_accepts_child_with_transaction(
+							db,
+							subspace,
+							transaction,
+							&pair.0,
+							&pair.1,
+						)? != Some(false);
+						*entry.insert(value)
+					},
+				};
+				if !accepts {
+					continue;
+				}
+			} else if matches!(
+				write,
+				tangram_index::Write::PutProcess(_) | tangram_index::Write::PutSandbox(_)
+			) {
+				accepted.clear();
 			}
-
 			match write {
 				tangram_index::Write::DeleteCapture(arg) => {
 					Self::delete_capture_with_transaction(db, subspace, transaction, arg)?;

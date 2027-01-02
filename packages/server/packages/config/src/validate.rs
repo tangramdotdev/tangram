@@ -858,6 +858,11 @@ impl Config {
 		}
 
 		// Validate the indexer configuration.
+		if self.indexer.capture.enqueue_batch_size == 0 {
+			return Err(tg::error!(
+				"indexer.capture.enqueue_batch_size must be greater than zero"
+			));
+		}
 		if self.indexer.request.wait_batch_size == 0 {
 			return Err(tg::error!(
 				"the index wait batch size must be greater than zero"

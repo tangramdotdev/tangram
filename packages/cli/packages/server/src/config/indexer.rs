@@ -170,6 +170,9 @@ fn resolve_indexer_capture(source: BoolOr<IndexerCapture>) -> server::IndexerCap
 		if let Some(value) = source.delegation_time_to_live {
 			target.delegation_time_to_live = value;
 		}
+		if let Some(value) = source.enqueue_batch_size {
+			target.enqueue_batch_size = value;
+		}
 		if let Some(value) = source.max_nodes {
 			target.max_nodes = value.finite().unwrap_or(usize::MAX);
 		}

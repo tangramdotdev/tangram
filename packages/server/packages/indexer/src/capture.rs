@@ -120,20 +120,21 @@ impl Indexer {
 	fn can_batch_capture(&self, arg: &enqueue::Arg) -> bool {
 		self.server.config.indexer.capture.max_nodes > 0
 			&& arg.resource.kind() == tg::id::Kind::Process
-			&& arg.roots.len() == 1
+			&& !arg.roots.is_empty()
 	}
 
-	/// Complete single-root process captures with subtree access. Recheck incomplete
+	/// Complete process captures with subtree access. Recheck incomplete
 	/// proofs individually after the batch commits, since one capture can help another.
 	async fn capture_process_roots<'a>(&self, entries: &[&'a Entry]) -> tg::Result<Vec<&'a Entry>> {
-		let mut args = Vec::with_capacity(entries.len());
+		let mut args = Vec::new();
 		for entry in entries {
 			let arg = &entry.arg;
-			let root = &arg.roots[0];
-			self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
-				.await;
-			let verification = capture_verification(root, None)?.unwrap();
-			args.push((arg.principal.to_subject(), verification));
+			for root in &arg.roots {
+				self.capture_checkpoint_with_resource("capture.started", arg, &root.node)
+					.await;
+				let verification = capture_verification(root, None)?.unwrap();
+				args.push((arg.principal.to_subject(), verification));
+			}
 		}
 		let outputs = self
 			.server
@@ -142,32 +143,41 @@ impl Indexer {
 		let mut pending = Vec::new();
 		let mut complete = Vec::new();
 		let mut permissions = Vec::new();
-		for (&entry, output) in entries.iter().zip(outputs) {
+		let mut outputs = outputs.into_iter();
+		let mut proven = Vec::new();
+		for &entry in entries {
 			let arg = &entry.arg;
-			let resource = &arg.roots[0].node;
-			if !covers_subtree(resource, output.permissions) {
-				pending.push(entry);
-				continue;
+			let mut all = true;
+			for root in &arg.roots {
+				let output = outputs.next().unwrap();
+				let resource = &root.node;
+				if !covers_subtree(resource, output.permissions) {
+					all = false;
+					continue;
+				}
+				self.capture_checkpoint_with_resource("capture.advance", arg, resource)
+					.await;
+				self.capture_checkpoint_with_resource("capture.write", arg, resource)
+					.await;
+				permissions.push(self.capture_permission(arg, resource, output.permissions)?);
+				proven.push((arg, resource));
 			}
-			self.capture_checkpoint_with_resource("capture.advance", arg, resource)
-				.await;
-			self.capture_checkpoint_with_resource("capture.write", arg, resource)
-				.await;
-			permissions.push(self.capture_permission(arg, resource, output.permissions)?);
-			complete.push(entry);
+			if all {
+				complete.push(entry);
+			} else {
+				pending.push(entry);
+			}
 		}
-		if !complete.is_empty() {
-			// Independent index writes can be split across transactions. Only acknowledge
-			// queue entries once all their permissions have been written.
+		if !permissions.is_empty() {
 			self.server.index.put_permissions(&permissions).await?;
-			for entry in &complete {
-				let arg = &entry.arg;
-				let resource = &arg.roots[0].node;
+			for (arg, resource) in proven {
 				self.capture_checkpoint_with_resource("capture.written", arg, resource)
 					.await;
 				self.capture_checkpoint_with_resource("capture.advanced", arg, resource)
 					.await;
 			}
+		}
+		if !complete.is_empty() {
 			let writes = complete.into_iter().map(Entry::delete).collect();
 			self.server
 				.index
@@ -175,7 +185,10 @@ impl Indexer {
 				.await??;
 		}
 		tracing::debug!(
-			roots = entries.len(),
+			roots = entries
+				.iter()
+				.map(|entry| entry.arg.roots.len())
+				.sum::<usize>(),
 			subtree = permissions.len(),
 			"verified process capture roots"
 		);
@@ -256,10 +269,29 @@ impl Indexer {
 					.await;
 			}
 		}
+		// Give each root its own search budget, even when a queue entry holds several.
+		let mut failure = None;
+		for root in &arg.roots {
+			match self.capture_root(arg, root).await {
+				Ok(ControlFlow::Break(())) => {},
+				Ok(ControlFlow::Continue(error)) => failure = Some(error),
+				Err(error) => {
+					tracing::error!(error = %error.trace(), "failed to capture the root, so the capture ends with what it found");
+				},
+			}
+		}
+		Ok(failure.map_or(ControlFlow::Break(()), ControlFlow::Continue))
+	}
+
+	async fn capture_root(
+		&self,
+		arg: &enqueue::Arg,
+		root: &tg::node::Arg,
+	) -> tg::Result<ControlFlow<(), tg::Error>> {
 		// Capture the principal's grants without acting as the principal.
 		let subject = arg.principal.to_subject();
 
-		let mut stack = arg.roots.iter().rev().cloned().collect::<Vec<_>>();
+		let mut stack = vec![root.clone()];
 		let mut visited = BTreeMap::new();
 
 		// Capture the permissions of each root, and descend into its children unless its permissions cover its subtree or its search is exhausted, in which case the capture keeps what the search found.

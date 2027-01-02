@@ -109,6 +109,9 @@ pub struct IndexerCapture {
 
 	pub enabled: bool,
 
+	/// Maximum roots in a capture queue entry.
+	pub enqueue_batch_size: usize,
+
 	/// The maximum number of nodes whose permissions one capture verifies.
 	pub max_nodes: usize,
 
@@ -287,6 +290,7 @@ impl Default for IndexerCapture {
 			concurrency: 4,
 			delegation_time_to_live: Duration::from_hours(168),
 			enabled: true,
+			enqueue_batch_size: 64,
 			max_nodes: 65_536,
 			poll_interval: Duration::from_secs(1),
 			retry_delay: Duration::from_secs(1),
