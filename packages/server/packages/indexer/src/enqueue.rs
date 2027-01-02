@@ -322,28 +322,31 @@ mod tests {
 			unreachable!()
 		};
 		arg.process = Some(Box::new(child(&b)));
-		let affinity = tangram_index::Affinity::Parent(parent.clone());
+		let affinity = tangram_index::Affinity::Process(parent.clone());
 		for (write, sandbox) in [(&first, a), (&second, b)] {
-			assert!(
-				write
-					.affinities()
-					.eq([affinity.clone(), tangram_index::Affinity::Sandbox(sandbox)])
-			);
+			assert!(write.affinities().eq([
+				affinity.clone(),
+				tangram_index::Affinity::Sandbox(sandbox),
+				tangram_index::Affinity::Process(write.process().unwrap().id.clone()),
+			]));
 		}
 
-		// A child that carries its parent's put has the affinity of the parent's sandbox too.
+		// Include the parent's sandbox and list each process once, even when the child carries the parent's put and replaces its own child list.
 		let a = tg::sandbox::Id::new();
 		let b = tg::sandbox::Id::new();
 		let mut parent_process = child(&b);
 		parent_process.id = parent.clone();
 		parent_process.parent = None;
 		let mut third = child(&a);
+		third.children = Some(Vec::new());
 		third.parent_process = Some(Box::new(parent_process));
+		let id = third.id.clone();
 		let third = tangram_index::Write::PutProcess(Box::new(third));
 		assert!(third.affinities().eq([
 			affinity.clone(),
 			tangram_index::Affinity::Sandbox(a),
 			tangram_index::Affinity::Sandbox(b),
+			tangram_index::Affinity::Process(id),
 		]));
 
 		let arg = tangram_index::write::Arg {
