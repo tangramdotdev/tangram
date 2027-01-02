@@ -592,6 +592,43 @@ async fn count_delegations(index: &Index, subject: &tg::authorization::Subject) 
 }
 
 #[tokio::test]
+async fn child_acceptance_is_rechecked_after_the_parent_changes() {
+	let Some(options) = options() else {
+		return;
+	};
+	super::run(&options, async |index| {
+		let parent = tg::process::Id::new();
+		let subject = tg::authorization::Subject::Process(tg::process::Id::new());
+		let delegate = |name: &[u8]| {
+			tangram_index::Write::PutDelegation(Box::new(tangram_index::delegation::put::Arg {
+				expires_at: i64::MAX,
+				resource: tg::command::Id::new(name).into(),
+				source: tg::authorization::Subject::Process(parent.clone()),
+				subject: subject.clone(),
+				version: None,
+			}))
+		};
+		let mut arg = process_arg(
+			&parent,
+			process_data(&parent, tg::process::Status::Finished, String::new()),
+		);
+		arg.children = Some(vec![]);
+		let writes = vec![
+			delegate(b"before"),
+			tangram_index::Write::PutProcess(Box::new(arg)),
+			delegate(b"after"),
+		];
+		index
+			.write(tangram_index::write::Arg { writes })
+			.await
+			.unwrap()
+			.unwrap();
+		assert_eq!(count_delegations(index, &subject).await, 1);
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn a_finished_process_accepts_only_the_children_that_it_lists() {
 	let Some(options) = options() else {
 		return;

@@ -26,21 +26,29 @@ impl Index {
 			.await
 		);
 
+		let mut rejected = std::collections::BTreeSet::new();
+		for (source, destination) in captures.process_grants() {
+			if crate::propagate!(
+				Self::try_get_process_accepts_child_with_transaction(
+					txn,
+					subspace,
+					&source,
+					&destination
+				)
+				.await
+			) == Some(false)
+			{
+				rejected.insert((source, destination));
+			}
+		}
 		// Put the delegations.
 		for delegation in &captures.delegations {
-			if let Some((source, destination)) = delegation.process_grant() {
-				let accepts = crate::propagate!(
-					Self::try_get_process_accepts_child_with_transaction(
-						txn,
-						subspace,
-						&source,
-						&destination
-					)
-					.await
-				);
-				if accepts == Some(false) {
-					continue;
-				}
+			if !rejected.is_empty()
+				&& delegation
+					.process_grant()
+					.is_some_and(|pair| rejected.contains(&pair))
+			{
+				continue;
 			}
 			crate::propagate!(
 				Self::put_delegation_with_transaction(
@@ -55,19 +63,12 @@ impl Index {
 
 		// Enqueue the captures.
 		for enqueue in &captures.enqueues {
-			if let Some((source, destination)) = enqueue.process_grant() {
-				let accepts = crate::propagate!(
-					Self::try_get_process_accepts_child_with_transaction(
-						txn,
-						subspace,
-						&source,
-						&destination
-					)
-					.await
-				);
-				if accepts == Some(false) {
-					continue;
-				}
+			if !rejected.is_empty()
+				&& enqueue
+					.process_grant()
+					.is_some_and(|pair| rejected.contains(&pair))
+			{
+				continue;
 			}
 			crate::propagate!(
 				Self::enqueue_capture_with_transaction(

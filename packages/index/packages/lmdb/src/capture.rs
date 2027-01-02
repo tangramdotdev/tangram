@@ -18,16 +18,25 @@ impl Index {
 		// Put the permissions.
 		Self::put_permissions_with_transaction(db, subspace, transaction, &captures.permissions)?;
 
+		let mut rejected = std::collections::BTreeSet::new();
+		for (source, destination) in captures.process_grants() {
+			if Self::try_get_process_accepts_child_with_transaction(
+				db,
+				subspace,
+				transaction,
+				&source,
+				&destination,
+			)? == Some(false)
+			{
+				rejected.insert((source, destination));
+			}
+		}
 		// Put the delegations.
 		for delegation in &captures.delegations {
-			if let Some((source, destination)) = delegation.process_grant()
-				&& Self::try_get_process_accepts_child_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&source,
-					&destination,
-				)? == Some(false)
+			if !rejected.is_empty()
+				&& delegation
+					.process_grant()
+					.is_some_and(|pair| rejected.contains(&pair))
 			{
 				continue;
 			}
@@ -36,14 +45,10 @@ impl Index {
 
 		// Enqueue the captures.
 		for enqueue in &captures.enqueues {
-			if let Some((source, destination)) = enqueue.process_grant()
-				&& Self::try_get_process_accepts_child_with_transaction(
-					db,
-					subspace,
-					transaction,
-					&source,
-					&destination,
-				)? == Some(false)
+			if !rejected.is_empty()
+				&& enqueue
+					.process_grant()
+					.is_some_and(|pair| rejected.contains(&pair))
 			{
 				continue;
 			}

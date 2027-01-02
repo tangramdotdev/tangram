@@ -212,7 +212,13 @@ impl Component {
 			pending.push(resource);
 		}
 		if session.server.config.indexer.capture.enabled {
-			captures.enqueues = enqueue_capture_args(principal, resource, version, pending);
+			captures.enqueues = enqueue_capture_args(
+				principal,
+				resource,
+				version,
+				pending,
+				session.server.config.indexer.capture.enqueue_batch_size,
+			)?;
 		}
 
 		Ok(captures)
@@ -265,35 +271,53 @@ impl tangram_server_core::authorization::Component for Component {
 	}
 }
 
-/// Create one capture entry per root, so that each entry's size is bounded by one root.
+/// Bound each queue value by both root count and serialized size, including ancestor hints.
 fn enqueue_capture_args(
 	principal: tg::Principal,
 	resource: tg::Id,
 	version: Option<String>,
-	mut roots: Vec<tg::node::Arg>,
-) -> Vec<tangram_index::capture::enqueue::Arg> {
-	// Clone the shared fields for every root but the last, which takes them.
-	let Some(last) = roots.pop() else {
-		return Vec::new();
-	};
-	let mut args = roots
-		.into_iter()
-		.map(|root| tangram_index::capture::enqueue::Arg {
-			id: uuid::Uuid::now_v7().as_bytes().to_vec(),
-			principal: principal.clone(),
-			resource: resource.clone(),
-			roots: vec![root],
-			version: version.clone(),
-		})
-		.collect::<Vec<_>>();
-	let arg = tangram_index::capture::enqueue::Arg {
+	roots: Vec<tg::node::Arg>,
+	batch_size: usize,
+) -> tg::Result<Vec<tangram_index::capture::enqueue::Arg>> {
+	const MAX_BYTES: usize = 100_000;
+	let mut batch = tangram_index::capture::enqueue::Arg {
 		id: uuid::Uuid::now_v7().as_bytes().to_vec(),
 		principal,
 		resource,
-		roots: vec![last],
 		version,
+		roots: Vec::new(),
 	};
-	args.push(arg);
+	let mut args = Vec::new();
+	if roots.is_empty() {
+		return Ok(args);
+	}
 
-	args
+	let mut bytes = tangram_serialize::to_vec(&batch)
+		.map_err(|error| tg::error!(!error, "failed to encode a capture entry"))?;
+	// Reserve space for the growing length prefix of the roots vector.
+	let header = bytes.len() + 10;
+	let mut size = header;
+	for root in roots {
+		bytes.clear();
+		tangram_serialize::to_writer(&mut bytes, &root)
+			.map_err(|error| tg::error!(!error, "failed to encode a capture root"))?;
+		if header + bytes.len() > MAX_BYTES {
+			return Err(tg::error!(
+				"a capture root exceeds the queue value size limit"
+			));
+		}
+		if batch.roots.len() >= batch_size || size + bytes.len() > MAX_BYTES {
+			let roots = std::mem::take(&mut batch.roots);
+			args.push(tangram_index::capture::enqueue::Arg {
+				roots,
+				..batch.clone()
+			});
+			batch.id = uuid::Uuid::now_v7().as_bytes().to_vec();
+			size = header;
+		}
+		size += bytes.len();
+		batch.roots.push(root);
+	}
+	args.push(batch);
+	Ok(args)
 }

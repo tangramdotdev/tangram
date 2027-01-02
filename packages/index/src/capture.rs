@@ -16,6 +16,17 @@ pub struct Captures {
 	pub permissions: Vec<crate::permission::put::Arg>,
 }
 
+impl Captures {
+	/// Check each process pair once while applying a capture, before any child lists can change.
+	pub fn process_grants(&self) -> std::collections::BTreeSet<(tg::process::Id, tg::process::Id)> {
+		self.delegations
+			.iter()
+			.filter_map(crate::delegation::put::Arg::process_grant)
+			.chain(self.enqueues.iter().filter_map(enqueue::Arg::process_grant))
+			.collect()
+	}
+}
+
 #[derive(Clone, Debug)]
 pub struct Entry {
 	pub arg: enqueue::Arg,
